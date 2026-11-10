@@ -210,6 +210,36 @@ for _f in [HERE / "agenti", *sorted(HERE.glob("*.sh"))]:
             _bad.append(f"{_f.name}:{_txt.count(chr(10), 0, _at) + 1}: {e.msg}")
 check(f"all {_n} embedded snippets parse (a quote or f-string slip crashes the verb at run time)", _bad, [])
 
+print("\n=== exploit action decisions: one per request, never a silent exit ===")
+_ad = Path(tempfile.mkdtemp())
+_slot = _ad / "alice.run-0001"
+_slot.mkdir()
+(_slot / "pending-actions.jsonl").write_text(json.dumps(
+    {"request_id": "abcd1234", "options_hash": "h1", "module": "exploit/x", "options": {"RHOSTS": "10.0.0.5"}}) + "\n")
+(_ad / "run_coverage.py").write_text("import sys; sys.exit(0)\n")
+_adp = (PRELUDE + "set -eo pipefail\n" + f'COPY=x; JSON=1; LIBDIR="{_ad}"; OWNER=alice\n'
+        f'agent_dir() {{ printf %s "{_slot}"; }}; org_dir() {{ printf %s "{_ad}"; }}\n'
+        'invoking_user() { printf alice; }; _from_api() { return 1; }; _agent_scope_kind() { printf cidr; }\n'
+        'ok() { echo "OK: $*"; }; agenti_json_field() { python3 -c "import json,sys; print(json.load(sys.stdin).get(sys.argv[1],\'\'))" "$1"; }\n'
+        + func("_die_json") + "\n" + func("_action_decide") + '\n_action_decide "$1" cli exploit "${@:2}"')
+
+
+def _decide(*argv):
+    r = subprocess.run(["bash", "-c", _adp, "t", *argv],
+                       capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(HERE)})
+    return r.returncode, r.stdout + r.stderr
+
+
+_rc, _o = _decide("reject", "abcd1234", "--reason", "too risky")
+check("a reject is recorded", (_rc, '"rejected_by": "alice"' in _o), (0, True))
+_rc, _o = _decide("approve", "abcd1234")
+check("...a later approve of the same request is refused, saying who decided (never 'Approved')",
+      (_rc != 0, "already rejected by alice" in _o), (True, True))
+_rc, _o = _decide("approve", "ffff0000")
+check("an unknown request id says so (no silent exit)", (_rc != 0, "No pending request" in _o), (True, True))
+_rc, _o = _decide("approve", "../x")
+check("a request id that is not an id is refused before any lookup", (_rc != 0, "No pending request" in _o), (True, True))
+
 print("\n=== the operator inbox: concurrent say/note never share an id ===")
 _ib = Path(tempfile.mkdtemp())
 _ibs = (f'set -euo pipefail\nJSON=1; DRY_RUN=0\nagent_dir() {{ printf %s "{_ib}"; }}\n'

@@ -6079,8 +6079,9 @@ _action_decide() {    # <approve|reject> <via> <agent> [args...]
   sudo agenti $agent action-pending        # list pending requests
   sudo agenti $agent action-$verb <id>  $example"
     [[ "$verb" == approve || -n "$reason" ]] || die "action-reject requires --reason so the agent and audit trail know why."
-    local nf="No pending request '$request_id'. List: sudo agenti $agent action-pending"
-    [[ "$verb" == reject ]] || nf="No pending request with id '$request_id'. List them: sudo agenti $agent action-pending"
+    local nf="No pending request with id '$request_id'. List them: sudo agenti $agent action-pending"
+    # The id's shape, for every path (with --copy it reaches grep below).
+    [[ "$request_id" =~ ^[0-9a-f]{4,32}$ ]] || die "$nf"
 
     # The request lives in whichever of this owner's runs proposed it.
     [[ -n "$COPY" ]] || locate_request_slot "$agent" "$request_id" || true
@@ -6099,14 +6100,26 @@ Nothing was approved. Check it:  sudo agenti engagement show"
     if _from_api; then
         [[ -n "$grant" ]] || die "REFUSING: from the web this needs a fresh re-authentication (an approval grant)."
         local pending_json options_hash
-        pending_json=$(_slot_cat "$dir" pending-actions.jsonl 2>/dev/null | grep "\"request_id\": \"$request_id\"" | tail -1)
-        options_hash=$(printf '%s' "$pending_json" | python3 -c "import json,sys; print(json.loads(sys.stdin.read() or '{}').get('options_hash',''))" 2>/dev/null)
+        # The run wrote this file: read link-safe (_slot_cat), the id matched
+        # as a JSON field, never through grep's spacing or regex rules.
+        pending_json=$(_slot_cat "$dir" pending-actions.jsonl 2>/dev/null) || pending_json=""
+        options_hash=$(printf '%s' "$pending_json" | python3 -c '
+import json, sys
+hit = ""
+for line in sys.stdin:
+    try:
+        r = json.loads(line)
+    except ValueError:
+        continue
+    if isinstance(r, dict) and r.get("request_id") == sys.argv[1]:
+        hit = r.get("options_hash") or ""
+print(hit)' "$request_id" 2>/dev/null) || options_hash=""
         [[ -n "$options_hash" ]] || die "$nf"
         _consume_grant --actor "$by" approve-exploit-action "$verb" "$agent" "$request_id" "$options_hash" \
             "--owner=$OWNER" "--grant=$grant"
         by="$GRANT_BY"
     fi
-    local out rc
+    local out rc=0
     out="$(python3 - "$dir" "$request_id" "$by" "$via" "$agent" "$verb" "$reason" <<'PY'
 import json, sys
 from pathlib import Path
@@ -6130,9 +6143,26 @@ for line in pending_text.splitlines():
     except Exception:
         pass
 if pending is None:
-    nf = (f"No pending request with id '{request_id}'. List them:" if approve
-          else f"No pending request '{request_id}'. List:")
-    print(json.dumps({"error": f"{nf} sudo agenti {agent} exploit-pending"})); sys.exit(2)
+    print(json.dumps({"error": f"No pending request with id '{request_id}'. List them: "
+                               f"sudo agenti {agent} action-pending"})); sys.exit(2)
+# One decision per request: the runner honours the first one on record, so a
+# second would be reported as done and never take effect.
+try:
+    _fh, _ = run_files.open_in_slot(dir_p, "action-approvals.jsonl")
+    with _fh:
+        decided = _fh.read(run_files.MAX_READ_BYTES).decode("utf-8", "replace")
+except run_files.FilesError:
+    decided = ""
+for line in decided.splitlines():
+    try:
+        d = json.loads(line)
+    except ValueError:
+        continue
+    if isinstance(d, dict) and d.get("request_id") == request_id:
+        st = d.get("status", "decided")
+        print(json.dumps({"error": f"request '{request_id}' was already {st} by "
+                                   f"{d.get(st + '_by', '?')}; a decision cannot be changed"}))
+        sys.exit(2)
 plain_summary = pending.get("plain_summary") or f"{pending.get('module','?')} with options {pending.get('options',{})}"
 done = "approved" if approve else "rejected"
 record = {"request_id": request_id, "options_hash": pending.get("options_hash", ""),
@@ -6147,9 +6177,8 @@ with open(dir_p / "action-approvals.jsonl", "a") as fh:
     fh.write(json.dumps(record) + "\n")
 print(json.dumps({"ok": True, "request_id": request_id, f"{done}_by": by, "plain_summary": plain_summary}))
 PY
-)"
-    rc=$?
-    [[ $rc -eq 0 ]] || die "action-$verb failed: $out"
+)" || rc=$?
+    [[ $rc -eq 0 ]] || _die_json "$out" "action-$verb failed"
     if [[ $JSON -eq 1 ]]; then printf '%s\n' "$out"; return 0; fi
     local summary; summary=$(agenti_json_field plain_summary <<<"$out")
     if [[ "$verb" == approve ]]; then
