@@ -244,6 +244,12 @@ for _fn in ("cmd_start", "cmd_resume"):
 check("the scope drop-in carries the marker preflight requires (no fence, no run)",
       "Environment=AGENTI_SCOPE_FENCE=1" in (HERE / "capability-dropin.sh").read_text(), True)
 
+print("\n=== context edits: the CLI's early limit is context_store's own ===")
+import context_store as _ctx  # noqa: E402
+check("context-web's pre-approval limit equals context_store.MAX_BYTES",
+      f"-le {_ctx.MAX_BYTES} ]]" in CLI and f"the limit is {_ctx.MAX_BYTES:,} bytes" in CLI, True)
+check("no input is cut short below the size it reports (no head -c 40000)", "head -c 40000" in CLI, False)
+
 print("\n=== start: caps are checked, run-config.json is real JSON ===")
 for _flag, _val in (("--turns", "abc"), ("--turns", "0"), ("--budget", "0"), ("--budget", "1e9"),
                     ("--timeout", "-5"), ("--linger", "1;2")):

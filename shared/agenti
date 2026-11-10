@@ -1470,10 +1470,7 @@ _run_engagement_store() {
         # engagement_store.py's failures are always {"ok": false, "error": ...}
         # on stdout, whatever --format was; "$out" is the fallback only if the
         # store crashed before its own error handling.
-        local err
-        err=$(printf '%s' "$out" | python3 -c 'import json,sys
-print(json.load(sys.stdin).get("error", sys.stdin))' 2>/dev/null)
-        die "${err:-$out}"
+        _die_json "$out"
     fi
     printf '%s\n' "$out"
 }
@@ -1498,7 +1495,9 @@ _consume_grant() {
     local out rc=0
     out=$(python3 "$IAM_PY" --json "$@" 2>&1) || rc=$?
     [[ $rc -eq 0 ]] || _die_json "$out"
-    GRANT_BY=$(printf '%s' "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["approved_by"])')
+    GRANT_BY=$(printf '%s' "$out" | agenti_json_field approved_by)
+    [[ -n "$GRANT_BY" ]] || die "the approval was accepted but iam.py did not say who approved it, so nothing was done:
+$out"
 }
 
 # The engagement writes (set, approve, approve/reject/withdraw-pending) honor
@@ -4497,9 +4496,14 @@ cmd_admin_tool_approvals() {
     valid_name "$t_user" || die "invalid user name"
     [[ -d "$(master_dir "$t_agent")" ]] || die "no agent type '$t_agent' is deployed."
     _user_exists "$t_user" || die "no user named '$t_user'."
+    # Only runs going now: a request is for one run, and a grant written into
+    # a run that has ended would be for nothing (an old request's "Allow for
+    # this run" button used to stay on the agent page forever).
     local t_slots=() sl
     for sl in "$AGENTI_ROOT/org/$t_agent/instances/$t_user" "$AGENTI_ROOT/org/$t_agent/instances/$t_user".*; do
-        [[ -d "$sl" && ! -L "$sl" && "$sl" != *.team-* ]] && t_slots+=("$(basename "$sl")")
+        [[ -d "$sl" && ! -L "$sl" && "$sl" != *.team-* ]] || continue
+        systemctl is-active --quiet "agenti-$t_agent-instance@$(basename "$sl").service" 2>/dev/null \
+            && t_slots+=("$(basename "$sl")")
     done
     local tcommon=(--shared-dir "$AGENTI_ROOT/shared" --org-dir "$AGENTI_ROOT/org" --agent "$t_agent")
     local tout="" trc=0
@@ -4507,7 +4511,8 @@ cmd_admin_tool_approvals() {
     pending)
         local merged="[]" one
         for sl in "${t_slots[@]}"; do
-            one=$(python3 "$trp" "${tcommon[@]}" --slot-dir "$AGENTI_ROOT/org/$t_agent/instances/$sl" pending 2>&1) || { printf '%s' "$one" | grep -q '"ok": false' && die "$(printf '%s' "$one" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("error",""))')"; }
+            one=$(python3 "$trp" "${tcommon[@]}" --slot-dir "$AGENTI_ROOT/org/$t_agent/instances/$sl" pending 2>&1) \
+                || _die_json "$one" "could not read the requests of run $sl: $one"
             merged=$(SLOTNAME="$sl" ONE="$one" MERGED="$merged" python3 -c '
 import json, os
 m = json.loads(os.environ["MERGED"])
@@ -4522,10 +4527,10 @@ print(json.dumps(m))')
         [[ -n "$t_slot" && -n "$t_id" && -n "$t_by" ]] || die "decide needs --slot, --id, --decision and --by"
         case "$t_decision" in approve|deny) ;; *) die "--decision must be approve or deny" ;; esac
         local found=0; for sl in "${t_slots[@]}"; do [[ "$sl" == "$t_slot" ]] && found=1; done
-        [[ $found -eq 1 ]] || die "'$t_slot' is not one of $t_user's run slots."
+        [[ $found -eq 1 ]] || die "'$t_slot' is not a run of $t_user's that is going now (a request ends with its run)."
         tout=$(python3 "$trp" "${tcommon[@]}" --group "$SVC_USER" \
                     --slot-dir "$AGENTI_ROOT/org/$t_agent/instances/$t_slot" decide "$t_id" "$t_decision" --by "$t_by" 2>&1) || trc=$?
-        [[ $trc -eq 0 ]] || _die_json "$tout" ""
+        [[ $trc -eq 0 ]] || _die_json "$tout" "the decision was not recorded: $tout"
         # Tell the run. The wording is fixed here, never taken from the
         # request, so nothing the agent wrote can end up in the message.
         local t_prog; t_prog=$(printf '%s' "$tout" | python3 -c 'import json,sys;print(json.load(sys.stdin)["program"])')
@@ -4808,8 +4813,10 @@ cmd_admin_context_api() {
         case "$cverb" in set|reset|revert) ;; *) die "context-web verbs: set | reset | revert" ;; esac
         [[ -n "$c_grant" ]] || die "context-web needs --grant (it only runs with a re-authenticated approval)"
         if [[ "$cverb" == set ]]; then
-            head -c 40000 > "$ctmp"
-            [[ $(stat -c %s "$ctmp") -le 30000 ]] || die "the text is too large (limit 20,000 bytes)"
+            # context_store's limit (MAX_BYTES), checked before the approval is spent;
+            # read a little past it so the size reported is never a cut-off one.
+            head -c 1000000 > "$ctmp"
+            [[ $(stat -c %s "$ctmp") -le 20000 ]] || die "the text is $(stat -c %s "$ctmp") bytes; the limit is 20,000 bytes"
         fi
         local -a iam_extra=("${cwho[@]}")
         [[ "$cverb" != set ]] || iam_extra+=(--text-file "$ctmp")
@@ -4831,7 +4838,7 @@ cmd_admin_context_api() {
         _user_exists "$c_user" || die "no user named '$c_user'."
         case "$cverb" in
             set|append)
-                head -c 40000 > "$ctmp"
+                head -c 1000000 > "$ctmp"      # context_store refuses past its limit, with the real size
                 cout=$(python3 "$cs" --root "$AGENTI_ROOT" "$cverb" memory "${cwho[@]}" --by "$c_by" --via api --file "$ctmp" 2>&1) || crc=$? ;;
             reset)
                 cout=$(python3 "$cs" --root "$AGENTI_ROOT" reset memory "${cwho[@]}" --by "$c_by" --via api 2>&1) || crc=$? ;;
