@@ -1,27 +1,22 @@
 """
-rbac.py — authentication and authorization for every API route (CLAUDE.md §3g).
+rbac.py — authentication and authorization for every API route.
 
 One dependency, declared by every route, resolving:
 
-    credential  ->  principal  ->  bindings  ->  permission on THIS resource
+    credential  ->  principal  ->  role  ->  permission on the organization
 
 The permission is not inferred from the URL. Each route names its permission
 explicitly, and the one resource there is — the organization — is what it is
 checked against. **A route that declares no permission gets no access** — there is no fallback that grants, so a new endpoint added without a
 decision about who may call it fails closed rather than inheriting one.
 
-WHERE THE ANSWERS COME FROM (§4 item 23)
-----------------------------------------
+WHERE THE ANSWERS COME FROM
+---------------------------
 Nothing here opens a database. Every question — "is this session valid",
-"whose key is this", "may they do this here" — is asked of agenti-authd
-over its Unix socket (authd_client.py), and the decision is logged THERE,
-by a process this one cannot write to. This module used to open iam.db
-read-only per request and own the session store; both are gone from the
-API's reach on purpose: a process that can read TOTP secrets and write
-session rows can impersonate anyone, however carefully its routes are
-written. The per-request freshness that used to come from re-opening
-iam.db comes from authd re-opening it per request instead — a key revoked
-by the CLI still stops working on the very next call.
+"whose key is this", "may they do this" — is asked of agenti-authd over its
+Unix socket (authd_client.py), and the decision is logged THERE, by a process
+this one cannot write to. authd re-opens iam.db per request, so a key revoked
+by the CLI stops working on the very next call.
 """
 
 from __future__ import annotations
@@ -44,10 +39,9 @@ from authd_client import AuthdError, call as authd_call  # noqa: E402
 class Caller:
     """Who is making this request, and how they proved it. Routes thread the
     principal into the CLI (--owner, --author, --by) so every record names a
-    person rather than the service account (CLAUDE.md §3g point 2)."""
+    person rather than the service account."""
     principal: str
     via: str                      # "key" | "session"
-    key_prefix: str | None = None
     totp_enrolled: bool = False
     mfa_setup_required: bool = False
 
@@ -87,8 +81,7 @@ def _authenticate(request: Request) -> Caller:
     sid = request.cookies.get(sessions.COOKIE_NAME)
     if sid:
         r = _authd("authenticate", session_id=sid)
-        sess = sessions.Session(sid, r["principal"], r["csrf"], False)
-        sessions.check_csrf(request, sess)
+        sessions.check_csrf(request, r["csrf"])
         needs_mfa = bool(r.get("mfa_setup_required"))
         if needs_mfa and request.url.path not in MFA_SETUP_ALLOWED_PATHS:
             # 403, not 401: the session IS valid, and sending the person back
@@ -112,7 +105,7 @@ def _authenticate(request: Request) -> Caller:
             detail="not authenticated — sign in at /auth/login, or send "
                    "Authorization: Bearer agk_<prefix>_<secret>")
     r = _authd("authenticate_key", key=presented)
-    return Caller(r["principal"], "key", r.get("prefix"))
+    return Caller(r["principal"], "key")
 
 
 def require(permission: str):
@@ -153,28 +146,14 @@ def authenticated():
 
     For the handful of routes that every valid principal must be able to call
     regardless of role: "who am I" and "what can I do"."""
-    def dependency(request: Request) -> Caller:
-        return _authenticate(request)
-    return dependency
+    return _authenticate
 
 
-def can(principal: str, permission: str) -> bool:
-    """A bare yes/no for result FILTERING, not for gating a route. Route gating
-    goes through require(), which also logs the decision; filtering a list
-    would otherwise write one audit row per candidate and drown the log."""
-    return bool(_authd("can", principal=principal, permission=permission)["allowed"])
+def resolved_access(principal: str) -> dict:
+    """{"role", "permissions"}: what this principal may do, in one answer (the
+    GUI's first question, so it never has to probe endpoints to find out)."""
+    return _authd("permissions", principal=principal)
 
 
-def resolved_permissions(principal: str) -> list[str]:
-    """What this principal may do — the GUI's first question, answered
-    without it having to probe endpoints to find out."""
-    return list(_authd("permissions", principal=principal)["permissions"])
-
-
-def resolved_role(principal: str) -> str | None:
-    """The actual bound role — see iam.effective_role_name."""
-    return _authd("permissions", principal=principal)["role"]
-
-
-__all__ = ["Caller", "require", "authenticated", "can",
-           "resolved_permissions", "resolved_role", "Depends", "MFA_SETUP_ALLOWED_PATHS"]
+__all__ = ["Caller", "require", "authenticated", "resolved_access", "Depends",
+           "MFA_SETUP_ALLOWED_PATHS"]

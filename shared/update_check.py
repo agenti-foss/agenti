@@ -72,7 +72,9 @@ def installed_version(run=subprocess.run, version_file=None):
     try:
         r = run(["dpkg-query", "-W", "-f=${Version}", "agenti"], capture_output=True, text=True, timeout=5)
         if r.returncode == 0 and r.stdout.strip():
-            return r.stdout.strip().split("-")[0] if parse_version(r.stdout.strip().split("-")[0]) else r.stdout.strip()
+            version = r.stdout.strip()
+            upstream = version.split("-")[0]
+            return upstream if parse_version(upstream) else version
     except (OSError, subprocess.SubprocessError):
         pass
     path = Path(version_file) if version_file else Path(__file__).resolve().parent / "VERSION"

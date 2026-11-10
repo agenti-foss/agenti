@@ -1,6 +1,6 @@
 """
 authd_client.py — the API's ONLY route to authentication, sessions and
-authorization decisions (CLAUDE.md §4 item 23).
+authorization decisions.
 
 Everything here goes over a Unix socket to agenti-authd (shared/authd.py).
 This module deliberately imports nothing from iam.py and opens no database:
@@ -29,11 +29,10 @@ MAX_RESPONSE_BYTES = 1024 * 1024
 class AuthdError(Exception):
     """`status` is the HTTP status to return, `message` the detail."""
 
-    def __init__(self, status: int, message: str, extra: dict | None = None):
+    def __init__(self, status: int, message: str):
         super().__init__(message)
         self.status = status
         self.message = message
-        self.extra = extra or {}
 
 
 def _connect(path: str, timeout: float) -> socket.socket:
@@ -99,5 +98,5 @@ def call(op: str, *, socket_path: str | None = None, timeout: float = TIMEOUT_S,
         raise AuthdError(502, "the authentication service sent an unexpected response shape")
     if not resp.get("ok"):
         raise AuthdError(int(resp.get("status", 500)),
-                         str(resp.get("error", "authentication service error")), resp)
+                         str(resp.get("error", "authentication service error")))
     return resp

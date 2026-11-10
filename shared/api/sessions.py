@@ -1,13 +1,10 @@
 """
-sessions.py — the session COOKIE and the CSRF check (CLAUDE.md §3g, §4 item 23).
+sessions.py — the session COOKIE and the CSRF check.
 
-This module used to own the session store too: creating, rotating, looking
-up and revoking rows in runtime.db. That moved into shared/authd.py, the
-privileged authentication service, because a session store the API process
-can write is a session store a compromised API process can forge (§4 item
-23). What is left here is exactly what only the HTTP layer can do: put the
-session id in a cookie with the right flags, take it back out, and check the
-CSRF header against the value authd returned.
+The session store itself is agenti-authd's (a store the web tier could write is
+one a compromised web tier could forge). What is left here is what only the
+HTTP layer can do: put the session id in a cookie with the right flags, take it
+back out, and check the CSRF header against the value authd returned.
 
 THE COOKIE, AND THE FLAG THAT FOLLOWS THE BIND
 ----------------------------------------------
@@ -29,7 +26,6 @@ from __future__ import annotations
 
 import os
 import secrets
-from dataclasses import dataclass
 
 from fastapi import HTTPException, Request, Response
 
@@ -46,19 +42,11 @@ SESSION_TTL_S = 8 * 60 * 60
 PENDING_TTL_S = 5 * 60
 
 
-@dataclass(frozen=True)
-class Session:
-    id: str
-    principal: str
-    csrf: str
-    pending_totp: bool
-
-
-def set_cookie(response: Response, session: Session) -> None:
+def set_cookie(response: Response, session_id: str, *, pending: bool = False) -> None:
     response.set_cookie(
-        COOKIE_NAME, session.id,
+        COOKIE_NAME, session_id,
         httponly=True, samesite="strict", path="/",
-        max_age=PENDING_TTL_S if session.pending_totp else SESSION_TTL_S,
+        max_age=PENDING_TTL_S if pending else SESSION_TTL_S,
         secure=SECURE_COOKIE,
     )
 
@@ -67,7 +55,7 @@ def clear_cookie(response: Response) -> None:
     response.delete_cookie(COOKIE_NAME, path="/")
 
 
-def check_csrf(request: Request, session: Session) -> None:
+def check_csrf(request: Request, csrf: str) -> None:
     """Only for cookie-authenticated requests. A bearer key is not an ambient
     credential — a browser never attaches it automatically — so CSRF does not
     apply to key auth and requiring the header there would break every script
@@ -75,7 +63,7 @@ def check_csrf(request: Request, session: Session) -> None:
     if request.method in ("GET", "HEAD", "OPTIONS"):
         return
     presented = request.headers.get(CSRF_HEADER, "")
-    if not presented or not secrets.compare_digest(presented, session.csrf):
+    if not presented or not secrets.compare_digest(presented, csrf):
         raise HTTPException(
             status_code=403,
             detail=f"missing or invalid {CSRF_HEADER} header. Cookie-authenticated "

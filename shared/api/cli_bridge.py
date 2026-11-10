@@ -1,12 +1,12 @@
 """
 cli_bridge.py — the "one implementation, not two divergent ones" mechanism
-(CLAUDE.md §3a/§4 step 5).
+(CLI first: the API shells out to the CLI verb).
 
 Every route in main.py shells out to the installed `agenti` CLI binary via
 `sudo -n` and parses its output. This module contains NO knowledge of the
 vault layout, systemd, root-owned run-config files, or any other runtime
-detail — that would be reaching past the CLI/runtime into files or systemd
-directly, exactly what CLAUDE.md warns against. If a future change tightens
+detail — that would be reaching past the CLI into files or systemd
+directly. If a future change tightens
 a CLI safety check, every API caller inherits it automatically, because
 there is only one place the check lives.
 
@@ -24,10 +24,7 @@ JSON (pause, resume, reports, scans, report, logs): a PRECONDITION failure
 (unknown agent, no active run, vault locked, ...) always goes through
 shared/agenti's die(), which is --json-aware for every verb regardless of
 whether that verb's own successful output is. Passing --json unconditionally
-means a failure always comes back as clean, parseable {"error": "..."} —
-found by testing pause/resume for real and getting a raw, unparsed CLI error
-string back instead of a clean HTTP error, not by reading the CLI source and
-assuming both cases behave the same way.
+means a failure always comes back as clean, parseable {"error": "..."}.
 """
 
 from __future__ import annotations
@@ -172,14 +169,6 @@ def _run(*args: str, timeout: float, stdin_text: str | None = None,
     return _bridge(args, timeout=timeout, text=True, stdin_text=stdin_text, stdin_file=stdin_file)
 
 
-def _run_bytes(*args: str, timeout: float) -> subprocess.CompletedProcess:
-    """Same call as _run(), but stdout/stderr come back as raw bytes, not
-    decoded. For verbs whose SUCCESS output is an arbitrary binary file
-    (phase 7's output download) — decoding it would corrupt it or crash on
-    invalid UTF-8."""
-    return _bridge(args, timeout=timeout, text=False)
-
-
 def _unexpected(what: str, raw: str, status: int) -> "AgentiError":
     """Root's raw output never goes back to the browser: it can carry bytes a
     run planted (a link to a root-only file once came back in a 502, audit
@@ -210,20 +199,6 @@ def _fail_text(returncode: int, stdout: str, stderr: str) -> None:
     if isinstance(data, dict) and isinstance(data.get("error"), str):
         raise AgentiError(data["error"], 400)
     raise _unexpected(f"agenti failed with an unexpected reply (rc={returncode})", stdout, 400)
-
-
-def _fail(proc: subprocess.CompletedProcess) -> None:
-    _fail_text(proc.returncode, proc.stdout, proc.stderr)
-
-
-def _fail_bytes(proc: subprocess.CompletedProcess) -> None:
-    """Same as _fail(), for a _run_bytes() result: only the FAILURE path is
-    ever decoded — a verb's success bytes are returned untouched by the
-    caller, so decoding is never attempted on real binary content, only on
-    the die()-produced JSON error text every failure path already is."""
-    _fail_text(proc.returncode,
-              proc.stdout.decode("utf-8", errors="replace"),
-              proc.stderr.decode("utf-8", errors="replace"))
 
 
 # A very short cache for the few read verbs whose answer does NOT depend on who
@@ -258,14 +233,11 @@ def run_agenti(*args: str, timeout: float = DEFAULT_TIMEOUT_S,
 def _run_agenti_uncached(*args: str, timeout: float = DEFAULT_TIMEOUT_S,
                          stdin_text: str | None = None, stdin_file=None) -> dict | list:
     """For verbs whose SUCCESSFUL output is JSON (the majority). Almost all
-    emit an object; `findings` is the one exception (a bare JSON array) —
-    found by actually hitting the /findings route and getting a FastAPI
-    ResponseValidationError, not by reading the CLI source and assuming.
-    Typed as dict | list here rather than dict so that surprise is visible
-    at the type level, not just in a runtime crash."""
+    emit an object; `findings` is the one exception (a bare JSON array),
+    hence dict | list."""
     proc = _run(*args, timeout=timeout, stdin_text=stdin_text, stdin_file=stdin_file)
     if proc.returncode != 0:
-        _fail(proc)
+        _fail_text(proc.returncode, proc.stdout, proc.stderr)
     stdout = proc.stdout.strip()
     try:
         return json.loads(stdout)
@@ -282,18 +254,17 @@ def run_agenti_text(*args: str, timeout: float = DEFAULT_TIMEOUT_S) -> str:
     returned verbatim, uninterpreted."""
     proc = _run(*args, timeout=timeout)
     if proc.returncode != 0:
-        _fail(proc)
+        _fail_text(proc.returncode, proc.stdout, proc.stderr)
     return proc.stdout
 
 
 def run_agenti_bytes(*args: str, timeout: float = DEFAULT_TIMEOUT_S) -> bytes:
-    """For verbs whose SUCCESSFUL output is an arbitrary binary file — today
-    just `admin outputs-cat` (phase 7 of the generic-launcher arc: a
-    promoted output can be an image, PDF, video, anything). Same --json-on-
-    failure/raw-payload-on-success duality run_agenti_text() already uses
-    for report/logs, not a new contract — only the SUCCESS path is ever
-    binary; a failure is always plain JSON text, decoded the normal way."""
-    proc = _run_bytes(*args, timeout=timeout)
+    """For verbs whose SUCCESSFUL output is an arbitrary binary file (today
+    `admin outputs-cat`: a kept output can be an image, a PDF, anything). Only
+    a failure is decoded, and it is always die()'s JSON text; success bytes
+    come back untouched."""
+    proc = _bridge(args, timeout=timeout, text=False)
     if proc.returncode != 0:
-        _fail_bytes(proc)
+        _fail_text(proc.returncode, proc.stdout.decode("utf-8", errors="replace"),
+                   proc.stderr.decode("utf-8", errors="replace"))
     return proc.stdout

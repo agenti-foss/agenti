@@ -1,5 +1,5 @@
 """
-main.py — thin API layer over the `agenti` CLI (CLAUDE.md §3a/§3g/§4 step 5).
+main.py — thin API layer over the `agenti` CLI.
 
 Every route below does exactly two things: check a permission, then build the
 equivalent `agenti` argv and call cli_bridge.run_agenti()/run_agenti_text(). No
@@ -16,15 +16,15 @@ calls so attribution records a person rather than the service account. A route
 that omits it gets neither check, which is why every one has it and why that is
 auditable by grepping this file for `Depends(require(`.
 
-Deliberately NOT exposed (see CLAUDE.md §4 step 5 for the full reasoning):
+Deliberately NOT exposed:
   - purge                       — CLI-only interactive typed-name confirmation
   - export                      — writes outside the vault to a caller path
   - set-key                     — needs a silent-prompt secret, not a body
   - evidence                    — raw multi-file dump, lower priority
   - logs -f (follow)            — needs streaming; logs (bounded, -n) is here instead
-  - admin user/role/group/key management — root-gated CLI only, on purpose:
-    the API reads iam.db and cannot write it, so a compromised API process
-    cannot grant itself anything (shared/iam.py's module docstring).
+  - creating accounts or granting/restoring authority without a grant: the web
+    tier opens neither identity store, and every such change needs a
+    re-authenticated, single-use grant agenti-authd mints (invariant 9).
   - vault unlock/lock/passphrase — NEVER exposed. The vault passphrase must
     never pass through any programmatic channel. Not deferred — refused.
   - keys lock/passphrase change/reset, and reading a key in any form —
@@ -42,9 +42,11 @@ import logging
 import os
 import re
 import sys
+import threading
 import time
 import traceback
 import uuid
+from collections import deque
 from pathlib import Path
 from typing import Annotated, AsyncIterator, Literal, Optional
 
@@ -56,9 +58,7 @@ from pydantic import AfterValidator, AliasChoices, BaseModel, Field, model_valid
 
 # iam.py is installed one level up (/usr/lib/agenti/iam.py) so that the
 # root CLI and this service share exactly one copy. This must run BEFORE the
-# local imports below: rbac.py does the same insert, but `import iam` here is
-# evaluated first and failed with ModuleNotFoundError at startup until this
-# was hoisted. Found by the service refusing to boot, not by review.
+# local imports below (`import iam` here is evaluated before rbac's own insert).
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -69,8 +69,7 @@ import iam  # for constants (the permission catalog, resource grammar) ONLY — 
 import proxytrust
 import sessions
 from authd_client import AuthdError, call as authd_call
-from rbac import (Caller, authenticated, can, require,
-                  resolved_permissions, resolved_role)
+from rbac import Caller, _authd, authenticated, require, resolved_access
 
 # Every {agent} path param and every caller-supplied filename is
 # validated BEFORE it can become an argv element — see cli_bridge's own
@@ -92,6 +91,16 @@ PrincipalName = Annotated[str, AfterValidator(lambda v: validate_name(v, "user")
 CopyLabel = Annotated[str, AfterValidator(lambda v: validate_name(v, "copy"))]
 
 
+def _each(flag: str, values) -> list:
+    """`flag value` for every value: a repeatable CLI option."""
+    return [x for v in values for x in (flag, v)]
+
+
+def _opt(*pairs) -> list:
+    """`flag value` for every (flag, value) pair whose value is not None."""
+    return [x for flag, v in pairs if v is not None for x in (flag, str(v))]
+
+
 def _slot(owner: str, copy: "str | None" = None) -> list:
     """`--owner <user> [--copy <label>]` — WHICH run a per-run CLI verb acts on.
     The CLI refuses an API call without --owner, so a route can only ever name
@@ -107,8 +116,7 @@ def _slot(owner: str, copy: "str | None" = None) -> list:
 # shape that survives that; rejecting it up front turns it into a clear 422
 # instead of a confusing failure three layers down.
 def _no_leading_dash(v: str) -> str:
-    # The value is never repeated in the message: this field may be a
-    # password (found 2026-11-06 — the 422 put it on screen).
+    # The value is never repeated in the message: this field may be a password.
     if v.startswith("-"):
         raise ValueError("may not start with '-' (it would be read as a flag)")
     return v
@@ -124,6 +132,20 @@ ReauthToken = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{16,64}$")]
 # An enrollment or password-reset link token (iam._link_token): base64url, never
 # a leading '-'. Bounded, so a junk path never reaches the root CLI (N13).
 LinkToken = Annotated[str, Field(pattern=r"^[A-Za-z0-9_][A-Za-z0-9_-]{15,127}$")]
+
+
+# What an approval popup sends: password + 2FA code, or a passkey reauth token.
+class ReauthRequest(BaseModel):
+    password: Optional[ArgValue] = None
+    totp: Optional[ArgValue] = None
+    reauth: Optional[ReauthToken] = None
+
+
+# The same proof for a change to one's own account (the current password).
+class SelfProofRequest(BaseModel):
+    current: Optional[ArgValue] = None
+    totp: Optional[ArgValue] = None
+    reauth: Optional[ReauthToken] = None
 
 
 ReportFile = Annotated[str, AfterValidator(validate_filename)]
@@ -159,10 +181,6 @@ class _RedactLinkTokens(logging.Filter):
 logging.getLogger("uvicorn.access").addFilter(_RedactLinkTokens())
 
 app = FastAPI(
-    title="Agenti API",
-    description="Thin read/control layer over the agenti CLI, with per-principal "
-                "RBAC. See CLAUDE.md §3a/§3g/§4 step 5.",
-    version="0.2.0",
     # FastAPI's own explorer would publish a map of every route to anyone,
     # signed in or not, and load its page from a third-party CDN.
     docs_url=None,
@@ -214,41 +232,19 @@ async def _gui_cache_policy(request: Request, call_next):
 async def _validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
     """A 422 names the field and what is wrong with it, and never repeats
     what was sent. FastAPI's default echoes each value back (`input`), and
-    a field may be a password, a 2FA code or an API key (found 2026-11-06:
-    a password starting with '-' came back on screen)."""
+    a field may be a password, a 2FA code or an API key."""
     detail = [{k: err[k] for k in ("loc", "msg", "type") if k in err} for err in exc.errors()]
     return JSONResponse(status_code=422, content={"detail": jsonable_encoder(detail)})
 
 
 @app.exception_handler(Exception)
 async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
-    """FastAPI's own default for a truly UNCAUGHT exception (a real bug —
-    anything that isn't an HTTPException/AgentiError, both of which already
-    have their own clean handling) is a PLAIN TEXT 500 body, not JSON —
-    silently breaking the one-JSON-stream contract every other error path
-    in this API keeps. Found in the 2026-09-21 error-message audit
-    (CLAUDE.md §4 item 17).
-
-    Registering a handler for the base Exception class does NOT shadow
-    HTTPException's own more specific handler — FastAPI/Starlette resolve
-    by walking the exception's MRO and picking the most specific match, so
-    this only ever fires for what nothing else already handled.
-
-    Logs via plain print(..., file=sys.stderr), not the `logging` module —
-    tried that first and the message never reached the journal, because
-    uvicorn configures its OWN named loggers and this one had no handler
-    in its ancestry to actually emit anywhere. print() to stderr is what
-    uvicorn's own default traceback dump already reliably uses (confirmed
-    by triggering a real exception and watching it land in `journalctl -u
-    agenti-api` before this handler existed), so it needs no logging
-    configuration to trust.
-
-    The full traceback is logged server-side with a correlation ref; the
-    CLIENT gets only that ref and a generic message, not the raw exception
-    text or a traceback. This route is reachable by any authenticated
-    caller, not just a trusted operator, and a stack trace can hand an
-    attacker internal paths and logic for free — the same reasoning
-    behind every deliberately-generic message in sessions.py/iam.py."""
+    """A truly uncaught exception (a real bug) still answers with one JSON
+    object, not FastAPI's plain-text 500. It does not shadow HTTPException's
+    own handler (Starlette picks the most specific match). The traceback goes
+    to stderr with a reference, via print(): uvicorn's own loggers would not
+    emit this one. The client gets only the reference and a generic message,
+    never internal paths or logic."""
     ref = uuid.uuid4().hex[:12]
     print(f"[agenti-api] unhandled exception [ref={ref}] on "
           f"{request.method} {request.url.path}", file=sys.stderr)
@@ -259,9 +255,11 @@ async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSON
                           f"see journalctl -u agenti-api for the real cause"})
 
 
-def _call(*args: str) -> dict | list:
+def _call(*args: str, **kw) -> dict | list:
+    """One CLI verb (cli_bridge.run_agenti; kw: stdin_text, stdin_file,
+    timeout). A refusal becomes an HTTP error with its own status and message."""
     try:
-        return run_agenti(*args)
+        return run_agenti(*args, **kw)
     except AgentiError as e:
         raise HTTPException(status_code=e.status_code, detail=e.message)
 
@@ -280,19 +278,9 @@ def _call_bytes(*args: str) -> bytes:
         raise HTTPException(status_code=e.status_code, detail=e.message)
 
 
-def _authd(op: str, **fields) -> dict:
-    """Ask agenti-authd (shared/authd.py) and relay a refusal with its own
-    status and message. The login routes below are the only callers here;
-    rbac.py has its own identical helper for the per-route dependency."""
-    try:
-        return authd_call(op, **fields)
-    except AuthdError as e:
-        raise HTTPException(status_code=e.status, detail=e.message)
-
-
 def _owner(caller: "Caller", user: "str | None") -> str:
     """Whose run a request is about. Runs are private to the user who launched
-    them (CLAUDE.md §4 item 71): with no `user` it is the caller's own, and
+    them: with no `user` it is the caller's own, and
     naming someone else is allowed only down the dashboard ladder
     (iam.dashboard_access — an admin may open an operator's). Only the routes
     where an admin may act for someone — view, stop, mark complete, kept
@@ -314,12 +302,10 @@ def _owner(caller: "Caller", user: "str | None") -> str:
 # granting anything: rbac refuses it for every real route, and it expires in
 # minutes rather than hours.
 #
-# Since §4 item 23 none of this happens in this process. The password goes
-# to agenti-authd over its socket, which alone can read the hash and alone
-# can create the session row; what comes back is a session id to put in a
-# cookie. This process never sees iam.db or the session store. (It does
-# still see the password in flight — it terminates TLS — and that residual
-# is stated in authd.py's docstring rather than hidden.)
+# None of it happens in this process: the password goes to agenti-authd over
+# its socket, which alone reads the hash and creates the session row; what
+# comes back is a session id for the cookie. (This process does see the
+# password in flight, since it terminates TLS: authd.py's docstring says so.)
 # ---------------------------------------------------------------------------
 class LoginRequest(BaseModel):
     # "user" is the name (2026-10-19); the old "principal" key is still accepted.
@@ -348,13 +334,10 @@ def _client_addr(request: Request) -> str:
 # their own brake: per address, a few dozen tries in five minutes, and at most
 # four at once overall, each of which costs a root CLI process (audit run 1,
 # N13). Over either limit: 429, and nothing reaches root.
-import threading as _threading  # noqa: E402
-from collections import deque as _deque  # noqa: E402
-
 LINK_WINDOW_S, LINK_MAX_PER_ADDR, LINK_MAX_INFLIGHT = 300, 30, 4
-_link_hits: dict[str, _deque] = {}
-_link_lock = _threading.Lock()
-_link_inflight = _threading.BoundedSemaphore(LINK_MAX_INFLIGHT)
+_link_hits: dict[str, deque] = {}
+_link_lock = threading.Lock()
+_link_inflight = threading.BoundedSemaphore(LINK_MAX_INFLIGHT)
 
 
 class _LinkGate:
@@ -364,7 +347,7 @@ class _LinkGate:
     def __enter__(self):
         now = time.monotonic()
         with _link_lock:
-            q = _link_hits.setdefault(self.addr, _deque())
+            q = _link_hits.setdefault(self.addr, deque())
             while q and now - q[0] > LINK_WINDOW_S:
                 q.popleft()
             if len(q) >= LINK_MAX_PER_ADDR:
@@ -386,9 +369,8 @@ class _LinkGate:
 def login(body: LoginRequest, request: Request, response: Response) -> dict:
     r = _authd("login", principal=body.user, password=body.password,
                addr=_client_addr(request))
-    sess = sessions.Session(r["session_id"], r["principal"], r.get("csrf") or "",
-                            bool(r["pending"]))
-    sessions.set_cookie(response, sess)
+    pending = bool(r["pending"])
+    sessions.set_cookie(response, r["session_id"], pending=pending)
     return {
         "user": r["principal"],
         "totp_required": r["totp_required"],
@@ -396,7 +378,7 @@ def login(body: LoginRequest, request: Request, response: Response) -> dict:
         "must_change_password": r["must_change_password"],
         # The CSRF value is returned in the BODY, not a cookie: a value the
         # browser stores and replays automatically would defeat the point.
-        "csrf": None if sess.pending_totp else sess.csrf,
+        "csrf": None if pending else (r.get("csrf") or ""),
     }
 
 
@@ -412,10 +394,9 @@ def totp(body: TotpRequest, request: Request, response: Response) -> dict:
     # authd verifies the code AND rotates the session id on success — the
     # standard session-fixation defense, done where the rows live.
     r = _authd("totp", session_id=sid, code=body.code, addr=_client_addr(request))
-    new = sessions.Session(r["session_id"], r["principal"], r["csrf"], False)
-    sessions.set_cookie(response, new)
-    return {"user": new.principal, "authenticated": True,
-            "csrf": new.csrf, "note": r.get("note", "")}
+    sessions.set_cookie(response, r["session_id"])
+    return {"user": r["principal"], "authenticated": True,
+            "csrf": r["csrf"], "note": r.get("note", "")}
 
 
 @app.post("/auth/logout")
@@ -445,11 +426,12 @@ def me(caller: Caller = Depends(authenticated())) -> dict:
 
     Deliberately requires NO permission beyond a valid credential: any signed-in
     user must be able to ask who they are."""
+    access = resolved_access(caller.principal)
     return {
         "user": caller.principal,
         "authenticated_via": caller.via,
-        "role": resolved_role(caller.principal),
-        "permissions": resolved_permissions(caller.principal),
+        "role": access["role"],
+        "permissions": list(access["permissions"]),
         # Session callers only (a key has no second factor): whether 2FA is
         # enrolled, and whether the require-2fa policy is holding this session
         # to the enrollment routes until it is (rbac.MFA_SETUP_ALLOWED_PATHS).
@@ -459,7 +441,7 @@ def me(caller: Caller = Depends(authenticated())) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Self-service account management (CLAUDE.md's "authority rule", GUI phase 2).
+# Self-service account management.
 #
 # The API still cannot write iam.db directly — that has not changed. What
 # changed is that `agenti admin self ...` (shared/iam.py) is a narrow,
@@ -493,14 +475,8 @@ class ChangePasswordRequest(BaseModel):
     grant: Optional[ArgValue] = None
 
 
-class PasswordStartRequest(BaseModel):
-    current: Optional[ArgValue] = None
-    totp: Optional[ArgValue] = None
-    reauth: Optional[ReauthToken] = None
-
-
 @app.post("/auth/password/start")
-def change_password_start(body: PasswordStartRequest, request: Request,
+def change_password_start(body: SelfProofRequest, request: Request,
                           caller: Caller = Depends(authenticated())) -> dict:
     """Re-authenticate before the new password is chosen. Writes nothing;
     returns a single-use grant for one password change of this account."""
@@ -517,14 +493,8 @@ def change_password(body: ChangePasswordRequest, request: Request,
     return _call(*args)
 
 
-class MfaStartRequest(BaseModel):
-    current: Optional[ArgValue] = None
-    totp: Optional[ArgValue] = None
-    reauth: Optional[ReauthToken] = None
-
-
 @app.post("/auth/mfa/enrol/start")
-def mfa_enrol_start(body: MfaStartRequest, request: Request,
+def mfa_enrol_start(body: SelfProofRequest, request: Request,
                     caller: Caller = Depends(authenticated())) -> dict:
     """Returns a candidate secret, its otpauth:// URI, and a single-use
     `grant` /confirm consumes instead of asking for the password/2FA code a
@@ -572,7 +542,7 @@ def mfa_enrol_confirm(body: MfaConfirmRequest, request: Request,
 # reasoning, applied to a real WebAuthn ceremony rather than a TOTP secret.
 # What's different is where the actual verification happens — a real attestation
 # needs real elliptic-curve signature math, which only agenti-authd's own
-# dedicated venv can do (see CLAUDE.md's WebAuthn item), so /finish asks
+# dedicated environment can do, so /finish asks
 # authd to verify for real and hands back a single-use GRANT bound to the
 # exact verified fields. This route then asks the root CLI to commit them —
 # `admin passkey-commit` trusts the grant, never this process's own relay
@@ -611,12 +581,25 @@ class WebauthnCredential(BaseModel):
 # single-use, two-minute token. The popup then performs its action with that
 # token in place of a password and 2FA code; every consumer re-checks the
 # token is for the same account (iam.consume_reauth_token).
-def _session_id(request: Request, caller: Caller) -> str:
+def _browser_session(request: Request, caller: Caller, detail: str) -> str:
+    """The signed-in browser session's id, or a 400 with `detail`: whatever
+    needs a person re-authenticating in a browser cannot be done with an API
+    key (invariant 9: an API key never approves)."""
     sid = request.cookies.get(sessions.COOKIE_NAME)
     if caller.via != "session" or not sid:
-        raise HTTPException(status_code=400, detail="confirming with a passkey needs a "
-                            "signed-in browser session")
+        raise HTTPException(status_code=400, detail=detail)
     return sid
+
+
+def _admin_session(request: Request, caller: Caller, what: str, cli: str) -> str:
+    """_browser_session for the Users tab's admin actions."""
+    return _browser_session(request, caller, f"{what} needs a signed-in browser session: the approving "
+                            "admin re-enters their password and a fresh 2FA code. An API key cannot "
+                            f"do this — use the CLI: {cli}")
+
+
+def _session_id(request: Request, caller: Caller) -> str:
+    return _browser_session(request, caller, "confirming with a passkey needs a signed-in browser session")
 
 
 @app.post("/auth/reauth/webauthn/begin")
@@ -624,12 +607,12 @@ def reauth_webauthn_begin(request: Request, caller: Caller = Depends(authenticat
     return _authd("reauth_webauthn_begin", session_id=_session_id(request, caller))
 
 
-class ReauthFinishRequest(BaseModel):
+class CredentialRequest(BaseModel):
     credential: WebauthnCredential
 
 
 @app.post("/auth/reauth/webauthn/finish")
-def reauth_webauthn_finish(body: ReauthFinishRequest, request: Request,
+def reauth_webauthn_finish(body: CredentialRequest, request: Request,
                            caller: Caller = Depends(authenticated())) -> dict:
     return _authd("reauth_webauthn_finish", session_id=_session_id(request, caller),
                   credential=body.credential.model_dump())
@@ -703,20 +686,11 @@ def webauthn_config() -> dict:
     return _authd("webauthn_config")
 
 
-class WebauthnRegisterStartRequest(BaseModel):
-    password: Optional[ArgValue] = None
-    totp: Optional[ArgValue] = None
-    reauth: Optional[ReauthToken] = None
-
-
 @app.post("/auth/webauthn/register/start")
-def webauthn_register_start(body: WebauthnRegisterStartRequest, request: Request,
+def webauthn_register_start(body: ReauthRequest, request: Request,
                             caller: Caller = Depends(authenticated())) -> dict:
-    sid = request.cookies.get(sessions.COOKIE_NAME)
-    if caller.via != "session" or not sid:
-        raise HTTPException(status_code=400,
-                            detail="registering a passkey needs a signed-in browser session "
-                                   "— an API key has no browser to run the ceremony in")
+    sid = _browser_session(request, caller, "registering a passkey needs a signed-in browser session "
+                           "— an API key has no browser to run the ceremony in")
     return _authd("webauthn_register_begin", session_id=sid, password=body.password or "",
                   totp=body.totp or "", reauth=body.reauth or "", addr=_client_addr(request))
 
@@ -725,8 +699,7 @@ class WebauthnRegisterFinishRequest(BaseModel):
     # Deliberately NO password/totp fields — see op_webauthn_register_finish's
     # docstring in authd.py for why re-proving the credential here would be
     # both redundant (the challenge consumed below already proves begin's
-    # reauth happened) and actively broken (the same TOTP code sent twice
-    # trips its own replay defense — found live on 2026-09-24).
+    # reauth happened) and broken (a TOTP code accepted once is refused again).
     name: str = Field(default="", max_length=64)
     credential: WebauthnCredential
 
@@ -734,10 +707,7 @@ class WebauthnRegisterFinishRequest(BaseModel):
 @app.post("/auth/webauthn/register/finish")
 def webauthn_register_finish(body: WebauthnRegisterFinishRequest, request: Request,
                              caller: Caller = Depends(authenticated())) -> dict:
-    sid = request.cookies.get(sessions.COOKIE_NAME)
-    if caller.via != "session" or not sid:
-        raise HTTPException(status_code=400,
-                            detail="registering a passkey needs a signed-in browser session")
+    sid = _browser_session(request, caller, "registering a passkey needs a signed-in browser session")
     r = _authd("webauthn_register_finish", session_id=sid,
               addr=_client_addr(request), name=body.name,
               credential=body.credential.model_dump())
@@ -753,17 +723,12 @@ def webauthn_login_start(request: Request) -> dict:
     return _authd("webauthn_login_begin", addr=_client_addr(request))
 
 
-class WebauthnLoginFinishRequest(BaseModel):
-    credential: WebauthnCredential
-
-
 @app.post("/auth/webauthn/login/finish")
-def webauthn_login_finish(body: WebauthnLoginFinishRequest, request: Request,
+def webauthn_login_finish(body: CredentialRequest, request: Request,
                           response: Response) -> dict:
     r = _authd("webauthn_login_finish", addr=_client_addr(request),
               credential=body.credential.model_dump())
-    sess = sessions.Session(r["session_id"], r["principal"], r["csrf"], False)
-    sessions.set_cookie(response, sess)
+    sessions.set_cookie(response, r["session_id"])
     return {"user": r["principal"], "authenticated": True, "csrf": r["csrf"],
             "mfa_setup_required": bool(r.get("mfa_setup_required"))}
 
@@ -777,14 +742,8 @@ def webauthn_list_passkeys(caller: Caller = Depends(authenticated())) -> list:
     return _call("admin", "passkey-list", caller.principal)
 
 
-class WebauthnRemovePasskeyRequest(BaseModel):
-    current: Optional[ArgValue] = None
-    totp: Optional[ArgValue] = None
-    reauth: Optional[ReauthToken] = None
-
-
 @app.post("/auth/webauthn/passkeys/{credential_id}/remove")
-def webauthn_remove_passkey(credential_id: Base64UrlId, body: WebauthnRemovePasskeyRequest,
+def webauthn_remove_passkey(credential_id: Base64UrlId, body: SelfProofRequest,
                             request: Request,
                             caller: Caller = Depends(authenticated())) -> dict:
     return _call("admin", "self", "passkey-remove", caller.principal, *_self_proof(body),
@@ -807,7 +766,7 @@ def set_webauthn(body: SetWebauthnRequest,
 # What each kind of dashboard view may do. Your own: everything. Someone
 # else's (an admin, down the ladder): look, stop a run, mark it complete, and
 # manage their kept files — never launch, message, note, pause or switch
-# models on their behalf (the operator's decision, §4 item 71).
+# models on their behalf.
 DASHBOARD_ACTIONS = {
     "own": ["launch", "chat", "note", "stop", "pause", "resume", "acknowledge", "hide",
             "set_model", "outputs_delete"],
@@ -820,15 +779,11 @@ def dashboard(user: Optional[PrincipalName] = None,
               caller: Caller = Depends(authenticated())) -> dict:
     """One user's whole dashboard in one call: every run they own (live
     status, recent activity, finished history) and their teams. Runs are
-    private to the user who launched them (§4 item 71): without `user` this
-    is the caller's own; with it, the dashboard ladder decides
-    (iam.dashboard_access). Works the same with a session or an API key,
-    which is the shape a future MCP tool layer reads."""
-    target = user or caller.principal
-    access = _authd("dashboard_access", viewer=caller.principal, target=target)
-    if not access["allowed"]:
-        raise HTTPException(status_code=403,
-                            detail=f"you may not open {target}'s dashboard — {access['reason']}")
+    private to the user who launched them: without `user` this is the
+    caller's own; with it, the dashboard ladder decides (_owner). Works the
+    same with a session or an API key, which is the shape a future MCP tool
+    layer reads."""
+    target = _owner(caller, user)
     mode = "own" if target == caller.principal else "admin"
     base = {"owner": target, "viewer": caller.principal, "mode": mode,
             "actions": DASHBOARD_ACTIONS[mode]}
@@ -884,7 +839,7 @@ def get_update_check(caller: Caller = Depends(require("iam:read"))) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# The admin Users view (CLAUDE.md's "authority rule", GUI phase 2).
+# The admin Users view.
 #
 # Every route below shells to one of the narrow verbs deliberately absent
 # from shared/agenti's IAM_WRITE_VERBS refusal list (see that file's own
@@ -924,15 +879,11 @@ class CreatePrincipalRequest(BaseModel):
 @app.post("/admin/principals", include_in_schema=False)
 def create_principal(body: CreatePrincipalRequest, request: Request,
                      caller: Caller = Depends(require("iam:manage"))) -> dict:
-    sid = request.cookies.get(sessions.COOKIE_NAME)
-    if caller.via != "session" or not sid:
-        raise HTTPException(
-            status_code=400,
-            detail="creating a user needs a signed-in browser session: the creating admin "
-                   "re-enters their password and a fresh 2FA code (or uses a passkey). An API "
-                   f"key cannot do this — use the CLI: sudo agenti admin create-user {body.name}")
-    action = {"op": "create-user", "principal": body.name, "kind": body.kind, "role": body.role,
-              "resource": iam.ORG_RESOURCE}
+    sid = _browser_session(request, caller, "creating a user needs a signed-in browser session: the "
+                           "creating admin re-enters their password and a fresh 2FA code (or uses a "
+                           "passkey). An API key cannot do this — use the CLI: sudo agenti admin "
+                           f"create-user {body.name}")
+    action = {"op": "create-user", "principal": body.name, "kind": body.kind, "role": body.role}
     g = _approve(sid, body, action, request)
     args = ["admin", "create-user", body.name, "--kind", body.kind, "--role", body.role,
             f"--grant={g['grant']}"]
@@ -942,12 +893,6 @@ def create_principal(body: CreatePrincipalRequest, request: Request,
     if isinstance(result, dict):
         result["by"] = caller.principal
     return result
-
-
-class ReauthRequest(BaseModel):
-    password: Optional[ArgValue] = None
-    totp: Optional[ArgValue] = None
-    reauth: Optional[ReauthToken] = None
 
 
 @app.post("/admin/users/{name}/disable")
@@ -960,7 +905,7 @@ def disable_principal(name: PrincipalName, body: ReauthRequest, request: Request
     if name == caller.principal:
         raise HTTPException(status_code=400, detail="you cannot disable the account you are "
                                                     "currently using — ask another admin to do it.")
-    action = {"op": "disable-principal", "principal": name, "resource": iam.ORG_RESOURCE}
+    action = {"op": "disable-principal", "principal": name}
     g = _approve(sid, body, action, request)
     return _call("admin", "disable-user", name, "--by", caller.principal, f"--grant={g['grant']}")
 
@@ -990,7 +935,7 @@ def list_keys(user: Optional[PrincipalName] = None, principal: Optional[Principa
 
 
 # ---------------------------------------------------------------------------
-# Bounded access grants from the browser (§4 item 24) — see iam.py's
+# Bounded access grants from the browser — see iam.py's
 # WEB_GRANTABLE_ROLES comment for the whole argument, including why admin is
 # safe to add here: it is bounded by web_bind()'s own approver check, not by
 # "the API already has this anyway". Two routes:
@@ -1022,15 +967,9 @@ class GrantAccessRequest(BaseModel):
 @app.post("/admin/principals/{name}/access", include_in_schema=False)
 def grant_access(name: PrincipalName, body: GrantAccessRequest, request: Request,
                  caller: Caller = Depends(require("iam:manage"))) -> dict:
-    sid = request.cookies.get(sessions.COOKIE_NAME)
-    if caller.via != "session" or not sid:
-        raise HTTPException(status_code=400,
-                            detail="granting access needs a signed-in browser session: the "
-                                   "approving admin re-enters their password and a fresh 2FA "
-                                   "code. An API key cannot do this — use the CLI: "
-                                   f"sudo agenti admin bind user {name} --role "
-                                   f"{body.role}")
-    action = {"op": "bind", "principal": name, "role": body.role, "resource": iam.ORG_RESOURCE}
+    sid = _admin_session(request, caller, "granting access",
+                         f"sudo agenti admin bind user {name} --role {body.role}")
+    action = {"op": "bind", "principal": name, "role": body.role}
     g = _approve(sid, body, action, request)
     return _call("admin", "web-bind", name, "--role", body.role, f"--grant={g['grant']}")
 
@@ -1080,16 +1019,9 @@ class RenamePrincipalRequest(BaseModel):
 @app.post("/admin/principals/{name}/rename", include_in_schema=False)
 def rename_principal_route(name: PrincipalName, body: RenamePrincipalRequest, request: Request,
                            caller: Caller = Depends(require("iam:manage"))) -> dict:
-    sid = request.cookies.get(sessions.COOKIE_NAME)
-    if caller.via != "session" or not sid:
-        raise HTTPException(
-            status_code=400,
-            detail="renaming a user needs a signed-in browser session: the approving admin "
-                   "re-enters their password and a fresh 2FA code. An API key cannot do "
-                   f"this — use the CLI: sudo agenti admin rename-user {name} "
-                   f"{body.new_name} --grant <id>")
-    action = {"op": "rename-principal", "principal": name, "new_name": body.new_name,
-             "resource": iam.ORG_RESOURCE}
+    sid = _admin_session(request, caller, "renaming a user",
+                         f"sudo agenti admin rename-user {name} {body.new_name} --grant <id>")
+    action = {"op": "rename-principal", "principal": name, "new_name": body.new_name}
     g = _approve(sid, body, action, request)
     return _call("admin", "rename-user", name, body.new_name,
                 f"--grant={g['grant']}")
@@ -1099,15 +1031,9 @@ def rename_principal_route(name: PrincipalName, body: RenamePrincipalRequest, re
 @app.post("/admin/principals/{name}/delete", include_in_schema=False)
 def delete_principal_route(name: PrincipalName, body: ReauthRequest, request: Request,
                            caller: Caller = Depends(require("iam:manage"))) -> dict:
-    sid = request.cookies.get(sessions.COOKIE_NAME)
-    if caller.via != "session" or not sid:
-        raise HTTPException(
-            status_code=400,
-            detail="deleting a user needs a signed-in browser session: the approving admin "
-                   "re-enters their password and a fresh 2FA code. An API key cannot do "
-                   f"this — use the CLI: sudo agenti admin delete-user {name} "
-                   f"--grant <id>")
-    action = {"op": "delete-principal", "principal": name, "resource": iam.ORG_RESOURCE}
+    sid = _admin_session(request, caller, "deleting a user",
+                         f"sudo agenti admin delete-user {name} --grant <id>")
+    action = {"op": "delete-principal", "principal": name}
     g = _approve(sid, body, action, request)
     return _call("admin", "delete-user", name, f"--grant={g['grant']}")
 
@@ -1118,22 +1044,16 @@ def enable_principal_route(name: PrincipalName, body: ReauthRequest, request: Re
                            caller: Caller = Depends(require("iam:manage"))) -> dict:
     """Re-enable a disabled user. Enabling restores whatever access the account
     kept, so it needs the same re-authenticated single-use grant as rename and
-    delete (§4 item 78)."""
-    sid = request.cookies.get(sessions.COOKIE_NAME)
-    if caller.via != "session" or not sid:
-        raise HTTPException(
-            status_code=400,
-            detail="re-enabling a user needs a signed-in browser session: the approving admin "
-                   "re-enters their password and a fresh 2FA code. An API key cannot do "
-                   f"this — use the CLI: sudo agenti admin user enable {name}")
-    action = {"op": "enable-principal", "principal": name, "resource": iam.ORG_RESOURCE}
+    delete."""
+    sid = _admin_session(request, caller, "re-enabling a user", f"sudo agenti admin user enable {name}")
+    action = {"op": "enable-principal", "principal": name}
     g = _approve(sid, body, action, request)
     return _call("admin", "enable-user", name, f"--grant={g['grant']}")
 
 
 # ---------------------------------------------------------------------------
 # Resetting a DIFFERENT user's password or MFA — the operator's own explicit
-# request, after the authority rule (§4 item 21/56) had kept this CLI-only:
+# request, after the authority rule had kept this CLI-only:
 # "resetting someone else's credentials is restoring authority", so it needs
 # the same re-authenticated, single-use action grant as rename/delete above,
 # not a bare permission check. Admin only, from the GUI.
@@ -1163,16 +1083,9 @@ class ResetPasswordRequest(BaseModel):
 @app.post("/admin/principals/{name}/reset-password", include_in_schema=False)
 def reset_principal_password_route(name: PrincipalName, body: ResetPasswordRequest, request: Request,
                                    caller: Caller = Depends(require("iam:manage"))) -> dict:
-    sid = request.cookies.get(sessions.COOKIE_NAME)
-    if caller.via != "session" or not sid:
-        raise HTTPException(
-            status_code=400,
-            detail="resetting a user's password needs a signed-in browser session: the "
-                   "approving admin re-enters their password and a fresh 2FA code. An API "
-                   f"key cannot do this — use the CLI: sudo agenti admin "
-                   f"reset-user-password {name} "
-                   f"--grant <id> [--new <password>|--link]")
-    action = {"op": "reset-password", "principal": name, "resource": iam.ORG_RESOURCE,
+    sid = _admin_session(request, caller, "resetting a user's password",
+                         f"sudo agenti admin reset-user-password {name} --grant <id> [--new <password>|--link]")
+    action = {"op": "reset-password", "principal": name,
              "mode": body.mode}
     if body.mode == "direct":
         action["new_password"] = body.new_password
@@ -1188,15 +1101,9 @@ def reset_principal_password_route(name: PrincipalName, body: ResetPasswordReque
 @app.post("/admin/principals/{name}/reset-mfa", include_in_schema=False)
 def reset_principal_mfa_route(name: PrincipalName, body: ReauthRequest, request: Request,
                               caller: Caller = Depends(require("iam:manage"))) -> dict:
-    sid = request.cookies.get(sessions.COOKIE_NAME)
-    if caller.via != "session" or not sid:
-        raise HTTPException(
-            status_code=400,
-            detail="resetting a user's 2FA needs a signed-in browser session: the approving "
-                   "admin re-enters their password and a fresh 2FA code. An API key cannot "
-                   f"do this — use the CLI: sudo agenti admin reset-user-mfa {name} "
-                   f"--grant <id>")
-    action = {"op": "reset-mfa", "principal": name, "resource": iam.ORG_RESOURCE}
+    sid = _admin_session(request, caller, "resetting a user's 2FA",
+                         f"sudo agenti admin reset-user-mfa {name} --grant <id>")
+    action = {"op": "reset-mfa", "principal": name}
     g = _approve(sid, body, action, request)
     return _call("admin", "reset-user-mfa", name, f"--grant={g['grant']}")
 
@@ -1280,7 +1187,7 @@ def list_outputs(user: Optional[PrincipalName] = None,
                  caller: Caller = Depends(require("agent:read"))) -> dict:
     """One user's kept files plus the two-level quota (decision 8): the
     caller's own, or — down the dashboard ladder — the user named by `user`.
-    Kept files are private like runs (§4 item 71); there is no organization-wide
+    Kept files are private like runs; there is no organization-wide
     listing."""
     owner = _owner(caller, user)
     rows = _call("admin", "outputs-list", "--user", owner)
@@ -1316,7 +1223,7 @@ def promote_output_route(agent: AgentName, body: PromoteOutputBody,
                          caller: Caller = Depends(require("output:promote"))) -> dict:
     """Keep one of YOUR OWN run's reports in the permanent Outputs store.
     Never takes ?user=: promotion consumes the owner's quota, so an admin
-    viewing someone's dashboard cannot do it for them (§4 item 78). The CLI
+    viewing someone's dashboard cannot do it for them. The CLI
     re-checks the quota and that the file belongs to this run's owner."""
     return _call(agent, "promote-output", body.file,
                  *_slot(caller.principal, body.copy), "--by", caller.principal)
@@ -1337,9 +1244,7 @@ class DeleteOutputsBody(BaseModel):
 @app.post("/outputs/{principal}/delete")
 def delete_outputs_route(principal: PrincipalName, body: DeleteOutputsBody,
                          caller: Caller = Depends(require("output:delete"))) -> dict:
-    """Bulk form of delete_output_route (CLAUDE.md "Current plan" decision 5:
-    the Outputs page's multi-select is one call, not N — the same shape as
-    /{agent}/history/hide below). POST-with-a-body rather than
+    """Bulk form of delete_output_route. POST-with-a-body rather than
     DELETE-with-a-body, which fetch() and most HTTP clients handle awkwardly.
     iam.py's own delete_outputs() already resolves and deletes each name
     independently, so one bad name in the batch never aborts the rest —
@@ -1404,15 +1309,12 @@ def get_agent_scope(scope_agent: AgentName,
 def set_agent_scope(scope_agent: AgentName, body: AgentScopeRequest,
                     caller: Caller = Depends(require("iam:manage"))) -> dict:
     args = [scope_agent, "agent-scope", "set"]
-    for entry in body.in_scope:
-        args += ["--in", entry]
-    for entry in body.out_of_scope:
-        args += ["--out", entry]
+    args += _each("--in", body.in_scope) + _each("--out", body.out_of_scope)
     args += ["--by", caller.principal, "--via", "api"]
     return _call(*args)
 
 
-# ---- the tool allow-list override (CLAUDE.md "Current plan" phase 6) -------
+# ---- the tool allow-list override -------
 # Global admin only, same gate as agent-scope above: iam:read to see it,
 # iam:manage to change it. No extra re-authentication, unlike the instruction
 # files — what keeps this safe is not a password prompt but the CLOSED
@@ -1438,12 +1340,8 @@ def get_tool_settings(scope_agent: AgentName,
 def set_tool_settings(scope_agent: AgentName, body: ToolSettingsRequest,
                       caller: Caller = Depends(require("iam:manage"))) -> dict:
     args = [scope_agent, "tool-settings", "set"]
-    for entry in body.enable:
-        args += ["--enable", entry]
-    for entry in body.disable:
-        args += ["--disable", entry]
-    for entry in body.approvable:
-        args += ["--approvable", entry]
+    args += (_each("--enable", body.enable) + _each("--disable", body.disable)
+             + _each("--approvable", body.approvable))
     args += ["--by", caller.principal, "--via", "api"]
     return _call(*args)
 
@@ -1491,18 +1389,24 @@ def _context_view(kind: str, who: list[str], version: Optional[str] = None) -> d
     return {**cur, "history": hist.get("history", [])}
 
 
+def _context_who(kind: str, agent: Optional[str]) -> list[str]:
+    """The CLI's `--agent=` for an agent's own file; platform skills have none."""
+    if kind == "platform-skills":
+        return []
+    if not agent:
+        raise HTTPException(status_code=422, detail="'agent' is required for this file")
+    return [f"--agent={agent}"]
+
+
 def _context_edit(request: Request, caller: "Caller", body: ContextEditRequest, *,
-                  kind: str, who: list[str]) -> dict:
-    sid = request.cookies.get(sessions.COOKIE_NAME)
-    if caller.via != "session" or not sid:
-        raise HTTPException(status_code=400, detail="editing instructions needs a signed-in "
-                            "browser session: the approving admin re-authenticates. Use the CLI "
-                            "(sudo agenti admin context ...) with an API key.")
-    action = {"op": "edit-context", "kind": kind, "change": body.change,
-              "resource": iam.ORG_RESOURCE}
-    for flag in who:
-        if flag.startswith("--agent="):
-            action["agent"] = flag.split("=", 1)[1]
+                  kind: str, agent: Optional[str] = None) -> dict:
+    sid = _browser_session(request, caller, "editing instructions needs a signed-in browser session: "
+                           "the approving admin re-authenticates. Use the CLI (sudo agenti admin "
+                           "context ...) with an API key.")
+    who = [f"--agent={agent}"] if agent else []
+    action = {"op": "edit-context", "kind": kind, "change": body.change}
+    if agent:
+        action["agent"] = agent
     text = None
     if body.change == "set":
         if body.text is None:
@@ -1517,30 +1421,22 @@ def _context_edit(request: Request, caller: "Caller", body: ContextEditRequest, 
     args = ["admin", "context-web", body.change, kind, *who, f"--grant={g['grant']}"]
     if body.change == "revert":
         args.append(f"--version={body.version}")
-    try:
-        out = run_agenti(*args, stdin_text=text)
-    except AgentiError as e:
-        raise HTTPException(status_code=e.status_code, detail=e.message)
-    return {**out, "approved_by": g["approved_by"]}
+    return {**_call(*args, stdin_text=text), "approved_by": g["approved_by"]}
 
 
 @app.get("/admin/context/{ctx_kind}")
 def get_context(ctx_kind: Literal["system-prompt", "skills", "platform-skills"],
                 agent: Optional[AgentName] = None, version: Optional[str] = None,
                 caller: Caller = Depends(require("iam:read"))) -> dict:
-    if ctx_kind != "platform-skills" and not agent:
-        raise HTTPException(status_code=422, detail="'agent' is required for this file")
-    return _context_view(ctx_kind, [] if ctx_kind == "platform-skills" else [f"--agent={agent}"], version)
+    return _context_view(ctx_kind, _context_who(ctx_kind, agent), version)
 
 
 @app.post("/admin/context/{ctx_kind}")
 def edit_context(ctx_kind: Literal["system-prompt", "skills", "platform-skills"],
                  body: ContextEditRequest, request: Request,
                  caller: Caller = Depends(require("iam:manage"))) -> dict:
-    if ctx_kind != "platform-skills" and not body.agent:
-        raise HTTPException(status_code=422, detail="'agent' is required for this file")
-    who = [] if ctx_kind == "platform-skills" else [f"--agent={body.agent}"]
-    return _context_edit(request, caller, body, kind=ctx_kind, who=who)
+    who = _context_who(ctx_kind, body.agent)
+    return _context_edit(request, caller, body, kind=ctx_kind, agent=body.agent if who else None)
 
 
 @app.get("/context/org")
@@ -1552,7 +1448,7 @@ def get_org_context(version: Optional[str] = None,
 @app.post("/context/org")
 def edit_org_context(body: ContextEditRequest, request: Request,
                      caller: Caller = Depends(require("iam:manage"))) -> dict:
-    return _context_edit(request, caller, body, kind="org", who=[])
+    return _context_edit(request, caller, body, kind="org")
 
 
 # ---- building an agent from the GUI (shared/agent_builder.py) ----------------
@@ -1584,34 +1480,26 @@ class AgentBuildRequest(BaseModel):
     reauth: Optional[ReauthToken] = None
 
 
-class AgentRemoveRequest(BaseModel):
-    password: Optional[ArgValue] = None
-    totp: Optional[ArgValue] = None
-    reauth: Optional[ReauthToken] = None
-
-
-def _spec_json(spec: AgentSpec) -> str:
-    return json.dumps(spec.model_dump(), ensure_ascii=False)
+def _spec_json(spec: BaseModel, **dump: bool) -> str:
+    return json.dumps(spec.model_dump(**dump), ensure_ascii=False)
 
 
 def _session_for_approval(request: Request, caller: "Caller", what: str,
                           cli: str = "the matching sudo agenti command") -> str:
     """The caller's browser session, which a fresh re-authentication needs:
     an API key cannot approve anything (invariant 9)."""
-    sid = request.cookies.get(sessions.COOKIE_NAME)
-    if caller.via != "session" or not sid:
-        raise HTTPException(status_code=400, detail=f"{what} needs a signed-in browser session: "
-                            "you re-enter your password and a fresh 2FA code (or use a passkey). "
-                            f"An API key cannot do it — from a terminal use {cli} instead.")
-    return sid
+    return _browser_session(request, caller, f"{what} needs a signed-in browser session: you re-enter "
+                            "your password and a fresh 2FA code (or use a passkey). An API key "
+                            f"cannot do it — from a terminal use {cli} instead.")
 
 
 def _approve(sid: str, body, action: dict, request: Request) -> dict:
-    """authd's single-use grant for exactly `action`, from the caller re-proving
-    themselves (password + 2FA, or a passkey token) in this request's body."""
+    """authd's single-use grant for exactly `action` (on the organization, the
+    one resource), from the caller re-proving themselves (password + 2FA, or a
+    passkey token) in this request's body."""
     return _authd("approve_action", session_id=sid, password=body.password or "",
-                  reauth=body.reauth or "", totp=body.totp or "", action=action,
-                  addr=_client_addr(request))
+                  reauth=body.reauth or "", totp=body.totp or "",
+                  action={**action, "resource": iam.ORG_RESOURCE}, addr=_client_addr(request))
 
 
 @app.get("/models")
@@ -1655,14 +1543,11 @@ def set_api_key(body: ApiKeyRequest, request: Request,
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
     sha = model_registry.secret_digest(body.provider, body.key, body.base_url)
-    g = _approve(sid, body, {"op": "set-api-key", "sha256": sha, "resource": iam.ORG_RESOURCE}, request)
+    g = _approve(sid, body, {"op": "set-api-key", "sha256": sha}, request)
     extra = ["--with-passphrase"] if body.passphrase else []
-    try:
-        return run_agenti("admin", "set-api-key", f"--provider={body.provider}", f"--base-url={body.base_url}",
-                          f"--grant={g['grant']}", *extra,
-                          stdin_text=body.key + "\n" + (body.passphrase + "\n" if body.passphrase else ""))
-    except AgentiError as e:
-        raise HTTPException(status_code=e.status_code, detail=e.message)
+    return _call("admin", "set-api-key", f"--provider={body.provider}", f"--base-url={body.base_url}",
+                 f"--grant={g['grant']}", *extra,
+                 stdin_text=body.key + "\n" + (body.passphrase + "\n" if body.passphrase else ""))
 
 
 class KeysPassphraseRequest(BaseModel):
@@ -1672,18 +1557,22 @@ class KeysPassphraseRequest(BaseModel):
     reauth: Optional[ReauthToken] = None
 
 
-def _keys_action(verb: str, body: KeysPassphraseRequest, request: Request, caller: Caller, what: str) -> dict:
-    """Settings → Platform → API key encryption. Behind a fresh admin
-    re-authentication; the passphrase goes to root as the request BODY on
-    stdin, never an argument, so it is in no command line and no log."""
+def _with_passphrase(argv: list[str], body, request: Request, caller: Caller, what: str, cli: str,
+                     action: dict, timeout: float) -> dict:
+    """Behind a fresh admin re-authentication; the passphrase goes to root as
+    the request BODY on stdin, never an argument, so it is in no command line
+    and no log, and nothing stores it."""
     if any(ord(c) < 32 for c in body.passphrase):
         raise HTTPException(status_code=422, detail="the passphrase may not contain line breaks or control characters")
-    sid = _session_for_approval(request, caller, what, f"sudo agenti keys {verb}")
-    g = _approve(sid, body, {"op": f"keys-{verb}", "resource": iam.ORG_RESOURCE}, request)
-    try:
-        return run_agenti("keys", verb, f"--grant={g['grant']}", stdin_text=body.passphrase + "\n", timeout=60)
-    except AgentiError as e:
-        raise HTTPException(status_code=e.status_code, detail=e.message)
+    sid = _session_for_approval(request, caller, what, cli)
+    g = _approve(sid, body, action, request)
+    return _call(*argv, f"--grant={g['grant']}", stdin_text=body.passphrase + "\n", timeout=timeout)
+
+
+def _keys_action(verb: str, body: KeysPassphraseRequest, request: Request, caller: Caller, what: str) -> dict:
+    """Settings → Platform → API key encryption."""
+    return _with_passphrase(["keys", verb], body, request, caller, what, f"sudo agenti keys {verb}",
+                            {"op": f"keys-{verb}"}, timeout=60)
 
 
 @app.post("/admin/keys/unlock")
@@ -1709,28 +1598,27 @@ class VaultEnableRequest(BaseModel):
 @app.post("/admin/vault/enable")
 def vault_enable(body: VaultEnableRequest, request: Request,
                  caller: Caller = Depends(require("iam:manage"))) -> dict:
-    """Settings → Platform → Vault → Turn on (operator decision 6, audit run 1).
-    Behind a fresh admin re-authentication bound to the container size. The
-    passphrase goes to root as the request BODY on stdin, never an argument, so
-    it is in no command line and no log, and nothing stores it. Unlock, lock,
-    disable and passphrase changes stay at the host's terminal."""
-    if any(ord(c) < 32 for c in body.passphrase):
-        raise HTTPException(status_code=422, detail="the passphrase may not contain line breaks or control characters")
-    sid = _session_for_approval(request, caller, "Turning the vault on", "sudo agenti vault enable")
-    g = _approve(sid, body, {"op": "vault-enable", "size": body.size, "resource": iam.ORG_RESOURCE}, request)
-    try:
-        # Allocating, formatting and copying the data in takes minutes, not seconds.
-        return run_agenti("vault", "enable", f"--size={body.size}", f"--grant={g['grant']}",
-                          stdin_text=body.passphrase + "\n", timeout=1800)
-    except AgentiError as e:
-        raise HTTPException(status_code=e.status_code, detail=e.message)
+    """Settings → Platform → Vault → Turn on, the grant bound to the container
+    size. Unlock, lock, disable and passphrase changes stay at the host's
+    terminal. Allocating, formatting and copying the data in takes minutes."""
+    return _with_passphrase(["vault", "enable", f"--size={body.size}"], body, request, caller,
+                            "Turning the vault on", "sudo agenti vault enable",
+                            {"op": "vault-enable", "size": body.size}, timeout=1800)
 
 
 def _agent_build(*args: str, stdin_text: Optional[str] = None, timeout: float = 30) -> dict:
-    try:
-        return run_agenti("admin", "agent-build", *args, stdin_text=stdin_text, timeout=timeout)
-    except AgentiError as e:
-        raise HTTPException(status_code=e.status_code, detail=e.message)
+    return _call("admin", "agent-build", *args, stdin_text=stdin_text, timeout=timeout)
+
+
+def _agent_change(body, request: Request, caller: Caller, what: str, text: str,
+                  check: str, op: str, apply: str, timeout: float) -> dict:
+    """Check the spec, have the caller approve exactly what the builder
+    normalized (its name and SHA-256, recomputed by root), then apply it."""
+    sid = _session_for_approval(request, caller, what, "sudo agenti admin agent-build")
+    checked = _agent_build(check, stdin_text=text)
+    action = {"op": op, "name": checked["spec"]["name"], "sha256": checked["sha256"]}
+    g = _approve(sid, body, action, request)
+    return _agent_build(apply, f"--grant={g['grant']}", stdin_text=text, timeout=timeout)
 
 
 @app.get("/admin/agent-builder/catalog")
@@ -1746,13 +1634,8 @@ def agent_builder_check(spec: AgentSpec, caller: Caller = Depends(require("iam:m
 @app.post("/admin/agent-builder/create")
 def agent_builder_create(body: AgentBuildRequest, request: Request,
                          caller: Caller = Depends(require("iam:manage"))) -> dict:
-    sid = _session_for_approval(request, caller, "Building an agent", "sudo agenti admin agent-build")
-    text = _spec_json(body.spec)
-    checked = _agent_build("check", stdin_text=text)
-    action = {"op": "build-agent", "name": checked["spec"]["name"],
-              "sha256": checked["sha256"], "resource": iam.ORG_RESOURCE}
-    g = _approve(sid, body, action, request)
-    return _agent_build("create", f"--grant={g['grant']}", stdin_text=text, timeout=180)
+    return _agent_change(body, request, caller, "Building an agent", _spec_json(body.spec),
+                         "check", "build-agent", "create", timeout=180)
 
 
 class AgentEditSpec(BaseModel):
@@ -1774,19 +1657,14 @@ class AgentEditRequest(BaseModel):
 
 @app.post("/admin/agent-builder/check-update")
 def agent_builder_check_update(spec: AgentEditSpec, caller: Caller = Depends(require("iam:manage"))) -> dict:
-    return _agent_build("check-update", stdin_text=json.dumps(spec.model_dump(exclude_none=True), ensure_ascii=False))
+    return _agent_build("check-update", stdin_text=_spec_json(spec, exclude_none=True))
 
 
 @app.post("/admin/agent-builder/update")
 def agent_builder_update(body: AgentEditRequest, request: Request,
                          caller: Caller = Depends(require("iam:manage"))) -> dict:
-    sid = _session_for_approval(request, caller, "Editing an agent", "sudo agenti admin agent-build")
-    text = json.dumps(body.spec.model_dump(exclude_none=True), ensure_ascii=False)
-    checked = _agent_build("check-update", stdin_text=text)
-    action = {"op": "update-agent", "name": checked["spec"]["name"],
-              "sha256": checked["sha256"], "resource": iam.ORG_RESOURCE}
-    g = _approve(sid, body, action, request)
-    return _agent_build("update", f"--grant={g['grant']}", stdin_text=text, timeout=120)
+    return _agent_change(body, request, caller, "Editing an agent", _spec_json(body.spec, exclude_none=True),
+                         "check-update", "update-agent", "update", timeout=120)
 
 
 @app.get("/admin/agent-builder/{built_name}/remove-preview")
@@ -1796,13 +1674,13 @@ def agent_builder_remove_preview(built_name: AgentName,
 
 
 @app.post("/admin/agent-builder/{built_name}/remove")
-def agent_builder_remove(built_name: AgentName, body: AgentRemoveRequest, request: Request,
+def agent_builder_remove(built_name: AgentName, body: ReauthRequest, request: Request,
                          caller: Caller = Depends(require("iam:manage"))) -> dict:
     sid = _session_for_approval(request, caller, "Removing an agent", "sudo agenti admin agent-build")
     preview = _agent_build("preview", built_name)
     if preview.get("blocked"):
         raise HTTPException(status_code=409, detail=f"Can't remove it yet: {preview['blocked']}.")
-    action = {"op": "remove-agent", "name": built_name, "resource": iam.ORG_RESOURCE}
+    action = {"op": "remove-agent", "name": built_name}
     g = _approve(sid, body, action, request)
     return _agent_build("remove", built_name, f"--grant={g['grant']}", timeout=180)
 
@@ -1825,17 +1703,8 @@ class CatalogEditRequest(BaseModel):
     reauth: Optional[ReauthToken] = None
 
 
-class CatalogRemoveRequest(BaseModel):
-    password: Optional[ArgValue] = None
-    totp: Optional[ArgValue] = None
-    reauth: Optional[ReauthToken] = None
-
-
 def _catalog_call(*args: str, stdin_text: Optional[str] = None) -> dict:
-    try:
-        return run_agenti("admin", "catalog", *args, stdin_text=stdin_text, timeout=30)
-    except AgentiError as e:
-        raise HTTPException(status_code=e.status_code, detail=e.message)
+    return _call("admin", "catalog", *args, stdin_text=stdin_text, timeout=30)
 
 
 @app.get("/admin/catalog")
@@ -1860,10 +1729,10 @@ def catalog_check_update(entry: CatalogEntry, caller: Caller = Depends(require("
 
 def _catalog_change(change: str, body: CatalogEditRequest, request: Request, caller: "Caller") -> dict:
     sid = _session_for_approval(request, caller, "Changing the program catalog")
-    text = json.dumps(body.entry.model_dump(), ensure_ascii=False)
+    text = _spec_json(body.entry)
     checked = _catalog_call("check" if change == "add" else "check-update", stdin_text=text)
     action = {"op": "edit-catalog", "name": checked["entry"]["name"], "change": change,
-              "sha256": checked["sha256"], "resource": iam.ORG_RESOURCE}
+              "sha256": checked["sha256"]}
     g = _approve(sid, body, action, request)
     return _catalog_call(change, f"--grant={g['grant']}", stdin_text=text)
 
@@ -1882,10 +1751,10 @@ def catalog_update(body: CatalogEditRequest, request: Request,
 
 @app.post("/admin/catalog/{program}/remove")
 def catalog_remove(program: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")],
-                   body: CatalogRemoveRequest, request: Request,
+                   body: ReauthRequest, request: Request,
                    caller: Caller = Depends(require("iam:manage"))) -> dict:
     sid = _session_for_approval(request, caller, "Changing the program catalog")
-    action = {"op": "edit-catalog", "name": program, "change": "remove", "resource": iam.ORG_RESOURCE}
+    action = {"op": "edit-catalog", "name": program, "change": "remove"}
     g = _approve(sid, body, action, request)
     return _catalog_call("remove", program, f"--grant={g['grant']}")
 
@@ -1919,14 +1788,11 @@ def set_memory(agent: AgentName, body: MemoryRequest,
     base = ["admin", "context-memory"]
     who = [f"--agent={agent}", f"--user={caller.principal}",
            f"--by={caller.principal}"]
-    try:
-        if body.reset:
-            return run_agenti(*base, "reset", "memory", *who)
-        if body.text is None:
-            raise HTTPException(status_code=422, detail="'text' or 'reset' is required")
-        return run_agenti(*base, "set", "memory", *who, stdin_text=body.text.replace("\r\n", "\n"))
-    except AgentiError as e:
-        raise HTTPException(status_code=e.status_code, detail=e.message)
+    if body.reset:
+        return _call(*base, "reset", "memory", *who)
+    if body.text is None:
+        raise HTTPException(status_code=422, detail="'text' or 'reset' is required")
+    return _call(*base, "set", "memory", *who, stdin_text=body.text.replace("\r\n", "\n"))
 
 
 
@@ -1984,8 +1850,7 @@ def decide_tool_approval(agent: AgentName, approval_id: str,
                  f"--decision={body.decision}", f"--by={caller.principal}")
 
 
-# ---- exploit agent: per-action approval (CLAUDE.md safety invariant 3, ------
-# carve-out B). Unlike the tool-approvals offers above, approving one of
+# ---- exploit agent: per-action approval (invariant 3, carve-out B) ---------- Unlike the tool-approvals offers above, approving one of
 # these FIRES a real Metasploit module against a real target the moment it
 # is approved — so, unlike agent:chat alone up there, deciding here also
 # needs a fresh re-authentication bound to exactly this request (the same
@@ -2032,8 +1897,7 @@ def decide_exploit_pending(agent: AgentName, request_id: str, body: ExploitAppro
                             detail=f"No pending request {request_id!r} — it may have already been "
                                    f"decided, timed out, or belongs to a run that is not yours.")
     action = {"op": f"action-{body.decision}", "agent": agent, "request_id": request_id,
-              "options_hash": row.get("options_hash", ""), "owner": caller.principal,
-              "resource": iam.ORG_RESOURCE}
+              "options_hash": row.get("options_hash", ""), "owner": caller.principal}
     g = _approve(sid, body, action, request)
     args = [agent, f"action-{body.decision}", request_id, f"--owner={caller.principal}",
            f"--grant={g['grant']}"]
@@ -2077,12 +1941,10 @@ class EngagementSetRequest(BaseModel):
     exploitation_enabled: bool = False  # alias: adds "exploit" to enabled_capabilities
     retention_days: int = 0
     redact: list[ArgValue] = []
-    # Operational policy (CLAUDE.md "Current plan" — replaces the retired
-    # --dev/commercial split): full-replace like the scope fields above —
-    # the Settings dialog always sends its complete current state, an empty
-    # allowed_models clears back to the platform default set (--clear-
-    # allowed-models), never "leave it as it was". (`require_approval` was
-    # retired 2026-11-06: a run always needs an approved engagement.)
+    # Operational policy: full-replace like the scope fields above — the
+    # Settings dialog always sends its complete current state, and an empty
+    # allowed_models clears back to the platform default set
+    # (--clear-allowed-models), never "leave it as it was".
     max_turns_ceiling: Optional[int] = None
     max_budget_ceiling: Optional[float] = None
     timeout_ceiling: Optional[int] = None
@@ -2126,8 +1988,7 @@ def _engagement_grant(request: Request, caller: Caller, body, action: dict, cli_
 def set_engagement(body: EngagementSetRequest, request: Request,
                           caller: Caller = Depends(require("engagement:manage"))) -> dict:
     """AUTHOR the engagement — client, authorized scope per kind,
-    validity window (CLAUDE.md "Current plan": the engagement belongs to the organization,
-    not per agent). A SEPARATE, more powerful action than the approve
+    validity window. A SEPARATE, more powerful action than the approve
     route below: that answers "may a commercial run start against what is
     already on record"; this defines what the record IS.
     engagement:manage is admin-only by default (shared/iam.py's own
@@ -2146,14 +2007,8 @@ def set_engagement(body: EngagementSetRequest, request: Request,
            "--authorizing-title", body.authorizing_title,
            "--valid-from", body.valid_from, "--valid-until", body.valid_until,
            "--replace-scope", "cidr", "--replace-scope", "domain"]
-    for entry in body.cidr_in:
-        args += ["--cidr-in", entry]
-    for entry in body.cidr_out:
-        args += ["--cidr-out", entry]
-    for entry in body.domain_in:
-        args += ["--domain-in", entry]
-    for entry in body.domain_out:
-        args += ["--domain-out", entry]
+    args += (_each("--cidr-in", body.cidr_in) + _each("--cidr-out", body.cidr_out)
+             + _each("--domain-in", body.domain_in) + _each("--domain-out", body.domain_out))
     # Every field is sent every time, including "off" and "empty": the store
     # merges, so a field left out keeps its old value. Until 2026-11-06 an
     # unticked exploit or payload box, or a cleared contact, notes or
@@ -2169,32 +2024,17 @@ def set_engagement(body: EngagementSetRequest, request: Request,
     for c in caps:
         if c not in ENGAGEMENT_FORM_CAPABILITIES:
             args += ["--enable-capability", c]
-    if body.redact:
-        for entry in body.redact:
-            args += ["--redact", entry]
-    else:
-        args.append("--clear-redact")
+    args += _each("--redact", body.redact) if body.redact else ["--clear-redact"]
     if body.base_digest:
         args += ["--base-digest", body.base_digest]
     if body.expect_second_approver:
         args += ["--expect-second-approver", body.expect_second_approver]
-    if body.clear_max_turns_ceiling:
-        args.append("--clear-max-turns-ceiling")
-    elif body.max_turns_ceiling is not None:
-        args += ["--max-turns-ceiling", str(body.max_turns_ceiling)]
-    if body.clear_max_budget_ceiling:
-        args.append("--clear-max-budget-ceiling")
-    elif body.max_budget_ceiling is not None:
-        args += ["--max-budget-ceiling", str(body.max_budget_ceiling)]
-    if body.clear_timeout_ceiling:
-        args.append("--clear-timeout-ceiling")
-    elif body.timeout_ceiling is not None:
-        args += ["--timeout-ceiling", str(body.timeout_ceiling)]
-    if body.allowed_models:
-        for m in body.allowed_models:
-            args += ["--allowed-models", m]
-    else:
-        args.append("--clear-allowed-models")
+    for name, clear, value in (("max-turns-ceiling", body.clear_max_turns_ceiling, body.max_turns_ceiling),
+                               ("max-budget-ceiling", body.clear_max_budget_ceiling, body.max_budget_ceiling),
+                               ("timeout-ceiling", body.clear_timeout_ceiling, body.timeout_ceiling)):
+        args += [f"--clear-{name}"] if clear else _opt((f"--{name}", value))
+    args += (_each("--allowed-models", body.allowed_models) if body.allowed_models
+             else ["--clear-allowed-models"])
     if body.model_prices is not None:
         args.append("--clear-model-prices")
         for model, prices in body.model_prices.items():
@@ -2203,8 +2043,7 @@ def set_engagement(body: EngagementSetRequest, request: Request,
     # receive after "engagement set" (it hashes them the same way), so an
     # approval for one change can never be spent on another.
     sha = hashlib.sha256(json.dumps(args[2:]).encode()).hexdigest()
-    grant = _engagement_grant(request, caller, body, {"op": "engagement-set", "sha256": sha,
-                                                      "resource": iam.ORG_RESOURCE},
+    grant = _engagement_grant(request, caller, body, {"op": "engagement-set", "sha256": sha},
                               "sudo agenti engagement set --help")
     return _call(*args, f"--grant={grant}")
 
@@ -2223,12 +2062,11 @@ class EngagementApproveRequest(BaseModel):
 def approve_engagement(body: EngagementApproveRequest, request: Request,
                               caller: Caller = Depends(require("engagement:approve"))) -> dict:
     """Approve the engagement AS IT STANDS — bound to its content
-    digest, so editing it again needs a fresh approval (§3g). Optionally
+    digest, so editing it again needs a fresh approval. Optionally
     refuses unless the record's own engagement_id matches `engagement_id`
     (the same "you're approving something specific, not whatever happens
     to be there" guard the old per-agent admin-approve route had)."""
-    grant = _engagement_grant(request, caller, body, {"op": "engagement-approve", "digest": body.digest,
-                                                      "resource": iam.ORG_RESOURCE},
+    grant = _engagement_grant(request, caller, body, {"op": "engagement-approve", "digest": body.digest},
                               "sudo agenti engagement approve")
     args = ["engagement", "approve", f"--expect-digest={body.digest}", f"--grant={grant}"]
     if body.engagement_id:
@@ -2251,7 +2089,7 @@ class PendingDecision(BaseModel):
     reauth: Optional[ReauthToken] = None
 
 
-def _pending_precheck(caller: Caller, digest: str, decision: str) -> dict:
+def _pending_precheck(caller: Caller, digest: str, decision: str) -> None:
     shown = _call("engagement", "show")
     pending = shown.get("pending") if isinstance(shown, dict) else None
     if not pending:
@@ -2272,7 +2110,6 @@ def _pending_precheck(caller: Caller, digest: str, decision: str) -> dict:
     if decision == "withdraw" and author != caller.principal:
         raise HTTPException(403, f"only {author}, who made this change, can withdraw it — "
                                  f"another admin rejects it instead")
-    return pending
 
 
 def _decide_pending(argv: list[str], body: PendingDecision, request: Request, caller: Caller) -> dict:
@@ -2281,7 +2118,7 @@ def _decide_pending(argv: list[str], body: PendingDecision, request: Request, ca
     verb = argv[1]
     _pending_precheck(caller, body.digest, verb.removesuffix("-pending"))
     grant = _engagement_grant(request, caller, body, {"op": f"engagement-{verb}",
-                                                      "digest": body.digest, "resource": iam.ORG_RESOURCE},
+                                                      "digest": body.digest},
                               f"sudo agenti engagement {verb}")
     return _call(*argv[:2], f"--expect-digest={body.digest}", f"--grant={grant}", *argv[2:])
 
@@ -2314,7 +2151,7 @@ def withdraw_pending_engagement(body: PendingDecision, request: Request,
 @app.get("/agents/{agent}/tools")
 def tools(agent: AgentName,
           caller: Caller = Depends(require("agent:read"))) -> dict:
-    """The agent's tool/permission descriptor (CLAUDE.md §4 item 26): the MCP
+    """The agent's tool/permission descriptor: the MCP
     tools it exposes, the command-line programs it may run (enum's enforced
     allow-list, or the fixed external tools for the others), its scope kind,
     and the refused patterns. Read from the same declarations that enforce
@@ -2338,18 +2175,27 @@ def scans(agent: AgentName, copy: Optional[CopyLabel] = None,
             "scans": _call_text(agent, "scans", *_slot(caller.principal, copy))}
 
 
+def _report_md(agent: str, caller: Caller, user: Optional[str], copy: Optional[str],
+               file: Optional[str], last: bool) -> str:
+    """cmd_report prints the raw report Markdown: a document, so read as text."""
+    pick = [file] if file else ["--last"] if last else []
+    return _call_text(agent, "report", *_slot(_owner(caller, user), copy), *pick)
+
+
+def _docx(md: str, title: str, filename: str) -> RawResponse:
+    return RawResponse(
+        content=report_docx.markdown_to_docx(md, title=title, creator="Agenti"),
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"',
+                 "Cache-Control": "no-store"})
+
+
 @app.get("/agents/{agent}/report")
 def report(agent: AgentName,
            last: bool = True, file: Optional[ReportFile] = None,
            copy: Optional[CopyLabel] = None, user: Optional[PrincipalName] = None,
            caller: Caller = Depends(require("agent:read"))) -> dict:
-    # cmd_report prints the raw report Markdown — a document, so wrapped as text.
-    args = [agent, "report", *_slot(_owner(caller, user), copy)]
-    if file:
-        args.append(file)
-    elif last:
-        args.append("--last")
-    return {"agent": agent, "report_markdown": _call_text(*args)}
+    return {"agent": agent, "report_markdown": _report_md(agent, caller, user, copy, file, last)}
 
 
 @app.get("/agents/{agent}/report.docx")
@@ -2364,20 +2210,9 @@ def report_docx_route(agent: AgentName,
     any PDF this process could write without a dependency, and works on a
     phone. The filename is derived from the report's own name, never from
     anything the caller typed."""
-    args = [agent, "report", *_slot(_owner(caller, user), copy)]
-    if file:
-        args.append(file)
-    elif last:
-        args.append("--last")
-    md = _call_text(*args)
+    md = _report_md(agent, caller, user, copy, file, last)
     stem = (file or "report").rsplit(".", 1)[0]
-    title = f"{agent} — {stem}"
-    body = report_docx.markdown_to_docx(md, title=title, creator="Agenti")
-    return RawResponse(
-        content=body,
-        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        headers={"Content-Disposition": f'attachment; filename="{agent}-{stem}.docx"',
-                 "Cache-Control": "no-store"})
+    return _docx(md, f"{agent} — {stem}", f"{agent}-{stem}.docx")
 
 
 @app.get("/agents/{agent}/findings")
@@ -2423,17 +2258,14 @@ class StartRequest(BaseModel):
     # (the CLI refuses a start without it, naming the fix). A file-analysis
     # agent has none: it works on the files attached to the run.
     target: Optional[ArgValue] = None
-    # Mandatory (CLAUDE.md "Current plan": the --dev/commercial split is
-    # retired) — there is no more profile-level default to silently fall
-    # back to. Pydantic gives a clean 422 if omitted, matching "mandatory"
-    # at the boundary closest to the browser; shared/agenti's own cmd_start
-    # re-checks it regardless (the CLI is the real enforcement point).
+    # Mandatory: a 422 here if omitted; cmd_start and the harness re-check it
+    # regardless (they are the enforcement point).
     model: ArgValue
     budget: Optional[float] = None
     turns: Optional[int] = None
     timeout: Optional[int] = None
     window: Optional[int] = None
-    linger: Optional[int] = None   # §3h; the CLI already took --linger, the API didn't
+    linger: Optional[int] = None
     dry_run: bool = False
     # Every start is its own isolated run (its own target, state, reports and
     # unit). None = the CLI generates a label and returns it as "copy"; a form
@@ -2453,16 +2285,8 @@ def start(agent: AgentName, body: StartRequest,
         args += ["-t", body.target]
     args += ["--launched-via", "api"]
     args += ["--model", body.model]
-    if body.budget is not None:
-        args += ["--budget", str(body.budget)]
-    if body.turns is not None:
-        args += ["--turns", str(body.turns)]
-    if body.timeout is not None:
-        args += ["--timeout", str(body.timeout)]
-    if body.window is not None:
-        args += ["--window", str(body.window)]
-    if body.linger is not None:
-        args += ["--linger", str(body.linger)]
+    args += _opt(("--budget", body.budget), ("--turns", body.turns), ("--timeout", body.timeout),
+                 ("--window", body.window), ("--linger", body.linger))
     if body.name:
         args += ["--name", body.name]
     if body.dry_run:
@@ -2481,10 +2305,7 @@ def stop(agent: AgentName, copy: Optional[CopyLabel] = None,
 def pause(agent: AgentName,
           copy: Optional[CopyLabel] = None,
           caller: Caller = Depends(require("agent:pause"))) -> dict:
-    # cmd_pause's SUCCESS output is plain text, not JSON (see cli_bridge's
-    # module docstring for why run_agenti_text, not run_agenti, is correct
-    # here — found by hitting this route for real and getting a raw,
-    # unparsed CLI string back from run_agenti instead of a clean result).
+    # cmd_pause's success output is plain text, not JSON.
     _call_text(agent, "pause", *_slot(caller.principal, copy))
     return {"agent": agent, "copy": copy,
             "paused": True, "by": caller.principal}
@@ -2500,7 +2321,7 @@ def resume(agent: AgentName,
 
 
 # ---------------------------------------------------------------------------
-# Operator inbox (CLAUDE.md §3h)
+# Operator inbox
 #
 # Two routes, two permissions, because they are two different powers. A note is
 # recorded and reproduced in the report but NEVER reaches the model, so it is
@@ -2509,7 +2330,7 @@ def resume(agent: AgentName,
 #
 # Neither can widen what the agent may DO: the tool allow-list and the scope
 # boundary are enforced in the tool layer and by root, not by the prompt
-# (§1 invariants 1 and 2). That is what makes a chat channel defensible on this
+#. That is what makes a chat channel defensible on this
 # platform specifically, and it is proven rather than asserted — a message
 # instructing an out-of-scope scan was sent to a live run and the boundary
 # still refused the target.
@@ -2556,8 +2377,7 @@ class SetModelRequest(BaseModel):
 def set_model(agent: AgentName, body: SetModelRequest,
               copy: Optional[CopyLabel] = None,
               caller: Caller = Depends(require("agent:chat"))) -> dict:
-    """Switch the model of a LIVE run at the next turn boundary (CLAUDE.md
-    "Current plan"), via the SDK's own client.set_model() — same permission
+    """Switch the model of a LIVE run at the next turn boundary — same permission
     tier as `say` (agent:chat), arguably more consequential since it changes
     real spend rate, not just steering. Delivered through the SAME inbox
     `say`/`note` already use; the actual allowed-model check happens fresh,
@@ -2581,7 +2401,7 @@ def inbox(agent: AgentName, n: int = 50,
 
 
 # ---------------------------------------------------------------------------
-# Files an operator attaches to a run (CLAUDE.md §4 item 82). The browser
+# Files an operator attaches to a run. The browser
 # sends a file's raw bytes (not a multipart form, so no extra dependency);
 # they are spooled to an anonymous temp file — no name on disk — and piped
 # to `agenti ... attach -` on stdin. Root never opens a path this account
@@ -2595,8 +2415,7 @@ AttachedName = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"
 
 # The spool lives in this service's private, RAM-backed /tmp: at most this many
 # uploads at once (so at most this many times UPLOAD_MAX_BYTES), and a spool is
-# closed, so freed, however its request ends (an aborted upload used to keep its
-# spool until the service restarted; audit run 2, confirmed live).
+# closed, so freed, however its request ends (audit run 2).
 UPLOAD_CONCURRENCY = 3
 _upload_slots = asyncio.Semaphore(UPLOAD_CONCURRENCY)
 
@@ -2634,10 +2453,7 @@ async def _attach(request: Request, *args: str) -> dict:
 
 
 def _call_stdin(f, *args: str) -> dict:
-    try:
-        return run_agenti(*args, stdin_file=f, timeout=180)
-    except AgentiError as e:
-        raise HTTPException(status_code=e.status_code, detail=e.message)
+    return _call(*args, stdin_file=f, timeout=180)
 
 
 @app.post("/agents/{agent}/files")
@@ -2657,7 +2473,7 @@ def list_files(agent: AgentName, copy: Optional[CopyLabel] = None,
     return _call(agent, "files", *_slot(_owner(caller, user), copy))
 
 
-# ---- hand this run's output to another agent (CLAUDE.md §4 item 85) -------------
+# ---- hand this run's output to another agent -------------
 # Owner only: it reads the caller's OWN run, so an admin looking at someone's
 # dashboard cannot send their output anywhere. The receiver is the caller's own
 # main run of the other agent, and sending needs the same permission as
@@ -2697,8 +2513,7 @@ def remove_file(agent: AgentName, fname: AttachedName, copy: Optional[CopyLabel]
 
 
 # ---------------------------------------------------------------------------
-# GUI phase 2 (CLAUDE.md §4 step 6): interrupt, run history + acknowledge,
-# and the live stream. Same discipline as every route above — each is one
+# Interrupt, run history + acknowledge, and the live stream. Same discipline as every route above — each is one
 # `agenti ... --json` call, no new execution path.
 # ---------------------------------------------------------------------------
 @app.post("/agents/{agent}/interrupt")
@@ -2731,10 +2546,10 @@ def acknowledge(agent: AgentName, body: AcknowledgeRequest,
 def history(agent: AgentName, n: int = 50, show_all: bool = False,
             copy: Optional[CopyLabel] = None, user: Optional[PrincipalName] = None,
             caller: Caller = Depends(require("agent:read"))) -> list:
-    """Every finished run (both profiles), newest first, with status, why it
-    ended, and who reviewed it. `show_all=true` also returns rows hidden by
-    history/hide below, annotated with who hid them and when (CLAUDE.md
-    "Current plan" decision 5) — the default view drops them entirely."""
+    """Every finished run, newest first, with status, why it ended, and who
+    reviewed it. `show_all=true` also returns rows hidden by history/hide
+    below, annotated with who hid them and when — the default view drops
+    them entirely."""
     args = [agent, "history", "-n", str(n), *_slot(_owner(caller, user), copy)]
     if show_all:
         args.append("--all")
@@ -2749,7 +2564,7 @@ class HideHistoryRequest(BaseModel):
 def hide_history(agent: AgentName, body: HideHistoryRequest,
                  copy: Optional[CopyLabel] = None,
                  caller: Caller = Depends(require("agent:note"))) -> dict:
-    """Soft-delete for Task History (CLAUDE.md decision 5): the GUI's
+    """Soft-delete for Task History: the GUI's
     multi-select is one call, not N. history.jsonl, the findings ledger,
     reports and the audit log are untouched — this only changes what the
     default history view shows, the same 'annotate, never a record'
@@ -2784,7 +2599,7 @@ STREAM_REAUTH_S = 30.0       # how often an open stream re-checks who may see it
 STREAM_MAX_PER_USER = 6      # open live feeds per signed-in user
 STREAM_MAX_TOTAL = 48        # and on the whole box (audit run 1, N03)
 _streams: dict[str, int] = {}
-_streams_lock = _threading.Lock()
+_streams_lock = threading.Lock()
 _STREAM_AUTH = require("agent:read")
 
 
@@ -2816,8 +2631,8 @@ def _stream_give(principal: str) -> None:
 async def _stream_still_allowed(request: Request, caller: "Caller", user: "str | None") -> str:
     """'' while the viewer may still see this stream, else why not. The
     permission, the session (revoked, logged out, disabled) and the dashboard
-    ladder are asked again; an open feed used to keep sending for six hours
-    after any of them was taken away (audit run 1, F32)."""
+    ladder are asked again, so a feed stops soon after any of them is taken
+    away (audit run 1, F32)."""
     def check() -> str:
         try:
             now = _STREAM_AUTH(request)
@@ -2835,7 +2650,8 @@ async def stream(agent: AgentName, request: Request,
                  copy: Optional[CopyLabel] = None, user: Optional[PrincipalName] = None,
                  caller: Caller = Depends(require("agent:read"))) -> StreamingResponse:
     # Resolved once, before streaming: every poll below follows this one run.
-    poll_args = _slot(_owner(caller, user), copy)
+    # In a worker thread, like every other authd call in an async route.
+    poll_args = _slot(await asyncio.to_thread(_owner, caller, user), copy)
 
     async def gen() -> AsyncIterator[str]:
         busy = _stream_take(caller.principal)
@@ -2898,7 +2714,7 @@ async def stream(agent: AgentName, request: Request,
 
 
 # ---------------------------------------------------------------------------
-# Multi-agent teams (CLAUDE.md §3i) — phase 4 of that build.
+# Multi-agent teams.
 #
 # Same discipline as every route above: shells to `agenti team ...`, no new
 # execution path. Reuses the existing agent:* permissions for operations that
@@ -2907,12 +2723,12 @@ async def stream(agent: AgentName, request: Request,
 # say/note need agent:chat/agent:note. team:manage gates membership changes
 # (create/add-agent/remove-agent/delete): structural actions, the same
 # distinction a role split draws from agent:start. Teams are private to their
-# owner like runs (§4 item 71).
+# owner like runs.
 # ---------------------------------------------------------------------------
 @app.get("/teams")
 def list_teams_route(user: Optional[PrincipalName] = None,
                      caller: Caller = Depends(require("agent:read"))) -> dict:
-    """The teams one user owns — teams are private like runs (§4 item 71)."""
+    """The teams one user owns — teams are private like runs."""
     return _call("team", "list", *_slot(_owner(caller, user)))
 
 
@@ -2995,24 +2811,14 @@ def start_team(team: TeamName, body: TeamStartRequest,
                caller: Caller = Depends(require("agent:start"))) -> dict:
     # Every member runs in the caller's own slot for this team.
     args = ["team", team, "start", *_slot(caller.principal), "--launched-via", "api"]
-    if body.target is not None:
-        args += ["--target", body.target]
-    for agent, value in body.overrides.items():
-        args += ["--target", f"{agent}={value}"]
-    for agent, value in body.roles.items():
-        args += ["--role", f"{agent}={value}"]
+    args += _opt(("--target", body.target))
+    args += _each("--target", (f"{a}={v}" for a, v in body.overrides.items()))
+    args += _each("--role", (f"{a}={v}" for a, v in body.roles.items()))
     if body.model:
         args += ["--model", body.model]
-    for agent, model in body.models.items():
-        args += ["--member-model", f"{agent}={model}"]
-    if body.budget is not None:
-        args += ["--budget", str(body.budget)]
-    if body.turns is not None:
-        args += ["--turns", str(body.turns)]
-    if body.timeout is not None:
-        args += ["--timeout", str(body.timeout)]
-    if body.window is not None:
-        args += ["--window", str(body.window)]
+    args += _each("--member-model", (f"{a}={m}" for a, m in body.models.items()))
+    args += _opt(("--budget", body.budget), ("--turns", body.turns), ("--timeout", body.timeout),
+                 ("--window", body.window))
     if body.dry_run:
         args.append("--dry-run")
     return _call(*args)
@@ -3080,7 +2886,7 @@ def note_team(team: TeamName, body: InboxRequest,
 def inbox_team(team: TeamName, n: int = 50,
               user: Optional[PrincipalName] = None,
               caller: Caller = Depends(require("agent:read"))) -> list:
-    """The one shared transcript (§3i) — reads channel.jsonl directly, no
+    """The one shared transcript — reads channel.jsonl directly, no
     per-member fan-out-then-merge needed, the same reason the CLI verb
     this shells to doesn't need one either."""
     return _call("team", team, "inbox", "-n", str(n), *_slot(_owner(caller, user)))
@@ -3123,7 +2929,7 @@ async def team_stream(team: TeamName, request: Request,
     consensus, inbox — and is sent only when the combined snapshot CHANGED.
     A member's live counters sit inside status, so a member working away
     changes the snapshot even when nothing is said on the channel."""
-    poll_args = _slot(_owner(caller, user))
+    poll_args = _slot(await asyncio.to_thread(_owner, caller, user))
 
     async def gen() -> AsyncIterator[str]:
         busy = _stream_take(caller.principal)
@@ -3175,6 +2981,12 @@ async def team_stream(team: TeamName, request: Request,
                                       "X-Accel-Buffering": "no"})
 
 
+def _team_report_md(team: str, caller: Caller, user: Optional[str]) -> str:
+    # `team report --json` already answers {team, report_markdown}.
+    r = _call("team", team, "report", *_slot(_owner(caller, user)))
+    return str(r.get("report_markdown") or "")
+
+
 @app.get("/teams/{team}/report")
 def team_report(team: TeamName, user: Optional[PrincipalName] = None,
                 caller: Caller = Depends(require("agent:read"))) -> dict:
@@ -3183,11 +2995,7 @@ def team_report(team: TeamName, user: Optional[PrincipalName] = None,
     in shared/agenti — no extra AI call). Same 'report_markdown' shape as
     the per-agent /report route, so the GUI renders both with the same
     AgentiMarkdown.render() call."""
-    # `team report --json` already answers {team, report_markdown}; relay it
-    # as is. (This route used to wrap the CLI's whole JSON text a second
-    # time, so the report page showed raw JSON.)
-    r = _call("team", team, "report", *_slot(_owner(caller, user)))
-    return {"team": team, "report_markdown": str(r.get("report_markdown") or "")}
+    return {"team": team, "report_markdown": _team_report_md(team, caller, user)}
 
 
 @app.get("/teams/{team}/report.docx")
@@ -3195,18 +3003,12 @@ def team_report_docx(team: TeamName, user: Optional[PrincipalName] = None,
                      caller: Caller = Depends(require("agent:read"))) -> RawResponse:
     """Same team document as a Word document — mirrors the per-agent
     /report.docx route exactly, same docx.py grammar, same rendering."""
-    md = str(_call("team", team, "report", *_slot(_owner(caller, user))).get("report_markdown") or "")
-    title = f"{team} — project report"
-    body = report_docx.markdown_to_docx(md, title=title, creator="Agenti")
-    return RawResponse(
-        content=body,
-        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        headers={"Content-Disposition": f'attachment; filename="team-{team}-report.docx"',
-                 "Cache-Control": "no-store"})
+    return _docx(_team_report_md(team, caller, user), f"{team} — project report",
+                 f"team-{team}-report.docx")
 
 
 # ---------------------------------------------------------------------------
-# The web GUI (CLAUDE.md §4 step 6) — static files, served by THIS service.
+# The web GUI — static files, served by THIS service.
 #
 # Mounted LAST, on purpose: Starlette matches routes in registration order,
 # so every API route above wins and the mount only sees what nothing else
