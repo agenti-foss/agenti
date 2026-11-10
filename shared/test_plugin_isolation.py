@@ -183,10 +183,10 @@ def test_agenti_action_verb_names():
     assert "action-pending" in agenti
     assert "action-approve" in agenti
     assert "action-reject" in agenti
-    # aliases still present
-    assert "exploit-pending" in agenti
-    assert "exploit-approve" in agenti
-    assert "exploit-reject" in agenti
+    # the exploit-* aliases are retired
+    assert "exploit-pending" not in agenti
+    assert "exploit-approve" not in agenti
+    assert "exploit-reject" not in agenti
 
 
 def test_agenti_pending_file_name():
@@ -206,9 +206,9 @@ def test_authd_grant_ops():
     ops = authd.Service.GRANT_OPS
     assert "action-approve" in ops
     assert "action-reject" in ops
-    # aliases kept
-    assert "exploit-approve" in ops
-    assert "exploit-reject" in ops
+    # the exploit-* op names are retired
+    assert "exploit-approve" not in ops
+    assert "exploit-reject" not in ops
 
 
 # ---------------------------------------------------------------------------
