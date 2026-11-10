@@ -1951,8 +1951,8 @@ def run_seconds_left() -> float | None:
         return None
     try:
         now = asyncio.get_running_loop().time()
-    except RuntimeError:
-        return None
+    except RuntimeError:        # a tool's worker thread (asyncio.to_thread): the
+        now = time.monotonic()  # event loop's clock is time.monotonic()
     return max(1.0, when - now)
 
 

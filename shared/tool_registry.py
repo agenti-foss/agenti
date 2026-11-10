@@ -33,7 +33,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable
 
@@ -361,6 +361,24 @@ def _scan_filename(command: str) -> str:
     return f"{safe}.txt"
 
 
+def _run_left() -> float | None:
+    """Seconds this run has left (None outside a run or with no clock)."""
+    import agent_runtime
+    return agent_runtime.run_seconds_left() or None
+
+
+def _bounded(profile):
+    """A sandbox profile whose wall clock ends before the run's own clock, as
+    run_scan cuts its timeout: a program that outlived the run would keep the
+    run going past its time limit."""
+    import sandbox
+    profile = sandbox.PROFILES[profile] if isinstance(profile, str) else profile
+    left = _run_left()
+    if left is not None and left - 2 < profile.wall_clock_s:
+        return replace(profile, wall_clock_s=max(1, int(left - 2)))
+    return profile
+
+
 async def _run_program(argv: list[str], *, timeout: float, cwd: str, env: dict) -> subprocess.CompletedProcess:
     """subprocess.run, awaited: the program is killed on timeout and on
     cancellation (the run stopping or hitting its wall clock)."""
@@ -565,7 +583,7 @@ def _build_fetch_page(ctx: ToolContext, *, http_get: Callable, extract_html: Cal
         ctx.extra["fetch_count"] = count + 1
 
         ctx.log.info("FETCHING | %s", url)
-        result, err = http_get(url)
+        result, err = await asyncio.to_thread(http_get, url)   # never blocks the run's clock
         if result is None and str(err).startswith("redirect ("):
             # Information, not a failure: the page answered with where to go,
             # and redirects are never followed on their own.
@@ -711,7 +729,7 @@ def _build_fetch_external(ctx: ToolContext, *, http_get: Callable, extract_html:
         ctx.extra["external_count"] = count + 1
 
         ctx.log.info("FETCHING (external) | %s", url)
-        result, err = http_get(url)
+        result, err = await asyncio.to_thread(http_get, url)   # never blocks the run's clock
         if result is None:
             ctx.actions.append({"action": label, "verdict": f"error: {err}", "external": True})
             return reply(f"Fetch failed: {err}", error=True)
@@ -790,7 +808,7 @@ def _build_web_search(ctx: ToolContext, *, search_backend: Callable, api_key_env
         else:
             scoped_query = query
         ctx.log.info("SEARCHING | %s", scoped_query)
-        results, err = search_backend(scoped_query, api_key)
+        results, err = await asyncio.to_thread(search_backend, scoped_query, api_key)
         if results is None:
             ctx.actions.append({"action": f"web_search {query!r}", "verdict": f"error: {err}"})
             return reply(f"Search failed: {err}", error=True)
@@ -887,7 +905,10 @@ def _build_capture_host(ctx: ToolContext, *, default_iface: Callable, bpf_from_s
          {"host": str, "seconds": int})
     async def capture_host(args):
         host = str(args.get("host", "")).strip()
-        seconds = min(int(args.get("seconds", 30) or 30), max_followup_s)
+        seconds = max(1, min(int(args.get("seconds", 30) or 30), max_followup_s))
+        left = _run_left()
+        if left is not None:
+            seconds = max(1, min(seconds, int(left) - 10))   # leave the run time to analyse
         ok, reason = ctx.scope.contains(host, ctx.scope_ceiling)
         ctx.log.info("REQUESTED | capture_host %s %ds | verdict=%s", host, seconds, reason)
         if not ok:
@@ -903,14 +924,14 @@ def _build_capture_host(ctx: ToolContext, *, default_iface: Callable, bpf_from_s
         base.mkdir(parents=True, exist_ok=True)
         pcap = base / "capture.pcap"
 
-        good, detail = capture_window(bpf, iface, seconds, pcap)
+        good, detail = await asyncio.to_thread(capture_window, bpf, iface, seconds, pcap)
         if not good:
             ctx.actions.append({"action": f"capture_host {host} {seconds}s",
                                 "verdict": f"no packets ({detail})"})
             return reply(f"Captured nothing for {host} in {seconds}s. On a switched network this "
                          f"host's traffic may not reach this interface.")
 
-        logs = tshark_evidence(pcap, base)
+        logs = await asyncio.to_thread(tshark_evidence, pcap, base)
         # Read at CALL time, not baked in at build() time: capture_host is
         # built (via build_tools(), at import/CONTRACT-construction time)
         # BEFORE configure() has loaded ENGAGEMENT, so a fixed kwarg here
@@ -1037,7 +1058,7 @@ def _analyze_suricata(ctx: ToolContext, command: str, parsed, binary: str, agent
         if spare is not None:
             spare.mkdir(parents=True, exist_ok=True)
         ctx.log.info("EXECUTING | %s", command)
-        res = sandbox.run([binary, *parsed.argv[1:]], analysis_programs.PROGRAMS["suricata"].profile,
+        res = sandbox.run([binary, *parsed.argv[1:]], _bounded(analysis_programs.PROGRAMS["suricata"].profile),
                           input_dir=run_files.run_dir(agent_dir), output_dir=logdir,
                           binds=suricata_offline.binds(spare))
     except sandbox.SandboxUnavailable as e:
@@ -1118,7 +1139,7 @@ def _analyze_cracker(ctx: ToolContext, command: str, parsed, binary: str, agent_
         return _refuse(ctx, command, "could not create the output file", f"Could not create {filename}: {e}")
     with so:
         try:
-            res = sandbox.run(argv, analysis_programs.PROGRAMS[parsed.program].profile,
+            res = sandbox.run(argv, _bounded(analysis_programs.PROGRAMS[parsed.program].profile),
                               input_dir=run_files.run_dir(agent_dir),
                               output_dir=ctx.workdir,
                               binds=binds, stdout_to=so)
@@ -1258,6 +1279,11 @@ def _build_analyze_file(ctx: ToolContext, *, programs: set, agent_dir: Path,
 
     @tool("analyze_file", analysis_programs.tool_description(programs), {"command": str})
     async def analyze_file(args):
+        # Sandboxed programs run for minutes: off the event loop, so the run's
+        # clock can still fire (their wall clock is cut to the run's, _bounded).
+        return await asyncio.to_thread(_analyze, args)
+
+    def _analyze(args):
         command = args.get("command", "")
         attached = {e["name"] for e in run_files.run_files(agent_dir)}
         hashes_dir = ctx.workdir / "hashes"
@@ -1288,7 +1314,7 @@ def _build_analyze_file(ctx: ToolContext, *, programs: set, agent_dir: Path,
         out_path = ctx.workdir / filename
         try:
             with open(out_path, "wb") as so:
-                res = sandbox.run([binary, *parsed.argv[1:]], sandbox_profile,
+                res = sandbox.run([binary, *parsed.argv[1:]], _bounded(sandbox_profile),
                                   input_dir=run_files.run_dir(agent_dir), stdout_to=so)
         except sandbox.SandboxUnavailable as e:
             out_path.unlink(missing_ok=True)

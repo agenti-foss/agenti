@@ -630,6 +630,61 @@ r = run(capture_host2({"host": "10.0.0.5", "seconds": 5}))
 check("no packets captured: explained, not an error", r.get("is_error"), None)
 check("...switched-network caveat included", "switched network" in r["content"][0]["text"], True)
 
+section("long tools end before the run's clock and never block it (audit run 2 class)")
+import agent_runtime as _ar  # noqa: E402
+
+
+class _Deadline:
+    def __init__(self, s):
+        self._when = time.monotonic() + s
+
+    def when(self):
+        return self._when
+
+
+_ar._RUN_CLOCK["deadline"] = _Deadline(30)
+check("a sandbox profile's wall clock is cut to the run's time left",
+      tr._bounded("cracker").wall_clock_s <= 28, True)
+check("...also from a tool's worker thread (no event loop there)",
+      asyncio.run(asyncio.to_thread(lambda: tr._bounded("cracker").wall_clock_s)) <= 28, True)
+_ar._RUN_CLOCK["deadline"] = _Deadline(1000)
+check("...and a profile shorter than the time left is left as it is", tr._bounded("light").wall_clock_s, 60)
+_ar._RUN_CLOCK["deadline"] = _Deadline(30)
+_ticks = []
+
+
+def _slow_capture_window(bpf, iface, seconds, pcap_path):
+    capture_calls.append((bpf, iface, seconds))
+    time.sleep(0.3)
+    pcap_path.write_bytes(b"FAKEPCAP")
+    return True, "1 packet"
+
+
+_slow = tr.REGISTRY["capture_host"].build(
+    ctx, default_iface=fake_default_iface, bpf_from_scope=fake_bpf_from_scope,
+    management_exclusion=fake_management_exclusion, capture_window=_slow_capture_window,
+    tshark_evidence=fake_tshark_evidence, max_followup_s=60)
+
+
+async def _capture_while_ticking():
+    async def ticker():
+        while True:
+            _ticks.append(1)
+            await asyncio.sleep(0.05)
+    tick = asyncio.create_task(ticker())
+    r = await _slow({"host": "10.0.0.9", "seconds": 60})
+    tick.cancel()
+    return r
+
+
+asyncio.run(_capture_while_ticking())
+check("capture_host keeps the event loop running while it captures", len(_ticks) >= 3, True)
+check("...and captures no longer than the run has left (minus time to analyse)",
+      capture_calls[-1][2] <= 20, True)
+_ar._RUN_CLOCK["deadline"] = None
+run(capture_host({"host": "10.0.0.9", "seconds": -5}))
+check("a negative capture length becomes 1 s, not a failing timeout", capture_calls[-1][2], 1)
+
 section("capture_host: capture_payloads is read dynamically, not baked in at build() time")
 # Proves the real bug this caught: capture_host is BUILT before configure()
 # has loaded ENGAGEMENT, so a value fixed at build() time would always be
