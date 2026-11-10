@@ -39,6 +39,11 @@
 set -euo pipefail
 
 HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+# Root-run Python below must never import from the caller's folder (audit
+# run 1 F14, run 2 for the scripts that are entry points of their own):
+# PYTHONSAFEPATH drops it, and the code folder is named instead.
+export PYTHONSAFEPATH=1
+export PYTHONPATH="$HERE"
 # shellcheck source=paths.sh
 source "$HERE/paths.sh"
 

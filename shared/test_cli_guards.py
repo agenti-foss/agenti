@@ -178,7 +178,7 @@ check("addresses render as systemd reads them; names and bad addresses are refus
 check("the socket unit is rendered through listen_addr", 'ListenStream=$(listen_addr "$BIND_HOST" "$BIND_PORT")' in CONF, True)
 
 print("\n=== audit run 2: every root entry-point script keeps Python off the caller's folder ===")
-for _sc in ("verify.sh", "configure.sh", "deploy.sh", "../packaging/install-tree.sh"):
+for _sc in ("verify.sh", "configure.sh", "deploy.sh", "vault.sh", "set-secret.sh", "../packaging/install-tree.sh"):
     _t = (HERE / _sc).read_text()
     _first_py = min((i for i in (_t.find("python3 -"), _t.find("python3 \""), _t.find("PY=")) if i >= 0), default=len(_t))
     check(f"{_sc} exports PYTHONSAFEPATH=1 and PYTHONPATH before any Python",
