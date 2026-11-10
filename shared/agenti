@@ -4400,7 +4400,7 @@ cmd_admin_context() {
         set|reset|revert) ;;
         ""|help|-h|--help) die "usage: sudo agenti admin context <show|set|reset|history|version|revert> <file> [options]
   files:   system-prompt --agent A | skills --agent A | platform-skills
-   org | memory --agent A --user U
+           org | memory --agent A --user U
   set:     reads the new text from --file <path> (or stdin)
   version: <id> shows an old version; revert <id> makes it current again
   example: sudo agenti admin context show system-prompt --agent enum" ;;
@@ -4421,11 +4421,11 @@ import json, os
 d = json.loads(os.environ["CTX_JSON"])
 if "history" in d:
     for r in d["history"] or [{"action": "(no edits yet)"}]:
-print("  %s  %-6s by %s%s" % (r.get("ts", ""), r.get("action"), r.get("by", ""),
-      ("  (previous saved as " + r["replaced"] + ")") if r.get("replaced") else ""))
+        print("  %s  %-6s by %s%s" % (r.get("ts", ""), r.get("action"), r.get("by", ""),
+              ("  (previous saved as " + r["replaced"] + ")") if r.get("replaced") else ""))
 elif "text" in d and "source" in d:
     print("# %s — %s, %s bytes%s" % (d["kind"], d["source"], d["bytes"],
-  "" if d["source"] != "none" else "  (nothing set)"))
+          "" if d["source"] != "none" else "  (nothing set)"))
     print(d["text"])
 elif "text" in d:
     print(d["text"])
@@ -4484,7 +4484,7 @@ print(json.dumps(m))')
         local found=0; for sl in "${t_slots[@]}"; do [[ "$sl" == "$t_slot" ]] && found=1; done
         [[ $found -eq 1 ]] || die "'$t_slot' is not one of $t_user's run slots."
         tout=$(python3 "$trp" "${tcommon[@]}" --group "$SVC_USER" \
-            --slot-dir "$AGENTI_ROOT/org/$t_agent/instances/$t_slot" decide "$t_id" "$t_decision" --by "$t_by" 2>&1) || trc=$?
+                    --slot-dir "$AGENTI_ROOT/org/$t_agent/instances/$t_slot" decide "$t_id" "$t_decision" --by "$t_by" 2>&1) || trc=$?
         [[ $trc -eq 0 ]] || _die_json "$tout" ""
         # Tell the run. The wording is fixed here, never taken from the
         # request, so nothing the agent wrote can end up in the message.
@@ -4550,7 +4550,7 @@ cmd_admin_catalog() {
   update < entry.json       change an admin-added program's purpose or blocked arguments
   remove <program>          take an admin-added program out (refused while an agent still has it on)
 entry.json: {\"name\": \"whois\", \"group\": \"network\", \"purpose\": \"look up domain ownership\",
-     \"extra_denied\": [\"--some-pattern\"]}" ;;
+             \"extra_denied\": [\"--some-pattern\"]}" ;;
     *) die "unknown catalog verb '$cverb' — list | history | check | add | update | remove" ;;
     esac
 }
@@ -4705,14 +4705,14 @@ print("This permanently deletes %s (%s): %d run slot(s), %d report(s)." % (d["ti
   check  < spec.json        validate a spec without building anything
   create < spec.json        build it and make it ready
   check-update | update < spec.json   change a built agent's name, description or programs
-                    (no "system_prompt" in the spec — instructions have their own editor)
+                            (no "system_prompt" in the spec — instructions have their own editor)
   preview <name>            what removing it would delete
   remove  <name> [--yes]    delete it, PERMANENTLY (its runs, reports and history);
-                    asks you to type the name unless --yes
+                            asks you to type the name unless --yes
 spec.json: {\"name\": \"web-recon\", \"title\": \"Web recon\",
-    \"description\": \"...\",
-    \"programs\": [\"nmap\", \"dig\", \"curl\"],
-    \"system_prompt\": \"You ...\"}" ;;
+            \"description\": \"...\",
+            \"programs\": [\"nmap\", \"dig\", \"curl\"],
+            \"system_prompt\": \"You ...\"}" ;;
     *) die "unknown agent-build verb '$bverb' — tools | check | create | check-update | update | preview | remove" ;;
     esac
 }
@@ -4800,7 +4800,7 @@ cmd_admin_context_api() {
             decide)
                 [[ -n "$c_id" && -n "$c_decision" ]] || die "decide needs --id and --decision (approve or dismiss)"
                 cout=$(python3 "$cs" --root "$AGENTI_ROOT" decide --agent "$c_agent" --user "$c_user" \
-                    "$c_id" "$c_decision" --by "$c_by" --via api 2>&1) || crc=$? ;;
+                            "$c_id" "$c_decision" --by "$c_by" --via api 2>&1) || crc=$? ;;
             *) die "context-memory verbs: set | append | reset | proposals | decide" ;;
         esac ;;
     esac
