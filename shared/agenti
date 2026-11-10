@@ -525,7 +525,8 @@ _locate_slot_holding() {
     local d text
     while IFS= read -r d; do
         text=$(_slot_cat "$d" "$2" 2>/dev/null) || text=""
-        if grep -q "\"$3\": \"$4\"" <<<"$text"; then _use_slot "${d##*/}"; return 0; fi
+        # The key matched as a JSON field, never by the writer's spacing.
+        if grep -qE "\"$3\"[[:space:]]*:[[:space:]]*\"$4\"" <<<"$text"; then _use_slot "${d##*/}"; return 0; fi
     done < <(_owner_slots "$1")
     return 1
 }
@@ -624,6 +625,15 @@ agenti — control surface for scoped AI agents
   sudo agenti models --provider anthropic|openai|local [--agent <name>] [--json]
                                               live models allowed by policy; --status checks provider readiness
   sudo agenti admin relay allow host:port     add a model endpoint, preserving the relay allow-list
+  sudo agenti admin --help                    users, roles, keys, policies (and the verbs below)
+  sudo agenti admin context <show|set|reset|history|version|revert> <file>
+                                              an agent's instruction files
+  sudo agenti admin catalog <list|history|check|add|update|remove>
+                                              the reviewed program catalog
+  sudo agenti admin agent-build <tools|check|create|preview|remove>
+                                              build an agent from a spec (data, not code)
+  sudo agenti admin retention-sweep [--dry-run] [--days N]
+                                              the 30-day sweep (the daily timer runs it)
   agenti docs [<page> | search <words>]       the help pages: list, read, search
                                               (no root needed; agenti docs --help)
   agenti new <name>                           scaffold a new agent pack
@@ -641,7 +651,7 @@ agenti — control surface for scoped AI agents
 
   agenti team list                            your teams
   agenti team create <name> --agents a,b[,c] [--fixed]
-  agenti team <name> show|add-agent|remove-agent|delete   (§3i)
+  agenti team <name> show|add-agent|remove-agent|delete  
   agenti team <name> start [--role <agent>=<text>]...     assign roles + post kickoff
   agenti team <name> stop|pause|resume|status
   agenti team <name> say|note|inbox            shared team chat
@@ -673,7 +683,7 @@ agenti — control surface for scoped AI agents
   agenti engagement approve [--engagement-id <id>]
                                               approve the record in force AS IT STANDS
                                               (an older unapproved one) — bound to its
-                                              content (§3g)
+                                              content
   agenti engagement approve-pending | reject-pending | withdraw-pending
       [--expect-digest <d>] [--reason <text>]
                                               decide the change waiting for a second
@@ -695,7 +705,7 @@ agenti — control surface for scoped AI agents
                                               now, then end the run (partial report)
   agenti <agent> pause | resume               freeze / thaw mid-run;
                                               resume also restarts a STOPPED run
-                                              from its persisted SDK session (§3d)
+                                              from its persisted SDK session
   agenti <agent> history [-n N] [--json]      every finished run, newest first,
                                               with status, why it ended, and who
                                               reviewed it
@@ -708,10 +718,10 @@ agenti — control surface for scoped AI agents
   agenti <agent> copies [remove <label>]      every run of this agent you have started
   agenti <agent> provision                    prepare this agent (install/upgrade does this;
                                               a user's own slot is made on start)
-  agenti <agent> status [--json]              vault + run + last result (incl. live position, §3d)
+  agenti <agent> status [--json]              vault + run + last result (incl. live position)
   agenti <agent> logs [-f] [-n N]             journal for this agent
-  agenti <agent> audit [-n N] [--json]        the in-vault audit log (§1 invariant 6)
-  agenti <agent> say "<text>"                 steer a live run (seen after its current step, §3h)
+  agenti <agent> audit [-n N] [--json]        the in-vault audit log (safety invariant 6)
+  agenti <agent> say "<text>"                 steer a live run (seen after its current step)
   agenti <agent> note "<text>"                annotate the run; never sent to the model
   agenti <agent> inbox [-n N] [--json]        what has been sent, and what is pending
   agenti <agent> attach <file> [--name <n>]   give the run a file to work with: the run going
@@ -724,7 +734,7 @@ agenti — control surface for scoped AI agents
                                               become files attached to your next run of it
   agenti <agent> send-list [--json]           what this run could hand over, and the model and
                                               limits it ran with
-  agenti <agent> findings [-n N] [--json]     per-turn findings ledger, live or finished (§3d)
+  agenti <agent> findings [-n N] [--json]     per-turn findings ledger, live or finished
   agenti <agent> report [--last|<file>]       read a findings report
   agenti <agent> reports | scans              list outputs
   agenti <agent> engagement [--json]          this agent's VIEW of the engagement
@@ -736,6 +746,15 @@ agenti — control surface for scoped AI agents
   agenti <agent> purge                        delete scans + reports
   agenti <agent> set-key                      install an API key for this agent
   agenti <agent> approval                     view current approval status
+  agenti <agent> evidence <file>              read one capture/evidence file of a run
+  agenti <agent> controls [--json]            the agent's settings at a glance (scope,
+                                              programs, instructions, drift)
+  agenti <agent> agent-scope show|set ...     narrow this agent's scope below the engagement
+  agenti <agent> tool-settings show|set ...   remove programs from this agent's allow-list
+  agenti <agent> action-pending [--user <u>]  proposals waiting for approval (exploit)
+  agenti <agent> action-approve <id>          approve one proposal: it fires once
+  agenti <agent> action-reject <id> --reason "<text>"
+                                              reject one; the run is told why
 
 start options
   -t, --target <ip/cidr>   REQUIRED. May only NARROW the engagement scope.
@@ -755,7 +774,7 @@ start options
       --follow             tail the log after starting (ignored under --json)
       --dry-run            print the commands, change nothing
 
-PRIVATE RUNS (CLAUDE.md §4 item 71): every run belongs to the user who started it.
+PRIVATE RUNS: every run belongs to the user who started it.
 Every start is its own isolated run (its own folder, state, reports and unit) —
 two runs of one agent can go at once and never touch each other. A verb that acts
 on a run, given no --copy, means the one run going, else your latest; with two
@@ -770,7 +789,7 @@ on stdout with a non-zero exit code, so a caller only has to check one stream.
 Per-run options reset to the engagement policy after every run —
 they never carry over.
 
-ADMIN APPROVAL (§3g): a run refuses to start unless the engagement in force
+ADMIN APPROVAL: a run refuses to start unless the engagement in force
 is approved. Saving it approves it as saved, unless the engagement-second-
 approver policy is on (sudo agenti admin set-policy engagement-second-approver
 on): then a change waits until a different admin approves it.
@@ -1410,7 +1429,7 @@ cmd_show() {
     printf 'effective settings for the next run of %s:\n' "$agent"
     printf '  · target      %s\n' "${target:-(none — start needs -t)}"
     printf '  · run-config  %s\n' "$cfg"
-    printf '  %sanything not listed uses the profile default; per-run values are\n' "$c_d"
+    printf "  %sanything not listed uses the organization's ceiling; per-run values are\n" "$c_d"
     printf '  rewritten on every start, so they never carry over.%s\n' "$c_0"
 }
 
@@ -2451,7 +2470,7 @@ _team_channel_append() {
     local verb; verb="$([[ "$kind" == "message" ]] && printf 'say' || printf '%s' "$kind")"
     [[ -n "$body" ]] || die "$verb needs some text:
   sudo agenti team $name $verb \"focus on the SMB shares first\""
-    [[ -f "$cf" ]] || die "no channel for team '$name' — was it created before this feature existed?
+    [[ -f "$cf" ]] || die "team '$name' has no chat channel (it may have been deleted part-way).
 recreate it:  sudo agenti team $name delete && sudo agenti team create $name --agents ..."
 
     if [[ $DRY_RUN -eq 1 ]]; then
@@ -2503,7 +2522,7 @@ _team_channel_append_kickoff() {
     local name="$1" author="$2" via="$3"
     shift 3
     local cf; cf=$(team_channel_file "$name")
-    [[ -f "$cf" ]] || die "no channel for team '$name' — was it created before this feature existed?
+    [[ -f "$cf" ]] || die "team '$name' has no chat channel (it may have been deleted part-way).
 recreate it:  sudo agenti team $name delete && sudo agenti team create $name --agents ..."
 
     python3 -c '
@@ -3038,7 +3057,7 @@ print(json.dumps({"agent": sys.argv[1], "owner": sys.argv[2], "copies": out}))
     local line
     for line in "${rows[@]}"; do
         IFS=$'\x1f' read -r label state target <<< "$line"
-        printf '  %-16s %-10s %s\n' "${label:-(main)}" "$state" "${target:-—}"
+        printf '  %-16s %-10s %s\n' "${label:-(staging)}" "$state" "${target:-—}"
     done
     printf '\n  a verb on one run:  sudo agenti %s <verb> --copy <label>\n' "$agent"
     printf '  remove a run:       sudo agenti %s copies remove <label>\n' "$agent"
@@ -4439,7 +4458,7 @@ _print_or_die() {
 # admin context: the instruction files (shared/context_store.py), from a root
 # terminal. The API's own paths are cmd_admin_context_api.
 cmd_admin_context() {
-    _from_api && die "REFUSING: instruction files are not editable through the API yet."
+    _from_api && die "REFUSING: from the web, instruction files change through Settings → Agents (admin context-web)."
     ensure_vault
     local cs; cs=$(code_file context_store.py) || missing_code context_store.py
     local cverb="${2:-}"
@@ -6019,9 +6038,9 @@ while [[ $# -gt 0 ]]; do
         --owner)   [[ $# -ge 2 ]] || die "--owner needs a user name, e.g. --owner alice"
                    OWNER="$2"; shift 2 ;;
         --owner=*) OWNER="${1#*=}"; shift ;;
-        --copy)    [[ $# -ge 2 ]] || die "--copy needs a label, e.g. --copy b
-A copy is a SECOND run of the same agent, side by side with your main one —
-its own target, state, reports and systemd unit."
+        --copy)    [[ $# -ge 2 ]] || die "--copy needs a run's label, e.g. --copy run-3f2a9c1e
+Every start is its own run with its own label; --copy names one of them
+(see: sudo agenti <agent> copies)."
                    COPY="$2"; shift 2 ;;
         --copy=*)  COPY="${1#*=}"; shift ;;
         --help|-h) HELP=1; shift ;;
