@@ -331,7 +331,9 @@ except c.AuthdError as e:
             ok "  so there is no certificate on this service to check"
         elif [[ -n "$TLS_CERT" && -f "$TLS_CERT" ]] && command -v openssl &>/dev/null; then
             local sans; sans=$(openssl x509 -in "$TLS_CERT" -noout -ext subjectAltName 2>/dev/null || true)
-            if grep -q "DNS:$HOSTNAME" <<<"$sans"; then
+            # One whole SAN entry, compared as text (a dot is not a wildcard,
+            # and DNS:a.example.com must not match DNS:a.example.community).
+            if tr ',' '\n' <<<"$sans" | sed 's/^[[:space:]]*//' | grep -qxF "DNS:$HOSTNAME"; then
                 ok "certificate covers the configured hostname (DNS:$HOSTNAME)"
             else
                 fail "certificate does NOT include DNS:$HOSTNAME in its SAN list —"; rc=1
@@ -372,6 +374,12 @@ except c.AuthdError as e:
         { printf '%s\n' "$line"; cat; } | runuser -u "$API_USER" -- sudo -n "$API_BRIDGE"
     }
     api_agenti() { api_agenti_body "$@" </dev/null; }   # no body
+    # refused <output>: refused for what the call asks, not for its shape. The
+    # bridge's malformed-request refusals would let a broken probe "pass".
+    refused() {
+        grep -q "REFUSING" <<<"$1" \
+            && ! grep -qE "not one line of JSON|request must be|request line is too long|too many arguments|contains a control character" <<<"$1"
+    }
 
     # Prove the sudoers grant actually works, not just that we printed it once.
     if api_agenti agents --json &>/dev/null; then
@@ -385,7 +393,7 @@ except c.AuthdError as e:
         local out
         out=$(api_agenti admin \
               issue-key --user "$API_USER" 2>&1 || true)
-        if grep -q "REFUSING" <<<"$out"; then
+        if refused "$out"; then
             ok "'$API_USER' is refused 'admin issue-key' (cannot mint itself a key)"
         else
             fail "PRIVILEGE ESCALATION: '$API_USER' was NOT refused 'admin issue-key'."; rc=1
@@ -395,7 +403,7 @@ except c.AuthdError as e:
 
         out=$(api_agenti admin \
               bind user "$API_USER" --role admin 2>&1 || true)
-        grep -q "REFUSING" <<<"$out" \
+        refused "$out" \
             && ok "'$API_USER' is refused 'admin bind' (cannot grant itself a role)" \
             || { fail "PRIVILEGE ESCALATION: '$API_USER' was NOT refused 'admin bind'"; rc=1; }
 
@@ -406,13 +414,13 @@ except c.AuthdError as e:
         for _spelling in "user add" "principal add" "bind principal"; do
             out=$(api_agenti admin \
                   $_spelling __deploy_verify_never_created__ --role admin 2>&1 || true)
-            grep -q "REFUSING" <<<"$out" \
+            refused "$out" \
                 && ok "'$API_USER' is refused 'admin $_spelling'" \
                 || { fail "PRIVILEGE ESCALATION: '$API_USER' was NOT refused 'admin $_spelling'"; rc=1; }
         done
         out=$(api_agenti admin \
               issue-key --principal "$API_USER" 2>&1 || true)
-        grep -q "REFUSING" <<<"$out" \
+        refused "$out" \
             && ok "'$API_USER' is refused 'admin issue-key --principal' (the old flag spelling)" \
             || { fail "PRIVILEGE ESCALATION: '$API_USER' was NOT refused 'admin issue-key --principal'"; rc=1; }
 
@@ -492,7 +500,7 @@ VERBS
             [[ -z "$_why" ]] && continue
             # shellcheck disable=SC2086
             _out=$(api_agenti $_probe 2>&1 </dev/null || true)
-            if grep -q "REFUSING" <<<"$_out"; then
+            if refused "$_out"; then
                 ok "the bridge refuses $_why"
             else
                 fail "the bridge did NOT refuse $_why: ${_out:0:160}"; rc=1
@@ -875,8 +883,10 @@ verify_keys() {
             || { fail "$f is $(stat -c '%a %U:%G' "$f"), expected 600 root:root"; rc=1; }
     done < <(find "$AGENTI_ROOT" -name secrets.enc -print0 2>/dev/null)
     if [[ -n "$seal" ]]; then
-        if find "$AGENTI_ROOT" -name secrets.env -size +0 -print -quit 2>/dev/null | grep -q .; then
-            fail "a plain secrets.env exists although the keys are sealed: sudo agenti keys status"; rc=1
+        # The key store's own tier list: never a file a run wrote in its slot.
+        local plain; plain=$(printf '%s' "$st" | agenti_json_field plain_tiers)
+        if [[ -n "$plain" && "$plain" != "[]" ]]; then
+            fail "a plain secrets.env exists although the keys are sealed ($plain): sudo agenti keys status"; rc=1
         else
             ok "no plain key file on disk"
         fi

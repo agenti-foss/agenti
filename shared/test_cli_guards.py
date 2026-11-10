@@ -177,6 +177,25 @@ check("addresses render as systemd reads them; names and bad addresses are refus
        "beef=REFUSED", "999.1.1.1=REFUSED", "0.0.0.0=0.0.0.0:8420", "fe80::1=[fe80::1]:8420"])
 check("the socket unit is rendered through listen_addr", 'ListenStream=$(listen_addr "$BIND_HOST" "$BIND_PORT")' in CONF, True)
 
+print("\n=== agenti verify: probes prove what they claim, no false alarms a run can cause ===")
+_VER = (HERE / "verify.sh").read_text()
+_ref = re.search(r"^    refused\(\) \{.*?^    \}", _VER, re.M | re.S).group(0)
+for _out, _want in (("REFUSING: 'agenti-api' may not run 'admin issue-key'.", 0),
+                    ('{"error": "REFUSING: the request is not one line of JSON."}', 1),
+                    ("ok", 1)):
+    _rc = subprocess.run(["bash", "-c", _ref + '\nrefused "$1"', "t", _out]).returncode
+    check(f"a probe counts as refused only for what it asked: {_out[:44]!r}", _rc == 0, _want == 0)
+check("every privilege probe goes through refused (none matches a bare REFUSING)",
+      'grep -q "REFUSING" <<<"$out"' in _VER, False)
+_san = re.search(r'if (tr .*?grep -qxF "DNS:\$HOSTNAME"); then', _VER).group(1)
+for _sans, _want in (("DNS:a.example.com, IP Address:10.0.0.1", True),
+                     ("DNS:a.example.community", False), ("DNS:aXexample.com", False)):
+    _rc = subprocess.run(["bash", "-c", f'HOSTNAME=a.example.com; sans="$1"; {_san}', "t", _sans]).returncode
+    check(f"the certificate check matches a whole SAN entry: {_sans!r}", _rc == 0, _want)
+check("a plain key file is looked for in the key tiers only (never a run's slot)",
+      ('find "$AGENTI_ROOT" -name secrets.env' in _VER,
+       'find "$DATA" -name secrets.env' in (HERE / "vault.sh").read_text()), (False, False))
+
 print("\n=== vault enable deletes the original only after a full content check ===")
 _VAULT = (HERE / "vault.sh").read_text()
 _st = "\n".join(re.search(rf"^{n}\(\) \{{.*?^\}}", _VAULT, re.M | re.S).group(0)

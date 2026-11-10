@@ -256,8 +256,10 @@ EOF
     umount "$_E_STAGING"; rmdir "$_E_STAGING"; _E_STAGING=""
 
     local had_key=0
-    # A plain key file from before 0.1.4 (keystore.py encrypts it below).
-    find "$DATA" -name secrets.env -size +0 -print -quit 2>/dev/null | grep -q . && had_key=1
+    # A plain key file from before 0.1.4 (keystore.py encrypts it below), in a
+    # key tier: the key store's own list, never a file a run wrote in its slot.
+    local plain; plain=$(agenti_keystore status 2>/dev/null | agenti_json_field plain_tiers) || plain=""
+    [[ -n "$plain" && "$plain" != "[]" ]] && had_key=1
     mv "$DATA" "$DATA.pre-vault"; _E_MOVED=1
     install -d -o root -g root -m 0751 "$DATA"
     # Locked, the data root must stay empty: nothing can create files in an
