@@ -339,11 +339,14 @@ def cmd_show(args) -> dict:
         eng = ec.engagement_from_record(record, args.scope_kind)
         error = None
         if pending is not None and eng.in_scope:
+            # What runs are held to, said the way a run is told (hold_to_pending),
+            # with or without --agent.
             try:
-                eng = ec.stricter_of(eng, ec.engagement_from_record(pending["record"], args.scope_kind),
-                                     args.scope_kind)
+                eng = ec.hold_to_pending(eng, pending, args.scope_kind)
             except ec.EngagementError as e:
                 error = str(e)
+                eng = ec.stricter_of(eng, ec.engagement_from_record(pending["record"], args.scope_kind),
+                                     args.scope_kind)
         out["view"] = {"scope_kind": args.scope_kind, "in_scope": eng.in_scope,
                        "out_of_scope": eng.out_of_scope, "usable": bool(eng.in_scope),
                        "narrowed_by_pending": pending is not None}
@@ -352,7 +355,8 @@ def cmd_show(args) -> dict:
         if args.agent:
             # What THIS agent would actually be held to: the organization scope
             # narrowed by the agent's own scope (never wider).
-            av = _agent_scope_view(org_dir, rec_path, args.agent, args.scope_kind)
+            av = _agent_scope_view(org_dir, rec_path, args.agent, args.scope_kind,
+                                   record=record, pending=pending)   # this answer's one read
             out["view"].update({"in_scope": av["effective_in_scope"], "usable": bool(av["effective_in_scope"]),
                                 "narrowed": av["narrowed"], "agent_in_scope": av["agent_in_scope"],
                                 "org_in_scope": av["org_in_scope"], "error": av["effective_error"]})
@@ -616,10 +620,17 @@ def _set_pending(args, org_dir, rec_path, appr_path, hist_path, gid,
     return res
 
 
-def _agent_scope_view(org_dir: Path, rec_path: Path, agent: str, kind: str) -> dict:
+_UNREAD = object()
+
+
+def _agent_scope_view(org_dir: Path, rec_path: Path, agent: str, kind: str, *,
+                      record=_UNREAD, pending=_UNREAD) -> dict:
     """Organization ceiling, the agent's own narrowing, and the overlap a run
-    enforces — including a pending change's narrowing (what runs are held to)."""
-    record, invalid = _load_existing(rec_path)
+    enforces — including a pending change's narrowing (what runs are held to).
+    A caller that already read the record and the pending change passes them,
+    so one answer never mixes two versions."""
+    if record is _UNREAD:
+        record, _invalid = _load_existing(rec_path)
     org_in = out_org = []
     if record is not None:
         eng = ec.engagement_from_record(record, kind)
@@ -629,7 +640,8 @@ def _agent_scope_view(org_dir: Path, rec_path: Path, agent: str, kind: str) -> d
     try:
         own = ec.read_agent_scope(path, kind)
         if record is not None:
-            pending = ec.read_pending(_pending_path(org_dir))
+            if pending is _UNREAD:
+                pending = ec.read_pending(_pending_path(org_dir))
             if pending is not None and eng.in_scope:
                 eng = ec.hold_to_pending(eng, pending, kind)
             eng2 = ec.apply_agent_scope(eng, own, kind)

@@ -138,28 +138,30 @@ def sweep_working_data(agent_dir: Path, *, now: float | None = None,
         slot_fd = os.open(agent_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     except OSError:
         slot_fd = None
-    for rel in WORKING_DATA_SUBDIRS if slot_fd is not None else ():
-        try:
-            walk = os.fwalk(rel, dir_fd=slot_fd, follow_symlinks=False)
-            for root, _dirs, files, rfd in walk:
-                for name in files:
-                    try:
-                        st = os.stat(name, dir_fd=rfd, follow_symlinks=False)
-                    except OSError:
-                        continue
-                    if not stat.S_ISREG(st.st_mode) or st.st_mtime >= cutoff:
-                        continue
-                    removed.append(str(Path(root) / name))
-                    bytes_freed += st.st_size
-                    if not dry_run:
+    try:
+        for rel in WORKING_DATA_SUBDIRS if slot_fd is not None else ():
+            try:
+                walk = os.fwalk(rel, dir_fd=slot_fd, follow_symlinks=False)
+                for root, _dirs, files, rfd in walk:
+                    for name in files:
                         try:
-                            os.unlink(name, dir_fd=rfd)
+                            st = os.stat(name, dir_fd=rfd, follow_symlinks=False)
                         except OSError:
-                            pass
-        except OSError:
-            continue
-    if slot_fd is not None:
-        os.close(slot_fd)
+                            continue
+                        if not stat.S_ISREG(st.st_mode) or st.st_mtime >= cutoff:
+                            continue
+                        removed.append(str(Path(root) / name))
+                        bytes_freed += st.st_size
+                        if not dry_run:
+                            try:
+                                os.unlink(name, dir_fd=rfd)
+                            except OSError:
+                                pass
+            except OSError:
+                continue
+    finally:      # the slot's descriptor never outlives the walk, whatever happens in it
+        if slot_fd is not None:
+            os.close(slot_fd)
     if not dry_run:
         _drop_empty_file_dirs(agent_dir / "files")
     return {"removed_files": removed, "bytes_freed": bytes_freed, "dry_run": dry_run}

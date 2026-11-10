@@ -766,6 +766,17 @@ try:
     a1, a2 = fst("set", "--by", "joe", *_first), fst("set", "--by", "joe", *_first)
     check("a first pending engagement answers with its path, saved and saved again unchanged",
           ("path" in a1, "path" in a2, a2.get("unchanged")), (True, True, True))
+    view_org = ptmp / "view-org"; view_org.mkdir()
+
+    def vst(verb, *argv, policy="on"):
+        extra = ["--second-approver", policy] if verb == "set" else []
+        return json.loads(subprocess.run([sys.executable, str(_store), "--org-dir", str(view_org), verb, *extra, *argv],
+                                         capture_output=True, text=True).stdout)
+    vst("set", "--by", "kim", *_first, policy="off")
+    vst("set", "--by", "kim", "--cidr-in", "172.16.9.0/24", "--replace-scope", "cidr")
+    v = vst("show", "--scope-kind", "cidr")["view"]
+    check("show --scope-kind with a disjoint pending change: unusable, and says why (as a run is told)",
+          (v["usable"], "waiting for another admin" in (v.get("error") or "")), (False, True))
 finally:
     import shutil
     shutil.rmtree(ptmp, ignore_errors=True)
