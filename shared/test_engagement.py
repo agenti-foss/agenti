@@ -344,8 +344,8 @@ try:
     check("on-disk record validates", ec.normalize_record(on_disk)["scope"]["cidr"]["in_scope"], ["10.9.0.0/24 (dmz)"])
     d_created = out["digest"]
     out = run("set", "--by", "alice", "--authorization-ref", "SOW-9", expect=2)
-    check("--authorization-ref is retired, with a sentence (not 'unknown argument')",
-          "retired" in out["error"] and "Nothing was changed" in out["error"], True)
+    check("--authorization-ref (retired) is now an unknown argument, and nothing changed",
+          "unrecognized arguments" in out.get("error", "") or "invalid arguments" in out.get("error", ""), True)
 
     out = run("show", "--scope-kind", "domain")
     check("show: domain view unusable (no domain entries yet)", out["view"]["usable"], False)
@@ -445,9 +445,9 @@ try:
     check("a second, independent ceiling field: the first one is untouched (per-field merge)",
           (out["effective_policy"]["max_turns_ceiling"], out["effective_policy"]["max_budget_usd_ceiling"]),
           (15, 3.5))
-    for _flag in ("--no-require-approval", "--require-approval"):
+    for _flag in ("--no-require-approval", "--require-approval", "--exploitation-enabled"):
         out = run("set", "--by", "alice", _flag, expect=2)
-        check(f"the retired {_flag} is refused with a sentence, nothing changed", "retired" in out.get("error", ""), True)
+        check(f"the retired {_flag} is an unknown argument now, nothing changed", "error" in out, True)
     d_now = run("show")["digest"]
     out = run("approve", "--by", "bob", "--expect-digest", "0" * 64, expect=2)
     check("F25: an approval of a version that is no longer on disk is refused",
@@ -480,46 +480,6 @@ try:
     check("an argparse error is clean JSON on stdout", "invalid arguments" in out.get("error", ""), True)
     out = run("set", expect=2)
     check("missing --by is an argparse JSON error", "--by" in out.get("error", ""), True)
-    section("engagement_store.py: import (migration/restore path)")
-    t3 = tmp / "root3"; (t3 / "shared").mkdir(parents=True); (t3 / "gamma").mkdir()
-    gdir = t3 / "gamma"
-    blob = tmp / "blob.json"
-    blob.write_text(json.dumps(base(engagement_id="GAMMA-01", client="Gamma Inc")))
-
-    def run3(*argv, expect=0, stdin=None):
-        p = subprocess.run([sys.executable, str(store), "--org-dir", str(gdir), *argv],
-                           input=stdin, capture_output=True, text=True)
-        try:
-            out = json.loads(p.stdout)
-        except json.JSONDecodeError:
-            out = {"_raw_stdout": p.stdout, "_stderr": p.stderr}
-        check(f"exit {expect} for: {' '.join(argv)[:60]}" + (f" [{p.stderr.strip()[:80]}]" if p.returncode != expect else ""),
-              p.returncode, expect)
-        return out
-
-    out = run3("import", "--by", "migrator", "--source", "migrate-to-tenant-engagement", "--file", str(blob))
-    check("import creates a fresh record", (out["ok"], out["engagement_id"], out["replaced"]), (True, "GAMMA-01", False))
-    on_disk = json.loads((gdir / ec.ORG_ENGAGEMENT_FILENAME).read_text())
-    check("audit fields stamped by import, not the imported blob's own", (on_disk["updated_by"], on_disk["updated_via"]), ("migrator", "cli"))
-    check("no unapproved audit fields leaked from the source blob", "updated_at" in on_disk, True)
-    out = run3("import", "--by", "migrator", "--file", str(blob), expect=2)
-    check("import without --force refuses to clobber an existing record", "without --force" in out["error"], True)
-    check("...record on disk is untouched", json.loads((gdir / ec.ORG_ENGAGEMENT_FILENAME).read_text())["client"], "Gamma Inc")
-    blob2 = tmp / "blob2.json"
-    blob2.write_text(json.dumps(base(engagement_id="GAMMA-02", client="Gamma Inc Renamed")))
-    out = run3("import", "--by", "migrator", "--file", str(blob2), "--force")
-    check("import --force replaces it, and says so", (out["engagement_id"], out["replaced"]), ("GAMMA-02", True))
-    hist = run3("history")["history"]
-    check("both imports recorded with the action and source", [r["action"] for r in hist], ["import", "import"])
-    check("...the source label is recorded", hist[0].get("source"), "migrate-to-tenant-engagement")
-    out = run3("import", "--by", "migrator", expect=2, stdin=json.dumps(base(engagement_id="GAMMA-03")), )
-    check("import reads stdin when --file is not given, but still refuses without --force", "without --force" in out["error"], True)
-    out = run3("import", "--by", "migrator", "--force", stdin="{not json", expect=2)
-    check("garbage on stdin is refused, not a traceback", out.get("ok"), False)
-    check("...naming the fault", "not valid JSON" in out.get("error", ""), True)
-    out = run3("import", "--by", "migrator", "--force", "--file", str(tmp / "does-not-exist.json"), expect=2)
-    check("a missing --file is refused cleanly", "could not read" in out["error"], True)
-
     section("engagement_store.py: a corrupt record is recoverable, never a dead end")
     good_before = rec_path.read_text()
     rec_path.write_text("{corrupt")

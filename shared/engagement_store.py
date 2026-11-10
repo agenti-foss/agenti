@@ -452,12 +452,8 @@ def _merged_record(base: dict | None, invalid: str | None, args) -> dict:
             new[field] = value
     if args.capture_payloads is not None:
         new["capture_payloads"] = args.capture_payloads
-    # Capability edits, in order: the legacy --[no-]exploitation-enabled alias,
-    # then --enable-capability, then --disable-capability.
-    ops = []
-    if getattr(args, "exploitation_enabled", None) is not None:
-        ops.append((args.exploitation_enabled, "exploit"))
-    ops += [(True, c) for c in getattr(args, "enable_capability", None) or []]
+    # Capability edits, in order: --enable-capability, then --disable-capability.
+    ops = [(True, c) for c in getattr(args, "enable_capability", None) or []]
     ops += [(False, c) for c in getattr(args, "disable_capability", None) or []]
     # The stored `exploitation_enabled` is derived from the list: drop it here
     # (an old record's true folds into the list first), or normalize_record
@@ -489,16 +485,6 @@ def _merged_record(base: dict | None, invalid: str | None, args) -> dict:
 
 
 def _check_set_preconditions(args, live: dict | None, pending: dict | None) -> None:
-    if args.require_approval is not None:
-        raise StoreError(
-            "--require-approval/--no-require-approval are retired: a run always needs an "
-            "approved engagement, and a save records its own approval (or, with the "
-            "engagement-second-approver policy on, waits for another admin). Nothing was changed.")
-    if args.authorization_ref is not None:
-        raise StoreError(
-            "--authorization-ref is retired: the engagement no longer has a Reference field. "
-            "Put a statement-of-work or rules-of-engagement number in --notes if you want it "
-            "kept. Nothing was changed.")
     if args.expect_second_approver and args.expect_second_approver != args.second_approver:
         raise StoreError(
             f"the second-approver policy is now {args.second_approver}, not "
@@ -701,7 +687,7 @@ def cmd_agent_scope_set(args) -> dict:
 
 def cmd_approve(args) -> dict:
     """Approve the record IN FORCE as it stands (an upgraded install's old,
-    unapproved record; an import). With the second-approver policy on, its
+    unapproved record). With the second-approver policy on, its
     last saver may not."""
     org_dir, rec_path, appr_path, hist_path = _paths(args)
     gid = _gid(args.group)
@@ -826,52 +812,6 @@ def cmd_withdraw_pending(args) -> dict:
 def cmd_history(args) -> dict:
     org_dir, _, _, hist_path = _paths(args)
     return {"ok": True, "history": _read_history(hist_path, args.n)}
-
-
-def cmd_import(args) -> dict:
-    """Replace the record wholesale from a JSON blob (a file, or stdin) —
-    for a restore-from-backup, or a one-off migration script that has
-    already built the record and just needs it written atomically with a
-    history entry. Refuses to overwrite an existing record unless --force
-    is given, so it can never be an accident. Clears a pending change.
-    Goes through the SAME normalize_record()/atomic-write/history-append
-    path as `set` — a migration must be held to the identical validation a
-    hand-typed edit is, not a separate, looser one."""
-    org_dir, rec_path, appr_path, hist_path = _paths(args)
-    gid = _gid(args.group)
-    with _locked(org_dir):
-        existing, _invalid = _load_existing(rec_path)
-        if existing is not None and not args.force:
-            raise StoreError(
-                f"the organization already has an engagement (id "
-                f"{existing['engagement_id']!r}) — import refuses to overwrite it "
-                f"without --force")
-        try:
-            raw = Path(args.file).read_text(encoding="utf-8") if args.file else sys.stdin.read()
-            data = json.loads(raw)
-        except OSError as e:
-            raise StoreError(f"could not read {args.file}: {e}")
-        except json.JSONDecodeError as e:
-            raise StoreError(f"the record to import is not valid JSON: {e}")
-        if isinstance(data, dict):
-            for name in ec.AUDIT_FIELDS:
-                data.pop(name, None)
-        normalized = ec.normalize_record(data)
-        ec.check_exclusions(normalized)
-        digest = ec.record_digest(normalized)
-        now = time.time()
-        _write_record(rec_path, normalized, by=args.by, via=args.via, gid=gid)
-        _log(hist_path, gid, args, "import", ts=now, engagement_id=normalized["engagement_id"],
-             digest=digest, source=args.source or "import", replaced=existing is not None)
-        pending, _pinv = _load_pending(org_dir)
-        if pending is not None or _pinv:
-            _remove(_pending_path(org_dir))
-            _log(hist_path, gid, args, "pending-cleared", ts=now, reason="replaced by an import",
-                 author=(pending or {}).get("author"))
-    return {"ok": True, "path": str(rec_path),
-            "engagement_id": normalized["engagement_id"], "digest": digest,
-            "replaced": existing is not None,
-            "approval_status": ec.approval_status(normalized, ec.read_approval(appr_path))}
 
 
 def cmd_digest(args) -> dict:
@@ -1029,9 +969,6 @@ def _render_text(verb: str, out: dict) -> str:
         return "\n".join("  " + _history_line(row) for row in rows)
     if verb == "digest":
         return f"{out['engagement_id']}  {out['digest']}"
-    if verb == "import":
-        return (f"imported engagement '{out['engagement_id']}' "
-                + (" (replaced the existing one)" if out.get("replaced") else "") + ".")
     return json.dumps(out)
 
 
@@ -1082,13 +1019,6 @@ def _build_parser() -> argparse.ArgumentParser:
     s.add_argument("--disable-capability", dest="disable_capability", action="append",
                    metavar="NAME",
                    help="remove a capability gate from the engagement")
-    g2 = s.add_mutually_exclusive_group()
-    g2.add_argument("--exploitation-enabled", dest="exploitation_enabled",
-                    action="store_true", default=None,
-                    help="alias for --enable-capability exploit")
-    g2.add_argument("--no-exploitation-enabled", dest="exploitation_enabled",
-                    action="store_false",
-                    help="alias for --disable-capability exploit")
     s.add_argument("--retention-days", type=int, default=None)
     s.add_argument("--redact", action="append", default=None)
     s.add_argument("--clear-redact", action="store_true")
@@ -1100,15 +1030,6 @@ def _build_parser() -> argparse.ArgumentParser:
                    help="the given --<kind>-in/--<kind>-out flags are the WHOLE scope of this kind")
     s.add_argument("--clear-scope", action="append", choices=ec.SCOPE_KINDS, default=None,
                    help="remove every entry of this kind")
-    # Retired 2026-11-06 (a run always needs an approved engagement): still
-    # parsed, so an old script gets a sentence instead of "unknown argument".
-    g = s.add_mutually_exclusive_group()
-    g.add_argument("--require-approval", dest="require_approval", action="store_true", default=None,
-                   help=argparse.SUPPRESS)
-    g.add_argument("--no-require-approval", dest="require_approval", action="store_false",
-                   help=argparse.SUPPRESS)
-    s.add_argument("--authorization-ref", dest="authorization_ref", default=None,
-                   help=argparse.SUPPRESS)   # retired 2026-11-07, same reason
     # Operational policy: each ceiling flag is independent — giving one never
     # touches the others, matching the metadata flags' merge-by-default
     # shape, not the scope kinds' replace-by-kind one.
@@ -1174,11 +1095,6 @@ def _build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("digest", allow_abbrev=False, help="the record's content digest")
 
-    s = sub.add_parser("import", allow_abbrev=False, help="replace the record from a JSON file/stdin (migration/restore)")
-    _actor(s)
-    s.add_argument("--file", default=None, help="read the record from this file instead of stdin")
-    s.add_argument("--force", action="store_true", help="overwrite an existing record")
-    s.add_argument("--source", default=None, help="a short label for the history row")
     return ap
 
 
@@ -1188,7 +1104,6 @@ def main(argv: list[str]) -> int:
                "approve-pending": cmd_approve_pending, "reject-pending": cmd_reject_pending,
                "withdraw-pending": cmd_withdraw_pending,
                "history": cmd_history, "digest": cmd_digest,
-               "import": cmd_import,
                "agent-scope-show": cmd_agent_scope_show,
                "agent-scope-set": cmd_agent_scope_set}[args.verb]
     try:
