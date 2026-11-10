@@ -146,13 +146,15 @@ from `/proc/<pid>/mountinfo`.
   `configure.sh` (the ONE system setup: accounts, state, sudoers, units; the
   package's postinst/prerm and `deploy.sh` both run it), `verify.sh` (`agenti
   verify`), `vault.sh` (optional vault), `set-secret.sh` → `keystore.py`, `deploy.sh` (dev).
+  `paths.sh` is the path table plus `SVC_USER` and the small shared bash helpers.
 - Packaging: `packaging/install-tree.sh` (the ONE file list; every shared/ file
   is classified or the build stops), `build-deb.sh`, `build-runtime.sh`,
   `runtime/*.lock` + `python.pin`, `debian/` maintainer scripts, `test-install.sh`.
 - Harness: `agent_runtime.py` (profiles, secrets, state tracker, inbox/team
-  pumps, hooks, `run_tools`/`run_briefing`/`report_inputs`), `agent_contract.py`
+  pumps, hooks, `run_tools`/`run_briefing`/`report_inputs`, `org_policy`),
+  `agent_tools.py` (`reply`: every tool's answer), `agent_contract.py`
   (`AgentContract`: refuses to construct without tools + scope),
-  `session_runner.py` (the one run loop; `recon_runner.py` and
+  `session_runner.py` (the one run loop, one end path `_finish`; `recon_runner.py` and
   `analysis_runner.py` are the kind-specific halves; `research`/`trafficmon`
   now also run on it), `tool_registry.py`, `recon_programs.py` (per-program option
   allow-lists + literal-IP targets for run_scan), `scope_cidr.py scope_domain.py
@@ -181,7 +183,8 @@ from `/proc/<pid>/mountinfo`.
   team, report, docs, settings (Account, Security, Appearance, Agents, AI providers, Engagement,
   Users, Platform). `js/api.js` holds the fetch wrapper, icons, `Agenti.run`
   status words, and `Agenti.requireApproval()` — the ONE auth popup (password +
-  2FA + passkey, DELETE confirmation in its own window). Two skins
+  2FA + passkey, DELETE confirmation in its own window; `approvePost` = the popup
+  + one POST). `nav.js` has `runPageView()` (?user=/&embed=1 run pages). Two skins
   (Original, Arcade), fonts shipped locally.
 - Agents: `enum-agent/ research-agent/ trafficmon-agent/` (stub + manifest or
   hand-written file, `<name>.capabilities`, `<name>.deps`, `context/`).
@@ -254,7 +257,7 @@ from `/proc/<pid>/mountinfo`.
 
 **Tests:** `bash shared/ci.sh all` (lint: ruff + `bash -n` + shellcheck +
 `node --check` + JSON parse; tests: every `shared/test_*.py`, no
-root/vault/SDK needed; secrets: gitleaks). GitHub Actions runs the same script
+root/vault/SDK needed; gitleaks runs in the workflows and the pre-commit hook). GitHub Actions runs the same script
 on every push. Live-hardware properties (bubblewrap, seccomp, systemd) skip
 loudly where unavailable; a green run that checked nothing is worse than red.
 
