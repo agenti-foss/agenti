@@ -2,10 +2,8 @@
 """
 new_agent.py — the scaffolding engine behind `agenti new <name>`.
 
-Per CLAUDE.md §3f: "One creation path, three front-ends" — a hand-written
-agent file, this CLI scaffold, and (eventually) the GUI's "Create Agent"
-form are all supposed to produce the SAME shape: an AgentContract with a
-non-empty tool list and a real scope boundary. This script is what makes
+A hand-written agent file and this CLI scaffold produce the SAME shape: an
+AgentContract with a non-empty tool list and a real scope boundary. This script is what makes
 that shape concrete for the CLI front-end. It does not invent a second
 creation path — it generates exactly the file a human would otherwise
 write by copying enum-agent.py or research-agent.py and editing it by hand,
@@ -109,14 +107,10 @@ def validate_scope(scope: str) -> None:
 # `\` can break out of the argparse literal — either lets attacker-controlled
 # text become executable statements in the scaffolded file, which `_smoke_test`'s
 # `py_compile` check does not catch (it only proves the result still parses,
-# not that it's the file the template intended). Low risk today (only the
-# trusted operator runs `agenti new`), but CLAUDE.md's own plan for the GUI's
-# "Create Agent" flow is to reuse this exact template — the day a web form
-# collects this same free-text field, this becomes code execution as
-# whoever deploys and runs the resulting agent. Found in the 2026-09-20
-# security audit (CLAUDE.md §4 item 15); fixed by rejecting the characters
-# that make either breakout possible, rather than trying to escape them
-# correctly in two different contexts.
+# not that it's the file the template intended). Only the trusted operator
+# runs `agenti new`, but the day a web form fed this field it would be code
+# execution, so the characters that make either breakout possible are refused
+# rather than escaped in two different contexts.
 _DESCRIPTION_BAD_CHARS = re.compile(r'["\'\\`\r\n]')
 
 
@@ -181,7 +175,6 @@ def interactive_fill(args: argparse.Namespace) -> None:
 def _agent_py_template(name: str, scope: str, description: str) -> str:
     class_name = "CIDRScope" if scope == "cidr" else "DomainScope"
     scope_module = "scope_cidr" if scope == "cidr" else "scope_domain"
-    target_example = "192.168.1.50" if scope == "cidr" else "example.com"
 
     return f'''#!/usr/bin/env python3
 """
@@ -834,8 +827,7 @@ def scaffold(args: argparse.Namespace) -> Path:
 
 # ---------------------------------------------------------------------------
 class _JsonAwareArgumentParser(argparse.ArgumentParser):
-    """Same fix, same reason, as iam.py's parser of the same name (CLAUDE.md
-    §4 item 17): argparse's own error() prints usage to stderr and exit(2)s
+    """Same fix, same reason, as iam.py's parser of the same name: argparse's own error() prints usage to stderr and exit(2)s
     unconditionally, because a parse failure happens before there is a
     namespace to read .json from. That breaks the one-stream contract for
     every caller that asked for JSON — and `agenti new` acquired a real such

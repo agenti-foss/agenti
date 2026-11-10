@@ -56,7 +56,6 @@ from __future__ import annotations
 import ctypes
 import ctypes.util
 import functools
-import os
 import tempfile
 
 __all__ = ["SeccompUnavailable", "available", "build", "policy", "AF_ALLOWED"]

@@ -366,6 +366,16 @@ def snapshot(root, *, agent: str, owner: str, dest: Path,
     os.chmod(out_dir, 0o750)
     if os.geteuid() == 0 and gid is not None:
         os.chown(out_dir, 0, gid)
+
+    def publish(tmp_name: str, target: Path, text: str) -> None:
+        """Root-owned 0640 root:<group>, replaced atomically."""
+        tmp = out_dir / tmp_name
+        tmp.write_text(text, encoding="utf-8")
+        os.chmod(tmp, 0o640)
+        if os.geteuid() == 0 and gid is not None:
+            os.chown(tmp, 0, gid)
+        os.replace(tmp, target)
+
     versions: dict = {}
     for name in SNAPSHOT_ORDER:
         target = out_dir / f"{name}.md"
@@ -381,21 +391,12 @@ def snapshot(root, *, agent: str, owner: str, dest: Path,
         if source == "none" or not text.strip():
             target.unlink(missing_ok=True)
             continue
-        tmp = out_dir / f".{name}.tmp"
-        tmp.write_text(text, encoding="utf-8")
-        os.chmod(tmp, 0o640)
-        if os.geteuid() == 0 and gid is not None:
-            os.chown(tmp, 0, gid)
-        os.replace(tmp, target)
+        publish(f".{name}.tmp", target, text)
         versions[name] = {"source": source, "sha256": _sha(text),
                           "bytes": len(text.encode("utf-8"))}
-    vtmp = out_dir / ".versions.json.tmp"
-    vtmp.write_text(json.dumps({"agent": agent, "owner": owner,
-                                "taken_at": time.time(), "files": versions}, indent=2))
-    os.chmod(vtmp, 0o640)
-    if os.geteuid() == 0 and gid is not None:
-        os.chown(vtmp, 0, gid)
-    os.replace(vtmp, out_dir / "versions.json")
+    publish(".versions.json.tmp", out_dir / "versions.json",
+            json.dumps({"agent": agent, "owner": owner, "taken_at": time.time(), "files": versions},
+                       indent=2))
     return {"ok": True, "files": versions}
 
 

@@ -41,6 +41,7 @@ from __future__ import annotations
 import argparse
 import grp
 import hashlib
+import importlib
 import json
 import os
 import re
@@ -123,24 +124,23 @@ class BuildError(Exception):
 # ---------------------------------------------------------------------------
 # where things are
 # ---------------------------------------------------------------------------
-def _lib_dirs(root: Path):
+def _lib_dirs():
     return [d for d in (paths.libdir(), HERE) if d.is_dir()]
 
 
-def _import_catalog_module(root: Path):
-    """tool_catalog from the installed code folder, falling back to the
-    source tree beside this file. Pure stdlib."""
-    for d in _lib_dirs(root):
-        if (d / "tool_catalog.py").is_file():
+def _lib_module(name: str):
+    """A stdlib-only code module (tool_catalog, analysis_programs) from the
+    installed code folder, falling back to the source tree beside this file."""
+    for d in _lib_dirs():
+        if (d / f"{name}.py").is_file():
             if str(d) not in sys.path:
                 sys.path.insert(0, str(d))
-            import tool_catalog  # noqa: E402
-            return tool_catalog
-    raise BuildError("tool_catalog.py is not installed. Reinstall: sudo apt install --reinstall agenti")
+            return importlib.import_module(name)
+    raise BuildError(f"{name}.py is not installed. Reinstall: sudo apt install --reinstall agenti")
 
 
 def _load_catalog(root: Path):
-    tc = _import_catalog_module(root)
+    tc = _lib_module("tool_catalog")
     for p in (paths.catalog_file(), HERE / "tool-catalog.json"):
         if p.is_file():
             try:
@@ -148,6 +148,13 @@ def _load_catalog(root: Path):
             except tc.CatalogError as e:
                 raise BuildError(str(e))
     raise BuildError("tool-catalog.json is not installed. Reinstall: sudo apt install --reinstall agenti")
+
+
+def _shared_gid() -> int:
+    try:
+        return grp.getgrnam(SHARED_GROUP).gr_gid
+    except KeyError:
+        raise BuildError(f"the {SHARED_GROUP} group does not exist — reconfigure: sudo dpkg-reconfigure agenti")
 
 
 def master_dir(root: Path, name: str) -> Path:
@@ -176,25 +183,13 @@ def offered_programs(root: Path) -> list[dict]:
     return rows
 
 
-def _analysis_module(root: Path):
-    """analysis_programs from the installed code folder, falling back
-    to the source tree beside this file. Pure stdlib."""
-    for d in _lib_dirs(root):
-        if (d / "analysis_programs.py").is_file():
-            if str(d) not in sys.path:
-                sys.path.insert(0, str(d))
-            import analysis_programs
-            return analysis_programs
-    raise BuildError("analysis_programs.py is not installed. Reinstall: sudo apt install --reinstall agenti")
-
-
 def offered_analysis_programs(root: Path) -> list[dict]:
     """The programs a file-analysis agent may be given: the ones with reviewed
     option rules in analysis_programs.py, and whether each is installed."""
     return [{"name": p["name"], "group": "analysis", "purpose": p["purpose"], "source": "reviewed",
              "installed": p["installed"], "examples": p["examples"],
              "package": p.get("package") or p["name"]}
-            for p in _analysis_module(root).offered()]
+            for p in _lib_module("analysis_programs").offered()]
 
 
 def programs_for(root: Path, kind: str) -> list[dict]:
@@ -204,11 +199,10 @@ def programs_for(root: Path, kind: str) -> list[dict]:
 def catalog(root: Path) -> dict:
     """What the form may offer. `programs` is the recon list (kept as it was,
     for older callers); `kinds` carries each kind's own list and wording."""
-    kinds = []
-    for kid, k in KINDS.items():
-        kinds.append({"id": kid, "title": k["title"], "blurb": k["blurb"],
-                      "programs": programs_for(root, kid)})
-    return {"ok": True, "programs": offered_programs(root), "kinds": kinds,
+    lists = {kid: programs_for(root, kid) for kid in KINDS}
+    kinds = [{"id": kid, "title": k["title"], "blurb": k["blurb"], "programs": lists[kid]}
+             for kid, k in KINDS.items()]
+    return {"ok": True, "programs": lists["recon"], "kinds": kinds,
             "limits": {"title": MAX_TITLE, "description": MAX_DESCRIPTION,
                        "prompt_bytes": MAX_PROMPT_BYTES, "name": 32}}
 
@@ -329,7 +323,7 @@ def _write_descriptor_files(tmp: Path, spec: dict, root: Path, man: dict, *, wit
     if with_stub:
         (tmp / f"{name}-agent.py").write_text(KINDS[spec["kind"]]["stub"].format(name=name))
     (tmp / "manifest.json").write_text(json.dumps(man, indent=2, ensure_ascii=False) + "\n")
-    env = dict(os.environ, PYTHONPATH=os.pathsep.join(str(p) for p in _lib_dirs(root)))
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(str(p) for p in _lib_dirs()))
     out = subprocess.run([sys.executable, str(_gen_capabilities()), str(tmp / f"{name}-agent.py")],
                          capture_output=True, text=True, timeout=60, env=env)
     if out.returncode != 0:
@@ -370,10 +364,7 @@ def write(spec: dict, root: Path, *, by: str) -> dict:
     final = master_dir(root, spec["name"])
     if final.exists():
         raise BuildError(f"an agent called '{spec['name']}' already exists.")
-    try:
-        gid = grp.getgrnam(SHARED_GROUP).gr_gid
-    except KeyError:
-        raise BuildError(f"the {SHARED_GROUP} group does not exist — reconfigure: sudo dpkg-reconfigure agenti")
+    gid = _shared_gid()
     tmp = Path(tempfile.mkdtemp(prefix=f".build-{spec['name']}-", dir=agents))
     try:
         name = spec["name"]
@@ -428,10 +419,7 @@ def update(spec: dict, root: Path, *, by: str) -> dict:
     old = describe_built(root, name)
     agents = root / "shared" / "agents"
     final = master_dir(root, name)
-    try:
-        gid = grp.getgrnam(SHARED_GROUP).gr_gid
-    except KeyError:
-        raise BuildError(f"the {SHARED_GROUP} group does not exist — reconfigure: sudo dpkg-reconfigure agenti")
+    gid = _shared_gid()
     tmp = Path(tempfile.mkdtemp(prefix=f".update-{name}-", dir=agents))
     shutil.rmtree(tmp)
     backup = agents / f".replaced-{name}-{os.getpid()}"

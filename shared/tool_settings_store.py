@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """tool_settings_store.py — the root-side reader/writer for one agent's
-allow-list OVERRIDE (CLAUDE.md "Current plan" phase 6):
+allow-list OVERRIDE:
 which catalog programs an admin added, which of the agent's own baseline
 programs an admin removed. Mirrors shared/engagement_store.py's agent-scope
 verbs: an atomic root-owned JSON file plus an append-only history.
@@ -91,6 +91,14 @@ def catalog_for(shared_dir: Path, *, strict: bool = False) -> dict:
     the two files live in different folders, so a path built by hand finds
     neither."""
     return tc.load_catalog(paths.catalog_file(), Path(shared_dir) / tc.ADMIN_CATALOG_FILENAME, strict=strict)
+
+
+def resolve(org_dir: Path, shared_dir: Path, agent: str, base: set) -> tuple[dict, dict, set]:
+    """(catalog, validated settings, effective programs) for one agent, the
+    catalog read leniently: for readers that fall back on any error."""
+    catalog = catalog_for(shared_dir)
+    settings = tc.validate_settings(read_settings(settings_path(Path(org_dir), agent)), catalog, base)
+    return catalog, settings, tc.effective_binaries(base, settings, catalog)
 
 
 def settings_for_run(org_dir: Path, shared_dir: Path, agent: str, base: set) -> tuple[dict, dict]:

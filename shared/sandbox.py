@@ -1,8 +1,8 @@
 """
 sandbox.py — run ONE external program on an untrusted file, contained.
 
-CLAUDE.md "Current plan", phase 2. Any program that parses a file an operator
-attached (tshark and capinfos today) runs through here and nowhere else.
+Any program that parses a file an operator attached (tshark, capinfos,
+suricata, john, hashcat) runs through here and nowhere else.
 
 WHY IT EXISTS — the threat is the FILE, not the program
 -------------------------------------------------------
@@ -328,6 +328,17 @@ def build_argv(command: list[str], profile: SandboxProfile, *,
     return argv, files
 
 
+def _data_fd(data: bytes, pass_fds: list[int]) -> str:
+    """Write `data` into a fresh pipe and hand bubblewrap its read end (added
+    to `pass_fds`); the fd number, as bwrap's argument wants it."""
+    r, w = os.pipe()
+    os.set_inheritable(r, True)
+    with os.fdopen(w, "wb") as fh:
+        fh.write(data)
+    pass_fds.append(r)
+    return str(r)
+
+
 def run(command: list[str], profile: SandboxProfile | str = "light", *,
         input_dir: Path | None = None,
         output_dir: Path | None = None,
@@ -361,18 +372,12 @@ def run(command: list[str], profile: SandboxProfile | str = "light", *,
     # never bound into a sandbox built to run hostile input.
     pass_fds: list[int] = []
     # They go AFTER the tmpfs root: bwrap applies mounts in order, so placed
-    # before it (as they were until 2026-10-16) the root tmpfs hid them and
-    # the sandbox had no /etc/passwd at all — which crashed hashcat's OpenCL
-    # runtime (pocl looks its user up) with a bare SIGSEGV.
+    # before it the root tmpfs hides them and the sandbox has no /etc/passwd
+    # (hashcat's OpenCL runtime, pocl, then dies of SIGSEGV looking its user up).
     root_at = next(i for i in range(len(argv) - 1) if argv[i:i + 2] == ["--tmpfs", "/"]) + 2
     final: list[str] = argv[:root_at]
     for data, dest in ((files[0][1], "/etc/passwd"), (files[1][1], "/etc/group")):
-        r, w = os.pipe()
-        os.set_inheritable(r, True)
-        with os.fdopen(w, "wb") as fh:
-            fh.write(data)
-        pass_fds.append(r)
-        final += ["--ro-bind-data", str(r), dest]
+        final += ["--ro-bind-data", _data_fd(data, pass_fds), dest]
     final += argv[root_at:]
     if profile.seccomp:
         # The filter, also over a pipe (a few KB, well under the pipe buffer).
@@ -384,12 +389,7 @@ def run(command: list[str], profile: SandboxProfile | str = "light", *,
             for fd in pass_fds:
                 os.close(fd)
             raise SandboxUnavailable(str(e)) from e
-        r, w = os.pipe()
-        os.set_inheritable(r, True)
-        with os.fdopen(w, "wb") as fh:
-            fh.write(prog)
-        pass_fds.append(r)
-        final[1:1] = ["--seccomp", str(r)]
+        final[1:1] = ["--seccomp", _data_fd(prog, pass_fds)]
 
     # rlimits are applied by prlimit on the OUTSIDE and inherited through
     # bubblewrap into the program. Lowering a limit never needs privilege.

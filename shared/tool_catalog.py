@@ -14,13 +14,13 @@ THE MODEL
              {"enable": [...], "disable": [...], "approvable": [...]}
   effective  (baseline - disable) | (enable & catalog names)
   approvable catalog programs that are NOT effective but that the run's
-             operator may approve for ONE run (phase 7). Never anything
+             operator may approve for ONE run. Never anything
              outside the catalog, never something already effective.
 
 An admin can therefore REMOVE anything the code allows, but ADD only a name
 the catalog lists. There is no way to type an arbitrary program name into
 the allow-list — that would hand the agent a general-purpose shell, which is
-exactly the boundary CLAUDE.md §1 invariant 1 exists to hold. Settings are
+exactly the boundary safety invariant 1 exists to hold. Settings are
 re-validated here at run time (never trusted as already-correct), so a
 catalog entry removed later cannot keep granting what it used to.
 
@@ -50,7 +50,7 @@ SEARCH_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 # is itself a shell or interpreter, runs other programs, escalates privilege,
 # changes files or the system, moves data over a network, or compiles code.
 # Allowing one of these would turn the agent's allow-list into a general
-# shell, which is the one boundary CLAUDE.md §1 invariant 1 exists to hold.
+# shell, which is the one boundary safety invariant 1 exists to hold.
 # The catalog's own "never_in_this_catalog" list (offensive tooling) is
 # refused too. Matched on the typed name AND on what it resolves to, so a
 # symlink or alternatives entry cannot smuggle one in under another name.
@@ -309,13 +309,9 @@ def extra_denied_patterns(settings: dict, catalog: dict) -> list[str]:
     """Argument patterns to refuse, beyond the agent's own DENIED_PATTERNS,
     for whichever catalog-sourced programs ended up enabled. Built-in
     programs needing their OWN narrowing live in rules_for_built_in_programs
-    and apply whenever that program is still part of the effective set."""
-    out: list[str] = []
-    for n in settings.get("enable", []):
-        entry = catalog_entry(catalog, n)
-        if entry:
-            out.extend(entry.get("extra_denied", []))
-    return out
+    and apply whenever that program is still part of the effective set.
+    (Validated settings list `enable` sorted and unique, the order used here.)"""
+    return patterns_for_programs(set(settings.get("enable", [])), catalog)
 
 
 def builtin_extra_denied(catalog: dict, effective: set[str]) -> list[str]:

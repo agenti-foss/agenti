@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -34,7 +33,7 @@ TEMPLATE_CAPS = ("CAP_NET_RAW", "CAP_NET_ADMIN")
 # A file-analysis agent's sandbox capability: bounding set only, never ambient,
 # and it comes with two booleans relaxed (capability-dropin.sh SANDBOX_CAP,
 # SANDBOX_RELAX_BOOLEANS). Ignoring that made the drift check report a correct
-# file-analysis deploy as a failure (found during audit run 1).
+# file-analysis deploy as a failure (audit run 1).
 SANDBOX_CAP = "CAP_SYS_ADMIN"
 SANDBOX_RELAX_BOOLEANS = ("RestrictSUIDSGID", "ProtectKernelTunables")
 
@@ -152,7 +151,7 @@ def drift_checks(expected: dict, live: dict | None) -> list[dict]:
         got = _norm(name, live.get(name, ""))
         rows.append({"name": name, "declared": want, "live": got,
                      "status": "ok" if got == _norm(name, want) else "fail"})
-    # Invariant (CLAUDE.md §1.5): never enabled, so a power cycle never resumes a scan.
+    # Invariant: never enabled, so a power cycle never resumes a scan.
     state = None if live is None else live.get("UnitFileState", "")
     if live is None:
         rows.append({"name": "never starts on boot", "declared": "not enabled", "live": None,
@@ -244,7 +243,7 @@ def build(args) -> dict:
     denied = list(caps.get("denied_patterns") or [])
     if cli.get("enforced"):
         # An enforced shell allow-list (enum today) can carry an admin's own
-        # override (CLAUDE.md "Current plan" phase 6) — show the EFFECTIVE
+        # override — show the EFFECTIVE
         # set, not the static baseline, so this page can never understate
         # what a run can actually do.
         try:
@@ -252,10 +251,7 @@ def build(args) -> dict:
             import tool_settings_store as tss
             baseline = {i["name"] for i in items if i.get("name")}
             purposes = {i["name"]: i.get("purpose", "") for i in items if i.get("name")}
-            catalog = tss.catalog_for(org_dir.parent / "shared")
-            raw = tss.read_settings(tss.settings_path(org_dir, args.agent))
-            settings = tcat.validate_settings(raw, catalog, baseline)
-            effective = tcat.effective_binaries(baseline, settings, catalog)
+            catalog, settings, effective = tss.resolve(org_dir, org_dir.parent / "shared", args.agent, baseline)
             eff_purposes = tcat.effective_purposes(purposes, settings, catalog)
             rows = [[n, eff_purposes.get(n, "")] for n in sorted(effective)]
             added, removed = sorted(effective - baseline), sorted(baseline - effective)

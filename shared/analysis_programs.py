@@ -57,7 +57,9 @@ WORDLIST_MOUNTS = (
     ("/usr/share/hashcat/rules", f"{WORDLISTS_CONTAINER}/hashcat-rules"),
     ("/usr/share/john", f"{WORDLISTS_CONTAINER}/john"),          # john's own word/rule files
 )
-HASHCAT_RULES_CONTAINER = f"{WORDLISTS_CONTAINER}/hashcat-rules"
+# A mask or custom charset for john/hashcat: mask placeholders and printable
+# characters only, never a path.
+_MASK_PATTERN = r"^[?A-Za-z0-9!@#$%^&*()_+\-=\[\]{};':\"\\|,.<>` ]{1,64}$"
 
 # Hash files made by the extract_hashes tool (hash_extract.py) live in the
 # run's output folder, under this directory inside the sandbox.
@@ -337,7 +339,7 @@ def _john_flags() -> dict[str, Flag]:
     j["--mask"] = Flag(
         "mask brute-force: ?l=lowercase, ?u=uppercase, ?d=digit, ?s=special, ?a=all printable. "
         "E.g. --mask=?d?d?d?d for 4-digit PINs.",
-        "text", pattern=r"^[?A-Za-z0-9!@#$%^&*()_+\-=\[\]{};':\"\\|,.<>` ]{1,64}$",
+        "text", pattern=_MASK_PATTERN,
         value_name="MASK", repeat=False)
     j["--fork"] = Flag(
         "number of parallel processes (default 1; set to the Pi's core count to "
@@ -396,9 +398,8 @@ def _hashcat_flags() -> dict[str, Flag]:
     h["--mask"] = Flag(
         "mask for brute-force attack (-a 3): ?l=lowercase, ?u=uppercase, ?d=digit, "
         "?s=special, ?a=all printable. E.g. ?u?l?l?l?d?d for 6-char passwords.",
-        "text", pattern=r"^[?A-Za-z0-9!@#$%^&*()_+\-=\[\]{};':\"\\|,.<>` ]{1,64}$",
+        "text", pattern=_MASK_PATTERN,
         value_name="MASK", repeat=False)
-    _CHARSET_PATTERN = r"^[?A-Za-z0-9!@#$%^&*()_+\-=\[\]{};':\"\\|,.<>` ]{1,64}$"
     _CHARSET_HELP = (
         "custom character set {n} for use as ?{n} in a mask. "
         "E.g. -1=?l?u (mixed case), then --mask=?1?1?d?d. "
@@ -407,7 +408,7 @@ def _hashcat_flags() -> dict[str, Flag]:
     for _n in ("1", "2", "3", "4"):
         _both(h, f"-{_n}", f"--custom-charset{_n}",
               flag=Flag(_CHARSET_HELP.format(n=_n), "text",
-                        pattern=_CHARSET_PATTERN, value_name="CHARS", repeat=False))
+                        pattern=_MASK_PATTERN, value_name="CHARS", repeat=False))
     _both(h, "-i", "--increment", flag=Flag(
         "increment mask length from --increment-min to --increment-max (mask attack only)"))
     h["--increment-min"] = Flag(
@@ -545,7 +546,7 @@ _WORDLIST_RE = re.compile(
 )
 
 
-def _check_value(prog: Program, spelling: str, f: Flag, value: str, attached: set[str],
+def _check_value(spelling: str, f: Flag, value: str, attached: set[str],
                  derived: set[str] = frozenset()) -> tuple[str, str | None]:
     """(value to pass on, attached file used or None) or raise ArgError.
     `derived`: hash files extract_hashes made for this run (hash_extract.py),
@@ -630,7 +631,7 @@ def parse_command(command: str, attached: set[str] | list[str], *,
                 # --rules or --incremental with no value: pass the flag alone
                 out.append(spelling)
             else:
-                checked, used = _check_value(prog, spelling, f, value, attached, derived)
+                checked, used = _check_value(spelling, f, value, attached, derived)
                 if prog.joined_long_values and spelling.startswith("--"):
                     out.append(f"{spelling}={checked}")
                 else:
@@ -659,7 +660,7 @@ def parse_command(command: str, attached: set[str] | list[str], *,
                 raise ArgError(f"{name} takes no bare arguments (got {tok!r}). Pipes, redirects and "
                                f"`;` do not exist here: there is no shell. Use the options of {name} "
                                f"itself (-Y, -c, -z ...) to filter.")
-            checked, used = _check_value(prog, "file", Flag("", "file"), tok, attached, derived)
+            checked, used = _check_value("file", Flag("", "file"), tok, attached, derived)
             out.append(checked)
             if used and used not in files:
                 files.append(used)

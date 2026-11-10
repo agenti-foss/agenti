@@ -2406,10 +2406,7 @@ def make_run_grants_reader(*, agent_dir: Path, org_dir: Path, shared_dir: Path, 
         except (OSError, ValueError, ImportError):
             return set(), []
         try:
-            catalog = tss.catalog_for(shared_dir)
-            settings = tc.validate_settings(tss.read_settings(tss.settings_path(Path(org_dir), agent)),
-                                            catalog, baseline)
-            effective = tc.effective_binaries(baseline, settings, catalog)
+            catalog, settings, effective = tss.resolve(org_dir, shared_dir, agent, baseline)
             granted = tc.granted_programs(grants, settings, catalog, effective)
             return granted, tc.patterns_for_programs(granted, catalog)
         except Exception:
@@ -2423,10 +2420,8 @@ def offered_programs(*, org_dir: Path, shared_dir: Path, agent: str, baseline: s
     try:
         import tool_catalog as tc
         import tool_settings_store as tss
-        catalog = tss.catalog_for(shared_dir)
-        settings = tc.validate_settings(tss.read_settings(tss.settings_path(Path(org_dir), agent)),
-                                        catalog, baseline)
-        return tc.approvable_programs(settings, catalog, tc.effective_binaries(baseline, settings, catalog))
+        catalog, settings, effective = tss.resolve(org_dir, shared_dir, agent, baseline)
+        return tc.approvable_programs(settings, catalog, effective)
     except Exception:
         return set()
 

@@ -112,19 +112,19 @@ PAGES = [
     # JS runs without error before ever reaching the network calls a real
     # team would need. The real, populated console needs a fixture team
     # this login-then-visit-static-URLs harness has no way to create;
-    # proven live against a real team instead (CLAUDE.md's build log).
+    # proven live against a real team instead.
     ("team-noTeam", "team.html", ".empty-state"),
     # Outputs is a sub-view of the dashboard's Task History tab now (the
     # #outputs fragment selects it). The quota is rendered as meter bars —
     # the marker is a filled bar, which only exists once the sub-view has
     # been opened AND GET /outputs has answered.
     ("outputs", "dashboard.html#outputs", "#usage-kv .meter"),
-    # Bulk-select/delete (CLAUDE.md "Current plan" phase 5, §4 item 46):
+    # Bulk-select/delete:
     # the header checkbox is rendered but stays [hidden] until output:delete
     # is held AND at least one row exists — both true for an operator/admin
     # user against an account that has ever promoted an output.
     ("outputs-bulk", "dashboard.html#outputs", "#outputs-select-all:not([hidden]), #outputs-empty:not([hidden])"),
-    # Settings is sections now (§4 item 41): tabs on a phone, a sidebar on a
+    # Settings is sections now: tabs on a phone, a sidebar on a
     # desktop, the active one in the URL fragment. Each section is visited
     # by its own fragment so the screenshot shows it and the layout checks
     # run against it, not against a hidden pane.
@@ -140,7 +140,7 @@ PAGES = [
     # it still proves the page itself renders and the JS runs without
     # error. The real accept-a-token path needs a freshly minted token,
     # which this harness (login-then-visit-static-URLs) has no way to get;
-    # that flow was proven live over curl instead (CLAUDE.md's build log).
+    # that flow was proven live over curl instead.
     ("enrol-noToken", "enrol.html", "#enrol-sub"),
 ]
 
@@ -157,7 +157,7 @@ if os.environ.get("AGENTI_GUI_ADMIN") == "1":
         ("settings-users", "settings.html#users", "#users-tbody tr"),
         ("settings-policies", "settings.html#platform", "#policy-list .list-row"),
         ("settings-engagement", "settings.html#engagement", "#eng-summary dl, #eng-summary p"),
-        # Settings -> Agents (§4 items 45, 74): the agent-type list (hand-built
+        # Settings -> Agents: the agent-type list (hand-built
         # and built agents) and the control center. The tab is shown to a
         # platform admin or reader only (settings.js: canManage || canReadIam);
         # there is no saved-types marker any more.

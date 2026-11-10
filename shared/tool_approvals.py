@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """tool_approvals.py — an agent asks to use a catalog program it does not have,
-and its operator says yes or no for THIS RUN (CLAUDE.md "Current plan" phase 7).
+and its operator says yes or no for THIS RUN.
 Root-side, stdlib.
 
 THE FLOW
@@ -17,7 +17,7 @@ THE FLOW
 
 WHAT A GRANT IS, AND IS NOT
   It lasts for this run only: `agenti start` deletes it, exactly as it clears
-  every other per-run setting (CLAUDE.md §1 invariant 7). A resume keeps it.
+  every other per-run setting. A resume keeps it.
   It adds ONE program from the reviewed catalog; scope, the denied patterns
   and that program's own argument rules all still apply to every command. It
   cannot name anything the admin did not offer, and the run re-checks the

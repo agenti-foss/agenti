@@ -2,7 +2,7 @@
 """
 gen_capabilities.py — derive an agent's tool/permission descriptor by STATIC
 analysis of its source, for the operator-facing "Tools & permissions" panel
-(CLAUDE.md §4 item 26, and the first concrete brick of the manifest arc §3f).
+and for the builder's view of a built agent.
 
     python3 gen_capabilities.py <agent-source.py>   # prints JSON
 
@@ -22,9 +22,7 @@ WHAT IT READS (all optional — a field simply absent means "this agent
 doesn't have one"):
   - AGENT_NAME              the agent's name
   - every @tool(name, desc, schema) decorator IN THIS FILE -> the MCP tools
-                                the model calls; OR, since phase 2 of the
-                                generic-launcher arc moved enum/research/
-                                trafficmon's tool bodies into
+                                the model calls; OR, for tools that live in
                                 shared/tool_registry.py, a
                                 `tool_registry.build_tools([...names...], ...)`
                                 call — the literal name list is read
@@ -49,10 +47,9 @@ doesn't have one"):
                                 tool named in its `build_tools([...])` call
                                 (None if they disagree); for a manifest-
                                 driven agent, manifest.json's own `category`
-                                field. Phase 7's quick-launch category
-                                picker (CLAUDE.md "Current plan") reads this
-                                to learn which deployed agent serves a
-                                category — never hardcoded per agent.
+                                field. The quick-launch category picker
+                                reads this to learn which deployed agent
+                                serves a category — never hardcoded per agent.
 
 Anything it cannot parse is left out rather than guessed; the panel degrades
 to "fewer facts", never to a wrong one.
@@ -112,8 +109,7 @@ def _registry_tool_names(tree: ast.Module) -> list[str] | None:
     `build_tools(...)` after `from tool_registry import build_tools`) and
     return its literal list of tool names, or None if no such call exists.
     This is what lets an agent that moved its tools into the shared
-    registry (shared/tool_registry.py, phase 2 of the generic-launcher arc)
-    still be described here without re-declaring anything."""
+    registry (shared/tool_registry.py) still be described here without re-declaring anything."""
     for node in ast.walk(tree):
         if not (isinstance(node, ast.Call) and _dec_name(node.func) == "build_tools"):
             continue
@@ -146,9 +142,9 @@ def _registry_tools(names: list[str]) -> list[dict]:
 
 def _registry_category(names: list[str]) -> str | None:
     """The single category shared by every named tool's registry entry, or
-    None if the names don't agree (or the registry can't be imported) —
-    phase 7's category picker (CLAUDE.md "Current plan") reads this to learn
-    which quick-launch category a deployed agent serves. Degrading to None
+    None if the names don't agree (or the registry can't be imported) — the
+    category picker reads this to learn which quick-launch category a deployed
+    agent serves. Degrading to None
     on disagreement rather than guessing one: a mixed-category agent (none
     exist today) simply isn't offered as a quick-launch card for any
     category, which is the safe direction to be wrong in."""
@@ -263,15 +259,12 @@ _MANIFEST_SCOPE_LABELS = {"cidr": "CIDRScope", "domain": "DomainScope", "files":
 
 
 def _manifest_supplement(agent_path: str) -> dict | None:
-    """A manifest-driven agent (CLAUDE.md "Current plan", phase 5 of the
-    generic-launcher arc) has no `@tool` decorators, no `build_tools([...])`
+    """A manifest-driven agent has no `@tool` decorators, no `build_tools([...])`
     call with a literal name list, and no `SCOPE = ...Scope(...)` assignment
     anywhere in its own source — every one of those lives in manifest.json
     instead, read at RUN time by `AgentContract.from_manifest()`. Without
-    this, such an agent's Tools & permissions panel would report "none",
-    exactly the regression phase 2 already found once when tools moved into
-    tool_registry.py (§4 item 28) — the same shape of gap, one layer further
-    out. Read alongside the agent's own source file (same directory) when
+    this, such an agent's Tools & permissions panel would report "none". Read
+    alongside the agent's own source file (same directory) when
     present; a missing/unreadable/malformed manifest degrades to None
     (describe()'s own result stands unchanged), never a crash."""
     manifest_path = Path(agent_path).with_name("manifest.json")
@@ -285,9 +278,7 @@ def _manifest_supplement(agent_path: str) -> dict | None:
     # the shared tool_registry (enum/research/trafficmon). exploit-agent's
     # tools (request_exploit, run_session_command, list_sessions) are its
     # own, not in that registry, so its manifest.json inline-describes them
-    # as {"name", "purpose"} dicts under "tools" instead — read that FIRST;
-    # found live 2026-10-08: without this, the panel showed "none" for
-    # exploit even though manifest.json had the real descriptions all along.
+    # as {"name", "purpose"} dicts under "tools" instead — read that FIRST.
     inline_tools_raw = data.get("tools")
     inline_tools = [{"name": str(t["name"])[:64], "purpose": str(t.get("purpose") or "")[:300], "params": []}
                     for t in inline_tools_raw if isinstance(t, dict) and isinstance(t.get("name"), str)] \

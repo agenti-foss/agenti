@@ -54,10 +54,10 @@ root = Path(tempfile.mkdtemp(prefix="agenti-test-builder-"))
 (root / "shared" / "tool-catalog.json").write_text((HERE / "tool-catalog.json").read_text())
 
 # Pretend exactly these programs are installed.
-tc = ab._import_catalog_module(root)
+tc = ab._lib_module("tool_catalog")
 INSTALLED = {"nmap", "dig", "ping", "curl", "whois"}
 tc.which_program = lambda n: f"/usr/bin/{n}" if n in INSTALLED else None
-ap = ab._analysis_module(root)
+ap = ab._lib_module("analysis_programs")
 ANALYSIS_INSTALLED = {"tshark", "capinfos", "suricata"}
 ap.binary_path = lambda n: f"/usr/bin/{n}" if n in ANALYSIS_INSTALLED else None
 
