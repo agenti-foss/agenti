@@ -137,11 +137,11 @@ cmd_check() {
     # Every file Release lists must match its SHA256.
     local sum size path n=0
     while read -r sum size path; do
-        [[ -f "$dists/$path" ]] || continue
         # An entry for Release itself (an older Release was in the folder when
         # the lists were built, before build_lists removed it first): apt
         # never fetches Release by its index, so it is not a file to check.
         [[ "$path" != Release ]] || continue
+        [[ -f "$dists/$path" ]] || die "dists/$SUITE/$path is listed in Release but missing; rebuild with add and sign again"
         [[ $(sha256sum "$dists/$path" | cut -d' ' -f1) == "$sum" ]] \
             || die "dists/$SUITE/$path does not match its SHA256 in Release; rebuild with add and sign again"
         n=$((n + 1))
