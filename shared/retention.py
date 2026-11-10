@@ -265,7 +265,7 @@ START_LOCK = ".start.lock"
 def slot_start_lock(slot: Path):
     """The slot's start lock (the CLI's _hold_start_lock), without waiting:
     yields False when a start or resume holds it right now."""
-    fd = os.open(slot / START_LOCK, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o644)
+    fd = os.open(slot / START_LOCK, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
     try:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)

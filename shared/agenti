@@ -305,6 +305,7 @@ It was probably deleted. Create it again with:
 # start writing it and systemd starting the run (retention.py, slot_start_lock).
 _hold_start_lock() {
     [[ $DRY_RUN -eq 1 ]] && return 0
+    [[ -e "$1/.start.lock" ]] || install -m 0600 /dev/null "$1/.start.lock"   # root's alone
     exec {_START_LOCK_FD}>>"$1/.start.lock"
     flock -x "$_START_LOCK_FD"
 }

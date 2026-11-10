@@ -277,7 +277,7 @@ try:
     _k = _prune(_busy, state="active")
     check("a running run keeps its folder and its drop-ins",
           (_k.get("kept"), _k["dropins_removed"]), ("running", False))
-    _fd = os.open(_busy / ".start.lock", os.O_WRONLY | os.O_CREAT, 0o644)
+    _fd = os.open(_busy / ".start.lock", os.O_WRONLY | os.O_CREAT, 0o600)
     fcntl.flock(_fd, fcntl.LOCK_EX)
     _k = _prune(_busy)
     os.close(_fd)
