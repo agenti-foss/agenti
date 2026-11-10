@@ -150,7 +150,8 @@ def opener_down(req, timeout):
 check("network down is explained", "internet access" in (raises(lambda: uc.fetch_latest(opener_down)) or ""), True)
 
 # --- installed version lookup
-def run_deb(cmd, **kw): return subprocess.CompletedProcess(cmd, 0, stdout="0.3.1-1\n", stderr="")
+def run_deb(cmd, **kw): return subprocess.CompletedProcess(cmd, 0, stdout="install ok installed|0.3.1-1\n", stderr="")
+def run_removed(cmd, **kw): return subprocess.CompletedProcess(cmd, 0, stdout="deinstall ok config-files|0.3.0-1\n", stderr="")
 def run_none(cmd, **kw): return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")
 def run_missing(cmd, **kw): raise FileNotFoundError("dpkg-query")
 
@@ -161,6 +162,8 @@ with tempfile.TemporaryDirectory() as d:
     vf.write_text("0.1.0-dev\n")
     check("VERSION file when not a .deb", uc.installed_version(run_none, vf), "0.1.0-dev")
     check("no dpkg at all falls back too", uc.installed_version(run_missing, vf), "0.1.0-dev")
+    check("a removed package (config files left) is not the installed version, as for agenti --version",
+          uc.installed_version(run_removed, vf), "0.1.0-dev")
     check("nothing known -> None", uc.installed_version(run_none, Path(d) / "absent"), None)
 
 print(f"\n{PASS} passed, {FAIL} failed")

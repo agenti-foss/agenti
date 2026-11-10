@@ -1463,16 +1463,20 @@ cmd_org_engagement() {
 # — so a failure here just falls back to naming the platform default set
 # rather than blocking anything.
 allowed_models() {
-    local store; store=$(code_file engagement_store.py) || { printf 'haiku sonnet opus'; return; }
-    python3 "$store" --org-dir "$(org_dir)" --format json show 2>/dev/null \
-        | python3 -c '
-import json, sys
+    # For the message only: the organization's effective list, or the platform
+    # default (engagement_context.PLATFORM_DEFAULT_POLICY) when it cannot be read.
+    local store; store=$(code_file engagement_store.py) || { printf 'see: agenti engagement show'; return; }
+    python3 -c '
+import json, subprocess, sys
+import engagement_context as ec
 try:
-    d = json.load(sys.stdin)
-    models = (d.get("effective_policy") or {}).get("allowed_models") or ["haiku", "sonnet", "opus"]
-    print(" ".join(models))
+    d = json.loads(subprocess.run([sys.executable, sys.argv[1], "--org-dir", sys.argv[2], "--format", "json", "show"],
+                                  capture_output=True, text=True, check=False).stdout)
+    models = (d.get("effective_policy") or {}).get("allowed_models")
 except Exception:
-    print("haiku sonnet opus")' 2>/dev/null || printf 'haiku sonnet opus'
+    models = None
+print(" ".join(models or ec.PLATFORM_DEFAULT_POLICY["allowed_models"]))' "$store" "$(org_dir)" 2>/dev/null \
+        || printf 'see: agenti engagement show'
 }
 
 # Runs shared/engagement_store.py and enforces this CLI's own JSON contract
@@ -1946,23 +1950,11 @@ cmd_tools() {
     # the same declarations that enforce the boundary, so it cannot claim more.
     local agent="$1"; local mdir; mdir=$(master_dir "$agent")
     local f="$mdir/capabilities.json"
-    if [[ ! -r "$f" ]]; then
-        # Self-heal for an agent deployed before capabilities.json existed:
-        # rebuild it from the master source with the installed generator, so
-        # `tools` works without forcing a redeploy.
-        local gen; gen=$(code_file gen_capabilities.py) || gen=""
-        local asrc="$mdir/$agent-agent.py"
-        if [[ -n "$gen" && -r "$asrc" ]] && python3 "$gen" "$asrc" > "$f.tmp" 2>/dev/null; then
-            # 0644 root:root like the package installs it: display data, and
-            # `agenti agents` reads it with no root.
-            chown root:root "$f.tmp" 2>/dev/null || true
-            chmod 0644 "$f.tmp"; mv "$f.tmp" "$f"
-        else
-            rm -f "$f.tmp" 2>/dev/null || true
-            die "no tools descriptor for agent '$agent' and it could not be built.
-reinstall it:  $REINSTALL"
-        fi
-    fi
+    # The package and the agent builder always write it; a missing one is a
+    # broken install, never rebuilt here (that would write into the code folder).
+    [[ -r "$f" ]] || die "no tools descriptor for agent '$agent' ($f).
+A shipped agent:  $REINSTALL
+A built agent:    remove it and build it again (Settings → Agents)."
     if [[ $JSON -eq 1 ]]; then cat "$f"; return 0; fi
     python3 - "$f" "$agent" <<'PY'
 import json, sys

@@ -68,11 +68,13 @@ def is_newer(latest, installed):
 
 
 def installed_version(run=subprocess.run, version_file=None):
-    """The .deb's version if dpkg knows Agenti, else the VERSION file, else None."""
+    """The .deb's version if dpkg has Agenti installed (the rule `agenti
+    --version` uses: "install ok installed", never a removed package's config
+    files), else the VERSION file, else None."""
     try:
-        r = run(["dpkg-query", "-W", "-f=${Version}", "agenti"], capture_output=True, text=True, timeout=5)
-        if r.returncode == 0 and r.stdout.strip():
-            version = r.stdout.strip()
+        r = run(["dpkg-query", "-W", "-f=${Status}|${Version}", "agenti"], capture_output=True, text=True, timeout=5)
+        status, _, version = r.stdout.strip().partition("|")
+        if r.returncode == 0 and status == "install ok installed" and version:
             upstream = version.split("-")[0]
             return upstream if parse_version(upstream) else version
     except (OSError, subprocess.SubprocessError):
