@@ -94,14 +94,23 @@ $active
 stop them first:  sudo systemctl stop 'agenti-*-instance@*'"
 }
 # Same relative paths on both sides (lost+found aside: a fresh ext4 has one).
+# _tree_manifest <dir>: every entry under <dir> (lost+found aside) with its
+# type, mode, owner and link target, then every regular file's SHA-256.
+_tree_manifest() {
+    ( cd "$1" || exit 1
+      find . -mindepth 1 -path ./lost+found -prune -o -printf '%y %m %U:%G %p -> %l\n' | LC_ALL=C sort
+      find . -mindepth 1 -path ./lost+found -prune -o -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum )
+}
+# same_tree <a> <b>: the two trees hold the same files with the same contents,
+# types, modes and owners. The caller deletes the original only after this.
 same_tree() {
     local a b rc=0
     a=$(mktemp); b=$(mktemp)
-    ( cd "$1" && find . -mindepth 1 -path ./lost+found -prune -o -print | sort ) > "$a"
-    ( cd "$2" && find . -mindepth 1 -path ./lost+found -prune -o -print | sort ) > "$b"
-    if ! diff -q "$a" "$b" >/dev/null; then
-        echo "  differences (< only in $1, > only in $2):" >&2
-        diff "$a" "$b" | head -20 >&2
+    _tree_manifest "$1" > "$a" || rc=1
+    _tree_manifest "$2" > "$b" || rc=1
+    if (( rc )) || ! cmp -s "$a" "$b"; then
+        echo "  differences (< in $1, > in $2):" >&2
+        diff "$a" "$b" | sed -n 1,20p >&2 || true
         rc=1
     fi
     rm -f "$a" "$b"

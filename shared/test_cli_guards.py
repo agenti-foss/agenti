@@ -177,6 +177,32 @@ check("addresses render as systemd reads them; names and bad addresses are refus
        "beef=REFUSED", "999.1.1.1=REFUSED", "0.0.0.0=0.0.0.0:8420", "fe80::1=[fe80::1]:8420"])
 check("the socket unit is rendered through listen_addr", 'ListenStream=$(listen_addr "$BIND_HOST" "$BIND_PORT")' in CONF, True)
 
+print("\n=== vault enable deletes the original only after a full content check ===")
+_VAULT = (HERE / "vault.sh").read_text()
+_st = "\n".join(re.search(rf"^{n}\(\) \{{.*?^\}}", _VAULT, re.M | re.S).group(0)
+                for n in ("_tree_manifest", "same_tree"))
+_vt = Path(tempfile.mkdtemp())
+(_vt / "a" / "sub").mkdir(parents=True)
+(_vt / "a" / "sub" / "f").write_text("hi\n")
+(_vt / "a" / "sub" / "l").symlink_to("f")
+(_vt / "b").mkdir()
+subprocess.run(["cp", "-a", f"{_vt}/a/.", f"{_vt}/b/"], check=True)
+
+
+def _same():
+    return subprocess.run(["bash", "-c", "set -euo pipefail\n" + _st + '\nsame_tree "$1" "$2"', "t",
+                           str(_vt / "a"), str(_vt / "b")], capture_output=True, text=True).returncode == 0
+
+
+check("an exact copy passes", _same(), True)
+(_vt / "b" / "sub" / "f").write_text("hX\n")             # same size, other contents
+os.utime(_vt / "b" / "sub" / "f", ns=((_vt / "a" / "sub" / "f").stat().st_atime_ns,
+                                     (_vt / "a" / "sub" / "f").stat().st_mtime_ns))
+check("a file with other contents (same name, size and time) fails", _same(), False)
+(_vt / "b" / "sub" / "f").write_text("hi\n")
+os.chmod(_vt / "b" / "sub" / "f", 0o600)
+check("a file with another mode fails", _same(), False)
+
 print("\n=== audit run 2: every root entry-point script keeps Python off the caller's folder ===")
 for _sc in ("verify.sh", "configure.sh", "deploy.sh", "vault.sh", "set-secret.sh", "../packaging/install-tree.sh"):
     _t = (HERE / _sc).read_text()
