@@ -122,6 +122,10 @@ reinstall it:  $REINSTALL"; }
 # _die_json <output> [fallback]: die with the "error" field of a helper's JSON
 # output; without one, with the fallback (default: the output itself).
 _die_json() { local e; e=$(printf '%s' "$1" | agenti_json_field error); die "${e:-${2-$1}}"; }
+# api_conf_value <KEY> [file]: KEY's first value in api.conf (or the file
+# given), or nothing, also when the file is missing (never a silent exit
+# under set -e/pipefail, which `sed | head -n1` was).
+api_conf_value() { sed -n "s/^$1=//p" "${2:-$AGENTI_API_CONF}" 2>/dev/null | sed -n 1p || true; }
 
 # Write this run's read-only snapshot of its instruction files into the slot
 # (run-context/). Refuses — and so refuses the start — when the agent has no
@@ -778,7 +782,14 @@ help_for() {
     local first="${1:-}" verb="${2:-}" pattern name=""
     case "$first" in
         ""|help) usage; return ;;
-        engagement|dashboard) pattern="agenti $first${verb:+ $verb}" ;;
+        # Top-level verbs with their own usage, then the rest of usage()'s
+        # top-level entries: never read as an agent's name.
+        setup-code) setup_code_usage; return ;;
+        keys) keys_usage; return ;;
+        gui) gui_usage; return ;;
+        team) team_usage; return ;;
+        engagement|dashboard|agents|docs|vault|admin|models|setup|verify|new)
+            pattern="agenti $first${verb:+ $verb}" ;;
         *)  valid_name "$first" || { usage; return; }
             pattern="agenti <agent>${verb:+ $verb}"; name="$first"
             list_agents 2>/dev/null | grep -qx -- "$first" \
@@ -3741,9 +3752,9 @@ lan_address() {
 # this machine's network address.
 gui_open_url() {
     local conf="$AGENTI_API_CONF" host port scheme=http name
-    host=$(sed -n 's/^BIND_HOST=//p' "$conf" 2>/dev/null | head -n1)
-    port=$(sed -n 's/^BIND_PORT=//p' "$conf" 2>/dev/null | head -n1)
-    name=$(sed -n 's/^HOSTNAME=//p' "$conf" 2>/dev/null | head -n1)
+    host=$(api_conf_value BIND_HOST "$conf")
+    port=$(api_conf_value BIND_PORT "$conf")
+    name=$(api_conf_value HOSTNAME "$conf")
     grep -q '^TLS_CERT=.' "$conf" 2>/dev/null && scheme=https
     if grep -qx 'BEHIND_PROXY=1' "$conf" 2>/dev/null && [[ -n "$name" ]]; then echo "https://$name"; return; fi
     case "${host:-127.0.0.1}" in 0.0.0.0|::) host=$(lan_address) ;; esac
@@ -3768,7 +3779,7 @@ gui_show() {   # [action] — the status report, after an action or on its own
     [[ "$line" =~ ^ListenStream=(.+):([0-9]+)$ ]] && { host="${BASH_REMATCH[1]}"; port="${BASH_REMATCH[2]}"; }
     line=$(grep -m1 '^ExecStart=' "$GUI_API_UNIT_FILE" 2>/dev/null || true)
     [[ "$line" == *--ssl-certfile* ]] && scheme=https
-    name=$(sed -n 's/^HOSTNAME=//p' "$AGENTI_API_CONF" 2>/dev/null | head -n1 || true)
+    name=$(api_conf_value HOSTNAME)
     local open_host="$host"
     case "$open_host" in 0.0.0.0|"[::]") open_host=$(lan_address) ;; esac
     local url="$scheme://${name:-$open_host}:$port"
@@ -3890,14 +3901,14 @@ $(setup_code_usage)" ;;
     if [[ $JSON -eq 1 ]]; then printf '%s\n' "$out"; return 0; fi
     local url fp="" where="on this machine" cert port
     url=$(gui_open_url)
-    port=$(sed -n 's/^BIND_PORT=//p' "$AGENTI_API_CONF" 2>/dev/null | head -n1)
+    port=$(api_conf_value BIND_PORT)
     if grep -qx 'BEHIND_PROXY=1' "$AGENTI_API_CONF" 2>/dev/null; then
         # The setup page is never served through a proxy or tunnel.
         url="http://127.0.0.1:${port:-8420}"
     elif [[ "$url" != *://127.0.0.1:* && "$url" != *://\[::1\]:* ]]; then
         where="on this machine or any computer on its network"
     fi
-    cert=$(sed -n 's/^TLS_CERT=//p' "$AGENTI_API_CONF" 2>/dev/null | head -n1)
+    cert=$(api_conf_value TLS_CERT)
     if [[ -n "$cert" && "$cert" == "$AGENTI_STATE/tls/"* && -r "$cert" ]]; then
         fp=$(openssl x509 -in "$cert" -noout -fingerprint -sha256 2>/dev/null | sed 's/^.*=//' || true)
     fi
@@ -4108,7 +4119,7 @@ Run it as yourself:  sudo agenti gui $verb"
 # free, and a local process that took it would be handed every browser that
 # comes back (audit run 2).
 gui_port_intruder() {
-    local port; port=$(sed -n 's/^BIND_PORT=//p' "$AGENTI_API_CONF" 2>/dev/null | head -n1)
+    local port; port=$(api_conf_value BIND_PORT)
     [[ -n "$port" ]] || port=8420
     local main; main=$(systemctl show -p MainPID --value agenti-api.service 2>/dev/null || echo 0)
     local line pid bad

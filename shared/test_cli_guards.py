@@ -210,6 +210,18 @@ for _f in [HERE / "agenti", *sorted(HERE.glob("*.sh"))]:
             _bad.append(f"{_f.name}:{_txt.count(chr(10), 0, _at) + 1}: {e.msg}")
 check(f"all {_n} embedded snippets parse (a quote or f-string slip crashes the verb at run time)", _bad, [])
 
+print("\n=== --help for a top-level verb is that verb's help, never an agent's ===")
+for _v, _want in (("setup-code", "usage: sudo agenti setup-code"), ("keys", "usage: sudo agenti keys"),
+                  ("agents", "agenti agents"), ("team", "usage: sudo agenti team")):
+    _h = subprocess.run(["bash", str(HERE / "agenti"), _v, "--help"], capture_output=True, text=True,
+                        env={**os.environ, "AGENTI_LIBDIR": str(HERE)}).stdout
+    check(f"agenti {_v} --help", (_want in _h, "not an installed agent" in _h), (True, False))
+_acv = func("api_conf_value")
+_r = subprocess.run(["bash", "-c", "set -euo pipefail\n" + _acv + '\nv=$(api_conf_value BIND_PORT /nonexistent/api.conf); echo "got[$v]"'],
+                    capture_output=True, text=True)
+check("api_conf_value with no api.conf: empty, and the script goes on (setup-code no longer dies silently)",
+      _r.stdout.strip(), "got[]")
+
 print("\n=== exploit action decisions: one per request, never a silent exit ===")
 _ad = Path(tempfile.mkdtemp())
 _slot = _ad / "alice.run-0001"
