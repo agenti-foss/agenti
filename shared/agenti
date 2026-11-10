@@ -2193,38 +2193,32 @@ cmd_findings() {
     # reports (tool, verdict, short summary), the last 20 entries unless -n.
     local agent="$1"; shift
     local n=20
-    [[ "${1:-}" == "-n" ]] && { n="${2:-20}"; shift 2 2>/dev/null || true; }
-    require_int "$n" "-n"
-    local dir text; dir=$(agent_dir "$agent")
-    if ! text=$(_slot_cat "$dir" state/findings.jsonl "$n" 2>/dev/null); then
-        if [[ $JSON -eq 1 ]]; then printf '[]\n'
-        else printf '  (none — no run has recorded findings here yet)\n'; fi
-        return 0
-    fi
-    if [[ $JSON -eq 1 ]]; then
-        printf '%s\n' "$text" | python3 -c '
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            -n) [[ $# -ge 2 ]] || die "-n needs a number of entries, e.g. -n 50"; n="$2"; shift 2 ;;
+            *)  die "unknown option for findings: $1
+usage: sudo agenti $agent findings [-n N]" ;;
+        esac
+    done
+    [[ "$n" =~ ^[1-9][0-9]{0,4}$ ]] || die "-n must be a whole number from 1 to 99999, got '$n'."
+    # state.read_findings, like the dashboard: read link-safe, the ledger's
+    # END when it is past the read cap, and a torn or non-row line skipped
+    # (one bad line used to empty the whole JSON feed).
+    local rows dir; dir=$(agent_dir "$agent")
+    rows=$(python3 -c 'import json, sys
+from pathlib import Path
+import state
+print(json.dumps(state.read_findings(Path(sys.argv[1]) / "state", limit=int(sys.argv[2]))))' "$dir" "$n") \
+        || die "could not read this run's findings"
+    if [[ $JSON -eq 1 ]]; then printf '%s\n' "$rows"; return 0; fi
+    printf '%s' "$rows" | python3 -c '
 import json, sys
-lines = [l for l in sys.stdin if l.strip()]
-print(json.dumps([json.loads(l) for l in lines]))
-' 2>/dev/null || printf '[]\n'
-        return 0
-    fi
-    printf '%s\n' "$text" | python3 -c '
-import json, sys
-for line in sys.stdin:
-    line = line.strip()
-    if not line:
-        continue
-    try:
-        e = json.loads(line)
-    except json.JSONDecodeError:
-        continue
+rows = json.load(sys.stdin)
+if not rows:
+    print("  (none — no run has recorded findings here yet)")
+for e in rows:
     mark = "OK" if e.get("verdict") == "ok" else "!!"
-    turn = e.get("turn", "?")
-    tool = e.get("tool", "?")
-    summary = e.get("summary", "")
-    print("  [%s] turn %2s  %-24s %s" % (mark, turn, tool, summary))
-' 2>/dev/null || printf '  (could not parse findings.jsonl)\n'
+    print("  [%s] turn %2s  %-24s %s" % (mark, e.get("turn", "?"), e.get("tool", "?"), e.get("summary", "")))'
 }
 
 cmd_evidence() {

@@ -250,6 +250,26 @@ check("context-web's pre-approval limit equals context_store.MAX_BYTES",
       f"-le {_ctx.MAX_BYTES} ]]" in CLI and f"the limit is {_ctx.MAX_BYTES:,} bytes" in CLI, True)
 check("no input is cut short below the size it reports (no head -c 40000)", "head -c 40000" in CLI, False)
 
+print("\n=== findings: one reader; a bad line never empties the feed; options checked ===")
+_fd = Path(tempfile.mkdtemp())
+(_fd / "state").mkdir()
+(_fd / "state" / "findings.jsonl").write_text('{"tool": "run_scan", "verdict": "ok"}\n{"tool": "torn\n1\n{"tool": "say", "verdict": "text"}\n')
+_fp = PRELUDE + f'JSON=1\nagent_dir() {{ printf %s "{_fd}"; }}\n' + func("cmd_findings") + '\ncmd_findings enum "$@"'
+
+
+def _findings(*a):
+    r = subprocess.run(["bash", "-c", _fp, "t", *a], capture_output=True, text=True,
+                       env={**os.environ, "PYTHONPATH": str(HERE)})
+    return r.returncode, r.stdout
+
+
+_rc, _o = _findings("-n", "10")
+check("a torn line and a non-row line are skipped, the good rows kept (JSON)",
+      (_rc, [r["tool"] for r in json.loads(_o)]), (0, ["run_scan", "say"]))
+check("findings --bogus is refused (it used to be ignored)", _findings("--bogus")[0], 3)
+check("a bare -n is refused (it used to mean 20)", _findings("-n")[0], 3)
+check("-n 0 and -n -5 are refused", (_findings("-n", "0")[0], _findings("-n", "-5")[0]), (3, 3))
+
 print("\n=== start: caps are checked, run-config.json is real JSON ===")
 for _flag, _val in (("--turns", "abc"), ("--turns", "0"), ("--budget", "0"), ("--budget", "1e9"),
                     ("--timeout", "-5"), ("--linger", "1;2")):
