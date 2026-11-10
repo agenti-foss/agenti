@@ -308,6 +308,20 @@ for _a in ("a1", "a2", "a3", "a4"):
 check("the table stays bounded, forgetting the least recent address (not every window)",
       (len(_lg["_link_hits"]), "10.0.0.9" in _lg["_link_hits"], "a4" in _lg["_link_hits"]), (3, False, True))
 
+section("every passphrase field refuses line breaks before an approval is spent")
+_pp = {}
+exec(_src[_src.index("def _no_control"):_src.index("# A key or vault passphrase")], _pp)
+for _v, _ok in (("a long passphrase", True), ("two\nlines here!", False), ("tab\there pass", False)):
+    try:
+        _pp["_no_control"](_v)
+        _got = True
+    except ValueError:
+        _got = False
+    check(f"_no_control({_v!r}): {'kept' if _ok else 'refused'}", _got, _ok)
+check("all three passphrase fields use the Passphrase type (none a bare str)",
+      (_src.count("passphrase: Passphrase") + _src.count("passphrase: Optional[Passphrase]"),
+       "passphrase: Annotated[str" in _src or "passphrase: Optional[Annotated[str" in _src), (3, False))
+
 section("engagement capabilities: names only, checked before an approval is spent")
 import re as _re  # noqa: E402
 import engagement_context as _ecx  # noqa: E402

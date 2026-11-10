@@ -123,6 +123,17 @@ def _no_leading_dash(v: str) -> str:
 
 
 ArgValue = Annotated[str, AfterValidator(_no_leading_dash)]
+
+
+def _no_control(v: str) -> str:
+    if any(ord(c) < 32 or ord(c) == 127 for c in v):
+        raise ValueError("may not contain line breaks or control characters")
+    return v
+
+
+# A key or vault passphrase: it goes to root as one stdin line, so a line
+# break would split it. Checked before any approval is asked for.
+Passphrase = Annotated[str, Field(min_length=12, max_length=512), AfterValidator(_no_control)]
 # A grant id from authd (secrets.token_urlsafe: base64url, so about 1 in 64
 # starts with '-'). Checked by its alphabet, never by the leading-dash rule,
 # and always passed to the CLI as --grant=<id>.
@@ -1531,7 +1542,7 @@ class ApiKeyRequest(BaseModel):
     base_url: Annotated[str, Field(max_length=512)] = ""
     # The first key on a box with no TPM and no vault: the key passphrase that
     # seals it (dashboard keys.needs_passphrase). Never stored here.
-    passphrase: Optional[Annotated[str, Field(min_length=12, max_length=512)]] = None
+    passphrase: Optional[Passphrase] = None
     password: Optional[ArgValue] = None
     totp: Optional[ArgValue] = None
     reauth: Optional[ReauthToken] = None
@@ -1562,7 +1573,7 @@ def set_api_key(body: ApiKeyRequest, request: Request,
 
 
 class KeysPassphraseRequest(BaseModel):
-    passphrase: Annotated[str, Field(min_length=12, max_length=512)]
+    passphrase: Passphrase
     password: Optional[ArgValue] = None
     totp: Optional[ArgValue] = None
     reauth: Optional[ReauthToken] = None
@@ -1573,8 +1584,6 @@ def _with_passphrase(argv: list[str], body, request: Request, caller: Caller, wh
     """Behind a fresh admin re-authentication; the passphrase goes to root as
     the request BODY on stdin, never an argument, so it is in no command line
     and no log, and nothing stores it."""
-    if any(ord(c) < 32 for c in body.passphrase):
-        raise HTTPException(status_code=422, detail="the passphrase may not contain line breaks or control characters")
     sid = _session_for_approval(request, caller, what, cli)
     g = _approve(sid, body, action, request)
     return _call(*argv, f"--grant={g['grant']}", stdin_text=body.passphrase + "\n", timeout=timeout)
@@ -1600,7 +1609,7 @@ def keys_seal(body: KeysPassphraseRequest, request: Request,
 
 class VaultEnableRequest(BaseModel):
     size: Annotated[str, Field(pattern=r"^[1-9][0-9]{0,3}G$")] = "8G"
-    passphrase: Annotated[str, Field(min_length=12, max_length=512)]
+    passphrase: Passphrase
     password: Optional[ArgValue] = None
     totp: Optional[ArgValue] = None
     reauth: Optional[ReauthToken] = None
