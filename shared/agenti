@@ -1207,7 +1207,11 @@ cmd_resume() {
     _assert_start_authority "$OWNER" "$agent" resuming
     if [[ "$(systemctl show "$u" -p FreezerState --value 2>/dev/null)" == "frozen" ]]; then
         run systemctl thaw "$u" || die "could not thaw '$agent'"
-        ok "resumed '$agent' (thawed — the live session was never lost)"
+        if [[ $JSON -eq 1 ]]; then
+            printf '{"agent":%s,"resumed":true,"mode":"thawed"}\n' "$(json_str "$agent")"
+        else
+            ok "resumed '$agent' (thawed — the live session was never lost)"
+        fi
         return 0
     fi
 
@@ -3084,32 +3088,12 @@ list them:  sudo agenti $agent copies"
 # organization's permanent Outputs store, gated by the two-level quota
 # (iam.py's outputs_check). Reports never age out on their own either; this
 # makes keeping one explicit and visible.
-cmd_promote_output() {
-    local agent="$1"; shift
-    local by="" file=""
-    while [[ $# -gt 0 ]]; do
-        case "$1" in
-            --by)   [[ $# -ge 2 ]] || die "--by needs a value, e.g. --by alice"
-                    by="$2"; shift 2 ;;
-            -*)     die "unknown option for promote-output: $1" ;;
-            *)      [[ -z "$file" ]] || die "promote-output takes ONE report filename:
-  sudo agenti $agent promote-output <filename>"
-                    file="$1"; shift ;;
-        esac
-    done
-    [[ -n "$file" ]] || die "usage: sudo agenti $agent promote-output <filename>
-see available reports:  sudo agenti $agent reports"
-    _valid_report_name "$agent" "$file"
-
-    local dir; dir=$(agent_dir "$agent")
-    local src="$dir/reports/$file"
-    _slot_cat "$dir" "reports/$file" >/dev/null 2>&1 \
-        || die "no such report: $file  (see: sudo agenti $agent reports)"
-    # A kept file belongs to the run's owner — the report came from their slot.
-    [[ -z "$by" || "$by" == "$OWNER" ]] || die "promote-output keeps a file for the run's owner ('$OWNER');
---by '$by' does not match. Drop --by, or pass --owner $by to act on their run."
-    local principal="$OWNER"
-
+# _promote_file <file> <user>: copy one file into <user>'s permanent Outputs
+# store under the quota (outputs.promote_output, iam.outputs_check). Sets
+# PROMOTED to the JSON answer; dies with the reason. Called directly, never
+# inside $(...), so the die's message is not lost.
+_promote_file() {
+    local src="$1" principal="$2"
     # outputs.py and iam.py both live in the code folder ($LIBDIR).
     local result rc=0
     result=$(python3 - "$(lib_dir)" "$src" "$principal" "$AGENTI_ROOT" <<'PY'
@@ -3154,6 +3138,37 @@ print(json.dumps({"user": principal, "promoted": True,
 PY
 ) || rc=$?
     [[ $rc -eq 0 ]] || _die_json "$result" "promotion failed"
+    PROMOTED="$result"
+}
+
+cmd_promote_output() {
+    local agent="$1"; shift
+    local by="" file=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --by)   [[ $# -ge 2 ]] || die "--by needs a value, e.g. --by alice"
+                    by="$2"; shift 2 ;;
+            -*)     die "unknown option for promote-output: $1" ;;
+            *)      [[ -z "$file" ]] || die "promote-output takes ONE report filename:
+  sudo agenti $agent promote-output <filename>"
+                    file="$1"; shift ;;
+        esac
+    done
+    [[ -n "$file" ]] || die "usage: sudo agenti $agent promote-output <filename>
+see available reports:  sudo agenti $agent reports"
+    _valid_report_name "$agent" "$file"
+
+    local dir; dir=$(agent_dir "$agent")
+    local src="$dir/reports/$file"
+    _slot_cat "$dir" "reports/$file" >/dev/null 2>&1 \
+        || die "no such report: $file  (see: sudo agenti $agent reports)"
+    # A kept file belongs to the run's owner — the report came from their slot.
+    [[ -z "$by" || "$by" == "$OWNER" ]] || die "promote-output keeps a file for the run's owner ('$OWNER');
+--by '$by' does not match. Drop --by, or pass --owner $by to act on their run."
+    local principal="$OWNER"
+
+    _promote_file "$src" "$principal"
+    local result="$PROMOTED"
     if [[ $JSON -eq 1 ]]; then
         printf '%s\n' "$result"
         return 0
@@ -5787,7 +5802,7 @@ cmd_team_report() {
     done
     local tf; tf=$(team_file "$name")
     local t_owner t_ack
-    t_owner=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("owner") or "")' "$tf" 2>/dev/null || true)
+    t_owner=$(_team_owner "$name")
     t_ack=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("acknowledged_by") or "")' "$tf" 2>/dev/null || true)
 
     local body
@@ -5796,22 +5811,18 @@ cmd_team_report() {
         || die "could not assemble the team document for '$name'"
 
     if [[ $promote -eq 1 ]]; then
+        # A real Output, like a kept run report: the team owner's store, under
+        # the same quota (it used to land in a hidden folder nothing showed).
+        [[ -n "$t_owner" ]] || die "team '$name' has no owner on record, so there is no Outputs store to keep its report in"
+        local stage; stage=$(mktemp -d)
         local fname="TEAM-${name}-$(date +%Y%m%d-%H%M%S).md"
-        local tmp; tmp=$(mktemp)
-        printf '%s\n' "$body" > "$tmp"
-        # promote-output already exists per-agent; reuse it here by staging
-        # the assembled document as a fake "report" under a throwaway
-        # per-team scratch dir outputs.promote_output() can copy FROM,
-        # rather than duplicating its quota/ownership logic.
-        local team_scratch="$(teams_dir)/.reports"
-        mkdir -p "$team_scratch"; chown root:"$SVC_USER" "$team_scratch"; chmod 0750 "$team_scratch"
-        cp "$tmp" "$team_scratch/$fname"; _root_file "$team_scratch/$fname"
-        rm -f "$tmp"
+        printf '%s\n' "$body" > "$stage/$fname"
+        _promote_file "$stage/$fname" "$t_owner"
+        rm -rf -- "${stage:?}"
         if [[ $JSON -eq 1 ]]; then
-            printf '{"team":%s,"report":%s,"promoted":true}\n' \
-                "$(json_str "$name")" "$(json_str "$team_scratch/$fname")"
+            printf '%s' "$PROMOTED" | python3 -c 'import json,sys; d=json.load(sys.stdin); d["team"]=sys.argv[1]; print(json.dumps(d))' "$name"
         else
-            ok "team report assembled and saved to $team_scratch/$fname"
+            ok "the team report is in $t_owner's Outputs as '$(printf '%s' "$PROMOTED" | agenti_json_field name)'"
         fi
         return 0
     fi

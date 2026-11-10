@@ -270,6 +270,27 @@ check("findings --bogus is refused (it used to be ignored)", _findings("--bogus"
 check("a bare -n is refused (it used to mean 20)", _findings("-n")[0], 3)
 check("-n 0 and -n -5 are refused", (_findings("-n", "0")[0], _findings("-n", "-5")[0]), (3, 3))
 
+print("\n=== keeping a file: one helper for run reports and team reports (the Outputs store) ===")
+import iam as _iam  # noqa: E402
+_po = Path(tempfile.mkdtemp())
+(_po / "state").mkdir()
+_pc = _iam.open_iam(readonly=False, path=_po / "state" / "iam.db")
+_iam.add_principal(_pc, "alice", "user", "test")
+_pc.close()
+_doc = _po / "stage" / "TEAM-proj-1.md"
+_doc.parent.mkdir()
+_doc.write_text("# proj\n")
+_pf = (PRELUDE + f'AGENTI_ROOT="{_po / "data"}"\nlib_dir() {{ printf %s "{HERE}"; }}\n'
+       + func("_die_json") + "\n" + func("_promote_file") + '\n_promote_file "$1" alice; printf "%s" "$PROMOTED"')
+_r = subprocess.run(["bash", "-c", _pf, "t", str(_doc)], capture_output=True, text=True,
+                    env={**os.environ, "PYTHONPATH": str(HERE), "AGENTI_STATE": str(_po / "state")})
+_kept = _po / "data" / "org" / "outputs" / "alice" / "TEAM-proj-1.md"
+check("_promote_file puts the file in the user's Outputs store and answers JSON",
+      (_r.returncode, _kept.is_file(), json.loads(_r.stdout or "{}").get("promoted")), (0, True, True))
+check("team report --promote uses it (a real Output, not a hidden folder)",
+      ('_promote_file "$stage/$fname" "$t_owner"' in func("cmd_team_report"), ".reports" in func("cmd_team_report")),
+      (True, False))
+
 print("\n=== start: caps are checked, run-config.json is real JSON ===")
 for _flag, _val in (("--turns", "abc"), ("--turns", "0"), ("--budget", "0"), ("--budget", "1e9"),
                     ("--timeout", "-5"), ("--linger", "1;2")):
