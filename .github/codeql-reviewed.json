@@ -184,12 +184,6 @@
   {
    "rule": "py/overly-permissive-file",
    "path": "shared/iam.py",
-   "line": "os.chmod(PRINCIPAL_HISTORY_PATH, 0o640)",
-   "reason": "Root-owned and readable by the service account's group on purpose (0640 root:agenti-run or the API's group): the account that must read it can, nobody else can, and only root can change it."
-  },
-  {
-   "rule": "py/overly-permissive-file",
-   "path": "shared/iam.py",
    "line": "os.chmod(path, 0o640)",
    "reason": "Root-owned and readable by the service account's group on purpose (0640 root:agenti-run or the API's group): the account that must read it can, nobody else can, and only root can change it."
   },

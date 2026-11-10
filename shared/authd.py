@@ -1,36 +1,24 @@
 #!/usr/bin/env python3
 """
-authd.py — the privileged login, session and authorization service
-(CLAUDE.md §4 item 23).
+authd.py — the privileged login, session and authorization service.
 
 WHY THIS PROCESS EXISTS
 -----------------------
-Until it did, the web API (shared/api/) authenticated people itself: it read
-password hashes and TOTP secrets out of iam.db, and it owned runtime.db, the
-file that holds sessions. That meant a compromised API process could forge a
-session for ANY existing principal, read every TOTP secret and compute codes,
-extend or revive sessions, clear lockout counters, and rewrite the authz
-audit log — the record of its own decisions. CLAUDE.md §4 item 21 named this
-as the residual risk the "authority rule" could not close and said the real
-fix was a separate privileged process. This is that process.
-
-Now the API holds NO identity data and NO session store. It speaks to this
+The web API holds NO identity data and NO session store. It speaks to this
 daemon over a Unix socket, and this daemon is the only thing that can:
 
     - verify a password or a second factor (it alone reads iam.db),
     - create, rotate, look up or revoke a session (it alone writes runtime.db),
-    - answer "may <principal> do <permission> on <resource>?" and log it.
+    - answer "may <principal> do <permission>?" and log it,
+    - mint the single-use, action-bound grants the root CLI spends.
 
-What a compromised API can STILL do, stated so nobody mistakes this for
-more than it is: it terminates TLS, so it sees a password and a TOTP code in
-flight at login and could use them once, right then; it can ride any session
-whose cookie it is handed, because it is the request path; and it can call
-the narrow set of `sudo agenti ...` verbs its sudoers grant allows. It cannot
-mint a session for someone who is not logging in, cannot read a hash or a
-secret, and cannot alter the audit trail. The next arc — a per-request
-authorization grant the root CLI itself verifies — is what would shrink the
-sudo path too; the `authorize` op here is shaped so that can be added
-without a redesign.
+What a compromised API can STILL do, stated so nobody mistakes this for more
+than it is: it terminates TLS, so it sees a password and a TOTP code in flight
+at login and could use them once, right then; it can ride any session whose
+cookie it is handed, because it is the request path; and it can call the
+`sudo agenti ...` verbs the bridge allows. It cannot mint a session for
+someone who is not logging in, read a hash or a secret, alter the audit
+trail, or grant authority without a re-authenticated grant.
 
 WHO MAY CONNECT
 ---------------
@@ -62,6 +50,7 @@ shared/test_authd.py drives. Only main() touches a socket.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import grp
 import json
 import re
@@ -103,10 +92,9 @@ PENDING_TTL_S = 5 * 60
 # tight enough that a hostile API process cannot make this daemon chew on
 # megabytes of "principal".
 MAX_NAME = 64
-MAX_SECRET = 1024
+MAX_SECRET = iam.MAX_PASSWORD_LENGTH
 MAX_TOKEN = 256
 MAX_RESOURCE = 512
-MAX_CANDIDATES = 1000
 # WebAuthn payloads are real binary data (a public key, a CBOR attestation
 # object) base64url-encoded — meaningfully bigger than a password or a TOTP
 # code, but still bounded: a real attestationObject is a few hundred bytes,
@@ -133,10 +121,9 @@ class AuthError(Exception):
 
 
 # ---------------------------------------------------------------------------
-# Session store — moved here, verbatim in behavior, from api/sessions.py.
-# Server-side rows, never JWTs: this platform launches network tools against
-# client networks, so "disable that account NOW" has to mean now, and a row
-# can be deleted while a signed token cannot be un-signed.
+# Session store. Server-side rows, never JWTs: this platform launches network
+# tools against client networks, so "disable that account NOW" has to mean
+# now, and a row can be deleted while a signed token cannot be un-signed.
 # ---------------------------------------------------------------------------
 def create_session(runtime: sqlite3.Connection, principal: str, *,
                    pending_totp: bool = False) -> dict:
@@ -161,8 +148,7 @@ def rotate_session(runtime: sqlite3.Connection, old_sid: str) -> dict:
     if row is None:
         raise AuthError(401, "session expired — start again")
     new = create_session(runtime, row["principal"], pending_totp=False)
-    runtime.execute("DELETE FROM sessions WHERE id=?", (old_sid,))
-    runtime.commit()
+    revoke_session(runtime, old_sid)
     return new
 
 
@@ -171,8 +157,7 @@ def lookup_session(runtime: sqlite3.Connection, sid: str) -> dict | None:
     if row is None:
         return None
     if row["revoked_at"] or row["expires_at"] < time.time():
-        runtime.execute("DELETE FROM sessions WHERE id=?", (sid,))
-        runtime.commit()
+        revoke_session(runtime, sid)
         return None
     if not row["pending_totp"]:
         runtime.execute("UPDATE sessions SET last_seen=?, expires_at=? WHERE id=?",
@@ -187,14 +172,77 @@ def revoke_session(runtime: sqlite3.Connection, sid: str) -> None:
     runtime.commit()
 
 
-def revoke_all_for(runtime: sqlite3.Connection, principal: str) -> int:
-    n = runtime.execute("DELETE FROM sessions WHERE principal=?", (principal,)).rowcount
-    runtime.commit()
-    return n
-
-
 def purge_expired(runtime: sqlite3.Connection) -> None:
     runtime.execute("DELETE FROM sessions WHERE expires_at < ?", (time.time(),))
+    runtime.commit()
+
+
+def _live_session(runtime: sqlite3.Connection, sid: str) -> dict:
+    """The signed-in (not pending) session `sid`, or a 401."""
+    sess = lookup_session(runtime, sid)
+    if sess is None or sess["pending"]:
+        raise AuthError(401, "session expired or revoked — sign in again")
+    return sess
+
+
+def _login_refusal(result) -> AuthError:
+    """A failed sign-in step: 429 when throttled, so a client can tell "wrong
+    password" from "stop trying"; the message stays generic either way."""
+    return AuthError(429 if result.retry_after else 401, result.reason,
+                     retry_after=result.retry_after)
+
+
+def _refuse_locked_address(runtime: sqlite3.Connection, addr: str) -> None:
+    wait = iam.address_locked(runtime, addr)
+    if wait > 0:
+        raise AuthError(429, "too many failed attempts from this address — try again later",
+                        retry_after=wait)
+
+
+def _reprove(conn, runtime, principal: str, *, password: str, totp: str, reauth: str,
+             addr: str) -> None:
+    """The session owner re-proves their OWN credential: a passkey
+    re-authentication token, or the password and (if enrolled) a current 2FA
+    code. A failure is a 403 with iam's specific message: the caller already
+    knows whose account it is."""
+    try:
+        if reauth:
+            iam.consume_reauth_token(runtime, reauth, principal)
+        else:
+            iam.reauthenticate_self(conn, runtime, principal, password, totp or None, addr=addr)
+    except iam.IAMError as e:
+        raise AuthError(403, str(e))
+
+
+def _client_challenge(client_data_json: bytes) -> str:
+    """The challenge a WebAuthn ceremony signed, from its clientDataJSON.
+    Raises ValueError (UnicodeDecodeError is one) when there is none."""
+    client_data = json.loads(client_data_json.decode("utf-8"))
+    challenge = client_data.get("challenge")
+    if not isinstance(challenge, str):
+        raise ValueError("clientDataJSON has no 'challenge' string")
+    return challenge
+
+
+def _verify_passkey(runtime: sqlite3.Connection, credential_id: str, row, challenge: str,
+                    client_data_json: bytes, authenticator_data: bytes, signature: bytes) -> None:
+    """Verify an assertion against the STORED public key and signature
+    counter (`row` from iam.db's passkeys), then record the new counter in
+    runtime.db. Raises webauthn_lite.WebAuthnError."""
+    state = runtime.execute("SELECT sign_count FROM passkey_state WHERE credential_id=?",
+                            (credential_id,)).fetchone()
+    new_count = webauthn_lite.verify_assertion(
+        rp_id=WEBAUTHN_RP_ID, origin=WEBAUTHN_ORIGIN,
+        expected_challenge_b64=challenge,
+        client_data_json=client_data_json, authenticator_data=authenticator_data,
+        signature=signature,
+        stored_x=webauthn_lite.b64url_decode(row["pubkey_x"]),
+        stored_y=webauthn_lite.b64url_decode(row["pubkey_y"]),
+        stored_sign_count=state["sign_count"] if state else 0)
+    runtime.execute(
+        "INSERT INTO passkey_state(credential_id, sign_count, last_used_at) VALUES (?,?,?)"
+        " ON CONFLICT(credential_id) DO UPDATE SET sign_count=excluded.sign_count,"
+        " last_used_at=excluded.last_used_at", (credential_id, new_count, time.time()))
     runtime.commit()
 
 
@@ -280,6 +328,19 @@ class Service:
     def _runtime(self) -> sqlite3.Connection:
         return iam.open_runtime(self.runtime_path)
 
+    @contextlib.contextmanager
+    def _stores(self):
+        """Both stores for one request, closed afterwards."""
+        conn = self._iam()
+        try:
+            rt = self._runtime()
+            try:
+                yield conn, rt
+            finally:
+                rt.close()
+        finally:
+            conn.close()
+
     def handle(self, request) -> dict:
         try:
             if not isinstance(request, dict):
@@ -319,15 +380,11 @@ class Service:
         principal = _str(req, "principal", MAX_NAME)
         password = _str(req, "password", MAX_SECRET)
         addr = _str(req, "addr", MAX_NAME, required=False)
-        conn, rt = self._iam(), self._runtime()
-        try:
+        with self._stores() as (conn, rt):
             purge_expired(rt)
             result = iam.verify_login(conn, rt, principal, password, addr=addr)
             if not result.ok:
-                # 429 when throttled so a client can tell "wrong password"
-                # from "stop trying"; the MESSAGE stays generic either way.
-                status = 429 if result.retry_after else 401
-                raise AuthError(status, result.reason, retry_after=result.retry_after)
+                raise _login_refusal(result)
             sess = create_session(rt, result.principal, pending_totp=result.totp_required)
             return {"principal": result.principal,
                     "totp_required": result.totp_required,
@@ -340,35 +397,26 @@ class Service:
                     "session_id": sess["session_id"],
                     "pending": sess["pending"],
                     "csrf": None if sess["pending"] else sess["csrf"]}
-        finally:
-            conn.close(); rt.close()
 
     def op_totp(self, req: dict) -> dict:
         sid = _str(req, "session_id", MAX_TOKEN)
         code = _str(req, "code", MAX_NAME)
         addr = _str(req, "addr", MAX_NAME, required=False)
-        conn, rt = self._iam(), self._runtime()
-        try:
+        with self._stores() as (conn, rt):
             sess = lookup_session(rt, sid)
             if sess is None or not sess["pending"]:
                 raise AuthError(401, "no pending login — POST /auth/login first")
             result = iam.verify_second_factor(conn, rt, sess["principal"], code, addr=addr)
             if not result.ok:
-                status = 429 if result.retry_after else 401
-                raise AuthError(status, result.reason, retry_after=result.retry_after)
+                raise _login_refusal(result)
             new = rotate_session(rt, sid)
             return {"principal": new["principal"], "session_id": new["session_id"],
                     "csrf": new["csrf"], "note": result.reason}
-        finally:
-            conn.close(); rt.close()
 
     def op_logout(self, req: dict) -> dict:
         sid = _str(req, "session_id", MAX_TOKEN)
-        rt = self._runtime()
-        try:
+        with contextlib.closing(self._runtime()) as rt:
             revoke_session(rt, sid)
-        finally:
-            rt.close()
         return {"logged_out": True}
 
     def op_authenticate(self, req: dict) -> dict:
@@ -376,8 +424,7 @@ class Service:
         messages are the ones rbac.py used to raise itself, unchanged, so
         the GUI's handling of them did not have to move."""
         sid = _str(req, "session_id", MAX_TOKEN)
-        conn, rt = self._iam(), self._runtime()
-        try:
+        with self._stores() as (conn, rt):
             sess = lookup_session(rt, sid)
             if sess is None:
                 raise AuthError(401, "session expired or revoked — sign in again")
@@ -398,13 +445,10 @@ class Service:
                     "totp_enrolled": bool(row["totp_secret"]),
                     "mfa_setup_required": (not row["totp_secret"]
                                            and iam.mfa_setup_required(conn, sess["principal"]))}
-        finally:
-            conn.close(); rt.close()
 
     def op_authenticate_key(self, req: dict) -> dict:
         presented = _str(req, "key", MAX_TOKEN)
-        conn, rt = self._iam(), self._runtime()
-        try:
+        with self._stores() as (conn, rt):
             result = iam.authenticate_key(conn, presented)
             if not result.ok:
                 # Logged with the PREFIX, never the presented secret; one
@@ -418,8 +462,6 @@ class Service:
             if result.prefix:
                 iam.record_key_use(rt, result.prefix)
             return {"principal": result.principal, "prefix": result.prefix}
-        finally:
-            conn.close(); rt.close()
 
     def op_authorize(self, req: dict) -> dict:
         """THE decision, and its audit row — written by this process, which
@@ -429,13 +471,10 @@ class Service:
         permission = _str(req, "permission", MAX_NAME)
         resource = iam.ORG_RESOURCE   # the organization is the only resource
         via = _str(req, "via", MAX_NAME, required=False) or "api"
-        conn, rt = self._iam(), self._runtime()
-        try:
+        with self._stores() as (conn, rt):
             decision = iam.check(conn, principal, permission, resource)
             iam.log_decision(rt, decision, via)
             return {"allowed": decision.allowed, "reason": decision.reason}
-        finally:
-            conn.close(); rt.close()
 
     def op_can(self, req: dict) -> dict:
         """A bare yes/no for result FILTERING — no audit row, or a listing
@@ -443,38 +482,22 @@ class Service:
         principal = _str(req, "principal", MAX_NAME)
         permission = _str(req, "permission", MAX_NAME)
         resource = iam.ORG_RESOURCE   # the organization is the only resource
-        conn = self._iam()
-        try:
+        with contextlib.closing(self._iam()) as conn:
             return {"allowed": iam.check(conn, principal, permission, resource).allowed}
-        finally:
-            conn.close()
 
     def op_permissions(self, req: dict) -> dict:
         principal = _str(req, "principal", MAX_NAME)
         resource = iam.ORG_RESOURCE   # the organization is the only resource
-        conn = self._iam()
-        try:
-            perms, _ = iam.effective_permissions(conn, principal, resource)
+        with contextlib.closing(self._iam()) as conn:
             role = iam.effective_role_name(conn, principal, resource)
-            return {"permissions": sorted(perms), "role": role}
-        finally:
-            conn.close()
+            return {"permissions": sorted(iam.BUILTIN_ROLES.get(role, ())), "role": role}
 
-    # Every op a web-tier approval grant may be minted for. "bind" is the
-    # original bounded grant (§4 item 24); the four lifecycle ops were added
-    # when rename/delete of a user became reachable from the GUI;
-    # reset-password/reset-mfa were added when the operator asked for a
-    # global admin to be able to reset another user's password or MFA from
-    # the GUI (previously CLI-only, per the authority rule — see iam.py's
-    # reset_principal_password for why revisiting that is safe now).
-    # action-approve/action-reject (and their legacy exploit-* aliases) were
-    # added so plugin agents' per-action approvals can be answered from the GUI.
-    # Unlike the other ops here, the bar re-checked is agent:chat (the run's
-    # own owner), not iam:manage, because approving a live module is an operator
-    # deciding on their OWN run, not an admin-wide action.
-    # A grant is hashed to its whole action dict, so an op not in this table
-    # cannot be approved at all, and a grant minted for one action can never
-    # be spent on another.
+    # Every op a web-tier approval grant may be minted for. A grant is hashed
+    # to its whole action dict, so an op not in this table cannot be approved
+    # at all, and a grant minted for one action can never be spent on
+    # another. The root CLI re-checks the approver's permission when it spends
+    # one: iam:manage for most, the engagement permissions for engagement
+    # ops, and agent:chat (the run's own owner) for action-approve/reject.
     GRANT_OPS = ("create-user", "engagement-set", "engagement-approve",
                  "engagement-approve-pending", "engagement-reject-pending", "engagement-withdraw-pending",
                  "bind", "rename-principal", "delete-principal", "enable-principal", "disable-principal",
@@ -494,6 +517,13 @@ class Service:
                 iam.validate_name(v, key)
             except iam.IAMError as e:
                 raise AuthError(400, str(e))
+        return v
+
+    @classmethod
+    def _grant_sha256(cls, action: dict, key: str = "sha256") -> str:
+        v = cls._grant_field(action, key, kind="raw", max_len=64)
+        if not re.fullmatch(r"[0-9a-f]{64}", v):
+            raise AuthError(400, f"action.{key} must be a SHA-256 hex digest")
         return v
 
     @classmethod
@@ -527,10 +557,6 @@ class Service:
             if role not in iam.WEB_GRANTABLE_ROLES:
                 raise AuthError(400, f"the web tier may grant only "
                                      f"{' or '.join(iam.WEB_GRANTABLE_ROLES)}, not {role!r}")
-            try:
-                iam.web_grant_resource(role, resource)
-            except iam.IAMError as e:
-                raise AuthError(400, str(e))
             return {"op": op, "principal": principal, "role": role, "resource": resource}
 
         if op.startswith("engagement-"):
@@ -540,10 +566,7 @@ class Service:
             # the version the admin reviewed (the record, or the change
             # waiting for a second admin). None can be spent on anything else.
             key = "sha256" if op == "engagement-set" else "digest"
-            bound = cls._grant_field(action, key, kind="raw", max_len=64)
-            if not re.fullmatch(r"[0-9a-f]{64}", bound):
-                raise AuthError(400, f"action.{key} must be a SHA-256 hex digest")
-            return {"op": op, key: bound, "resource": resource}
+            return {"op": op, key: cls._grant_sha256(action, key), "resource": resource}
 
         if op == "create-user":
             # Creating an account from the web (operator decision 2026-10-22,
@@ -584,10 +607,7 @@ class Service:
             clean = {"op": op, "name": cls._grant_field(action, "name", kind="raw", max_len=64),
                      "change": change, "resource": resource}
             if change != "remove":
-                sha = cls._grant_field(action, "sha256", kind="raw", max_len=64)
-                if not re.fullmatch(r"[0-9a-f]{64}", sha):
-                    raise AuthError(400, "action.sha256 must be a SHA-256 hex digest")
-                clean["sha256"] = sha
+                clean["sha256"] = cls._grant_sha256(action)
             return clean
 
         if op == "vault-enable":
@@ -598,7 +618,7 @@ class Service:
                 raise AuthError(400, "action.size must be whole gigabytes, like 8G")
             return {"op": op, "size": size, "resource": resource}
 
-        if op in ("keys-unlock", "keys-seal"):
+        if op in iam.KEYS_OPS:
             # Settings → Platform → API key encryption: unlock the keys after a
             # restart, or seal them with a first key passphrase. Bound to the
             # op alone; the passphrase never comes here.
@@ -607,10 +627,7 @@ class Service:
         if op == "set-api-key":
             # Saving the Anthropic API key from Settings → Platform. Bound to
             # the key's SHA-256; the key itself never comes here.
-            sha = cls._grant_field(action, "sha256", kind="raw", max_len=64)
-            if not re.fullmatch(r"[0-9a-f]{64}", sha):
-                raise AuthError(400, "action.sha256 must be a SHA-256 hex digest")
-            return {"op": op, "sha256": sha, "resource": resource}
+            return {"op": op, "sha256": cls._grant_sha256(action), "resource": resource}
 
         if op in ("build-agent", "remove-agent", "update-agent"):
             # Building or removing a whole agent (Settings -> Agents). A build
@@ -619,10 +636,7 @@ class Service:
             # programs or instructions can never be spent on another.
             clean = {"op": op, "name": cls._grant_field(action, "name"), "resource": resource}
             if op in ("build-agent", "update-agent"):
-                sha = cls._grant_field(action, "sha256", kind="raw", max_len=64)
-                if not re.fullmatch(r"[0-9a-f]{64}", sha):
-                    raise AuthError(400, "action.sha256 must be a SHA-256 hex digest")
-                clean["sha256"] = sha
+                clean["sha256"] = cls._grant_sha256(action)
             return clean
 
         if op == "edit-context":
@@ -640,10 +654,7 @@ class Service:
             if kind not in ("platform-skills", "org"):
                 clean["agent"] = cls._grant_field(action, "agent")
             if change == "set":
-                sha = cls._grant_field(action, "sha256", kind="raw", max_len=64)
-                if not re.fullmatch(r"[0-9a-f]{64}", sha):
-                    raise AuthError(400, "action.sha256 must be a SHA-256 hex digest")
-                clean["sha256"] = sha
+                clean["sha256"] = cls._grant_sha256(action)
             elif change == "revert":
                 ver = cls._grant_field(action, "version", kind="raw", max_len=40)
                 if not re.fullmatch(r"\d+-[0-9a-f]{12}", ver):
@@ -679,82 +690,39 @@ class Service:
             clean["new_name"] = cls._grant_field(action, "new_name")
         return clean
 
-    @classmethod
-    def _grant_requires_password(cls, clean: dict) -> bool:
-        """A bind never requires the password any more (iam.
-        WEB_GRANT_PASSWORD_ROLES is empty — a fresh 2FA code alone already
-        defeats the attack this exists for, see that tuple's own comment);
-        every other op still requires it unconditionally, because each one
-        either destroys an account, re-points an identity every audit
-        record refers to, or hands someone else's password/2FA to whoever
-        performs the reset — a materially bigger stake than a permission
-        grant."""
-        if clean["op"] == "bind":
-            return iam.web_grant_requires_password(clean["role"])
-        return True
-
     def op_approve_action(self, req: dict) -> dict:
-        """Re-verify the session's current 2FA code — and, for the four
-        lifecycle ops (rename/delete principal), the session's
-        password too (see _grant_requires_password) — then mint a
-        single-use approval grant bound to exactly `action`. This is the
-        privileged half of the bounded web grant (§4 item 24): the API
-        relays the credentials and gets back an opaque id it can carry to
-        the root CLI but cannot alter, forge, or spend on a different
-        action — the grant lives in runtime.db, which the API cannot open.
-
-        Every call checks the credential: there is no grace window (operator
-        decision 2026-10-23, audit run 2)."""
+        """Re-verify the session owner's password and current 2FA code (or a
+        passkey re-authentication), then mint a single-use approval grant
+        bound to exactly `action`: the privileged half of every web grant.
+        The API relays the credentials and gets back an opaque id it can
+        carry to the root CLI but cannot alter, forge or spend on a different
+        action (the grant lives in runtime.db, which the API cannot open).
+        Every call checks the credential: there is no grace window (audit
+        run 2)."""
         sid = _str(req, "session_id", MAX_TOKEN)
         password = _str(req, "password", MAX_SECRET, required=False)
         totp = _str(req, "totp", MAX_NAME, required=False)
         reauth = _str(req, "reauth", MAX_TOKEN, required=False)
         addr = _str(req, "addr", MAX_NAME, required=False)
         clean = self._validate_action(req)
-        conn, rt = self._iam(), self._runtime()
-        try:
-            sess = lookup_session(rt, sid)
-            if sess is None or sess["pending"]:
-                raise AuthError(401, "session expired or revoked — sign in again")
-            try:
-                if reauth:
-                    iam.consume_reauth_token(rt, reauth, sess["principal"])
-                else:
-                    iam.reauthenticate_self(conn, rt, sess["principal"], password, totp or None,
-                                            addr=addr,
-                                            require_password=self._grant_requires_password(clean))
-            except iam.IAMError as e:
-                # Specific messages are fine: this is an authenticated caller
-                # re-proving their OWN credential (see reauthenticate_self).
-                raise AuthError(403, str(e))
+        with self._stores() as (conn, rt):
+            sess = _live_session(rt, sid)
+            _reprove(conn, rt, sess["principal"], password=password, totp=totp, reauth=reauth,
+                     addr=addr)
             gid = iam.mint_action_grant(rt, sess["principal"], clean)
             return {"grant": gid, "approved_by": sess["principal"],
                     "expires_in": iam.ACTION_GRANT_TTL_S}
-        finally:
-            conn.close(); rt.close()
 
     def op_reauth_webauthn_begin(self, req: dict) -> dict:
-        """A passkey standing in for password + 2FA in ANY re-authentication
-        popup (granting, renaming, deleting, your own password/2FA/passkeys,
-        instruction edits, building agents) — the operator asked for it to be
-        an option everywhere. Scoped to the CURRENT
-        session's own principal and their OWN registered credentials —
-        unlike login's discoverable flow, the caller is already known, so
-        `allowCredentials` is filled in rather than left empty, which is
-        what lets the OS skip straight to "touch your key" instead of
-        showing an account picker. Requires a passkey to already be
-        enrolled: there is no weaker fallback here, the same posture
-        reauthenticate_self(require_password=False) already takes for a
-        code-only grant with no 2FA enrolled — asking for a credential
-        that doesn't exist would prove nothing."""
+        """A passkey standing in for password + 2FA in any re-authentication
+        popup. Scoped to the current session's own principal and their own
+        registered credentials (`allowCredentials` filled in, so the OS goes
+        straight to "touch your key"). Requires a passkey to be enrolled:
+        there is no weaker fallback."""
         sid = _str(req, "session_id", MAX_TOKEN)
-        conn, rt = self._iam(), self._runtime()
-        try:
+        with self._stores() as (conn, rt):
             _require_webauthn_configured(conn)
-            sess = lookup_session(rt, sid)
-            if sess is None or sess["pending"]:
-                raise AuthError(401, "session expired or revoked — sign in again")
-            principal = sess["principal"]
+            principal = _live_session(rt, sid)["principal"]
             creds = iam.list_passkeys(conn, principal)
             if not creds:
                 raise AuthError(403, "you have no passkey yet — add one under Settings → "
@@ -767,8 +735,6 @@ class Service:
                                      for c in creds],
                 "userVerification": "required",
             }
-        finally:
-            conn.close(); rt.close()
 
     def op_reauth_webauthn_finish(self, req: dict) -> dict:
         """Verify the assertion against one of THIS principal's own stored
@@ -784,13 +750,9 @@ class Service:
         client_data_json = _credential_bytes(req, "credential", "response", "clientDataJSON")
         authenticator_data = _credential_bytes(req, "credential", "response", "authenticatorData")
         signature = _credential_bytes(req, "credential", "response", "signature")
-        conn, rt = self._iam(), self._runtime()
-        try:
+        with self._stores() as (conn, rt):
             _require_webauthn_configured(conn)
-            sess = lookup_session(rt, sid)
-            if sess is None or sess["pending"]:
-                raise AuthError(401, "session expired or revoked — sign in again")
-            principal = sess["principal"]
+            principal = _live_session(rt, sid)["principal"]
             fail_msg = "could not verify this passkey — try again, or use your password and 2FA code"
             row = conn.execute(
                 "SELECT principal, pubkey_x, pubkey_y FROM passkeys WHERE credential_id=?",
@@ -802,10 +764,7 @@ class Service:
             if row is None or row["principal"] != principal:
                 raise AuthError(403, fail_msg)
             try:
-                client_data = json.loads(client_data_json.decode("utf-8"))
-                challenge_b64 = client_data.get("challenge")
-                if not isinstance(challenge_b64, str):
-                    raise ValueError("missing challenge")
+                challenge_b64 = _client_challenge(client_data_json)
             except (ValueError, UnicodeDecodeError):
                 raise AuthError(400, fail_msg)
             try:
@@ -813,62 +772,34 @@ class Service:
                                                principal=principal)
             except iam.IAMError as e:
                 raise AuthError(403, str(e))
-            state = rt.execute("SELECT sign_count FROM passkey_state WHERE credential_id=?",
-                               (credential_id,)).fetchone()
-            stored_count = state["sign_count"] if state else 0
             try:
-                new_count = webauthn_lite.verify_assertion(
-                    rp_id=WEBAUTHN_RP_ID, origin=WEBAUTHN_ORIGIN,
-                    expected_challenge_b64=challenge_b64,
-                    client_data_json=client_data_json, authenticator_data=authenticator_data,
-                    signature=signature,
-                    stored_x=webauthn_lite.b64url_decode(row["pubkey_x"]),
-                    stored_y=webauthn_lite.b64url_decode(row["pubkey_y"]),
-                    stored_sign_count=stored_count)
+                _verify_passkey(rt, credential_id, row, challenge_b64, client_data_json,
+                                authenticator_data, signature)
             except webauthn_lite.WebAuthnError:
                 raise AuthError(403, fail_msg)
-            now = time.time()
-            rt.execute(
-                "INSERT INTO passkey_state(credential_id, sign_count, last_used_at) VALUES (?,?,?)"
-                " ON CONFLICT(credential_id) DO UPDATE SET sign_count=excluded.sign_count,"
-                " last_used_at=excluded.last_used_at", (credential_id, new_count, now))
-            rt.commit()
             return {"reauth": iam.mint_reauth_token(rt, principal), "expires_in": iam.ACTION_GRANT_TTL_S}
-        finally:
-            conn.close(); rt.close()
 
     def op_dashboard_access(self, req: dict) -> dict:
-        """May `viewer` act on `target`'s runs (private per user — §4 item
-        71)? A bare read like op_can: no audit row."""
+        """May `viewer` act on `target`'s runs (runs are private to their
+        owner)? A bare read like op_can: no audit row."""
         viewer = _str(req, "viewer", MAX_NAME)
         target = _str(req, "target", MAX_NAME)
-        conn = self._iam()
-        try:
+        with contextlib.closing(self._iam()) as conn:
             return iam.dashboard_access(conn, viewer, target)
-        finally:
-            conn.close()
 
     # -- WebAuthn / passkeys ------------------------------------------------
-    # The actual cryptographic verification (CBOR/COSE parsing, ECDSA
-    # signature checks — webauthn_lite.verify_registration/verify_assertion)
-    # happens HERE, inside agenti-authd, and nowhere else. That is the whole
-    # point of this daemon existing: a decision this consequential — "mint a
-    # real, non-pending session for this principal" — cannot be delegated to
-    # the API's own claim that a signature checked out, or a compromised API
-    # could simply always say yes. See CLAUDE.md's WebAuthn item for the
-    # full reasoning on why the crypto dependency lives in THIS process's
-    # own dedicated venv rather than anywhere else.
+    # The cryptographic verification (CBOR/COSE parsing, ECDSA signatures:
+    # webauthn_lite) happens HERE and nowhere else: "mint a real session for
+    # this principal" cannot rest on the API's claim that a signature checked
+    # out. The crypto dependency lives in this process's own environment.
 
     def op_setup_status(self, req: dict) -> dict:
         """Unauthenticated: can anyone sign in yet? Before the first admin
         exists the login page sends people to the setup page instead of
         refusing every attempt with no explanation. Once an admin can sign in
         this answers false and reveals nothing more."""
-        conn = self._iam()
-        try:
+        with contextlib.closing(self._iam()) as conn:
             return {"setup_needed": iam.setup_needed(conn)}
-        finally:
-            conn.close()
 
     def op_setup_begin(self, req: dict) -> dict:
         """Unauthenticated, setup only: the setup code someone read off the
@@ -882,8 +813,7 @@ class Service:
             iam.validate_name(name, "user")
         except iam.IAMError as e:
             raise AuthError(400, str(e))
-        conn, rt = self._iam(), self._runtime()
-        try:
+        with self._stores() as (conn, rt):
             if not iam.setup_needed(conn):
                 raise AuthError(409, "setup is already done: an admin can sign in. Sign in instead.")
             try:
@@ -895,8 +825,6 @@ class Service:
                                      "machine:  sudo agenti setup-code")
             gid = iam.mint_action_grant(rt, iam.SETUP_ACTOR, iam.setup_action(name))
             return {"grant": gid, "expires_in": iam.ACTION_GRANT_TTL_S}
-        finally:
-            conn.close(); rt.close()
 
     def op_webauthn_config(self, req: dict) -> dict:
         """Unauthenticated: the login page needs to know whether to even
@@ -910,15 +838,12 @@ class Service:
         `configured` answers the first question on its own; `enabled` stays
         the strict AND (domain present AND toggle on) that gates the login
         page's own button, unchanged, so existing callers keep working."""
-        conn = self._iam()
-        try:
+        with contextlib.closing(self._iam()) as conn:
             configured = bool(WEBAUTHN_RP_ID and WEBAUTHN_ORIGIN)
             enabled = configured and iam.webauthn_enabled(conn)
             return {"enabled": enabled, "configured": configured,
                     "rpId": WEBAUTHN_RP_ID if configured else None,
                     "origin": WEBAUTHN_ORIGIN if configured else None}
-        finally:
-            conn.close()
 
     def op_webauthn_register_begin(self, req: dict) -> dict:
         """Step one of adding a passkey to an ALREADY-authenticated account.
@@ -931,20 +856,11 @@ class Service:
         reauth = _str(req, "reauth", MAX_TOKEN, required=False)
         totp = _str(req, "totp", MAX_NAME, required=False)
         addr = _str(req, "addr", MAX_NAME, required=False)
-        conn, rt = self._iam(), self._runtime()
-        try:
+        with self._stores() as (conn, rt):
             _require_webauthn_configured(conn)
-            sess = lookup_session(rt, sid)
-            if sess is None or sess["pending"]:
-                raise AuthError(401, "session expired or revoked — sign in again")
-            try:
-                if reauth:
-                    iam.consume_reauth_token(rt, reauth, sess["principal"])
-                else:
-                    iam.reauthenticate_self(conn, rt, sess["principal"], password, totp or None,
-                                            addr=addr)
-            except iam.IAMError as e:
-                raise AuthError(403, str(e))
+            sess = _live_session(rt, sid)
+            _reprove(conn, rt, sess["principal"], password=password, totp=totp, reauth=reauth,
+                     addr=addr)
             challenge = iam.mint_webauthn_challenge(rt, purpose="register",
                                                     principal=sess["principal"])
             user_id = webauthn_lite.b64url_encode(sess["principal"].encode("utf-8"))
@@ -969,8 +885,6 @@ class Service:
                     "userVerification": "required",
                 },
             }
-        finally:
-            conn.close(); rt.close()
 
     def op_webauthn_register_finish(self, req: dict) -> dict:
         """Step two: verify the attestation for real, then mint a grant
@@ -979,43 +893,20 @@ class Service:
         API's own relay of these fields, which could have tampered with any
         of them in transit.
 
-        Does NOT re-authenticate with password/TOTP again — deliberately,
-        after this cost a real live registration attempt on 2026-09-24.
-        This used to mirror `self mfa-start`/`mfa-confirm`'s "prove the
-        credential at every step" convention exactly, calling
-        reauthenticate_self() here too. That is provably redundant, not
-        merely unnecessary: the only way to reach this call with a VALID,
-        unexpired, unconsumed challenge for this principal is to have
-        already passed register_begin's own reauthenticate_self() — the
-        challenge is minted there, single-use, principal-scoped, and short-
-        TTL'd (iam.WEBAUTHN_CHALLENGE_TTL_S), so consuming it below is
-        already proof a recent reauth happened. A hijacked session cookie
-        alone, without ever passing begin's reauth, still cannot get a
-        valid challenge here — so this change gives up nothing begin's
-        check didn't already cover. What it DOES fix: verify_second_factor
-        marks a TOTP code used the instant it succeeds (replay defense), so
-        a client sending the SAME code to both begin and finish — the
-        obvious, and previously the ONLY, way to fill in a form with one
-        current-password/current-code pair — made finish's re-check fail
-        every time with 'that code has already been used'. Every account
-        with 2FA enrolled (the platform default since require-2fa) could
-        therefore NEVER successfully register a passkey. See CLAUDE.md's
-        WebAuthn item for the live incident this was found from."""
+        No second re-authentication here: the only way to hold a valid,
+        unconsumed challenge for this principal is to have passed
+        register_begin's, which minted it single-use, principal-scoped and
+        short-lived. (Asking again would also fail: the TOTP code begin
+        accepted is already marked used.)"""
         sid = _str(req, "session_id", MAX_TOKEN)
         name = _str(req, "name", MAX_NAME, required=False)
         client_data_json = _credential_bytes(req, "credential", "response", "clientDataJSON")
         attestation_object = _credential_bytes(req, "credential", "response", "attestationObject")
-        conn, rt = self._iam(), self._runtime()
-        try:
+        with self._stores() as (conn, rt):
             _require_webauthn_configured(conn)
-            sess = lookup_session(rt, sid)
-            if sess is None or sess["pending"]:
-                raise AuthError(401, "session expired or revoked — sign in again")
+            sess = _live_session(rt, sid)
             try:
-                client_data = json.loads(client_data_json.decode("utf-8"))
-                challenge_b64 = client_data.get("challenge")
-                if not isinstance(challenge_b64, str):
-                    raise ValueError("clientDataJSON has no 'challenge' string")
+                challenge_b64 = _client_challenge(client_data_json)
             except (ValueError, UnicodeDecodeError) as e:
                 raise AuthError(400, f"credential.response.clientDataJSON is malformed: {e}")
             try:
@@ -1038,8 +929,6 @@ class Service:
             gid = iam.mint_action_grant(rt, sess["principal"], action)
             return {"credential_id": stored_id, "alg": result["alg"], "x": stored_x, "y": stored_y,
                     "sign_count": result["sign_count"], "name": name, "grant": gid}
-        finally:
-            conn.close(); rt.close()
 
     def op_webauthn_login_begin(self, req: dict) -> dict:
         """Passwordless first factor: no session, no principal known yet — a
@@ -1047,13 +936,9 @@ class Service:
         shows its own 'sign in as...' picker among whatever platform
         passkeys already exist for this RP id."""
         addr = _str(req, "addr", MAX_NAME, required=False)
-        conn, rt = self._iam(), self._runtime()
-        try:
+        with self._stores() as (conn, rt):
             _require_webauthn_configured(conn)
-            addr_wait = iam.address_locked(rt, addr)
-            if addr_wait > 0:
-                raise AuthError(429, "too many failed attempts from this address — "
-                                     "try again later", retry_after=addr_wait)
+            _refuse_locked_address(rt, addr)
             challenge = iam.mint_webauthn_challenge(rt, purpose="login")
             # "rpId" (camelCase) — this shape is spread directly into
             # navigator.credentials.get()'s `publicKey` option, which the
@@ -1065,8 +950,6 @@ class Service:
             return {"challenge": challenge, "rpId": WEBAUTHN_RP_ID, "origin": WEBAUTHN_ORIGIN,
                     "timeout": iam.WEBAUTHN_CHALLENGE_TTL_S * 1000, "allowCredentials": [],
                     "userVerification": "required"}
-        finally:
-            conn.close(); rt.close()
 
     def op_webauthn_login_finish(self, req: dict) -> dict:
         """The passwordless login itself. Verifies the assertion against the
@@ -1091,19 +974,12 @@ class Service:
         client_data_json = _credential_bytes(req, "credential", "response", "clientDataJSON")
         authenticator_data = _credential_bytes(req, "credential", "response", "authenticatorData")
         signature = _credential_bytes(req, "credential", "response", "signature")
-        conn, rt = self._iam(), self._runtime()
-        try:
+        with self._stores() as (conn, rt):
             _require_webauthn_configured(conn)
-            addr_wait = iam.address_locked(rt, addr)
-            if addr_wait > 0:
-                raise AuthError(429, "too many failed attempts from this address — "
-                                     "try again later", retry_after=addr_wait)
+            _refuse_locked_address(rt, addr)
             fail_msg = "invalid credentials"
             try:
-                client_data = json.loads(client_data_json.decode("utf-8"))
-                challenge_b64 = client_data.get("challenge")
-                if not isinstance(challenge_b64, str):
-                    raise ValueError("missing challenge")
+                challenge_b64 = _client_challenge(client_data_json)
             except (ValueError, UnicodeDecodeError):
                 iam.record_address_failure(rt, addr)
                 raise AuthError(401, fail_msg)
@@ -1113,7 +989,7 @@ class Service:
                 iam.record_address_failure(rt, addr)
                 raise AuthError(401, fail_msg)
             row = conn.execute(
-                "SELECT principal, alg, pubkey_x, pubkey_y FROM passkeys WHERE credential_id=?",
+                "SELECT principal, pubkey_x, pubkey_y FROM passkeys WHERE credential_id=?",
                 (credential_id,)).fetchone()
             if row is None:
                 iam.record_address_failure(rt, addr)
@@ -1124,33 +1000,16 @@ class Service:
             if prow is None or not prow["active"]:
                 iam.record_address_failure(rt, addr)
                 raise AuthError(401, fail_msg)
-            state = rt.execute("SELECT sign_count FROM passkey_state WHERE credential_id=?",
-                               (credential_id,)).fetchone()
-            stored_count = state["sign_count"] if state else 0
             try:
-                new_count = webauthn_lite.verify_assertion(
-                    rp_id=WEBAUTHN_RP_ID, origin=WEBAUTHN_ORIGIN,
-                    expected_challenge_b64=challenge_b64,
-                    client_data_json=client_data_json, authenticator_data=authenticator_data,
-                    signature=signature,
-                    stored_x=webauthn_lite.b64url_decode(row["pubkey_x"]),
-                    stored_y=webauthn_lite.b64url_decode(row["pubkey_y"]),
-                    stored_sign_count=stored_count)
+                _verify_passkey(rt, credential_id, row, challenge_b64, client_data_json,
+                                authenticator_data, signature)
             except webauthn_lite.WebAuthnError:
                 iam.record_address_failure(rt, addr)
                 raise AuthError(401, fail_msg)
-            now = time.time()
-            rt.execute(
-                "INSERT INTO passkey_state(credential_id, sign_count, last_used_at) VALUES (?,?,?)"
-                " ON CONFLICT(credential_id) DO UPDATE SET sign_count=excluded.sign_count,"
-                " last_used_at=excluded.last_used_at", (credential_id, new_count, now))
-            rt.commit()
             iam.clear_address_failures(rt, addr)
             sess = create_session(rt, principal, pending_totp=False)
             return {"principal": principal, "session_id": sess["session_id"],
                     "csrf": sess["csrf"], "mfa_setup_required": iam.mfa_setup_required(conn, principal)}
-        finally:
-            conn.close(); rt.close()
 
 
 # ---------------------------------------------------------------------------

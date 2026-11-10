@@ -1,41 +1,27 @@
 """
-iam.py — identity, credentials and authorization for Agenti (CLAUDE.md §3g).
+iam.py — identity, credentials and authorization for Agenti.
 
-THE ONE IMPLEMENTATION. Both the root-gated CLI (`agenti admin ...`) and the
-unprivileged API (`shared/api/`) import this module. Neither carries its own
-copy of the schema, the permission catalog, or the resolution rules — the same
-discipline `cli_bridge.py` applies to CLI operations, applied here to identity.
+THE ONE IMPLEMENTATION of the schema, the two roles, credentials and the
+grants. The root CLI (`agenti admin ...`) and agenti-authd (shared/authd.py)
+import it; the web tier never opens either store.
 
 TWO STORES, SPLIT ALONG A PRIVILEGE BOUNDARY
 --------------------------------------------
-  iam.db      principals, roles, bindings, keys, password hashes, TOTP secrets
-              0640 root:agenti-api  —  the API opens it READ-ONLY
-  runtime.db  sessions, lockout counters, key last-used, the authz audit log
-              0600 agenti-api       —  the API opens it read-write
+  iam.db      users, roles, keys, password hashes, TOTP secrets, passkeys
+              0640 root:agenti-authd — root (the CLI) writes it, authd reads it
+  runtime.db  sessions, lockout counters, replay records, grants, key
+              last-used, the authz audit log — agenti-authd's own 0700 folder
 
-The split protects one specific property: a compromised API process can forge a
-session for an EXISTING principal, but cannot create a principal, alter a role
-binding, mint a key, or un-revoke one. All of that is root-only, through the
-CLI. That is not nothing and it is not everything, and it is described that way
-rather than overclaimed — see CLAUDE.md §3g.
+A compromised web tier can therefore neither create an account nor grant or
+restore authority: those are root's, through the CLI, and from the web only
+behind a re-authenticated single-use grant authd mints (invariant 9). Both
+stores live outside the vault, so sign-in works and can say "the vault is
+locked" while it is.
 
-Both live OUTSIDE the vault, for the same reason vault.sh and set-secret.sh do:
-the API must be able to start, authenticate a caller, and correctly answer "the
-vault is locked" WHILE the vault is actually locked. An identity store inside
-the vault would be unreadable in exactly the state it most needs to work.
-
-WHERE THIS IS ENFORCED, AND WHERE IT IS NOT
--------------------------------------------
-The API enforces. The CLI deliberately does not. Every CLI verb already requires
-root, and root can rewrite iam.db directly — an IAM check there would be theater,
-not a boundary. The CLI is the AUDITED root break-glass path: it records who
-acted (`$SUDO_USER`) and that the action came via the CLI, and every IAM mutation
-is written to the audit log. Stated plainly here because "the CLI ignores RBAC"
-is not something a reader should have to discover.
-
-One layer up, the same honesty applies: this is an APPLICATION-layer boundary,
-meaningfully weaker than the OS-level isolation beneath it. Shell as
-agenti-api bypasses it entirely by calling `sudo agenti` directly.
+The CLI is the AUDITED root break-glass path: root could rewrite iam.db
+directly, so the CLI records who acted ($SUDO_USER) rather than enforcing RBAC
+on root. This is an application-layer boundary, weaker than the OS-level
+isolation beneath it.
 """
 
 from __future__ import annotations
@@ -44,9 +30,7 @@ import base64
 import contextlib
 import functools
 import hashlib
-import json     # module-level: _main() has its own `import json as _json`, which
-                # the module-level functions above _main cannot see
-import shutil
+import json
 import hmac
 import os
 import re
@@ -57,10 +41,9 @@ import struct
 import subprocess
 import sys
 import time
-import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Sequence
+from typing import Iterable
 
 import paths  # noqa: E402  (where Agenti's files live; beside this file)
 
@@ -69,16 +52,12 @@ import paths  # noqa: E402  (where Agenti's files live; beside this file)
 # configure.sh provisions and what the systemd units point at.
 # ---------------------------------------------------------------------------
 IAM_DB_PATH = paths.iam_db()
-# runtime.db (sessions, lockout counters, TOTP replay records, enrollment
-# tokens, key last-used, the authz audit log) sits in its OWN directory, owned
-# by agenti-authd — the privileged authentication service (shared/authd.py,
-# §4 item 23). The API account has NO access to it: a session store the web
-# tier could write would be a session store a compromised web tier could
-# forge. SQLite in WAL mode creates -wal/-shm sidecars NEXT TO the database,
-# so the writing account needs the directory, not just the file. Root (the
-# CLI) also writes here — self-service credential changes, enrollment tokens,
-# session revocation — which is why authd holds one connection open for its
-# whole life: so the sidecars are created by its account, not root's.
+# runtime.db sits in its OWN directory, owned by agenti-authd: a session store
+# the web tier could write would be one a compromised web tier could forge.
+# SQLite in WAL mode creates -wal/-shm sidecars beside the database, so the
+# writing account needs the directory. Root (the CLI) writes here too, which
+# is why authd holds one connection open for its whole life: so the sidecars
+# are created by its account, not root's.
 RUNTIME_DB_PATH = paths.runtime_db()
 
 SCHEMA_VERSION = 2
@@ -122,7 +101,7 @@ PERMISSIONS: tuple[str, ...] = (
                             # admin-only by default.
     "iam:read",
     "iam:manage",
-    "team:manage",          # create/delete a team, add/remove members (§3i)
+    "team:manage",          # create/delete a team, add/remove members
 )
 
 # Built-in roles. Seeded at bootstrap, and editable afterwards like any other
@@ -398,11 +377,8 @@ def _check_schema(conn: sqlite3.Connection, *, writable: bool) -> None:
 
 
 def open_iam(*, readonly: bool = True, path: Path | None = None) -> sqlite3.Connection:
-    """Read-only by default: agenti-authd is the common caller (the API
-    itself no longer opens this file at all — §4 item 23) and must never be
-    able to widen anyone's authority. The CLI passes readonly=False
-    explicitly, which is the whole point of it being a separate, root-gated
-    path."""
+    """Read-only by default: agenti-authd is the common caller and must never
+    be able to widen anyone's authority. The root CLI passes readonly=False."""
     conn = _connect(path or IAM_DB_PATH, readonly=readonly, wal=False)
     conn.row_factory = sqlite3.Row
     try:
@@ -474,21 +450,6 @@ def open_runtime(path: Path | None = None) -> sqlite3.Connection:
     return conn
 
 
-def iam_initialised(path: Path | None = None) -> bool:
-    p = path or IAM_DB_PATH
-    if not p.exists():
-        return False
-    try:
-        conn = _connect(p, readonly=True, wal=False)
-        row = conn.execute(
-            "SELECT count(*) AS n FROM sqlite_master "
-            "WHERE type='table' AND name='principals'").fetchone()
-        conn.close()
-        return bool(row and row[0])
-    except Exception:
-        return False
-
-
 # ---------------------------------------------------------------------------
 # Credentials
 #
@@ -505,9 +466,8 @@ _SCRYPT_N, _SCRYPT_R, _SCRYPT_P = 2 ** 15, 8, 1
 # scrypt needs 128 * N * r bytes = exactly 32 MiB at these parameters, and
 # OpenSSL's DEFAULT maxmem is also 32 MiB — so the call fails with an opaque
 # "[digital envelope routines] memory limit exceeded" unless maxmem is raised
-# explicitly. Found by running it, not by reading the docs: every password set
-# and every login would have failed on this box. Headroom is deliberate so a
-# future parameter bump doesn't silently hit the same wall.
+# explicitly. The headroom keeps a future parameter bump from hitting the same
+# wall.
 _SCRYPT_MAXMEM = 96 * 1024 * 1024
 
 
@@ -548,14 +508,9 @@ def _dummy_password_hash() -> str:
     verify_login()'s missing-principal branch so it costs exactly the same
     ONE scrypt call as the real-principal-wrong-password branch.
 
-    The bug this replaces: calling hash_password() fresh on every request
-    (as this used to) does TWO scrypt hashes (hash_password's own, then
-    verify_password's), not one — a ~100ms-scale gap, in the direction that
-    makes a NONEXISTENT principal answer measurably SLOWER than a real one
-    with a wrong password. That is the exact enumeration oracle this
-    function's caller exists to close, reopened by a well-intentioned line
-    that looked equivalent but wasn't. Found in the 2026-09-20 security
-    audit (CLAUDE.md §4 item 15)."""
+    Computed once: hash_password() fresh on every request would cost TWO
+    scrypt hashes, making a nonexistent name answer measurably slower than a
+    real one (an enumeration oracle)."""
     return hash_password("timing-equalizer")
 
 
@@ -678,24 +633,6 @@ class Decision:
         }
 
 
-def effective_permissions(conn: sqlite3.Connection, principal: str,
-                          resource: str) -> tuple[set[str], list[str]]:
-    """Permissions this principal holds, plus a human-readable explanation.
-
-    Derived from the principal's role column rather than a bindings table.
-    The ``resource`` parameter is accepted for API compatibility but the only
-    resource is ``ORG_RESOURCE``; it has no effect on the result.
-    """
-    row = conn.execute("SELECT active, role FROM principals WHERE name=?",
-                       (principal,)).fetchone()
-    if row is None or not row["active"]:
-        return set(), []
-    role = row["role"]
-    perms = set(BUILTIN_ROLES.get(role, ()))
-    trace = [f"role={role!r} on {ORG_RESOURCE}"]
-    return perms, trace
-
-
 def check(conn: sqlite3.Connection, principal: str, permission: str,
           resource: str) -> Decision:
     """The single authorization entry point. Fails closed at every step."""
@@ -726,7 +663,6 @@ def context_text_sha256(text: str) -> str:
     computes the same value before asking for approval; the root CLI computes
     it again from the file it was handed — they must agree or nothing is
     saved. Pinned against context_store in test_context_store.py."""
-    import hashlib
     return hashlib.sha256(text.replace("\r\n", "\n").encode("utf-8")).hexdigest()
 
 
@@ -736,13 +672,17 @@ API_ACCOUNT = os.environ.get("AGENTI_API_USER", "agenti-api")
 
 
 def _consume_admin_grant(conn, runtime, grant_id: str, action: dict, resource: str, *,
-                         named: bool = False, nothing: str = "Nothing was changed.") -> str:
+                         perm: str = "iam:manage", named: bool = False,
+                         nothing: str = "Nothing was changed.") -> str:
     """Spends a single-use grant for exactly `action`, then re-checks, fresh,
-    that its approver holds iam:manage on `resource` (invariant 9). Returns
-    the approver."""
+    that its approver holds `perm` on `resource` (invariant 9). Returns the
+    approver."""
     approver = consume_action_grant(runtime, grant_id, action)
-    if not check(conn, approver, "iam:manage", resource).allowed:
-        who = f"does not hold iam:manage on {resource}" if named else "is not an admin"
+    if not check(conn, approver, perm, resource).allowed:
+        if perm != "iam:manage":
+            who = f"does not hold {perm}"
+        else:
+            who = f"does not hold iam:manage on {resource}" if named else "is not an admin"
         raise IAMError(f"{approver!r} approved this but {who} — refusing. {nothing}")
     return approver
 
@@ -755,8 +695,8 @@ def web_approve_create_user(conn, runtime, action: dict, grant_id: str) -> str:
     account from the web needs a fresh re-authentication every time)."""
     if action.get("op") != "create-user":
         raise IAMError("not a create-user action")
-    approver = _consume_admin_grant(conn, runtime, grant_id, action, action["resource"], nothing="No account was created.")
-    return approver
+    return _consume_admin_grant(conn, runtime, grant_id, action, action["resource"],
+                                nothing="No account was created.")
 
 
 # What each engagement grant's approver must hold, re-checked fresh when the
@@ -781,11 +721,8 @@ def web_approve_engagement(conn, runtime, action: dict, grant_id: str) -> str:
     perm = ENGAGEMENT_GRANT_PERMS.get(action.get("op"))
     if perm is None:
         raise IAMError("not an engagement action")
-    approver = consume_action_grant(runtime, grant_id, action)
-    if not check(conn, approver, perm, action["resource"]).allowed:
-        raise IAMError(f"{approver!r} approved this but does not hold {perm} — refusing. "
-                       f"The engagement was not changed.")
-    return approver
+    return _consume_admin_grant(conn, runtime, grant_id, action, action["resource"], perm=perm,
+                                nothing="The engagement was not changed.")
 
 
 def web_approve_context_edit(conn, runtime, action: dict, grant_id: str) -> str:
@@ -795,8 +732,7 @@ def web_approve_context_edit(conn, runtime, action: dict, grant_id: str) -> str:
     file is context_store's job."""
     if action.get("op") != "edit-context":
         raise IAMError("not an edit-context action")
-    approver = _consume_admin_grant(conn, runtime, grant_id, action, action["resource"], named=True)
-    return approver
+    return _consume_admin_grant(conn, runtime, grant_id, action, action["resource"], named=True)
 
 
 def web_approve_agent_build(conn, runtime, action: dict, grant_id: str) -> str:
@@ -808,8 +744,7 @@ def web_approve_agent_build(conn, runtime, action: dict, grant_id: str) -> str:
         raise IAMError("not an agent build/update/remove or catalog-edit action")
     if action.get("resource") != ORG_RESOURCE:
         raise IAMError("building or removing an agent is an organization-wide action")
-    approver = _consume_admin_grant(conn, runtime, grant_id, action, action["resource"])
-    return approver
+    return _consume_admin_grant(conn, runtime, grant_id, action, action["resource"])
 
 
 def web_approve_vault_enable(conn, runtime, size: str, grant_id: str) -> str:
@@ -817,8 +752,7 @@ def web_approve_vault_enable(conn, runtime, size: str, grant_id: str) -> str:
     re-checks, fresh, that the approver is an admin (decision 6, audit run 1).
     Returns the approver; vault.sh does the work."""
     action = {"op": "vault-enable", "size": size, "resource": ORG_RESOURCE}
-    approver = _consume_admin_grant(conn, runtime, grant_id, action, ORG_RESOURCE)
-    return approver
+    return _consume_admin_grant(conn, runtime, grant_id, action, ORG_RESOURCE)
 
 
 KEYS_OPS = ("keys-unlock", "keys-seal")
@@ -833,8 +767,7 @@ def web_approve_keys(conn, runtime, op: str, grant_id: str) -> str:
     if op not in KEYS_OPS:
         raise IAMError(f"not a key-encryption action: {op!r}")
     action = {"op": op, "resource": ORG_RESOURCE}
-    approver = _consume_admin_grant(conn, runtime, grant_id, action, ORG_RESOURCE)
-    return approver
+    return _consume_admin_grant(conn, runtime, grant_id, action, ORG_RESOURCE)
 
 
 def web_approve_api_key(conn, runtime, sha256: str, grant_id: str) -> str:
@@ -842,8 +775,7 @@ def web_approve_api_key(conn, runtime, sha256: str, grant_id: str) -> str:
     key itself never reaches authd) and re-checks, fresh, that the approver is
     an admin. Returns the approver; set-secret.sh writes the key."""
     action = {"op": "set-api-key", "sha256": sha256, "resource": ORG_RESOURCE}
-    approver = _consume_admin_grant(conn, runtime, grant_id, action, ORG_RESOURCE, nothing="No key was saved.")
-    return approver
+    return _consume_admin_grant(conn, runtime, grant_id, action, ORG_RESOURCE, nothing="No key was saved.")
 
 
 # ---------------------------------------------------------------------------
@@ -974,10 +906,7 @@ def web_approve_exploit_action(conn, runtime, action: dict, grant_id: str) -> st
         raise IAMError("not an action-approve/action-reject action")
     if action.get("resource") != ORG_RESOURCE:
         raise IAMError("an exploit approval is bound to the organization's engagement")
-    approver = consume_action_grant(runtime, grant_id, action)
-    if not check(conn, approver, "agent:chat", action["resource"]).allowed:
-        raise IAMError(f"{approver!r} approved this but does not hold agent:chat — "
-                       f"refusing. Nothing was changed.")
+    approver = _consume_admin_grant(conn, runtime, grant_id, action, action["resource"], perm="agent:chat")
     if approver != action.get("owner"):
         raise IAMError(f"{approver!r} approved this, but the run belongs to "
                        f"{action.get('owner')!r}: only the operator whose run proposed an "
@@ -994,9 +923,7 @@ def effective_role_name(conn: sqlite3.Connection, principal: str,
 
 
 def _is_admin(conn: sqlite3.Connection, name: str) -> bool:
-    row = conn.execute("SELECT role FROM principals WHERE name=? AND active=1",
-                       (name,)).fetchone()
-    return bool(row and row["role"] == "admin")
+    return effective_role_name(conn, name) == "admin"
 
 
 def dashboard_access(conn: sqlite3.Connection, viewer: str, target: str) -> dict:
@@ -1025,7 +952,8 @@ def dashboard_access(conn: sqlite3.Connection, viewer: str, target: str) -> dict
                              "admin may open someone else's dashboard"}
 
 
-def log_decision(runtime: sqlite3.Connection, d: Decision, via: str) -> None:
+def log_decision(runtime: sqlite3.Connection, d: Decision, via: str,
+                 ts: float | None = None) -> None:
     """Append one row per authorization decision. Deliberately records DENIES
     as well as allows: a burst of denials is the signal that someone is probing
     or that a binding is wrong, and it is invisible if only successes are kept."""
@@ -1033,14 +961,12 @@ def log_decision(runtime: sqlite3.Connection, d: Decision, via: str) -> None:
         runtime.execute(
             "INSERT INTO authz_log(ts, principal, permission, resource, decision, reason, via)"
             " VALUES (?,?,?,?,?,?,?)",
-            (time.time(), d.principal, d.permission, d.resource,
+            (time.time() if ts is None else ts, d.principal, d.permission, d.resource,
              "allow" if d.allowed else "deny", d.reason, via))
         runtime.commit()
     except sqlite3.Error:
-        # Audit logging must never be able to fail a request open OR closed.
-        # The decision itself already happened; losing one log row is strictly
-        # better than 500-ing an authorized call. Same reasoning as state.py's
-        # try/except around every StateStore call.
+        # Audit logging must never fail a request open OR closed: the decision
+        # already happened, and losing one row beats a 500.
         pass
 
 
@@ -1113,23 +1039,14 @@ LOCKOUT_THRESHOLD = 5
 LOCKOUT_SECONDS = 15 * 60
 
 # Per-SOURCE-ADDRESS throttling, separate from the per-principal lockout above
-# and deliberately looser.
-#
-# The two answer different attacks. The per-principal lockout stops someone
-# guessing one account's password. It does nothing about an attacker spreading
-# attempts ACROSS accounts from one machine, and — worse on a network — it is
-# itself a weapon: anyone who can reach the login page can lock out a principal
-# they know the name of, indefinitely, at a few requests an hour.
-#
-# On loopback that barely mattered, because reaching the page meant already
-# being on the box. The moment the GUI is LAN-reachable over HTTPS it matters,
-# which is why this lands in the same phase as the exposure rather than later.
-#
-# Threshold is higher than the per-principal one because several people can
-# legitimately share an address (NAT, a shared machine) and a household typo
-# should not lock a street out.
+# and looser. The per-principal lockout stops guessing one account's password;
+# this one stops spreading attempts ACROSS accounts from one machine (which
+# the per-account counter cannot see, and which could otherwise lock out any
+# account whose name is known). Higher threshold: several people can share an
+# address (NAT, a shared machine).
 ADDR_LOCKOUT_THRESHOLD = 20
 ADDR_LOCKOUT_SECONDS = 10 * 60
+ADDR_LOCKED_REASON = "too many failed attempts from this address — try again later"
 
 
 def _addr_state(runtime, addr: str) -> tuple[int, float]:
@@ -1191,15 +1108,9 @@ def _reserve_attempt(runtime, table: str, col: str, key: str,
     # A lockout is worth an admin seeing (`agenti admin authz-log`), once,
     # on the attempt that reaches it.
     if table == "login_attempts" and failures == threshold:
-        try:
-            runtime.execute(
-                "INSERT INTO authz_log(ts, principal, permission, resource, decision, reason, via)"
-                " VALUES (?,?,?,?,?,?,?)",
-                (now, key, "auth:login", "-", "deny",
-                 f"account locked for {LOCKOUT_SECONDS}s after {failures} failed attempts", "login"))
-            runtime.commit()
-        except sqlite3.Error:
-            pass
+        log_decision(runtime, Decision(False, key, "auth:login", "-",
+                                       f"account locked for {LOCKOUT_SECONDS}s after {failures} failed attempts"),
+                     "login", ts=now)
     return 0.0
 
 
@@ -1227,9 +1138,28 @@ def _reserve_address(runtime, addr: str) -> float:
                             ADDR_LOCKOUT_THRESHOLD, ADDR_LOCKOUT_SECONDS)
 
 
+def _reserve_both(runtime, principal: str, addr: str, locked_reason: str) -> "LoginResult | None":
+    """Count this attempt against the address first (it must apply even to a
+    name that does not exist), then the account; a refusal when either is
+    locked, else None."""
+    addr_wait = _reserve_address(runtime, addr)
+    if addr_wait > 0:
+        return LoginResult(None, reason=ADDR_LOCKED_REASON, retry_after=addr_wait)
+    wait = _reserve_principal(runtime, principal)
+    if wait > 0:
+        return LoginResult(None, reason=locked_reason, retry_after=wait)
+    return None
+
+
 def _release_both(runtime, principal: str, addr: str) -> None:
     _release_attempt(runtime, "login_attempts", "principal", principal, LOCKOUT_THRESHOLD)
     _release_attempt(runtime, "login_attempts_addr", "addr", addr, ADDR_LOCKOUT_THRESHOLD)
+
+
+def _clear_both(runtime, principal: str, addr: str) -> None:
+    """A full sign-in clears both counters."""
+    clear_failures(runtime, principal)
+    clear_address_failures(runtime, addr)
 
 
 def record_address_failure(runtime, addr: str) -> None:
@@ -1289,24 +1219,13 @@ def verify_login(conn, runtime, principal: str, password: str,
     every caller shares — a single shared bucket would let one attacker lock
     out every login on the box."""
     generic = "invalid credentials"
-    # Address throttle first: it is the one check that must apply even to a
-    # principal name that does not exist, since spraying across invented names
-    # is exactly the pattern the per-principal counter cannot see.
-    # Every attempt is COUNTED before it is checked (see _reserve_attempt);
-    # a failure needs nothing more, a success gives the count back.
-    addr_wait = _reserve_address(runtime, addr)
-    if addr_wait > 0:
-        return LoginResult(None, reason="too many failed attempts from this "
-                                        "address — try again later",
-                           retry_after=addr_wait)
-    # Lockout is checked and recorded even for a principal that does not exist,
-    # so the timing and the response of a real account under attack are
-    # indistinguishable from a fabricated one.
-    wait = _reserve_principal(runtime, principal)
-    if wait > 0:
-        return LoginResult(None, reason="account temporarily locked after repeated "
-                                        "failed attempts — try again later",
-                           retry_after=wait)
+    # Every attempt is COUNTED before it is checked (see _reserve_attempt),
+    # even for a name that does not exist, so a real account under attack
+    # looks like a made-up one; a success gives the count back.
+    refused = _reserve_both(runtime, principal, addr,
+                            "account temporarily locked after repeated failed attempts — try again later")
+    if refused:
+        return refused
 
     row = conn.execute(
         "SELECT name, active, password_hash, must_change, totp_secret"
@@ -1336,8 +1255,7 @@ def verify_login(conn, runtime, principal: str, password: str,
         # is not a sign-in (audit run 1, F07): the passkey door is the way in.
         _release_both(runtime, principal, addr)
         return LoginResult(None, reason=PASSKEY_ACCOUNT_REASON)
-    clear_failures(runtime, principal)
-    clear_address_failures(runtime, addr)
+    _clear_both(runtime, principal, addr)
     return LoginResult(principal, must_change_password=bool(row["must_change"]), reason="ok")
 
 
@@ -1357,14 +1275,9 @@ def verify_second_factor(conn, runtime, principal: str, code: str,
     in transit is otherwise valid for the rest of its 30-second step, and
     re-using it would be indistinguishable from the real login."""
     generic = "invalid code"
-    addr_wait = _reserve_address(runtime, addr)
-    if addr_wait > 0:
-        return LoginResult(None, reason="too many failed attempts from this "
-                                        "address — try again later", retry_after=addr_wait)
-    wait = _reserve_principal(runtime, principal)
-    if wait > 0:
-        return LoginResult(None, reason="account temporarily locked — try again later",
-                           retry_after=wait)
+    refused = _reserve_both(runtime, principal, addr, "account temporarily locked — try again later")
+    if refused:
+        return refused
 
     row = conn.execute("SELECT totp_secret FROM principals WHERE name=?",
                        (principal,)).fetchone()
@@ -1385,18 +1298,13 @@ def verify_second_factor(conn, runtime, principal: str, code: str,
         # pruning keeps the table from growing without bound.
         runtime.execute("DELETE FROM totp_used WHERE used_at < ?", (time.time() - 3600,))
         runtime.commit()
-        clear_failures(runtime, principal)
-        clear_address_failures(runtime, addr)
+        _clear_both(runtime, principal, addr)
         return LoginResult(principal, reason="ok")
 
-    # Fall back to a recovery code. Single use.
-    #
-    # The "already used" marker lives in runtime.db, NOT in iam.db, specifically
-    # so that burning a code does not require the API to write the identity
-    # store — that read-only property is the headline guarantee of the two-store
-    # split and is worth more than keeping all recovery state in one file. The
-    # residual: wiping runtime.db would make already-used codes valid again, but
-    # that also destroys every session, is a root-only act, and is visible.
+    # Fall back to a recovery code. Single use: the "already used" marker lives
+    # in runtime.db, so burning one never writes the identity store (authd
+    # only reads iam.db). Wiping runtime.db would revive used codes, but that
+    # also ends every session and is a visible, root-only act.
     used_ids = {r["code_id"] for r in runtime.execute(
         "SELECT code_id FROM recovery_used WHERE principal=?", (principal,))}
     for r in conn.execute(
@@ -1412,8 +1320,7 @@ def verify_second_factor(conn, runtime, principal: str, code: str,
                 runtime.rollback()
                 return LoginResult(None, reason=generic)      # spent a moment ago by another request
             runtime.commit()
-            clear_failures(runtime, principal)
-            clear_address_failures(runtime, addr)
+            _clear_both(runtime, principal, addr)
             return LoginResult(principal, reason="ok (recovery code consumed)")
 
     return LoginResult(None, reason=generic)
@@ -1425,30 +1332,16 @@ def reauthenticate_self(conn, runtime, name: str, current_password: str,
     """Re-prove a principal's OWN current credential before a self-service
     identity change (`self password` / `self mfa-start` / `self mfa-confirm`
     in shared/agenti) or a web-tier action gated behind fresh proof of
-    presence (the bounded web grant, §4 item 24). Raises IAMError on any
-    failure; returns normally on success.
+    presence (every web grant). Raises IAMError on any failure.
 
-    THIS is what makes it safe for the API to invoke these verbs at all,
-    despite iam.db being nominally read-only to it. A compromised API
-    process, or a hijacked session cookie, holds neither the password nor a
-    live TOTP code — the session store is exactly the thing the API DOES
-    own — so this check defeats precisely that attack, even though the
-    request that reaches here is already root, already past
-    refuse_iam_writes_from_api's allow-list, and already carrying a
-    principal name the API claims to trust. It is the actual authorization
-    mechanism for the whole 'self' verb family, not a formality on top of
-    one.
+    THIS is what makes it safe for the web tier to invoke these verbs at all:
+    a compromised web tier or a hijacked session cookie holds neither the
+    password nor a live TOTP code. It is the actual authorization mechanism
+    for the whole 'self' verb family, not a formality on top of one.
 
-    `require_password=False` (used only by the lower-stakes tier of the web
-    grant ceremony — see WEB_GRANT_PASSWORD_ROLES) skips the password check
-    entirely and relies on the 2FA code alone. The attack this whole
-    function defends against — a compromised API or a hijacked session
-    cookie, neither of which holds a live code — is defeated by the code
-    check on its own; what dropping the password check gives up is only
-    that someone holding the account's TOTP generator but not its password
-    can pass this check. A code-only caller MUST have 2FA enrolled: there
-    is no weaker fallback, since skipping the one check that was asked for
-    without still requiring the other would leave nothing proven at all.
+    `require_password=False` relies on the 2FA code alone (production always
+    asks for both; tests cover this mode). A code-only caller MUST have 2FA
+    enrolled: there is no weaker fallback.
 
     Unlike the network-facing /auth/login endpoint, error messages here are
     specific rather than deliberately vague: by the time this runs, the
@@ -1522,15 +1415,13 @@ SECOND_APPROVER_POLICY_KEY = "engagement-second-approver"
 
 def engagement_approvers(conn: sqlite3.Connection) -> list[str]:
     """Active user accounts that can sign in and hold engagement:approve:
-    who could approve a pending engagement change. Read off the role column
-    (as effective_permissions does), not through check(), so asking does not
-    write an authz_log row per account."""
+    who could approve a pending engagement change. Read off the role column,
+    not through check(), so asking does not write an authz_log row per account."""
     out = []
     for r in conn.execute("SELECT name, role, kind, password_hash FROM principals WHERE active=1"):
         if r["kind"] != "user" or "engagement:approve" not in BUILTIN_ROLES.get(r["role"], ()):
             continue
-        if r["password_hash"] or conn.execute("SELECT 1 FROM passkeys WHERE principal=?",
-                                              (r["name"],)).fetchone():
+        if r["password_hash"] or has_passkey(conn, r["name"]):
             out.append(r["name"])
     return sorted(out)
 
@@ -1589,55 +1480,61 @@ def _qr_modules(text: str) -> list[str] | None:
 # made the change, not just what changed.
 # ---------------------------------------------------------------------------
 
-# Outside the vault — so a rename or a
-# hard delete's permanent record survives even a vault re-create, and so the
-# API (which never opens iam.db) can still be handed a read-only accessor to
-# it later without gaining any new reach into identity data.
+# The permanent record of role changes, renames and hard deletes. Outside the
+# vault, so it survives even a vault re-create.
 PRINCIPAL_HISTORY_PATH = Path(os.environ.get(
     "AGENTI_PRINCIPAL_HISTORY_PATH", "/var/lib/agenti/principal-history.jsonl"))
 
 
-def _append_principal_history(row: dict) -> None:
-    """The permanent record of a principal rename or hard delete — modeled
-    directly on _append_outputs_history: best-effort on the chmod, and a
-    logging failure must never turn an already-committed rename/delete into
-    a reported failure, since by the time this is called the real mutation
-    has already succeeded. This is also what _is_tombstoned() below reads to
-    refuse reissuing a deleted name, and what a future display-side reader
-    uses to annotate a now-absent name as "(deleted)"/"(now <new>)"."""
+def _append_jsonl(path: Path, row: dict, *, mkdir: bool = False) -> None:
+    """Append one record to an audit file (0640 when this creates it).
+    Best-effort: the change it records has already committed, so a logging
+    failure must never turn it into a reported failure."""
     try:
-        existed = PRINCIPAL_HISTORY_PATH.is_file()
-        PRINCIPAL_HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
-        with open(PRINCIPAL_HISTORY_PATH, "a", encoding="utf-8") as f:
+        existed = path.is_file()
+        if mkdir:
+            path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as f:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
         if not existed:
-            os.chmod(PRINCIPAL_HISTORY_PATH, 0o640)
+            os.chmod(path, 0o640)
     except OSError:
         pass
+
+
+def _append_principal_history(row: dict) -> None:
+    _append_jsonl(PRINCIPAL_HISTORY_PATH, row, mkdir=True)
+
+
+def _principal_history() -> list[dict]:
+    """Every record in the principal history, skipping unreadable lines.
+    Raises OSError when the file cannot be read."""
+    rows = []
+    if PRINCIPAL_HISTORY_PATH.is_file():
+        with open(PRINCIPAL_HISTORY_PATH, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    rows.append(json.loads(line))
+                except ValueError:
+                    continue
+    return rows
 
 
 def _is_tombstoned(name: str) -> bool:
     """True if `name` was permanently hard-deleted before (delete_principal).
     Reused, it would let a new, unrelated account silently inherit every
-    historical record — audit rows, run history, team chat, reports — that
-    still names it, exactly the reactivation hazard delete_role's own
-    docstring already argues against for a role name. A RENAMED-away name is
-    deliberately NOT tombstoned this way: nothing was destroyed there, only
-    relabeled, so the old name is free to reissue."""
-    if not PRINCIPAL_HISTORY_PATH.is_file():
-        return False
+    historical record (audit rows, run history, team chat, reports) that still
+    names it. A RENAMED-away name is not tombstoned: nothing was destroyed."""
     try:
-        with open(PRINCIPAL_HISTORY_PATH, encoding="utf-8") as f:
-            for line in f:
-                try:
-                    row = json.loads(line)
-                except (json.JSONDecodeError, ValueError):
-                    continue
-                if row.get("event") == "deleted" and row.get("name") == name:
-                    return True
+        return any(row.get("event") == "deleted" and row.get("name") == name
+                   for row in _principal_history())
     except OSError:
-        pass
-    return False
+        return False
+
+
+def _require_principal(conn, name: str) -> None:
+    if conn.execute("SELECT 1 FROM principals WHERE name=?", (name,)).fetchone() is None:
+        raise IAMError(f"no user named {name!r}")
 
 
 def add_principal(conn, name: str, kind: str, actor: str,
@@ -1668,8 +1565,7 @@ def set_principal_role(conn, name: str, role: str, actor: str) -> None:
         raise IAMError(f"role must be one of {', '.join(BUILTIN_ROLES)}, not {role!r}. "
                        f"See: sudo agenti admin bind user <name> --role <operator|admin>")
     validate_name(name, "user")
-    if conn.execute("SELECT 1 FROM principals WHERE name=?", (name,)).fetchone() is None:
-        raise IAMError(f"no user named {name!r}")
+    _require_principal(conn, name)
     if role != "admin" and _is_last_admin(conn, name):
         raise IAMError(
             f"{name!r} is the only active admin — demoting them would leave no admin. "
@@ -1684,9 +1580,8 @@ def set_principal_role(conn, name: str, role: str, actor: str) -> None:
 
 
 def set_principal_active(conn, name: str, active: bool, actor: str | None = None) -> None:
-    """Disabling refuses two lockouts, the same two delete_principal refuses
-    (§4 item 78): the account you are acting as, and the last active global
-    admin. Neither is bypassable by root: add a second admin first."""
+    """Disabling refuses two lockouts, as delete_principal does: the account
+    you are acting as (when `actor` is given) and the last active admin."""
     if not active:
         if actor and actor == name:
             raise IAMError("you cannot disable the account you are currently using — "
@@ -1714,9 +1609,8 @@ def _is_last_admin(conn, name: str) -> bool:
 
 
 def _owner_slots(owner: str) -> list[Path]:
-    """Every run slot this user owns, in every agent: <agent>/
-    instances/<owner> and <owner>.<copy> (§4 item 71 — a run lives in its
-    launcher's own slot)."""
+    """Every run slot this user owns, in every agent: <agent>/instances/<owner>
+    and <owner>.<copy> (a run lives in its launcher's own slot)."""
     out = []
     try:
         for inst in org_dir().glob("*/instances"):
@@ -1738,19 +1632,22 @@ def _mangle(path: Path) -> str:
     return re.sub(r"[^A-Za-z0-9]", "-", str(path))
 
 
+def _move_if_free(src: Path, dst: Path) -> None:
+    """Best-effort move that never overwrites anything already at `dst`."""
+    if src.exists() and not dst.exists():
+        try:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            src.rename(dst)
+        except OSError:
+            pass
+
+
 def _rename_user_files(old: str, new: str) -> None:
     """Move what is keyed by the user's name outside iam.db: their memory for
     each agent (with its edit history and suggestion decisions) and their own
     API key folder. Left behind, a new account given the old name would
-    inherit both (audit run 1, F36). Best-effort per item, like the other
-    moves; never overwrites anything already under the new name."""
-    def move(src: Path, dst: Path) -> None:
-        if src.exists() and not dst.exists():
-            try:
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                src.rename(dst)
-            except OSError:
-                pass
+    inherit both (audit run 1, F36)."""
+    move = _move_if_free
     ctx = org_dir() / "context"
     mem = ctx / "memory"
     if mem.is_dir():
@@ -1799,6 +1696,28 @@ def _rename_runs(old: str, new: str) -> int:
     return moved
 
 
+# What is keyed by a user's name besides the principals row: per-user setting
+# rows ("<prefix>:<name>") and runtime.db tables. A rename moves all of them
+# (so it cannot dodge a lockout or reopen a TOTP replay window); a delete
+# removes them, plus its grants and reset links.
+_USER_SETTING_PREFIXES = (TWO_FACTOR_POLICY_KEY, "limit:outputs-bytes-per-operator")
+_USER_RUNTIME_TABLES = ("login_attempts", "recovery_used", "totp_used",
+                        "enrolment_tokens", "webauthn_challenges")
+
+
+def _runtime_best_effort(runtime, statements: list[tuple[str, tuple]]) -> None:
+    """runtime.db writes that follow an identity change already committed in
+    iam.db: skipped without a runtime store, and a failure is swallowed."""
+    if runtime is None:
+        return
+    try:
+        for sql, args in statements:
+            runtime.execute(sql, args)
+        runtime.commit()
+    except sqlite3.Error:
+        pass
+
+
 def rename_principal(conn, runtime, old: str, new: str, actor: str) -> dict:
     """Renames a principal's real login name — the identifier itself, not a
     cosmetic label — everywhere it IS the identity: every binding,
@@ -1826,8 +1745,7 @@ def rename_principal(conn, runtime, old: str, new: str, actor: str) -> dict:
     validate_name(new, "user")
     if old == new:
         raise IAMError("that is already this user's name")
-    if conn.execute("SELECT 1 FROM principals WHERE name=?", (old,)).fetchone() is None:
-        raise IAMError(f"no user named {old!r}")
+    _require_principal(conn, old)
     if old == actor:
         raise IAMError("you cannot rename the account you are currently using — "
                        "have another admin do it, or sign in as someone else first")
@@ -1848,31 +1766,21 @@ def rename_principal(conn, runtime, old: str, new: str, actor: str) -> dict:
     conn.execute("UPDATE api_keys SET principal=? WHERE principal=?", (new, old))
     conn.execute("UPDATE recovery_codes SET principal=? WHERE principal=?", (new, old))
     conn.execute("UPDATE passkeys SET principal=? WHERE principal=?", (new, old))
-    for prefix in ("require-2fa", "limit:outputs-bytes-per-operator"):
+    for prefix in _USER_SETTING_PREFIXES:
         old_key, new_key = f"{prefix}:{old}", f"{prefix}:{new}"
         row = conn.execute("SELECT value FROM settings WHERE key=?", (old_key,)).fetchone()
         if row is not None:
             conn.execute("DELETE FROM settings WHERE key=?", (new_key,))
             conn.execute("UPDATE settings SET key=? WHERE key=?", (new_key, old_key))
     conn.commit()
-    if runtime is not None:
-        try:
-            for table in ("login_attempts", "recovery_used", "totp_used",
-                          "enrolment_tokens", "webauthn_challenges"):
-                runtime.execute(f"UPDATE {table} SET principal=? WHERE principal=?", (new, old))
-            runtime.commit()
-        except sqlite3.Error:
-            pass
+    _runtime_best_effort(runtime, [(f"UPDATE {t} SET principal=? WHERE principal=?", (new, old))
+                                   for t in _USER_RUNTIME_TABLES])
     _drop_reset_links(runtime, old)
     _revoke_sessions(runtime, old)
     # The kept-outputs directory is named after the principal.
     old_dir = org_dir() / "outputs" / old
-    new_dir = old_dir.parent / new
-    if old_dir.is_dir() and not new_dir.exists():
-        try:
-            old_dir.rename(new_dir)
-        except OSError:
-            pass
+    if old_dir.is_dir():
+        _move_if_free(old_dir, old_dir.parent / new)
     runs_moved = _rename_runs(old, new)
     _rename_user_files(old, new)
     _append_principal_history({"ts": time.time(), "event": "renamed",
@@ -1887,7 +1795,7 @@ def delete_principal(conn, runtime, name: str, actor: str) -> dict:
     offered and declined in favor of "a genuine hard delete"). Deliberately
     NOT touched: audit logs, run history, team chat, reports and outputs —
     the record of what this person actually did stays exactly as it was
-    recorded (§1 invariant 6). `_append_principal_history` leaves a
+    recorded (invariant 6). `_append_principal_history` leaves a
     tombstone so a display site can annotate a now-absent name as
     "(deleted)" instead of silently going quiet, and so the name itself
     cannot be reissued to someone else (see _is_tombstoned).
@@ -1895,8 +1803,7 @@ def delete_principal(conn, runtime, name: str, actor: str) -> dict:
     Refuses to delete yourself, and refuses to delete the last active
     holder of admin — the one footgun that would leave nobody able
     to administer the platform at all."""
-    if conn.execute("SELECT 1 FROM principals WHERE name=?", (name,)).fetchone() is None:
-        raise IAMError(f"no user named {name!r}")
+    _require_principal(conn, name)
     if name == actor:
         raise IAMError("you cannot delete the account you are currently using — "
                        "have another admin do it, or sign in as someone else first")
@@ -1910,21 +1817,14 @@ def delete_principal(conn, runtime, name: str, actor: str) -> dict:
     conn.execute("DELETE FROM api_keys WHERE principal=?", (name,))
     conn.execute("DELETE FROM recovery_codes WHERE principal=?", (name,))
     conn.execute("DELETE FROM passkeys WHERE principal=?", (name,))
-    for prefix in ("require-2fa", "limit:outputs-bytes-per-operator"):
+    for prefix in _USER_SETTING_PREFIXES:
         conn.execute("DELETE FROM settings WHERE key=?", (f"{prefix}:{name}",))
     conn.execute("DELETE FROM principals WHERE name=?", (name,))
     conn.commit()
-    if runtime is not None:
-        try:
-            for table in ("login_attempts", "recovery_used", "totp_used",
-                          "enrolment_tokens", "webauthn_challenges", "action_grants",
-                          "password_reset_tokens"):
-                runtime.execute(f"DELETE FROM {table} WHERE principal=?", (name,))
-            for cid in cred_ids:
-                runtime.execute("DELETE FROM passkey_state WHERE credential_id=?", (cid,))
-            runtime.commit()
-        except sqlite3.Error:
-            pass
+    _runtime_best_effort(
+        runtime, [(f"DELETE FROM {t} WHERE principal=?", (name,))
+                  for t in _USER_RUNTIME_TABLES + ("action_grants", "password_reset_tokens")]
+        + [("DELETE FROM passkey_state WHERE credential_id=?", (cid,)) for cid in cred_ids])
     _revoke_sessions(runtime, name)
     # Their own API key is a credential: it goes with the account. (Memory is
     # kept, like reports: the name is tombstoned, so nobody inherits it.)
@@ -1942,22 +1842,11 @@ def delete_principal(conn, runtime, name: str, actor: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Enrollment tokens — onboarding a new person without ever handing the API a
-# password to set on their behalf (CLAUDE.md §4 step 6 phase 2).
-#
-# A freshly `add_principal()`-created account has no password and holds no
-# permissions until an admin later runs `agenti admin bind` — see the plan's
-# "authority rule". The token is what lets that NEW person, who by
-# definition cannot prove any existing credential, set their own first
-# password (and, optionally, enroll their own first 2FA factor) themselves,
-# rather than an admin typing a temporary password and relaying it by some
-# out-of-band channel this project has no opinion on.
-#
-# Hashed with hash_key() (plain SHA-256), not hash_password() (scrypt): a
-# token is 256 random bits, never typed or memorized by a human trying to
-# guess it — the same reasoning API keys already use. Single-use and
-# short-lived (ENROLMENT_TOKEN_TTL_S) because unlike a password it grants
-# access to an account outright, not merely a guess at one.
+# One-time links: enrollment (a new person sets their own first password, and
+# optionally their first 2FA factor, without an admin ever handling it) and
+# password reset. Stored in runtime.db as hash_key() (plain SHA-256), not
+# scrypt: a token is 256 random bits, never typed or guessed. Single-use and
+# short-lived, because a link grants access to an account outright.
 ENROLMENT_TOKEN_TTL_S = 48 * 3600  # two days: long enough to actually reach
                                    # someone, short enough that a forgotten
                                    # link is not a standing door
@@ -1974,21 +1863,43 @@ def _link_token() -> str:
             return t
 
 
-def mint_enrolment_token(runtime, conn, principal: str, actor: str) -> str:
-    """Returns the plaintext token (shown once, never stored). Only a hash of
-    it is kept, in runtime.db — not iam.db — so minting one is something the
-    API can do on an admin's behalf without ever writing the identity store,
-    the same split that already lets it read permissions safely."""
-    _refuse_if_enrolled(conn, principal)
-    _refuse_web_link_for_admin(conn, principal, actor)
+# `table` below is always one of the two link tables, both with the same
+# columns: token_hash, principal, created_at, created_by, expires_at, used_at.
+def _mint_link(runtime, table: str, principal: str, actor: str, ttl: float) -> str:
+    """A new link; returns the plaintext token (shown once, only its hash is kept)."""
     token = _link_token()
     now = time.time()
     runtime.execute(
-        "INSERT INTO enrolment_tokens(token_hash, principal, created_at, created_by, expires_at)"
-        " VALUES (?,?,?,?,?)",
-        (hash_key(token), principal, now, actor, now + ENROLMENT_TOKEN_TTL_S))
+        f"INSERT INTO {table}(token_hash, principal, created_at, created_by, expires_at)"
+        " VALUES (?,?,?,?,?)", (hash_key(token), principal, now, actor, now + ttl))
     runtime.commit()
     return token
+
+
+def _live_link(runtime, table: str, token: str):
+    """The link's row while it is unused and unexpired, else None."""
+    row = runtime.execute(
+        f"SELECT principal, created_at, created_by, expires_at, used_at FROM {table}"
+        " WHERE token_hash=?", (hash_key(token),)).fetchone()
+    if row is None or row["used_at"] is not None or row["expires_at"] < time.time():
+        return None
+    return row
+
+
+def _burn_link(runtime, table: str, token: str) -> bool:
+    """Mark the link used. False when another request used it a moment ago
+    (audit run 2)."""
+    cur = runtime.execute(f"UPDATE {table} SET used_at=? WHERE token_hash=? AND used_at IS NULL",
+                          (time.time(), hash_key(token)))
+    runtime.commit()
+    return cur.rowcount == 1
+
+
+def mint_enrolment_token(runtime, conn, principal: str, actor: str) -> str:
+    """Returns the plaintext token (shown once, never stored)."""
+    _refuse_if_enrolled(conn, principal)
+    _refuse_web_link_for_admin(conn, principal, actor)
+    return _mint_link(runtime, "enrolment_tokens", principal, actor, ENROLMENT_TOKEN_TTL_S)
 
 
 def _refuse_web_link_for_admin(conn, principal: str, minted_by: str) -> None:
@@ -2010,18 +1921,12 @@ def _refuse_web_link_for_admin(conn, principal: str, minted_by: str) -> None:
 
 def _refuse_if_enrolled(conn, principal: str) -> None:
     """An enrollment link is ONLY for an account that has never set a
-    credential. Minting one for a principal that already has a password
-    or a 2FA factor — and consuming it — would be a credential RESET, and
-    `mint-enrolment-link` + `enrol-consume` are both reachable by the API
-    service account (they have to be: the admin Users view mints links and
-    the enrollment page consumes them). Without this check a compromised
-    API could reset ANY principal's password and 2FA in two sudo calls,
-    including the admin's — precisely the "grant or restore authority"
-    the authority rule (CLAUDE.md §4 item 21) forbids the web tier. Found
-    while designing the privileged-auth split (§4 item 23), not by the
-    audit that shipped the feature. Resetting an enrolled account's
-    credentials stays a root-only act: `user set-password` and
-    `user reset-2fa`, both refused to the API."""
+    credential. For an enrolled one, minting and consuming a link would be a
+    credential RESET, and both are reachable by the web account (the Users
+    view mints links, the enrollment page consumes them): without this check
+    a compromised web tier could reset anyone's password and 2FA (invariant
+    9). Resetting an enrolled account's credentials is root's (`user
+    set-password`, `user reset-2fa`) or behind a grant (reset-user-*)."""
     row = conn.execute("SELECT password_hash, totp_secret, kind FROM principals WHERE name=?",
                        (principal,)).fetchone()
     if row is None:
@@ -2033,18 +1938,17 @@ def _refuse_if_enrolled(conn, principal: str) -> None:
         raise IAMError(f"{principal!r} is a service account: it uses an API key and never "
                        f"signs in with a password, so no enrollment link can be issued for it. "
                        f"Issue it a key on the host: sudo agenti admin issue-key --user {principal}")
-    has_passkey = conn.execute("SELECT 1 FROM passkeys WHERE principal=? LIMIT 1",
-                               (principal,)).fetchone()
+    passkey = has_passkey(conn, principal)
     # An account that holds a live API key is in use: a link would add a
     # password login to authority it already exercises (audit run 2).
     has_key = conn.execute("SELECT 1 FROM api_keys WHERE principal=? AND revoked_at IS NULL"
                            " AND (expires_at IS NULL OR expires_at > ?) LIMIT 1",
                            (principal, time.time())).fetchone()
-    if has_key and not (row["password_hash"] or row["totp_secret"] or has_passkey):
+    if has_key and not (row["password_hash"] or row["totp_secret"] or passkey):
         raise IAMError(f"{principal!r} already signs in with an API key, so no enrollment link can be "
                        f"issued for it. Revoke the key first if a person should sign in instead: "
                        f"sudo agenti admin revoke-key <prefix>")
-    if row["password_hash"] or row["totp_secret"] or has_passkey:
+    if row["password_hash"] or row["totp_secret"] or passkey:
         raise IAMError(
             f"{principal!r} is already enrolled (it has a password and/or 2FA). An "
             f"enrollment link only sets up an account that has never had a credential. "
@@ -2057,12 +1961,8 @@ def enrolment_token_principal(runtime, token: str) -> str | None:
     """Read-only: is this token valid right now, and for whom? The enrollment
     PAGE calls this before showing a password form, so a stale link says
     "this link has expired" instead of failing opaquely on submit."""
-    row = runtime.execute(
-        "SELECT principal, expires_at, used_at FROM enrolment_tokens WHERE token_hash=?",
-        (hash_key(token),)).fetchone()
-    if row is None or row["used_at"] is not None or row["expires_at"] < time.time():
-        return None
-    return row["principal"]
+    row = _live_link(runtime, "enrolment_tokens", token)
+    return row["principal"] if row else None
 
 
 def consume_enrolment_token(conn, runtime, token: str, new_password: str,
@@ -2070,19 +1970,13 @@ def consume_enrolment_token(conn, runtime, token: str, new_password: str,
                             totp_code: str | None = None) -> tuple[str, list[str]]:
     """Set the initial password (and, optionally, the first 2FA factor) named
     by an enrollment token, then burn it. Returns (principal, recovery codes)
-    — the codes are empty when no second factor was enrolled, and are the
-    ONE-TIME display of them: until 2026-09-22 this function generated them
-    and threw them away, so nobody who enrolled 2FA at sign-up ever saw
-    theirs.
+    — the codes are empty when no second factor was enrolled, and this is
+    their one-time display.
 
-    The token is burned BEFORE the password write, not after: if the write
-    somehow fails partway, a still-valid token silently retrying is worse
-    than an enrollment that has to be reissued by an admin — the same
-    fail-closed instinct as everything else that touches iam.db here."""
-    row = runtime.execute(
-        "SELECT principal, expires_at, used_at, created_by FROM enrolment_tokens WHERE token_hash=?",
-        (hash_key(token),)).fetchone()
-    if row is None or row["used_at"] is not None or row["expires_at"] < time.time():
+    The token is burned BEFORE the password write: if the write fails partway,
+    an enrollment an admin must reissue beats a still-valid token (fail closed)."""
+    row = _live_link(runtime, "enrolment_tokens", token)
+    if row is None:
         raise IAMError("this enrollment link is invalid or has expired. "
                        "Ask an admin to send a new one.")
     principal = row["principal"]
@@ -2102,13 +1996,9 @@ def consume_enrolment_token(conn, runtime, token: str, new_password: str,
         raise IAMError("that 2FA code is not valid for the secret you were given — "
                        "check your device's clock and try again")
     # Checked BEFORE the link is burned: a password the write would refuse
-    # must not spend the link and leave the account with neither (found
-    # 2026-11-06 — four emoji passed the page's count and failed this one).
+    # must not spend the link and leave the account with neither.
     check_password_length(new_password)
-    cur = runtime.execute("UPDATE enrolment_tokens SET used_at=? WHERE token_hash=? AND used_at IS NULL",
-                          (time.time(), hash_key(token)))
-    runtime.commit()
-    if cur.rowcount != 1:            # another request used it a moment ago (audit run 2)
+    if not _burn_link(runtime, "enrolment_tokens", token):
         raise IAMError("this enrollment link is invalid or has expired. "
                        "Ask an admin to send a new one.")
     set_principal_password(conn, principal, new_password, runtime=runtime)
@@ -2125,7 +2015,7 @@ MAX_PASSWORD_LENGTH = 1024
 
 
 def check_password_length(password: str) -> None:
-    """Length only, no composition rules (§4 item 78). Every path that sets a
+    """Length only, no composition rules. Every path that sets a
     password goes through set_principal_password, so the pages' own
     minlength is a convenience, not the check."""
     if len(password) < MIN_PASSWORD_LENGTH:
@@ -2140,17 +2030,8 @@ def set_principal_password(conn, name: str, password: str, *, must_change: bool 
                             runtime=None) -> int:
     """Returns the number of sessions revoked (0 if `runtime` is not given).
 
-    A password change is exactly the remediation step after a suspected
-    credential compromise — it must not leave an already-issued session (up
-    to the 8h sliding TTL) usable by whoever had it. `revoke_all_for` existed
-    in api/sessions.py and was correctly implemented but never called from
-    here; found dead in the 2026-09-20 security audit (CLAUDE.md §4 item
-    15). Deleting the rows directly rather than importing sessions.py: iam.py
-    already owns the `sessions` table's schema (_RUNTIME_SCHEMA) and already
-    reaches into other runtime.db tables it doesn't "own" the higher-level
-    API for (totp_used, recovery_used, login_attempts) — sessions.py is a
-    thin API-layer convenience wrapper over the same table, not a different
-    authority."""
+    A password change is the remediation step after a suspected compromise,
+    so it ends every session the account had (and every unused reset link)."""
     check_password_length(password)
     if conn.execute(
             "UPDATE principals SET password_hash=?, password_set_at=?, must_change=? WHERE name=?",
@@ -2191,8 +2072,7 @@ def enroll_totp(conn, name: str, runtime=None) -> tuple[str, list[str]]:
     deliberately does NOT use this function directly — see
     confirm_totp_enrolment()'s docstring for why an unconfirmed commit is a
     real footgun for someone with no CLI fallback."""
-    if conn.execute("SELECT 1 FROM principals WHERE name=?", (name,)).fetchone() is None:
-        raise IAMError(f"no user named {name!r}")
+    _require_principal(conn, name)
     secret = totp_generate_secret()
     codes = confirm_totp_enrolment(conn, name, secret, runtime)
     return secret, codes
@@ -2218,8 +2098,7 @@ def confirm_totp_enrolment(conn, name: str, secret: str, runtime=None) -> list[s
     already enrolled) is required again at confirm time, so skipping straight
     to a self-chosen secret at confirm time would need exactly the same proof
     anyway — there is nothing to gain by attacking the gap between them."""
-    if conn.execute("SELECT 1 FROM principals WHERE name=?", (name,)).fetchone() is None:
-        raise IAMError(f"no user named {name!r}")
+    _require_principal(conn, name)
     codes = generate_recovery_codes()
     conn.execute("UPDATE principals SET totp_secret=?, totp_enrolled_at=? WHERE name=?",
                  (secret, time.time(), name))
@@ -2239,15 +2118,9 @@ def _clear_second_factor_runtime_state(runtime, name: str) -> None:
     the secret and the code set that just ceased to exist — keeping them causes
     a real false rejection: re-enroll, and your very first code is refused as
     "already used" if you happened to authenticate inside the same 30-second
-    window with the old device. Found by the test suite, not in production."""
-    if runtime is None:
-        return
-    try:
-        runtime.execute("DELETE FROM totp_used WHERE principal=?", (name,))
-        runtime.execute("DELETE FROM recovery_used WHERE principal=?", (name,))
-        runtime.commit()
-    except sqlite3.Error:
-        pass
+    window with the old device."""
+    _runtime_best_effort(runtime, [("DELETE FROM totp_used WHERE principal=?", (name,)),
+                                   ("DELETE FROM recovery_used WHERE principal=?", (name,))])
     # Same reasoning as set_principal_password's _revoke_sessions call: the
     # second factor just changed, so a session established under the old one
     # (or established before 2FA existed at all) should not survive it.
@@ -2266,16 +2139,11 @@ def reset_totp(conn, name: str, runtime=None) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Resetting a DIFFERENT principal's password or MFA from the GUI (the
-# operator's own explicit request, made after the authority rule (§4 item
-# 21) had held this CLI-only for years — see reset_principal_password's own
-# docstring for why revisiting it now is safe). Two genuinely separate jobs,
-# on purpose ("I want the resetting password job and resetting MFA job to be
-# separate tasks"): resetting one never touches the other, and each is its
-# own grant-gated action (see web_reset_principal_password /
-# web_reset_principal_mfa) so approving one never silently approves both.
-# Both are admin only, through the GUI: resetting someone else's credentials
-# is restoring authority, so each needs the admin's own fresh re-authentication.
+# Resetting a DIFFERENT user's password or MFA from the GUI. Two separate jobs
+# on purpose: resetting one never touches the other, and each is its own
+# grant-gated action, so approving one never silently approves both. Admin
+# only: resetting someone else's credentials restores authority, so each needs
+# the admin's own fresh re-authentication.
 # ---------------------------------------------------------------------------
 PASSWORD_RESET_TOKEN_TTL_S = 24 * 3600  # a day: long enough to actually reach
                                         # someone, short enough that a
@@ -2299,8 +2167,7 @@ def reset_principal_password(conn, runtime, name: str, new_password: str, actor:
     just changed, log back in" posture set_principal_password already has —
     and records the reset in user-history so it is visible who did it
     and when, never silently."""
-    if conn.execute("SELECT 1 FROM principals WHERE name=?", (name,)).fetchone() is None:
-        raise IAMError(f"no user named {name!r}")
+    _require_principal(conn, name)
     n = set_principal_password(conn, name, new_password, must_change=True, runtime=runtime)
     _append_principal_history({"ts": time.time(), "event": "password-reset",
                                "name": name, "by": actor})
@@ -2319,16 +2186,9 @@ def mint_password_reset_link(runtime, conn, principal: str, actor: str) -> str:
     mint lacks. Resets ONLY the password when consumed, deliberately never
     2FA — see reset_principal_mfa for that — and the admin never learns the
     value the target ends up choosing."""
-    if conn.execute("SELECT 1 FROM principals WHERE name=?", (principal,)).fetchone() is None:
-        raise IAMError(f"no user named {principal!r}")
-    token = _link_token()
-    now = time.time()
+    _require_principal(conn, principal)
     _drop_reset_links(runtime, principal)       # a new link replaces any older one
-    runtime.execute(
-        "INSERT INTO password_reset_tokens(token_hash, principal, created_at, created_by, expires_at)"
-        " VALUES (?,?,?,?,?)",
-        (hash_key(token), principal, now, actor, now + PASSWORD_RESET_TOKEN_TTL_S))
-    runtime.commit()
+    token = _mint_link(runtime, "password_reset_tokens", principal, actor, PASSWORD_RESET_TOKEN_TTL_S)
     _append_principal_history({"ts": time.time(), "event": "password-reset-link",
                                "name": principal, "by": actor})
     return token
@@ -2338,24 +2198,16 @@ def _drop_reset_links(runtime, principal: str) -> None:
     """Every unused reset link for this name stops working: on a new link, a
     password change, a rename and a delete (audit run 1, F19: a link keyed by
     name alone outlived a rename and reset whoever took the name next)."""
-    if runtime is None:
-        return
-    try:
-        runtime.execute("DELETE FROM password_reset_tokens WHERE principal=? AND used_at IS NULL",
-                        (principal,))
-        runtime.commit()
-    except sqlite3.Error:
-        pass
+    _runtime_best_effort(runtime, [("DELETE FROM password_reset_tokens WHERE principal=? AND used_at IS NULL",
+                                    (principal,))])
 
 
 def _reset_link_row(conn, runtime, token: str):
     """The token's row if it is unused, unexpired and still belongs to the
     account it was made for: one created before the link and whose password
     has not changed since. Else None."""
-    row = runtime.execute(
-        "SELECT principal, created_at, expires_at, used_at FROM password_reset_tokens"
-        " WHERE token_hash=?", (hash_key(token),)).fetchone()
-    if row is None or row["used_at"] is not None or row["expires_at"] < time.time():
+    row = _live_link(runtime, "password_reset_tokens", token)
+    if row is None:
         return None
     acct = conn.execute("SELECT created_at, password_set_at FROM principals WHERE name=?",
                         (row["principal"],)).fetchone()
@@ -2386,10 +2238,7 @@ def consume_password_reset_token(conn, runtime, token: str, new_password: str) -
                        "Ask an admin to send a new one.")
     principal = row["principal"]
     check_password_length(new_password)   # before the burn, as at enrollment
-    cur = runtime.execute("UPDATE password_reset_tokens SET used_at=? WHERE token_hash=? AND used_at IS NULL",
-                          (time.time(), hash_key(token)))
-    runtime.commit()
-    if cur.rowcount != 1:            # another request used it a moment ago (audit run 2)
+    if not _burn_link(runtime, "password_reset_tokens", token):
         raise IAMError("this password reset link has already been used. Ask an admin to send a new one.")
     set_principal_password(conn, principal, new_password, runtime=runtime)
     return principal
@@ -2405,8 +2254,7 @@ def reset_principal_mfa(conn, runtime, name: str, actor: str) -> dict:
     — the same mechanism a fresh sign-up already goes through, applied here
     to an account whose factor was lost or compromised rather than one that
     never had one."""
-    if conn.execute("SELECT 1 FROM principals WHERE name=?", (name,)).fetchone() is None:
-        raise IAMError(f"no user named {name!r}")
+    _require_principal(conn, name)
     reset_totp(conn, name, runtime=runtime)
     n_keys = reset_passkeys(conn, runtime, name)
     _append_principal_history({"ts": time.time(), "event": "mfa-reset",
@@ -2624,15 +2472,7 @@ def _append_outputs_history(row: dict) -> None:
     tighten permissions on a freshly created file must never turn a real
     deletion (already committed by the time this runs) into a reported
     failure."""
-    path = org_dir() / "outputs-history.jsonl"
-    try:
-        existed = path.exists()
-        with open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(row, ensure_ascii=False) + "\n")
-        if not existed:
-            os.chmod(path, 0o640)
-    except OSError:
-        pass
+    _append_jsonl(org_dir() / "outputs-history.jsonl", row)
 
 
 def delete_output(principal: str, name: str, by: str, conn=None) -> dict:
@@ -2686,8 +2526,7 @@ def set_limit(conn, key: str, value: int | None) -> str:
         if scope is None:
             raise IAMError(f"{base!r} is organization-wide and takes no :<name> suffix")
         validate_name(who, scope)
-        if conn.execute("SELECT 1 FROM principals WHERE name=?", (who,)).fetchone() is None:
-            raise IAMError(f"no user named {who!r}")
+        _require_principal(conn, who)
     stored = f"limit:{base}" + (f":{who}" if who else "")
     if value is None:
         conn.execute("DELETE FROM settings WHERE key = ?", (stored,))
@@ -2718,8 +2557,8 @@ def limit_value(text: str) -> int | None:
 # ---------------------------------------------------------------------------
 # Bounded role grants from the web
 #
-# The "authority rule" (§4 item 21) says the web tier may never GRANT
-# authority; this is the one bounded exception. Each grant is gated by a
+# The web tier may never GRANT authority on its own (invariant 9); this is
+# the bounded exception. Each grant is gated by a
 # fresh re-authentication of the APPROVING admin, performed by agenti-authd,
 # which mints a single-use, short-lived grant bound by hash to the exact
 # action; the root CLI's `web-bind` consumes it from runtime.db (which the API
@@ -2743,11 +2582,8 @@ ACTION_GRANT_TTL_S = 120
 # (operator decision 2026-10-23, audit run 2). The earlier 60 s ticket let a
 # hijacked session ride a recent check without any credential.
 
-# Web-grant re-authentication: every grant needs the approver's password AND
-# a fresh 2FA code (or a passkey, which proves both on its own). The operator
-# asked for one universal popup with both fields everywhere (2026-10-04), so
-# a field the popup shows is a field the server checks — the earlier
-# code-only rule for viewer/operator/kit grants (§4 items 56/65) is retired.
+# Web-grant re-authentication: every grant needs the approver's password AND a
+# fresh 2FA code (or a passkey, which proves both on its own).
 def web_grant_requires_password(role: str) -> bool:
     """Every role assignment requires password + 2FA (or a passkey)."""
     return role in WEB_GRANTABLE_ROLES
@@ -2901,8 +2737,7 @@ def web_bind(conn, runtime, principal: str, role: str, resource: str, grant_id: 
     if resource != ORG_RESOURCE:
         raise IAMError(f"resource must be {ORG_RESOURCE!r}, not {resource!r}")
     validate_name(principal, "user")
-    if conn.execute("SELECT 1 FROM principals WHERE name=?", (principal,)).fetchone() is None:
-        raise IAMError(f"no user named {principal!r}")
+    _require_principal(conn, principal)
     action = {"op": "bind", "principal": principal, "role": role, "resource": resource}
     approver = _consume_admin_grant(conn, runtime, grant_id, action, resource, named=True)
     set_principal_role(conn, principal, role, approver)
@@ -2920,8 +2755,7 @@ def web_unbind(conn, principal: str, role: str, resource: str) -> dict:
     if resource != ORG_RESOURCE:
         raise IAMError(f"resource must be {ORG_RESOURCE!r}, not {resource!r}")
     validate_name(principal, "user")
-    if conn.execute("SELECT 1 FROM principals WHERE name=?", (principal,)).fetchone() is None:
-        raise IAMError(f"no user named {principal!r}")
+    _require_principal(conn, principal)
     cur_role = conn.execute("SELECT role FROM principals WHERE name=?",
                             (principal,)).fetchone()["role"]
     if cur_role == "operator":
@@ -2964,8 +2798,8 @@ def web_disable_principal(conn, runtime, name: str, resource: str, grant_id: str
 
 
 def web_enable_principal(conn, runtime, name: str, resource: str, grant_id: str) -> dict:
-    """Re-enable a disabled account, grant-gated like rename/delete (§4 item
-    78). Enabling RESTORES authority — whatever bindings the account kept — so
+    """Re-enable a disabled account, grant-gated like rename/delete. Enabling
+    RESTORES authority (whatever role the account kept), so
     it is never a plain web action: a single-use grant from a fresh password
     + 2FA/passkey check, and the approver must hold iam:manage on `resource`."""
     action = {"op": "enable-principal", "principal": name, "resource": resource}
@@ -3022,15 +2856,10 @@ def mint_webauthn_challenge(runtime, *, purpose: str, principal: str | None = No
     op_webauthn_login_begin/op_approve_action_webauthn_begin), which owns
     runtime.db outright.
 
-    'reauth' (added at the operator's request, alongside the stakes-based
-    web-grant re-auth) is a passkey standing in for the password+TOTP
-    re-authentication a web grant already requires — a platform
-    authenticator's own possession + user-verification check is exactly
-    what already lets a passkey replace password+TOTP at LOGIN (§4 item
-    37); using it here is the same argument applied to proving presence
-    for a SENSITIVE ACTION rather than a session. Scoped to a known
-    principal ahead of time, like 'register', not discoverable like
-    'login' — the caller already knows who is re-authenticating."""
+    'reauth' is a passkey standing in for the password + 2FA a web grant
+    requires (its possession and user-verification check is what lets a
+    passkey replace them at sign-in too). Scoped to a known principal, like
+    'register', not discoverable like 'login'."""
     assert purpose in ("register", "login", "reauth")
     challenge_b64 = base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode("ascii")
     now = time.time()
@@ -3115,8 +2944,7 @@ def passkey_commit(conn, runtime, principal: str, credential_id: str, alg: str, 
     minted, and only after it verified a real attestation. Mirrors web_bind's
     shape precisely: the grant is what makes an API-reachable identity write
     safe, not anything the API itself asserts."""
-    if conn.execute("SELECT 1 FROM principals WHERE name=?", (principal,)).fetchone() is None:
-        raise IAMError(f"no user named {principal!r}")
+    _require_principal(conn, principal)
     action = webauthn_register_action(principal, credential_id, alg, x, y, sign_count)
     approver = consume_action_grant(runtime, grant_id, action)
     if approver != principal:
@@ -3154,12 +2982,7 @@ def remove_own_passkey(conn, runtime, principal: str, credential_id: str) -> boo
         return False
     conn.execute("DELETE FROM passkeys WHERE credential_id=?", (credential_id,))
     conn.commit()
-    if runtime is not None:
-        try:
-            runtime.execute("DELETE FROM passkey_state WHERE credential_id=?", (credential_id,))
-            runtime.commit()
-        except sqlite3.Error:
-            pass
+    _runtime_best_effort(runtime, [("DELETE FROM passkey_state WHERE credential_id=?", (credential_id,))])
     # Removing a passkey is what you do when it is lost or stolen: a session
     # someone opened with it must not outlive it (audit run 1).
     _revoke_sessions(runtime, principal)
@@ -3171,20 +2994,14 @@ def reset_passkeys(conn, runtime, principal: str) -> int:
     principal — 'lost every device, need a clean slate.' CLI-only, never
     reachable by the API — it lives under `principal`, which IAM_WRITE_VERBS
     refuses outright, the same place reset-2fa already lives."""
-    if conn.execute("SELECT 1 FROM principals WHERE name=?", (principal,)).fetchone() is None:
-        raise IAMError(f"no user named {principal!r}")
+    _require_principal(conn, principal)
     ids = [r["credential_id"] for r in
            conn.execute("SELECT credential_id FROM passkeys WHERE principal=?", (principal,))]
     conn.execute("DELETE FROM passkeys WHERE principal=?", (principal,))
     conn.commit()
-    if runtime is not None and ids:
-        try:
-            runtime.executemany("DELETE FROM passkey_state WHERE credential_id=?",
-                               [(i,) for i in ids])
-            runtime.commit()
-        except sqlite3.Error:
-            pass
     if ids:
+        _runtime_best_effort(runtime, [("DELETE FROM passkey_state WHERE credential_id=?", (i,))
+                                       for i in ids])
         _revoke_sessions(runtime, principal)
     return len(ids)
 
@@ -3354,23 +3171,9 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
     import json as _json
 
     class _JsonAwareArgumentParser(argparse.ArgumentParser):
-        """argparse's own default error() prints usage + message to STDERR
-        and exit(2)s, unconditionally — it has no idea --json was asked
-        for, because a parse error by definition happens before parsing
-        succeeds, so there is no namespace with a trustworthy .json
-        attribute yet to check. That breaks the one-stream contract every
-        OTHER failure path here honors (IAMError below is caught and
-        re-emitted as JSON when asked): a caller parsing stdout as JSON —
-        such as `agenti admin issue-key --expires-days abc --json` — got
-        nothing useful. Found live (2026-09-20); the same class of gap
-        CLAUDE.md §4 step 10 already found and fixed once in the bash
-        CLI's own argument parsing, missed here because that audit
-        predates this file. Checking raw sys.argv rather than the
-        (nonexistent) parsed namespace is the same trick the bash CLI
-        uses: strip/inspect global flags before real parsing can fail.
-
-        Propagates automatically to every subparser: argparse's own
-        add_subparsers() defaults parser_class to type(self)."""
+        """A parse error is still one JSON object on stdout under --json
+        (argparse's own error() always prints to stderr). There is no parsed
+        namespace yet, so it looks at sys.argv. Subparsers inherit it."""
         def error(self, message):
             if "--json" in sys.argv:
                 print(_json.dumps({"error": message}))
@@ -3415,7 +3218,7 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
     q = add("bindings", "list users and their roles")
     q.add_argument("--user", dest="principal", metavar="USER")
 
-    # ---- the bounded web grant (§4 item 24) ------------------------------
+    # ---- the bounded web grant --------------------------------------------
     q = add("web-bind", "set operator or admin on a user via an approval grant "
             "that agenti-authd minted after the approving admin re-entered their "
             "password and 2FA code.")
@@ -3427,12 +3230,9 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
     q.add_argument("principal", metavar="user")
     q.add_argument("--role", required=True, choices=WEB_GRANTABLE_ROLES)
 
-    # ---- WebAuthn / passkeys — same "authd verifies, root commits" shape
-    # as the bounded web grant right above, and deliberately positioned next
-    # to it: passkey-commit's grant comes from agenti-authd's
-    # op_webauthn_register_finish (after REAL cryptographic verification),
-    # not from op_approve_action, but the mechanism — a grant bound to the
-    # exact action, unspendable on anything else — is the same one.
+    # ---- WebAuthn / passkeys: authd verifies, root commits. passkey-commit's
+    # grant comes from authd's op_webauthn_register_finish (after real
+    # cryptographic verification), bound to the exact verified fields.
     q = add("passkey-commit", "record a newly-verified passkey credential. Only "
             "callable with a valid, unspent registration grant from agenti-authd "
             "— the API's own claims about the credential are never trusted.")
@@ -3458,28 +3258,16 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
     q = add("list-keys", "list keys and when they were last used")
     q.add_argument("--user", dest="principal", metavar="USER")
 
-    # Read-only, standalone, same shape and same reason as list-keys right
-    # above: "principal" (the multi-purpose verb, add/disable/set-password/
-    # ...) is fully refused to the API regardless of sub-verb, because
-    # refuse_iam_writes_from_api matches on the top-level verb name, not the
-    # sub-verb — so even `user list` was refused, which is exactly what
-    # broke the admin Users view's first live test (found by running it, not
-    # by reading the refusal logic). Fixed the same way list-keys already
-    # solves it for API keys: a dedicated top-level verb for the one
-    # read-only action, never added to IAM_WRITE_VERBS.
+    # A read-only top-level twin of `user list`: refuse_iam_writes_from_api
+    # matches the top-level verb, and `user` is refused to the API whatever
+    # its sub-verb.
     q = add("list-users", "list users (read-only twin of "
         "`user list`, callable by the API — see the comment above)")
 
-    # ---- self-service (CLAUDE.md §4 step 6 phase 2) --------------------
-    #
-    # Deliberately its OWN verb, not folded into `principal`: `principal` is
-    # listed in shared/agenti's IAM_WRITE_VERBS and refused outright when the
-    # caller is the API service account. `self` is NOT in that list — see
-    # its comment there — which is the entire mechanism that lets the web
-    # GUI offer self-service password/2FA changes at all. Every subcommand
-    # here re-proves the CURRENT credential (reauthenticate_self()) before
-    # touching anything, which is what makes that safe: the API can invoke
-    # this, but it cannot forge what only the real human can supply.
+    # ---- self-service: its own verb, NOT in shared/agenti's IAM_WRITE_VERBS,
+    # so the web GUI can offer it. Every subcommand re-proves the CURRENT
+    # credential (reauthenticate_self) before touching anything: the web tier
+    # can invoke it, but cannot forge what only the person holds.
     p = add("self", "change your OWN password or 2FA — requires proving the "
             "current credential first; used by the web GUI's self-service "
             "account page")
@@ -3541,16 +3329,9 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
     q.add_argument("--credential-id", required=True)
     q.add_argument("--addr", default="")
 
-    # ---- narrow admin actions the web GUI may take directly ------------
-    #
-    # Each of these is its OWN top-level verb, deliberately not a subcommand
-    # of `principal`/`group` (both fully refused to the API — see
-    # IAM_WRITE_VERBS), and each does exactly ONE thing chosen because it can
-    # only REMOVE or grant-nothing authority, never grant or restore it —
-    # disable-user is fail-safe (worst case: someone gets locked out).
-    # create-user is the exception that proves the rule: from the web it runs
-    # only on a fresh, single-use 'create-user' grant naming the account, its
-    # kind and its role (operator decision 2026-10-22, audit run 1).
+    # ---- admin actions the web GUI may take: each its own top-level verb (not
+    # a subcommand of the refused `user`), each either grant-gated from the
+    # web (create-user, disable-user, the approve-* verbs) or granting nothing.
     q = add("approve-engagement", "consume a web grant to set or approve the engagement "
             "(called by the CLI, never directly)")
     q.add_argument("change", choices=("set", "approve", "approve-pending", "reject-pending",
@@ -3582,15 +3363,9 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
             "that expired before they used it)")
     q.add_argument("name")
 
-    # ---- rename/delete a principal — grant-gated ONLY, unlike everything
-    # else on this page. Unlike disable-user/create-user (fail-safe:
-    # they can only remove authority or grant none at all), a rename
-    # re-points an identity every audit/run-history record refers to, and a
-    # delete is irreversible — both judged to warrant the SAME re-
-    # authenticated, single-use approval grant the bounded web grant
-    # (web-bind) already uses, rather than the API's bare sudo reach alone.
-    # There is deliberately no plain, grant-less root form: even a terminal
-    # admin goes through agenti-authd's re-auth ceremony for these two.
+    # ---- rename/delete a user: grant-gated ONLY, with no grant-less root form
+    # (a rename re-points an identity every record refers to; a delete is
+    # irreversible).
     q = add("rename-user", "rename a user's real login name — "
             "every binding, key, passkey and per-user setting moves "
             "with it — on the strength of an approval grant agenti-authd "
@@ -3617,11 +3392,8 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
     q = add("user-history", "read-only: every user rename/hard-"
             "delete ever recorded, for the (deleted)/(now <new>) annotation")
 
-    # ---- reset a DIFFERENT principal's password or MFA — grant-gated ONLY,
-    # global-admin only, and deliberately two separate verbs (the operator's
-    # own explicit ask): resetting one never touches the other. Same "no
-    # plain root form" posture as rename/delete-user above — even a
-    # terminal admin goes through agenti-authd's re-auth ceremony.
+    # ---- reset a DIFFERENT user's password or MFA: grant-gated ONLY, admin
+    # only, two separate verbs (resetting one never touches the other).
     q = add("reset-user-password", "reset a DIFFERENT user's "
             "password — either set an exact new value directly (--new), or "
             "mint a one-time link for them to set their own (--link, valid "
@@ -3718,11 +3490,8 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
     q.add_argument("--owner", required=True, help="the user whose run holds the request")
     q.add_argument("--grant", required=True)
 
-    # ---- enrollment link consumption — NO existing credential to prove ---
-    #
-    # Reachable by someone who has proven nothing yet but the link itself,
-    # which is exactly why it is single-use, short-lived, high-entropy, and
-    # why failures here are deliberately as generic as /auth/login's.
+    # ---- enrollment link consumption: no existing credential to prove, only
+    # the link itself (single-use, short-lived, high-entropy; generic failures).
     q = add("enrol-check", "is this enrollment token still valid, and for whom?")
     q.add_argument("token")
 
@@ -3798,6 +3567,39 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
                 print(line)
         return 0
 
+    rt_hint = " It is created at install; recreate it with: sudo dpkg-reconfigure agenti"
+
+    @contextlib.contextmanager
+    def runtime_store(hint: str = ""):
+        """runtime.db for one verb, closed afterwards; failing to open is an IAMError."""
+        try:
+            rt = open_runtime()
+        except Exception as e:
+            raise IAMError(f"cannot open the runtime store ({e}).{hint}")
+        try:
+            yield rt
+        finally:
+            rt.close()
+
+    @contextlib.contextmanager
+    def runtime_or_none():
+        """runtime.db when it opens, else None (for verbs that work without it)."""
+        try:
+            rt = open_runtime()
+        except Exception:
+            rt = None
+        try:
+            yield rt
+        finally:
+            if rt is not None:
+                rt.close()
+
+    def approved(web_approve, *args) -> int:
+        """Spend a web approval grant through one of the web_approve_* functions."""
+        with runtime_store() as rt:
+            approver = web_approve(conn, rt, *args, a.grant)
+        return emit({"approved_by": approver}, [f"  ✓ approved by {approver}"])
+
     try:
         # Read-only verbs must not create the store as a side effect of being
         # asked a question, so they open read-only and fail with the bootstrap
@@ -3809,8 +3611,7 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
                              "passkey-list", "user-history",
                              "password-reset-check",
                              "dashboard-access", "user-exists") or (
-                                 a.cmd in ("user", "role", "group")
-                                 and getattr(a, "sub", "") in ("list", "show"))
+                                 a.cmd == "user" and a.sub == "list")
         if a.cmd == "permissions":
             return emit({"permissions": list(PERMISSIONS),
                          "builtin_roles": {k: list(v) for k, v in BUILTIN_ROLES.items()}},
@@ -3830,13 +3631,8 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
                 return emit({"principal": a.name, "active": a.sub == "enable"},
                             [f"  ✓ {a.sub}d user '{a.name}'"])
             if a.sub == "enroll-2fa":
-                try:
-                    _rt = open_runtime()
-                except Exception:
-                    _rt = None
-                secret, codes = enroll_totp(conn, a.name, _rt)
-                if _rt is not None:
-                    _rt.close()
+                with runtime_or_none() as rt:
+                    secret, codes = enroll_totp(conn, a.name, rt)
                 uri = totp_uri(secret, a.name)
                 if a.json:
                     print(_json.dumps(public_json({"principal": a.name, "secret": secret,
@@ -3867,36 +3663,19 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
                     print("  ============================================================")
                 return 0
             if a.sub == "reset-2fa":
-                try:
-                    _rt = open_runtime()
-                except Exception:
-                    _rt = None
-                reset_totp(conn, a.name, _rt)
-                if _rt is not None:
-                    _rt.close()
+                with runtime_or_none() as rt:
+                    reset_totp(conn, a.name, rt)
                 return emit({"principal": a.name, "totp": False},
                             [f"  ✓ 2FA cleared for '{a.name}' — next sign-in is password-only",
                              f"    re-enroll: sudo agenti admin user enroll-2fa {a.name}"])
             if a.sub == "reset-passkeys":
-                try:
-                    _rt = open_runtime()
-                except Exception:
-                    _rt = None
-                n = reset_passkeys(conn, _rt, a.name)
-                if _rt is not None:
-                    _rt.close()
+                with runtime_or_none() as rt:
+                    n = reset_passkeys(conn, rt, a.name)
                 return emit({"principal": a.name, "passkeys_removed": n},
                             [f"  ✓ {n} passkey(s) removed for '{a.name}'"
                              + (" — signed out everywhere" if n else "")])
             if a.sub == "set-password":
-                # Checked BEFORE prompting, not after: set_principal_password()
-                # already refused a nonexistent principal, but only after the
-                # operator had typed (or pasted) a password and its
-                # confirmation into two getpass prompts for nothing. Found in
-                # the 2026-09-21 error-message audit (CLAUDE.md §4 item 17)
-                # — same class of "cause discovered too late" gap as the
-                # earlier --json/--help ones, just at the interaction level
-                # rather than the output level.
+                # Checked BEFORE prompting, not after the password was typed twice.
                 if conn.execute("SELECT 1 FROM principals WHERE name=?",
                                 (a.name,)).fetchone() is None:
                     raise IAMError(f"no user named {a.name!r}. "
@@ -3911,13 +3690,8 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
                         raise IAMError("empty password — nothing changed")
                     if pw != getpass.getpass("confirm: "):
                         raise IAMError("passwords did not match — nothing changed")
-                try:
-                    _rt = open_runtime()
-                except Exception:
-                    _rt = None
-                revoked = set_principal_password(conn, a.name, pw, runtime=_rt)
-                if _rt is not None:
-                    _rt.close()
+                with runtime_or_none() as rt:
+                    revoked = set_principal_password(conn, a.name, pw, runtime=rt)
                 lines = [f"  ✓ password set for '{a.name}'"]
                 if revoked:
                     lines.append(f"    {revoked} existing session(s) revoked — "
@@ -3938,16 +3712,9 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
                             f"{' +2fa' if r['has_totp'] else ''}" for r in rows])
 
         if a.cmd == "self":
-            # runtime.db is needed by every subcommand here (reauthenticate_self
-            # checks lockout state and TOTP replay even for mfa-start, which
-            # writes nothing to iam.db itself) — opened once, up front.
-            try:
-                rt = open_runtime()
-            except Exception as e:
-                raise IAMError(f"cannot open the runtime store ({e}). It is "
-                               f"created at install; recreate it with: "
-                               f"sudo dpkg-reconfigure agenti")
-            try:
+            # Every subcommand needs runtime.db (reauthenticate_self checks
+            # lockout state and TOTP replay, even for mfa-start).
+            with runtime_store(rt_hint) as rt:
                 if a.sub == "password-start":
                     _self_reauth(conn, rt, a)
                     gid = mint_action_grant(rt, a.name, password_change_action(a.name))
@@ -3974,22 +3741,13 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
                     _self_reauth(conn, rt, a)
                     secret = totp_generate_secret()
                     _uri = totp_uri(secret, a.name)
-                    # Bind a single-use grant to THIS candidate secret, the
-                    # same action_grants primitive the bounded web grant (§4
-                    # item 24) and WebAuthn registration already use — so
-                    # mfa-confirm can prove this re-authentication happened
-                    # without asking for the password/code a second time.
-                    # That second ask is what used to break re-enrollment:
-                    # both calls hit the SAME OLD totp_secret's replay table,
-                    # so resending the same code (the obvious thing to do,
-                    # since nothing prompted for a fresh one) failed with
-                    # "already been used" — the identical bug class already
-                    # found and fixed once for WebAuthn register/finish.
+                    # A single-use grant bound to THIS candidate secret, so
+                    # mfa-confirm proves this re-authentication happened
+                    # without asking for the code again (the same code would
+                    # be refused as already used).
                     gid = mint_action_grant(rt, a.name, {"op": "mfa-confirm",
                                                          "principal": a.name, "secret": secret})
-                    # The page gets the code to draw and the secret to copy;
-                    # no "open in authenticator" link any more (operator note
-                    # 2026-11-06) — the QR code carries the same URI.
+                    # The page gets the QR code to draw and the secret to copy.
                     return emit({"principal": a.name, "secret": secret,
                                 "qr_modules": _qr_modules(_uri),
                                 "grant": gid, "expires_in": ACTION_GRANT_TTL_S},
@@ -4029,29 +3787,17 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
                                 f"sign in again"])
 
                 raise IAMError(f"unhandled self subcommand {a.sub!r}")
-            finally:
-                rt.close()
 
         if a.cmd == "passkey-commit":
-            rt = open_runtime()
-            try:
+            with contextlib.closing(open_runtime()) as rt:
                 out = passkey_commit(conn, rt, a.principal, a.credential_id, a.alg, a.x, a.y,
                                      a.sign_count, a.name, a.grant)
-            finally:
-                rt.close()
             return emit(out, [f"  ✓ passkey '{out['name'] or out['credential_id'][:12]}' "
                               f"registered for '{out['principal']}'"])
 
         if a.cmd == "passkey-list":
-            try:
-                rt = open_runtime()
-            except Exception:
-                rt = None
-            try:
+            with runtime_or_none() as rt:
                 rows = list_passkeys(conn, a.principal, rt)
-            finally:
-                if rt is not None:
-                    rt.close()
             lines = [f"passkeys for '{a.principal}':"] + (
                 [f"  {r['name'] or '(unnamed)'}  {r['credential_id'][:16]}…  "
                  f"registered {time.strftime('%Y-%m-%d', time.localtime(r['created_at']))}"
@@ -4084,20 +3830,11 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
 
         if a.cmd == "approve-engagement":
             key = "sha256" if a.change == "set" else "digest"
-            try:
-                rt = open_runtime()
-            except Exception as e:
-                raise IAMError(f"cannot open the runtime store ({e}).")
-            try:
-                approver = web_approve_engagement(
-                    conn, rt, {"op": f"engagement-{a.change}", key: a.bound, "resource": ORG_RESOURCE},
-                    a.grant)
-            finally:
-                rt.close()
-            return emit({"approved_by": approver}, [f"  ✓ approved by {approver}"])
+            return approved(web_approve_engagement,
+                            {"op": f"engagement-{a.change}", key: a.bound, "resource": ORG_RESOURCE})
 
         if a.cmd == "create-user":
-            role = getattr(a, "role", "operator") or "operator"
+            role = a.role
             creator = a.actor
             if a.actor == API_ACCOUNT:
                 # From the web, an account is created only on a fresh,
@@ -4105,26 +3842,16 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
                 if not a.grant:
                     raise IAMError("REFUSING: creating an account from the web needs a fresh "
                                    "re-authentication (an approval grant). Nothing was created.")
-                try:
-                    rt = open_runtime()
-                except Exception as e:
-                    raise IAMError(f"cannot open the runtime store ({e}).")
-                try:
+                with runtime_store() as rt:
                     creator = web_approve_create_user(
                         conn, rt, {"op": "create-user", "principal": a.name, "kind": a.kind,
                                    "role": role, "resource": ORG_RESOURCE}, a.grant)
-                finally:
-                    rt.close()
             add_principal(conn, a.name, a.kind, creator, role=role)
             link = None
             if not a.no_link:
-                try:
-                    rt = open_runtime()
-                except Exception:
-                    rt = None
-                if rt is not None:
-                    link = mint_enrolment_token(rt, conn, a.name, creator)
-                    rt.close()
+                with runtime_or_none() as rt:
+                    if rt is not None:
+                        link = mint_enrolment_token(rt, conn, a.name, creator)
             lines = [f"  ✓ created {a.kind} user '{a.name}' (role: {role})"]
             if link:
                 lines += ["", f"  ONE-TIME ENROLLMENT LINK (shown once, valid "
@@ -4140,65 +3867,33 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
                     raise IAMError("disabling an account from the web needs a fresh re-authentication "
                                    "(an approval grant): nothing was changed. Use Disable in "
                                    "Settings → Users, which asks for your password and 2FA code.")
-                try:
-                    rt = open_runtime()
-                except Exception as e:
-                    raise IAMError(f"cannot open the runtime store ({e}).")
-                try:
+                with runtime_store() as rt:
                     out = web_disable_principal(conn, rt, a.name, ORG_RESOURCE, a.grant)
-                finally:
-                    rt.close()
                 return emit(out, [f"  ✓ disabled '{a.name}' (approved by {out['approved_by']})"])
-            set_principal_active(conn, a.name, False, getattr(a, "by", None))
+            set_principal_active(conn, a.name, False, a.by)
             return emit({"principal": a.name, "active": False},
                         [f"  ✓ disabled '{a.name}'"])
 
         if a.cmd == "rename-user":
-            try:
-                rt = open_runtime()
-            except Exception as e:
-                raise IAMError(f"cannot open the runtime store ({e}).")
-            try:
+            with runtime_store() as rt:
                 out = web_rename_principal(conn, rt, a.old_name, a.new_name, ORG_RESOURCE, a.grant)
-            finally:
-                rt.close()
             return emit(out, [f"  ✓ renamed '{out['old']}' to '{out['new']}' "
                               f"(approved by {out['approved_by']})"])
 
         if a.cmd == "delete-user":
-            try:
-                rt = open_runtime()
-            except Exception as e:
-                raise IAMError(f"cannot open the runtime store ({e}).")
-            try:
+            with runtime_store() as rt:
                 out = web_delete_principal(conn, rt, a.name, ORG_RESOURCE, a.grant)
-            finally:
-                rt.close()
             return emit(out, [f"  ✓ permanently deleted '{out['name']}' "
                               f"(approved by {out['approved_by']})"])
 
         if a.cmd == "enable-user":
-            try:
-                rt = open_runtime()
-            except Exception as e:
-                raise IAMError(f"cannot open the runtime store ({e}).")
-            try:
+            with runtime_store() as rt:
                 out = web_enable_principal(conn, rt, a.name, ORG_RESOURCE, a.grant)
-            finally:
-                rt.close()
             return emit(out, [f"  ✓ re-enabled '{out['principal']}' "
                               f"(approved by {out['approved_by']})"])
 
         if a.cmd == "user-history":
-            rows = []
-            if PRINCIPAL_HISTORY_PATH.is_file():
-                with open(PRINCIPAL_HISTORY_PATH, encoding="utf-8") as f:
-                    for line in f:
-                        try:
-                            row = json.loads(line)
-                        except (json.JSONDecodeError, ValueError):
-                            continue
-                        rows.append(row)
+            rows = _principal_history()
             # Rows written before every event shared one shape used
             # "op"/"actor"; read either rather than fail the whole list.
             for r in rows:
@@ -4213,11 +3908,7 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
         if a.cmd == "reset-user-password":
             if bool(a.new) == bool(a.link):
                 raise IAMError("pass exactly one of --new <password> or --link")
-            try:
-                rt = open_runtime()
-            except Exception as e:
-                raise IAMError(f"cannot open the runtime store ({e}).")
-            try:
+            with runtime_store() as rt:
                 if a.link:
                     out = web_mint_password_reset_link(conn, rt, a.name, ORG_RESOURCE, a.grant)
                     return emit(out, [f"  ✓ one-time reset link minted for '{out['principal']}' "
@@ -4228,50 +3919,25 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
                 return emit(out, [f"  ✓ password reset for '{out['principal']}' "
                                   f"(approved by {out['approved_by']}); "
                                   f"{out['sessions_revoked']} session(s) revoked"])
-            finally:
-                rt.close()
 
         if a.cmd == "reset-user-mfa":
-            try:
-                rt = open_runtime()
-            except Exception as e:
-                raise IAMError(f"cannot open the runtime store ({e}).")
-            try:
+            with runtime_store() as rt:
                 out = web_reset_principal_mfa(conn, rt, a.name, ORG_RESOURCE, a.grant)
-            finally:
-                rt.close()
             return emit(out, [f"  ✓ MFA reset for '{out['principal']}' "
                               f"(approved by {out['approved_by']}); "
                               f"{out['passkeys_removed']} passkey(s) removed"])
 
         if a.cmd == "password-reset-check":
-            try:
-                rt = open_runtime()
-            except Exception as e:
-                raise IAMError(f"cannot open the runtime store ({e}).")
-            try:
+            with runtime_store() as rt:
                 principal = password_reset_token_principal(conn, rt, a.token)
-            finally:
-                rt.close()
             if principal is None:
-                # Raises, matching enrol-check's exact shape, rather than a
-                # "soft" {"valid": false} 200 — the GUI page's own error
-                # handling (reset-password.html, mirroring enrol.html) relies
-                # on this route FAILING for an invalid/expired token, the
-                # same contract every other check-a-token route in this file
-                # already has.
+                # A failure, like enrol-check: the page relies on it.
                 raise IAMError("this password reset link is invalid or has expired")
             return emit({"principal": principal, "valid": True}, [f"  valid, for '{principal}'"])
 
         if a.cmd == "password-reset-consume":
-            try:
-                rt = open_runtime()
-            except Exception as e:
-                raise IAMError(f"cannot open the runtime store ({e}).")
-            try:
+            with runtime_store() as rt:
                 principal = consume_password_reset_token(conn, rt, a.token, a.new)
-            finally:
-                rt.close()
             return emit({"principal": principal, "password_reset": True},
                        [f"  ✓ password set for '{principal}'"])
 
@@ -4295,52 +3961,19 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
                 if not a.sha256 or not re.fullmatch(r"[0-9a-f]{64}", a.sha256):
                     raise IAMError("--sha256 (the spec's SHA-256) is required for a build")
                 action["sha256"] = a.sha256
-            try:
-                rt = open_runtime()
-            except Exception as e:
-                raise IAMError(f"cannot open the runtime store ({e}).")
-            try:
-                approver = web_approve_agent_build(conn, rt, action, a.grant)
-            finally:
-                rt.close()
-            return emit({"approved_by": approver}, [f"  ✓ approved by {approver}"])
+            return approved(web_approve_agent_build, action)
 
         if a.cmd == "approve-keys":
-            try:
-                rt = open_runtime()
-            except Exception as e:
-                raise IAMError(f"cannot open the runtime store ({e}).")
-            try:
-                approver = web_approve_keys(conn, rt, a.op, a.grant)
-            finally:
-                rt.close()
-            return emit({"approved_by": approver}, [f"  ✓ approved by {approver}"])
+            return approved(web_approve_keys, a.op)
 
         if a.cmd == "approve-vault-enable":
-            try:
-                rt = open_runtime()
-            except Exception as e:
-                raise IAMError(f"cannot open the runtime store ({e}).")
-            try:
-                approver = web_approve_vault_enable(conn, rt, a.size, a.grant)
-            finally:
-                rt.close()
-            return emit({"approved_by": approver}, [f"  ✓ approved by {approver}"])
+            return approved(web_approve_vault_enable, a.size)
 
         if a.cmd == "approve-api-key":
-            try:
-                rt = open_runtime()
-            except Exception as e:
-                raise IAMError(f"cannot open the runtime store ({e}).")
-            try:
-                approver = web_approve_api_key(conn, rt, a.sha256, a.grant)
-            finally:
-                rt.close()
-            return emit({"approved_by": approver}, [f"  ✓ approved by {approver}"])
+            return approved(web_approve_api_key, a.sha256)
 
         if a.cmd == "setup-code":
-            rt = open_runtime()
-            try:
+            with contextlib.closing(open_runtime()) as rt:
                 if a.clear or not setup_needed(conn):
                     clear_setup_code(rt)
                     if a.clear:
@@ -4348,34 +3981,18 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
                     raise IAMError("setup is already done: an admin can sign in, so there is no "
                                    "setup code. Add people in the GUI: Settings → Users.")
                 code = issue_setup_code(rt, renew=a.new)
-            finally:
-                rt.close()
             return emit({"setup_code": code}, [f"  setup code: {code}"])
 
         if a.cmd == "setup-first-admin":
-            try:
-                rt = open_runtime()
-            except Exception as e:
-                raise IAMError(f"cannot open the runtime store ({e}).")
-            try:
+            with runtime_store() as rt:
                 link = setup_first_admin(conn, rt, a.name, a.grant)
-            finally:
-                rt.close()
             return emit({"principal": a.name, "role": "admin", "enrolment_token": link},
                         [f"  ✓ '{a.name}' is the first admin; finish with the enrollment link"])
 
         if a.cmd == "approve-exploit-action":
             action = {"op": f"action-{a.decision}", "agent": a.agent, "request_id": a.request_id,
                       "options_hash": a.options_hash, "owner": a.owner, "resource": ORG_RESOURCE}
-            try:
-                rt = open_runtime()
-            except Exception as e:
-                raise IAMError(f"cannot open the runtime store ({e}).")
-            try:
-                approver = web_approve_exploit_action(conn, rt, action, a.grant)
-            finally:
-                rt.close()
-            return emit({"approved_by": approver}, [f"  ✓ approved by {approver}"])
+            return approved(web_approve_exploit_action, action)
 
         if a.cmd == "approve-context-edit":
             action = {"op": "edit-context", "kind": a.kind, "change": a.change, "resource": ORG_RESOURCE}
@@ -4389,34 +4006,18 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
                     raise IAMError(f"cannot read the new text: {e}")
             elif a.change == "revert":
                 action["version"] = a.version or ""
-            try:
-                rt = open_runtime()
-            except Exception as e:
-                raise IAMError(f"cannot open the runtime store ({e}).")
-            try:
-                approver = web_approve_context_edit(conn, rt, action, a.grant)
-            finally:
-                rt.close()
-            return emit({"approved_by": approver}, [f"  ✓ approved by {approver}"])
+            return approved(web_approve_context_edit, action)
 
         if a.cmd == "mint-enrolment-link":
-            try:
-                rt = open_runtime()
-            except Exception as e:
-                raise IAMError(f"cannot open the runtime store ({e}).")
-            link = mint_enrolment_token(rt, conn, a.name, a.actor)
-            rt.close()
+            with runtime_store() as rt:
+                link = mint_enrolment_token(rt, conn, a.name, a.actor)
             return emit({"principal": a.name, "enrolment_token": link},
                         [f"  ONE-TIME ENROLLMENT LINK (shown once, valid "
                          f"{ENROLMENT_TOKEN_TTL_S // 3600}h): {link}"])
 
         if a.cmd == "enrol-check":
-            try:
-                rt = open_runtime()
-            except Exception as e:
-                raise IAMError(f"cannot open the runtime store ({e}).")
-            principal = enrolment_token_principal(rt, a.token)
-            rt.close()
+            with runtime_store() as rt:
+                principal = enrolment_token_principal(rt, a.token)
             if principal is None:
                 raise IAMError("this enrollment link is invalid or has expired")
             # A candidate secret for the page to show — NOTHING is written;
@@ -4432,17 +4033,11 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
                          f"  2FA {'required' if required else 'optional'}: {why}"])
 
         if a.cmd == "enrol-consume":
-            try:
-                rt = open_runtime()
-            except Exception as e:
-                raise IAMError(f"cannot open the runtime store ({e}).")
-            try:
+            with runtime_store() as rt:
                 principal, codes = consume_enrolment_token(conn, rt, a.token, a.new,
                                                            a.totp_secret, a.totp_code)
                 if not setup_needed(conn):
                     clear_setup_code(rt)
-            finally:
-                rt.close()
             return emit({"principal": principal, "enrolled": True,
                          "totp_enrolled": bool(codes), "recovery_codes": codes},
                         [f"  ✓ account '{principal}' is ready — sign in with "
@@ -4502,11 +4097,8 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
                          f"agent:start {ORG_RESOURCE}"])
 
         if a.cmd == "web-bind":
-            rt = open_runtime()
-            try:
+            with contextlib.closing(open_runtime()) as rt:
                 out = web_bind(conn, rt, a.principal, a.role, ORG_RESOURCE, a.grant)
-            finally:
-                rt.close()
             return emit(out, [f"  ✓ user '{out['principal']}' is now {out['role']} "
                               f"(approved by {out['approved_by']})"])
 
@@ -4622,18 +4214,17 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
             # organization-wide, or per account. Per account names a
             # principal that must exist, so a typo cannot create a dangling
             # exemption that springs to life when that name is created later.
-            _m2 = None
             _m3 = re.match(rf"^{TWO_FACTOR_POLICY_KEY}:([a-z0-9][a-z0-9_-]{{0,63}})$", a.key)
             if _m3 and conn.execute("SELECT 1 FROM principals WHERE name=?",
                                     (_m3.group(1),)).fetchone() is None:
                 raise IAMError(f"no user named {_m3.group(1)!r} — the per-account "
                                f"policy names an existing account")
-            if a.key not in known and a.key != TWO_FACTOR_POLICY_KEY and not (_m2 or _m3):
+            if a.key not in known and a.key != TWO_FACTOR_POLICY_KEY and not _m3:
                 raise IAMError(f"unknown policy {a.key!r}. Known: {', '.join(known)}, "
                                f"{TWO_FACTOR_POLICY_KEY}, {TWO_FACTOR_POLICY_KEY}:<user>")
             set_setting(conn, a.key, a.value)
             extra = []
-            if (a.key == TWO_FACTOR_POLICY_KEY or _m2 or _m3) and a.value == "off":
+            if (a.key == TWO_FACTOR_POLICY_KEY or _m3) and a.value == "off":
                 extra = ["    accounts this covers may now sign up and sign in with a",
                          "    password alone — an explicit weakening, recorded here"]
             if a.key == "update-check" and a.value == "on":
@@ -4662,16 +4253,8 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
                         [f"  ✓ policy {a.key} = {a.value}"] + extra)
 
         if a.cmd == "authz-log":
-            # runtime.db is 0700 agenti-api so the API can write it, which also
-            # means it is unreadable without root — an authorization audit
-            # trail nobody can read is not an audit trail. This is the root-side
-            # reader, the same gap `agenti <agent> audit` closes for
-            # the in-vault agent audit log.
-            try:
-                rt = open_runtime()
-            except Exception as e:
-                raise IAMError(f"cannot open the runtime store ({e}). It is created "
-                               f"at install; recreate it with: sudo dpkg-reconfigure agenti")
+            # The root-side reader of the authorization audit trail (runtime.db
+            # is agenti-authd's own, unreadable to everyone else).
             sql = "SELECT * FROM authz_log"
             where, args_ = [], []
             if a.principal:
@@ -4680,8 +4263,8 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
                 where.append("decision = 'deny'")
             if where:
                 sql += " WHERE " + " AND ".join(where)
-            rows = list(rt.execute(sql + " ORDER BY id DESC LIMIT ?", (*args_, a.n)))
-            rt.close()
+            with runtime_store(rt_hint) as rt:
+                rows = list(rt.execute(sql + " ORDER BY id DESC LIMIT ?", (*args_, a.n)))
             data = [{"ts": r["ts"], "principal": r["principal"],
                      "permission": r["permission"], "resource": r["resource"],
                      "decision": r["decision"], "reason": r["reason"],

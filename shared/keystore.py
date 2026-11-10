@@ -64,7 +64,6 @@ import json
 import os
 import pwd
 import re
-import secrets as _secrets
 import shutil
 import subprocess
 import sys
@@ -180,9 +179,7 @@ def tpm_available() -> bool:
     memo = run_dir().with_name("agenti-keys-tpm")
     with contextlib.suppress(OSError):
         return memo.read_text().strip() == "1"
-    r = subprocess.run(["systemd-creds", "encrypt", "--with-key=tpm2", "--tpm2-pcrs=",
-                        f"--name={CRED_NAME}-probe", "-", "-"],
-                       input=b"probe", capture_output=True, timeout=60, check=False)
+    r = _creds_encrypt(f"{CRED_NAME}-probe", b"probe")
     if os.geteuid() == 0:
         with contextlib.suppress(OSError):
             _write(memo, b"1" if r.returncode == 0 else b"0", mode=0o600)
@@ -207,7 +204,9 @@ def status(root=None) -> dict:
     root = Path(root or paths.data_root())
     info = _seal_info()
     kind = info.get("kind")
-    plain, enc = _tiers_with(root, PLAIN), _tiers_with(root, ENC)
+    tiers = all_tiers(root) if root.is_dir() else []
+    plain = [t for t in tiers if (root / t / PLAIN).is_file()]
+    enc = [t for t in tiers if (root / t / ENC).is_file()]
     if kind:
         state = "unlocked" if unlocked() else "locked"
     elif plain:
@@ -289,10 +288,15 @@ def unwrap_passphrase(blob: bytes, passphrase: str) -> bytes:
         raise KeystoreError("that is not the key passphrase") from e
 
 
+def _creds_encrypt(name: str, data: bytes) -> subprocess.CompletedProcess:
+    """Seal `data` to this machine's TPM (no PCR binding) with systemd-creds."""
+    return subprocess.run(["systemd-creds", "encrypt", "--with-key=tpm2", "--tpm2-pcrs=",
+                           f"--name={name}", "-", "-"],
+                          input=data, capture_output=True, timeout=60, check=False)
+
+
 def _tpm_seal(kmk: bytes) -> bytes:
-    r = subprocess.run(["systemd-creds", "encrypt", "--with-key=tpm2", "--tpm2-pcrs=",
-                        f"--name={CRED_NAME}", "-", "-"],
-                       input=_b64(kmk).encode(), capture_output=True, timeout=60, check=False)
+    r = _creds_encrypt(CRED_NAME, _b64(kmk).encode())
     if r.returncode != 0:
         raise KeystoreError(f"the TPM did not seal the key: {r.stderr.decode(errors='replace').strip()}")
     return r.stdout

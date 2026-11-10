@@ -477,8 +477,11 @@ check("build-agent: a path-like name is refused", r["status"], 400)
 r = H({"op": "approve_action", "session_id": gadmin_sid, "password": "gadmin-pw",
        "action": {**ba, "resource": "tenant/acme"}})
 check("build-agent: a resource other than the organization is refused", r["status"], 400)
-check("build-agent and remove-agent need the password, not just a code",
-      (authd.Service._grant_requires_password(ba), authd.Service._grant_requires_password(ra)), (True, True))
+import inspect as _inspect  # noqa: E402
+check("every web grant (build-agent and remove-agent included) needs the password, not just a code:"
+      " nothing on the grant path can pass require_password",
+      any("require_password" in _inspect.getsource(f)
+          for f in (authd.Service.op_approve_action, authd._reprove)), False)
 ua = {"op": "update-agent", "name": "invoice-checker", "sha256": SHA, "resource": GR}
 ce = {"op": "edit-catalog", "name": "whois", "change": "add", "sha256": SHA, "resource": GR}
 cr = {"op": "edit-catalog", "name": "whois", "change": "remove", "resource": GR}

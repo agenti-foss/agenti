@@ -78,28 +78,21 @@ def b64url_decode(s: str) -> bytes:
 # CBOR decoding — RFC 8949, major types 0-5 only (see module docstring).
 # ---------------------------------------------------------------------------
 
+_UINT_BYTES = {24: 1, 25: 2, 26: 4, 27: 8}     # additional info -> argument width
+
+
 def _read_uint(data: bytes, pos: int, info: int) -> tuple[int, int]:
     if info < 24:
         return info, pos
-    if info == 24:
-        if pos + 1 > len(data):
-            raise CBORError("truncated CBOR: expected 1 more byte for a uint8 argument")
-        return data[pos], pos + 1
-    if info == 25:
-        if pos + 2 > len(data):
-            raise CBORError("truncated CBOR: expected 2 more bytes for a uint16 argument")
-        return int.from_bytes(data[pos:pos + 2], "big"), pos + 2
-    if info == 26:
-        if pos + 4 > len(data):
-            raise CBORError("truncated CBOR: expected 4 more bytes for a uint32 argument")
-        return int.from_bytes(data[pos:pos + 4], "big"), pos + 4
-    if info == 27:
-        if pos + 8 > len(data):
-            raise CBORError("truncated CBOR: expected 8 more bytes for a uint64 argument")
-        return int.from_bytes(data[pos:pos + 8], "big"), pos + 8
-    raise CBORError(
-        f"unsupported CBOR additional info {info} (indefinite-length items are not supported)"
-    )
+    n = _UINT_BYTES.get(info)
+    if n is None:
+        raise CBORError(
+            f"unsupported CBOR additional info {info} (indefinite-length items are not supported)"
+        )
+    if pos + n > len(data):
+        raise CBORError(f"truncated CBOR: expected {n} more byte{'s' if n > 1 else ''} "
+                        f"for a uint{8 * n} argument")
+    return int.from_bytes(data[pos:pos + n], "big"), pos + n
 
 
 def _decode(data: bytes, pos: int) -> tuple[Any, int]:
@@ -329,6 +322,18 @@ def _check_client_data(
         raise WebAuthnError(f"origin {cd.get('origin')!r} does not match the expected {expected_origin!r}")
 
 
+def _check_authenticator(ad: dict, rp_id: str, uv_detail: str = "") -> None:
+    """authenticatorData is for this relying party, with the user present and
+    verified (biometric or PIN), in that order."""
+    expected_hash = hashlib.sha256(rp_id.encode("utf-8")).digest()
+    if not hmac.compare_digest(ad["rp_id_hash"], expected_hash):
+        raise WebAuthnError("authenticatorData rpIdHash does not match this deployment's relying-party id")
+    if not ad["up"]:
+        raise WebAuthnError("the authenticator did not report the user present")
+    if not ad["uv"]:
+        raise WebAuthnError("the authenticator did not verify the user (no biometric/PIN)" + uv_detail)
+
+
 def verify_registration(
     *,
     rp_id: str,
@@ -362,17 +367,8 @@ def verify_registration(
         raise WebAuthnError("attestationObject.authData is not a byte string")
 
     ad = parse_authenticator_data(bytes(auth_data_raw))
-
-    expected_hash = hashlib.sha256(rp_id.encode("utf-8")).digest()
-    if not hmac.compare_digest(ad["rp_id_hash"], expected_hash):
-        raise WebAuthnError("authenticatorData rpIdHash does not match this deployment's relying-party id")
-    if not ad["up"]:
-        raise WebAuthnError("the authenticator did not report the user present")
-    if not ad["uv"]:
-        raise WebAuthnError(
-            "the authenticator did not verify the user (no biometric/PIN) — "
-            "a platform passkey is required to verify the user on this deployment"
-        )
+    _check_authenticator(ad, rp_id, " — a platform passkey is required to verify the user "
+                                    "on this deployment")
     if not ad["at"] or ad["credential_id"] is None or ad["public_key"] is None:
         raise WebAuthnError("authenticatorData has no attested credential data")
 
@@ -414,13 +410,7 @@ def verify_assertion(
     )
 
     ad = parse_authenticator_data(authenticator_data)
-    expected_hash = hashlib.sha256(rp_id.encode("utf-8")).digest()
-    if not hmac.compare_digest(ad["rp_id_hash"], expected_hash):
-        raise WebAuthnError("authenticatorData rpIdHash does not match this deployment's relying-party id")
-    if not ad["up"]:
-        raise WebAuthnError("the authenticator did not report the user present")
-    if not ad["uv"]:
-        raise WebAuthnError("the authenticator did not verify the user (no biometric/PIN)")
+    _check_authenticator(ad, rp_id)
 
     signed_data = authenticator_data + hashlib.sha256(client_data_json).digest()
     if not verify_es256(stored_x, stored_y, signed_data, signature):
