@@ -250,6 +250,17 @@ check("same recovery code refused", iam.verify_second_factor(conn, rt, "logintes
 iam.clear_failures(rt, "logintest")
 check("a DIFFERENT recovery code still works",
       iam.verify_second_factor(conn, rt, "logintest", codes[1]).ok, True)
+iam.clear_failures(rt, "logintest")
+check("a recovery code typed in capitals still works (it is read lower-case)",
+      iam.verify_second_factor(conn, rt, "logintest", codes[2].upper()).ok, True)
+iam.clear_failures(rt, "logintest")
+_hashes = []
+_real_vp = iam.verify_password
+iam.verify_password = lambda pw, h: _hashes.append(1) or _real_vp(pw, h)
+iam.verify_second_factor(conn, rt, "logintest", "000000")
+iam.verify_password = _real_vp
+iam.clear_failures(rt, "logintest")
+check("a wrong 6-digit code runs no slow recovery-code hash at all", len(_hashes), 0)
 
 old_secret = secret
 secret2, codes2 = iam.enroll_totp(conn, "logintest", rt)

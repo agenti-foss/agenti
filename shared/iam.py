@@ -546,6 +546,7 @@ TOTP_DIGITS = 6
 # code still works.
 TOTP_WINDOW = 1
 RECOVERY_CODE_COUNT = 10
+RECOVERY_CODE_RE = re.compile(r"[0-9a-f]{5}-[0-9a-f]{5}")
 
 
 def _hotp(key: bytes, counter: int, digits: int = TOTP_DIGITS,
@@ -1305,6 +1306,11 @@ def verify_second_factor(conn, runtime, principal: str, code: str,
     # in runtime.db, so burning one never writes the identity store (authd
     # only reads iam.db). Wiping runtime.db would revive used codes, but that
     # also ends every session and is a visible, root-only act.
+    # Only a code shaped like one (generate_recovery_codes) is tried: each
+    # check is a slow password hash, and a mistyped 6-digit code would
+    # otherwise cost one per unused code.
+    if not RECOVERY_CODE_RE.fullmatch(code.strip().lower()):
+        return LoginResult(None, reason=generic)
     used_ids = {r["code_id"] for r in runtime.execute(
         "SELECT code_id FROM recovery_used WHERE principal=?", (principal,))}
     for r in conn.execute(
@@ -2910,7 +2916,8 @@ def mint_webauthn_challenge(runtime, *, purpose: str, principal: str | None = No
     requires (its possession and user-verification check is what lets a
     passkey replace them at sign-in too). Scoped to a known principal, like
     'register', not discoverable like 'login'."""
-    assert purpose in ("register", "login", "reauth")
+    if purpose not in ("register", "login", "reauth"):   # not an assert: -O strips those
+        raise IAMError(f"unknown passkey challenge purpose {purpose!r}")
     challenge_b64 = base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode("ascii")
     now = time.time()
     runtime.execute(

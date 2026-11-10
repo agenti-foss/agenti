@@ -999,6 +999,16 @@ else:
     r5 = H2(unknown_req)
     check("an unknown credential_id is refused with the same generic message",
           (r5["status"], r5["error"]), (401, "invalid credentials"))
+    for _label, _cdj in (("a JSON array", b"[]"), ("a non-ASCII challenge",
+                                                   json.dumps({"challenge": "\u00e9t\u00e9"}).encode())):
+        _odd = {"op": "webauthn_login_finish", "credential": {
+            "id": _wl.b64url_encode(b"no-such-credential"), "response": {
+                "clientDataJSON": _wl.b64url_encode(_cdj),
+                "authenticatorData": _wl.b64url_encode(authenticator_data(RP_ID, FLAG_UP | FLAG_UV, 0)),
+                "signature": _wl.b64url_encode(b"x")}}}
+        _r = H2(_odd)
+        check(f"clientDataJSON that is {_label}: the generic 401, not a 500",
+              (_r["status"], _r.get("error")), (401, "invalid credentials"))
 
     section("WebAuthn registration for a principal that ALREADY has 2FA "
             "enrolled — the exact live bug found 2026-09-24")

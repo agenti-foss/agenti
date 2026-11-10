@@ -218,8 +218,11 @@ def _client_challenge(client_data_json: bytes) -> str:
     """The challenge a WebAuthn ceremony signed, from its clientDataJSON.
     Raises ValueError (UnicodeDecodeError is one) when there is none."""
     client_data = json.loads(client_data_json.decode("utf-8"))
-    challenge = client_data.get("challenge")
-    if not isinstance(challenge, str):
+    # Not an object, or a challenge we never could have minted (ours are
+    # base64url, ASCII): the caller's 400/401, never a 500 that skips the
+    # address-failure count.
+    challenge = client_data.get("challenge") if isinstance(client_data, dict) else None
+    if not isinstance(challenge, str) or not challenge.isascii():
         raise ValueError("clientDataJSON has no 'challenge' string")
     return challenge
 
