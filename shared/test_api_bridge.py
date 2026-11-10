@@ -333,6 +333,17 @@ check("all three passphrase fields use the Passphrase type (none a bare str)",
       (_src.count("passphrase: Passphrase") + _src.count("passphrase: Optional[Passphrase]"),
        "passphrase: Annotated[str" in _src or "passphrase: Optional[Annotated[str" in _src), (3, False))
 
+section("names: reserved words only in a command position, never for a user")
+for _kind, _name, _ok in (("agent", "admin", False), ("team", "engagement", False),
+                          ("user", "admin", True), ("user", "team", True), ("copy", "docs", True),
+                          ("user", "-x", False)):
+    try:
+        cli_bridge.validate_name(_name, _kind)
+        _got = True
+    except ValueError:
+        _got = False
+    check(f"a {_kind} named {_name!r}: {'accepted' if _ok else 'refused'}", _got, _ok)
+
 section("engagement capabilities: names only, checked before an approval is spent")
 import re as _re  # noqa: E402
 import engagement_context as _ecx  # noqa: E402

@@ -138,6 +138,9 @@ Passphrase = Annotated[str, Field(min_length=12, max_length=512), AfterValidator
 # starts with '-'). Checked by its alphabet, never by the leading-dash rule,
 # and always passed to the CLI as --grant=<id>.
 GrantId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{16,128}$")]
+# How many rows a list view asks for (findings, history, a team's chat): a
+# positive count the CLI accepts (a negative one used to slice from the start).
+Count = Annotated[int, Query(ge=1, le=99_999)]
 # An engagement capability name (engagement_context.CAPABILITY_RE).
 CapabilityName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,31}$")]
 # A run's display name (the CLI's valid_run_name re-checks it: trimmed, no
@@ -1738,7 +1741,7 @@ class MemoryRequest(BaseModel):
 
 
 @app.get("/agents/{agent}/memory")
-def get_memory(agent: AgentName, user: Optional[ArgValue] = None,
+def get_memory(agent: AgentName, user: Optional[PrincipalName] = None,
                version: Optional[str] = None,
                caller: Caller = Depends(require("agent:read"))) -> dict:
     """A user's preferences for this agent. Your own, or — for an admin on the
@@ -2176,7 +2179,7 @@ def report_docx_route(agent: AgentName,
 
 
 @app.get("/agents/{agent}/findings")
-def findings(agent: AgentName, n: int = 20,
+def findings(agent: AgentName, n: Count = 20,
              copy: Optional[CopyLabel] = None, user: Optional[PrincipalName] = None,
              caller: Caller = Depends(require("agent:read"))) -> list:
     return _call(agent, "findings", "-n", str(n),
@@ -2478,13 +2481,13 @@ def acknowledge(agent: AgentName, body: AcknowledgeRequest,
 
 
 @app.get("/agents/{agent}/history")
-def history(agent: AgentName, n: int = 50, show_all: bool = False,
+def history(agent: AgentName, n: Count = 50, show_all: bool = False,
             copy: Optional[CopyLabel] = None, user: Optional[PrincipalName] = None,
             caller: Caller = Depends(require("agent:read"))) -> list:
     """Every finished run, newest first, with status, why it ended, and who
-    reviewed it. `show_all=true` also returns rows hidden by history/hide
-    below, annotated with who hid them and when — the default view drops
-    them entirely."""
+    reviewed it. `show_all=true` also returns rows hidden (agenti <agent>
+    history hide, at the console), annotated with who hid them and when; the
+    default view drops them entirely."""
     args = [agent, "history", "-n", str(n), *_slot(_owner(caller, user), copy)]
     if show_all:
         args.append("--all")
@@ -2695,7 +2698,7 @@ def start_team(team: TeamName, body: TeamStartRequest,
                caller: Caller = Depends(require("agent:start"))) -> dict:
     # Every member runs in the caller's own slot for this team.
     args = ["team", team, "start", *_slot(caller.principal)]
-    args += _opt(("--target", body.target))
+    args += _opt(("--target", body.target or None))   # an empty one is no target, as for a solo start
     args += _each("--target", (f"{a}={v}" for a, v in body.overrides.items()))
     args += _each("--role", (f"{a}={v}" for a, v in body.roles.items()))
     if body.model:
@@ -2767,7 +2770,7 @@ def note_team(team: TeamName, body: InboxRequest,
 
 
 @app.get("/teams/{team}/inbox")
-def inbox_team(team: TeamName, n: int = 50,
+def inbox_team(team: TeamName, n: Count = 50,
               user: Optional[PrincipalName] = None,
               caller: Caller = Depends(require("agent:read"))) -> list:
     """The one shared transcript — reads channel.jsonl directly, no
@@ -2855,9 +2858,8 @@ async def team_stream(team: TeamName, request: Request,
                 last = key
                 yield _sse("team", snap)
             yield ": ping\n\n"
-            active = any(
-                isinstance(r, dict) and r.get("state") == "active"
-                for r in (status.get("results") or []) if isinstance(status, dict))
+            results = status.get("results") if isinstance(status, dict) else None
+            active = any(isinstance(r, dict) and r.get("state") == "active" for r in results or [])
             await asyncio.sleep(STREAM_POLL_S if active else STREAM_IDLE_POLL_S)
 
     return StreamingResponse(gen(), media_type="text/event-stream",

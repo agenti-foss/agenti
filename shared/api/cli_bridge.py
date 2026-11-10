@@ -41,9 +41,6 @@ import sys
 import threading
 import time
 
-# shared/paths.py's agenti_bin(), restated: this process imports nothing from
-# the code folder but iam.py (test_paths.py keeps the two equal).
-AGENTI_BIN = os.environ.get("AGENTI_BIN", "/usr/bin/agenti")
 # The only program this account may run as root (audit run 1, fix 2). Its sudo
 # rule allows it with NO arguments: the command travels as one JSON line on
 # stdin, so nothing of it (passwords, link tokens, grants) reaches sudo's log
@@ -91,7 +88,10 @@ def validate_name(value: str, kind: str = "name") -> str:
         raise ValueError(
             f"invalid {kind} {value!r}: must be lowercase letters, digits, "
             f"'-' or '_', starting with a letter or digit, max 64 characters")
-    if value in RESERVED_NAMES:
+    # Only where a name is a COMMAND WORD (agenti <agent> ..., agenti team
+    # <name> ...). A user's name is only ever an option's value, so a user
+    # may be called "admin" (iam.py allows it).
+    if kind in ("agent", "team") and value in RESERVED_NAMES:
         raise ValueError(
             f"invalid {kind} {value!r}: that name is reserved — it is one of "
             f"the agenti CLI's own top-level commands ({', '.join(sorted(RESERVED_NAMES))}) "
@@ -160,7 +160,8 @@ def _bridge(args: tuple, *, timeout: float, text: bool, stdin_text: str | None =
     finally:
         writer.join(timeout=5)
     if text:
-        out, err = out.decode("utf-8"), err.decode("utf-8", errors="replace")
+        # A stray non-UTF-8 byte in a report or log is shown, not a 500.
+        out, err = out.decode("utf-8", errors="replace"), err.decode("utf-8", errors="replace")
     return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
 
 
@@ -202,8 +203,8 @@ def _fail_text(returncode: int, stdout: str, stderr: str) -> None:
 
 
 # A very short cache for the few read verbs whose answer does NOT depend on who
-# is asking (the catalog — each caller's view is
-# filtered afterwards in main.py). Every call costs a sudo + bash + python
+# is asking (the agent catalog: every signed-in user sees the same list).
+# Every call costs a sudo + bash + python
 # round trip (300-900 ms on the Pi), and a Settings load makes several of
 # these. 3 seconds is long enough to share one page load and short enough that
 # nothing visibly lags; any `admin ...` call (every create/rename/delete/build

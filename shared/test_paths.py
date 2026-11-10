@@ -106,9 +106,8 @@ with tempfile.TemporaryDirectory() as d:
     check("vault on and not mounted: data is NOT ready (fail closed)", rc, 1)
 
 print("\nmodules that restate a default (they cannot import paths.py)")
-src = (HERE / "api" / "cli_bridge.py").read_text()
-check("the API calls the CLI where paths.sh installs it",
-      'os.environ.get("AGENTI_BIN", "/usr/bin/agenti")' in src and from_bash(clean_env())["AGENTI_BIN"] == "/usr/bin/agenti", True)
+check("the API runs only the bridge, never the CLI by path (no AGENTI_BIN of its own)",
+      "AGENTI_BIN" in (HERE / "api" / "cli_bridge.py").read_text(), False)
 src = (HERE / "help_docs.py").read_text()
 check("help_docs reads the help pages from the code folder",
       'Path(os.environ.get("AGENTI_LIBDIR", "/usr/lib/agenti")) / "help"' in src, True)

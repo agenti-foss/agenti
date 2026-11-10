@@ -174,8 +174,8 @@ from `/proc/<pid>/mountinfo`.
   approval grants (no grace window), `qr.py`.
 - API: `shared/api/main.py` (FastAPI; **every route shells to
   `agenti … --json` via `cli_bridge.py` → `sudo -n api_bridge.py`** (argv as one JSON
-  line on stdin; verb allow-list; an agent verb needs an INSTALLED agent's name; secrets to env), nothing imports the harness
-  or touches the vault), `rbac.py`, `sessions.py`, `proxytrust.py`.
+  line on stdin; verb allow-list; an agent verb needs an INSTALLED agent's name; secrets to env); it imports no harness code, only iam.py and model_registry.py (stdlib-only, to check names and a
+  model address), and never touches the vault), `rbac.py`, `sessions.py`, `proxytrust.py`.
 - GUI: `shared/gui/` plain HTML/CSS/JS, no build step, served by
   `agenti-api.service` on the same origin (cookie is `SameSite=Strict`, so a
   dev server on another port cannot log in). Pages: login, enrol,
