@@ -98,6 +98,15 @@ for node in ast.walk(tree):
     seen.add(tuple(words[:1] if words[0] == "models" else words[:3] if words[0] == "team" else words[:2]))
 missing = sorted(w for w in seen if not allowed(list(w) + ["--json"]))
 check(f"all {len(seen)} verb shapes the API uses pass the bridge", missing, [])
+# ...and the other way round: every verb root allows is one the API uses, so
+# removing a route also narrows root's gate. (One f-string, action-{decision},
+# stands for both action-approve and action-reject.)
+_used = {"agent": {w[1] for w in seen if w[0] == "enum"} | {"action-reject"},
+         "team": {w[2] for w in seen if w[0] == "team" and len(w) > 2},
+         "admin": {w[1] for w in seen if w[0] == "admin" and len(w) > 1}}
+check("every verb the bridge allows is one the API uses (no stale root verbs)",
+      {k: sorted(v - _used[k]) for k, v in (("agent", ab.AGENT_VERBS), ("team", ab.TEAM_VERBS), ("admin", ab.ADMIN_VERBS))},
+      {"agent": [], "team": [], "admin": []})
 check("model views accept the provider and owner's installed agent",
       allowed(["models", "--provider", "openai", "--owner", "alice", "--agent", "enum", "--status", "--json"]), True)
 check("model views cannot replace the trusted data root",
@@ -136,7 +145,9 @@ check("API keys: only unlock and seal, each with exactly one grant, reach root; 
        allowed(["keys", "passphrase", "--grant=G"]), allowed(["keys", "status"]),
        allowed(["keys", "unlock", "--grant=G", "--passphrase-stdin"])),
       (True, True, False, False, False, False, False, False, False))
-check("logs with -n N and the run options passes", allowed(["enum", "logs", "-n", "50", "--owner", "op1", "--copy", "run-ab12cd34", "--json"]), True)
+check("logs no longer reaches root's journalctl from the web at all", allowed(["enum", "logs", "-n", "50", "--json"]), False)
+check("Task History is never edited from the web (no history hide)", allowed(["enum", "history", "hide", "abc123def456", "--json"]), False)
+check("...while reading it still is", allowed(["enum", "history", "-n", "50", "--json"]), True)
 
 section("audit run 2: only an installed agent's name opens the agent verbs")
 for argv in (["new", "start", "--dir=/etc/x"], ["new", "status"], ["gui", "status"], ["setup", "show"],

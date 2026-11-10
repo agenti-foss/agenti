@@ -54,7 +54,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response as RawResponse, StreamingResponse
-from pydantic import AfterValidator, AliasChoices, BaseModel, Field, model_validator
+from pydantic import AfterValidator, BaseModel, Field, model_validator
 
 # iam.py is installed one level up (/usr/lib/agenti/iam.py) so that the
 # root CLI and this service share exactly one copy. This must run BEFORE the
@@ -325,8 +325,7 @@ def _owner(caller: "Caller", user: "str | None") -> str:
 # password in flight, since it terminates TLS: authd.py's docstring says so.)
 # ---------------------------------------------------------------------------
 class LoginRequest(BaseModel):
-    # "user" is the name (2026-10-19); the old "principal" key is still accepted.
-    user: str = Field(validation_alias=AliasChoices("user", "principal"))
+    user: str
     password: str
 
 
@@ -790,7 +789,7 @@ def set_webauthn(body: SetWebauthnRequest,
 # manage their kept files — never launch, message, note, pause or switch
 # models on their behalf.
 DASHBOARD_ACTIONS = {
-    "own": ["launch", "chat", "note", "stop", "pause", "resume", "acknowledge", "hide",
+    "own": ["launch", "chat", "note", "stop", "pause", "resume", "acknowledge",
             "set_model", "outputs_delete"],
     "admin": ["stop", "acknowledge", "outputs_delete"],
 }
@@ -874,7 +873,6 @@ def get_update_check(caller: Caller = Depends(require("iam:read"))) -> dict:
 # on purpose; the GUI shows the exact command instead of a button for those.
 # ---------------------------------------------------------------------------
 @app.get("/admin/users")
-@app.get("/admin/principals", include_in_schema=False)
 def list_principals(caller: Caller = Depends(require("iam:read"))) -> list:
     # NOT "admin user list" — "user" is fully refused to the API
     # regardless of sub-verb (refuse_iam_writes_from_api matches the
@@ -898,7 +896,6 @@ class CreatePrincipalRequest(BaseModel):
 
 
 @app.post("/admin/users")
-@app.post("/admin/principals", include_in_schema=False)
 def create_principal(body: CreatePrincipalRequest, request: Request,
                      caller: Caller = Depends(require("iam:manage"))) -> dict:
     sid = _browser_session(request, caller, "creating a user needs a signed-in browser session: the "
@@ -918,7 +915,6 @@ def create_principal(body: CreatePrincipalRequest, request: Request,
 
 
 @app.post("/admin/users/{name}/disable")
-@app.post("/admin/principals/{name}/disable", include_in_schema=False)
 def disable_principal(name: PrincipalName, body: ReauthRequest, request: Request,
                       caller: Caller = Depends(require("iam:manage"))) -> dict:
     """Disable a user: a fresh password + 2FA/passkey check like re-enable
@@ -933,27 +929,10 @@ def disable_principal(name: PrincipalName, body: ReauthRequest, request: Request
 
 
 @app.post("/admin/users/{name}/enrolment-link")
-@app.post("/admin/principals/{name}/enrolment-link", include_in_schema=False)
 def reissue_enrolment_link(name: PrincipalName,
                            caller: Caller = Depends(require("iam:manage"))) -> dict:
     """For a principal whose original link expired before they used it."""
     return _call("admin", "mint-enrolment-link", name)
-
-
-@app.post("/admin/keys/{prefix}/revoke")
-def revoke_key(prefix: ArgValue,
-               caller: Caller = Depends(require("iam:manage"))) -> dict:
-    _call_text("admin", "revoke-key", prefix)
-    return {"prefix": prefix, "revoked": True}
-
-
-@app.get("/admin/keys")
-def list_keys(user: Optional[PrincipalName] = None, principal: Optional[PrincipalName] = None,
-             caller: Caller = Depends(require("iam:read"))) -> list:
-    args = ["admin", "list-keys"]
-    if user or principal:
-        args += ["--user", user or principal]
-    return _call(*args)
 
 
 # ---------------------------------------------------------------------------
@@ -962,13 +941,13 @@ def list_keys(user: Optional[PrincipalName] = None, principal: Optional[Principa
 # safe to add here: it is bounded by web_bind()'s own approver check, not by
 # "the API already has this anyway". Two routes:
 #
-#   POST /admin/principals/{name}/access          grant operator or admin. Needs
+#   POST /admin/users/{name}/access               grant operator or admin. Needs
 #                                                  the caller's fresh
 #                                                  re-authentication (authd mints
 #                                                  a single-use grant bound to
 #                                                  this exact action; the root
 #                                                  CLI consumes it).
-#   POST /admin/principals/{name}/access/remove   remove such a binding. No
+#   POST /admin/users/{name}/access/remove        remove such a binding. No
 #                                                  re-auth: removing authority is
 #                                                  fail-safe. Same bound.
 # ---------------------------------------------------------------------------
@@ -986,7 +965,6 @@ class GrantAccessRequest(BaseModel):
 
 
 @app.post("/admin/users/{name}/access")
-@app.post("/admin/principals/{name}/access", include_in_schema=False)
 def grant_access(name: PrincipalName, body: GrantAccessRequest, request: Request,
                  caller: Caller = Depends(require("iam:manage"))) -> dict:
     sid = _admin_session(request, caller, "granting access",
@@ -1001,20 +979,18 @@ class RemoveAccessRequest(BaseModel):
 
 
 @app.post("/admin/users/{name}/access/remove")
-@app.post("/admin/principals/{name}/access/remove", include_in_schema=False)
 def remove_access(name: PrincipalName, body: RemoveAccessRequest,
                   caller: Caller = Depends(require("iam:manage"))) -> dict:
     return _call("admin", "web-unbind", name, "--role", body.role)
 
 
 @app.get("/admin/bindings")
-def list_bindings(user: Optional[PrincipalName] = None, principal: Optional[PrincipalName] = None,
+def list_bindings(user: Optional[PrincipalName] = None,
                   caller: Caller = Depends(require("iam:read"))) -> list:
-    # ?user= is the name; ?principal= is the old spelling, still accepted. The
-    # typed parameter makes a bad name a 422 instead of an unhandled 500.
+    # The typed parameter makes a bad name a 422 instead of an unhandled 500.
     args = ["admin", "bindings"]
-    if user or principal:
-        args += ["--user", user or principal]
+    if user:
+        args += ["--user", user]
     return _call(*args)
 
 
@@ -1038,7 +1014,6 @@ class RenamePrincipalRequest(BaseModel):
 
 
 @app.post("/admin/users/{name}/rename")
-@app.post("/admin/principals/{name}/rename", include_in_schema=False)
 def rename_principal_route(name: PrincipalName, body: RenamePrincipalRequest, request: Request,
                            caller: Caller = Depends(require("iam:manage"))) -> dict:
     sid = _admin_session(request, caller, "renaming a user",
@@ -1050,7 +1025,6 @@ def rename_principal_route(name: PrincipalName, body: RenamePrincipalRequest, re
 
 
 @app.post("/admin/users/{name}/delete")
-@app.post("/admin/principals/{name}/delete", include_in_schema=False)
 def delete_principal_route(name: PrincipalName, body: ReauthRequest, request: Request,
                            caller: Caller = Depends(require("iam:manage"))) -> dict:
     sid = _admin_session(request, caller, "deleting a user",
@@ -1061,7 +1035,6 @@ def delete_principal_route(name: PrincipalName, body: ReauthRequest, request: Re
 
 
 @app.post("/admin/users/{name}/enable")
-@app.post("/admin/principals/{name}/enable", include_in_schema=False)
 def enable_principal_route(name: PrincipalName, body: ReauthRequest, request: Request,
                            caller: Caller = Depends(require("iam:manage"))) -> dict:
     """Re-enable a disabled user. Enabling restores whatever access the account
@@ -1102,7 +1075,6 @@ class ResetPasswordRequest(BaseModel):
 
 
 @app.post("/admin/users/{name}/reset-password")
-@app.post("/admin/principals/{name}/reset-password", include_in_schema=False)
 def reset_principal_password_route(name: PrincipalName, body: ResetPasswordRequest, request: Request,
                                    caller: Caller = Depends(require("iam:manage"))) -> dict:
     sid = _admin_session(request, caller, "resetting a user's password",
@@ -1120,7 +1092,6 @@ def reset_principal_password_route(name: PrincipalName, body: ResetPasswordReque
 
 
 @app.post("/admin/users/{name}/reset-mfa")
-@app.post("/admin/principals/{name}/reset-mfa", include_in_schema=False)
 def reset_principal_mfa_route(name: PrincipalName, body: ReauthRequest, request: Request,
                               caller: Caller = Depends(require("iam:manage"))) -> dict:
     sid = _admin_session(request, caller, "resetting a user's 2FA",
@@ -1290,12 +1261,6 @@ def status(agent: AgentName, copy: Optional[CopyLabel] = None,
     return _call(agent, "status", *_slot(_owner(caller, user), copy))
 
 
-@app.get("/agents/{agent}/show")
-def show(agent: AgentName, copy: Optional[CopyLabel] = None,
-         caller: Caller = Depends(require("agent:read"))) -> dict:
-    return _call(agent, "show", *_slot(caller.principal, copy))
-
-
 # ---------------------------------------------------------------------------
 # Engagement: a property of the organization, shared by every agent. The
 # primary routes (GET/POST /engagement, POST /engagement/approve) are below;
@@ -1368,14 +1333,12 @@ def set_tool_settings(scope_agent: AgentName, body: ToolSettingsRequest,
     return _call(*args)
 
 
-
 @app.get("/admin/agent-controls/{scope_agent}")
 def get_agent_controls(scope_agent: AgentName,
                        caller: Caller = Depends(require("iam:read"))) -> dict:
     """Everything that controls or restricts one agent, plus the live-vs-declared
     drift check. Admin only."""
     return _call(scope_agent, "controls")
-
 
 
 # ---- instruction files (shared/context_store.py) ----------------------------
@@ -1727,16 +1690,6 @@ def _catalog_call(*args: str, stdin_text: Optional[str] = None) -> dict:
     return _call("admin", "catalog", *args, stdin_text=stdin_text, timeout=30)
 
 
-@app.get("/admin/catalog")
-def catalog_list(caller: Caller = Depends(require("iam:manage"))) -> dict:
-    return _catalog_call("list")
-
-
-@app.get("/admin/catalog/history")
-def catalog_history(caller: Caller = Depends(require("iam:manage"))) -> dict:
-    return _catalog_call("history")
-
-
 @app.post("/admin/catalog/check")
 def catalog_check(entry: CatalogEntry, caller: Caller = Depends(require("iam:manage"))) -> dict:
     return _catalog_call("check", stdin_text=json.dumps(entry.model_dump(), ensure_ascii=False))
@@ -1815,8 +1768,6 @@ def set_memory(agent: AgentName, body: MemoryRequest,
     return _call(*base, "set", "memory", *who, stdin_text=body.text.replace("\r\n", "\n"))
 
 
-
-
 class ProposalDecision(BaseModel):
     decision: Literal["approve", "dismiss"]
 
@@ -1840,7 +1791,6 @@ def decide_memory_proposal(agent: AgentName, proposal_id: str,
     return _call("admin", "context-memory", "decide", "memory",
                  f"--agent={agent}", f"--user={caller.principal}",
                  f"--by={caller.principal}", f"--id={proposal_id}", f"--decision={body.decision}")
-
 
 
 class ToolApprovalDecision(BaseModel):
@@ -1886,9 +1836,8 @@ class ExploitApprovalDecision(BaseModel):
 
 
 @app.get("/agents/{agent}/action-pending")
-@app.get("/agents/{agent}/exploit-pending")  # kept as alias
-def list_exploit_pending(agent: AgentName,
-                         caller: Caller = Depends(require("agent:chat"))) -> list:
+def list_action_pending(agent: AgentName,
+                        caller: Caller = Depends(require("agent:chat"))) -> list:
     """Pending action proposals from the CALLER's own plugin-agent runs — each
     with a plain_summary of exactly what approving it would do.
     Only the owner sees or decides them: it is their run, their call."""
@@ -1896,10 +1845,9 @@ def list_exploit_pending(agent: AgentName,
 
 
 @app.post("/agents/{agent}/action-pending/{request_id}")
-@app.post("/agents/{agent}/exploit-pending/{request_id}")  # kept as alias
-def decide_exploit_pending(agent: AgentName, request_id: str, body: ExploitApprovalDecision,
-                          request: Request,
-                          caller: Caller = Depends(require("agent:chat"))) -> dict:
+def decide_action_pending(agent: AgentName, request_id: str, body: ExploitApprovalDecision,
+                         request: Request,
+                         caller: Caller = Depends(require("agent:chat"))) -> dict:
     """Approve or reject one pending proposal from the caller's OWN run.
     The grant is bound to this exact request_id AND options_hash — re-fetched
     fresh here, never trusted from the client."""
@@ -2187,13 +2135,6 @@ def reports(agent: AgentName, copy: Optional[CopyLabel] = None,
     return {"agent": agent, "reports": out.get("reports", [])}
 
 
-@app.get("/agents/{agent}/scans")
-def scans(agent: AgentName, copy: Optional[CopyLabel] = None,
-          caller: Caller = Depends(require("agent:read"))) -> dict:
-    return {"agent": agent,
-            "scans": _call_text(agent, "scans", *_slot(caller.principal, copy))}
-
-
 def _report_md(agent: str, caller: Caller, user: Optional[str], copy: Optional[str],
                file: Optional[str], last: bool) -> str:
     """cmd_report prints the raw report Markdown: a document, so read as text."""
@@ -2240,20 +2181,6 @@ def findings(agent: AgentName, n: int = 20,
              caller: Caller = Depends(require("agent:read"))) -> list:
     return _call(agent, "findings", "-n", str(n),
                  *_slot(_owner(caller, user), copy))
-
-
-@app.get("/agents/{agent}/approval")
-def approval(agent: AgentName,
-             caller: Caller = Depends(require("agent:read"))) -> dict:
-    return _call(agent, "approval")
-
-
-@app.get("/agents/{agent}/logs")
-def logs(agent: AgentName, n: int = 100, copy: Optional[CopyLabel] = None,
-         caller: Caller = Depends(require("agent:read"))) -> dict:
-    return {"agent": agent,
-            "logs": _call_text(agent, "logs", "-n", str(n),
-                               *_slot(caller.principal, copy))}
 
 
 # ---------------------------------------------------------------------------
@@ -2406,17 +2333,6 @@ def set_model(agent: AgentName, body: SetModelRequest,
     return _call(agent, "set-model", body.model,
                  "--author", caller.principal, "--via", "api",
                  *_slot(caller.principal, copy))
-
-
-@app.get("/agents/{agent}/inbox")
-def inbox(agent: AgentName, n: int = 50,
-          copy: Optional[CopyLabel] = None, user: Optional[PrincipalName] = None,
-          caller: Caller = Depends(require("agent:read"))) -> list:
-    """The GUI's chat pane reads this alongside /findings — the ledger records
-    operator input as `operator:note` / `operator:message` entries, so the two
-    interleave into one transcript without the client merging files by
-    timestamp and getting it subtly wrong."""
-    return _call(agent, "inbox", "-n", str(n), *_slot(_owner(caller, user), copy))
 
 
 # ---------------------------------------------------------------------------
@@ -2573,29 +2489,6 @@ def history(agent: AgentName, n: int = 50, show_all: bool = False,
     if show_all:
         args.append("--all")
     return _call(*args)
-
-
-class HideHistoryRequest(BaseModel):
-    run_ids: list[ArgValue]
-
-
-@app.post("/agents/{agent}/history/hide")
-def hide_history(agent: AgentName, body: HideHistoryRequest,
-                 copy: Optional[CopyLabel] = None,
-                 caller: Caller = Depends(require("agent:note"))) -> dict:
-    """Soft-delete for Task History: the GUI's
-    multi-select is one call, not N. history.jsonl, the findings ledger,
-    reports and the audit log are untouched — this only changes what the
-    default history view shows, the same 'annotate, never a record'
-    posture note/acknowledge already have at this same permission level.
-    Each run_id is resolved independently by the CLI; an unknown one in the
-    batch is reported per-item rather than aborting the rest."""
-    if not body.run_ids:
-        raise HTTPException(400, "no run ids given")
-    result = _call(agent, "history", "hide", *body.run_ids, "--by", caller.principal,
-                   *_slot(caller.principal, copy))
-    return {"agent": agent,
-            "results": result.get("results", []) if isinstance(result, dict) else []}
 
 
 # The live stream. Server-sent events rather than a WebSocket because SSE is
@@ -2772,34 +2665,6 @@ def create_team(body: CreateTeamRequest,
 def show_team(team: TeamName, user: Optional[PrincipalName] = None,
              caller: Caller = Depends(require("agent:read"))) -> dict:
     return _call("team", team, "show", *_slot(_owner(caller, user)))
-
-
-@app.delete("/teams/{team}")
-def delete_team(team: TeamName,
-                caller: Caller = Depends(require("team:manage"))) -> dict:
-    return _call("team", team, "delete", *_slot(caller.principal))
-
-
-class AddTeamAgentRequest(BaseModel):
-    agent: AgentName
-    scope_mode: Literal["isolated", "shared"] = "isolated"
-
-
-@app.post("/teams/{team}/add-agent")
-def add_team_agent(team: TeamName, body: AddTeamAgentRequest,
-                   caller: Caller = Depends(require("team:manage"))) -> dict:
-    return _call("team", team, "add-agent", body.agent,
-                "--scope-mode", body.scope_mode, *_slot(caller.principal))
-
-
-class RemoveTeamAgentRequest(BaseModel):
-    agent: AgentName
-
-
-@app.post("/teams/{team}/remove-agent")
-def remove_team_agent(team: TeamName, body: RemoveTeamAgentRequest,
-                      caller: Caller = Depends(require("team:manage"))) -> dict:
-    return _call("team", team, "remove-agent", body.agent, *_slot(caller.principal))
 
 
 class TeamStartRequest(BaseModel):

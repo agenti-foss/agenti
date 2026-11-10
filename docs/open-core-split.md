@@ -24,7 +24,7 @@ points before the repo can be published without them:
 
 | Area | Files | What to do |
 |---|---|---|
-| CLI verbs `exploit-pending/approve/reject` | `shared/agenti` | Make "agent proposes an action, human approves" a generic verb set; the exploit agent registers into it |
+| CLI verbs `action-pending/approve/reject` (were `exploit-*`) | `shared/agenti` | Make "agent proposes an action, human approves" a generic verb set; the exploit agent registers into it |
 | API/GUI approval flow | `shared/api/main.py`, `shared/gui/js/agent.js` | Generic pending-approval routes and banner |
 | `exploitation_enabled` | `engagement_context.py`, `engagement_store.py`, `settings.js` | Keep as a generic per-engagement "enabled capabilities" list the closed edition adds to |
 | Sandbox programs `john`/`hashcat` | `analysis_programs.py`, `sandbox.py`, `analysis_runner.py`, `tool-catalog.json`, `tool_registry.py` | Move the cracker's program table into the agent package; open core loads extra tables from an install directory |

@@ -54,19 +54,19 @@ NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 # Every verb the web tier uses (shared/api/main.py). Anything else is refused.
 ADMIN_VERBS = frozenset("""
 agent-build bindings catalog context-memory context-read context-web create-user delete-user
-disable-user enable-user enrol-check enrol-consume list-keys list-users mint-enrolment-link
+disable-user enable-user enrol-check enrol-consume list-users mint-enrolment-link
 outputs-cat outputs-delete outputs-list outputs-usage passkey-commit passkey-list
 password-reset-check password-reset-consume policy rename-user reset-user-mfa reset-user-password
-revoke-key self set-api-key set-webauthn setup-first-admin tool-approvals update-check
+self set-api-key set-webauthn setup-first-admin tool-approvals update-check
 user-history web-bind web-unbind
 """.split())
 AGENT_VERBS = frozenset("""
-acknowledge action-approve action-reject action-pending agent-scope approval attach controls
-engagement files findings history inbox interrupt logs note pause promote-output rename report
-reports resume say scans send send-list set-model show start status stop tools tool-settings
+acknowledge action-approve action-reject action-pending agent-scope attach controls
+engagement files findings history interrupt note pause promote-output rename report
+reports resume say send send-list set-model start status stop tools tool-settings
 """.split())
 TEAM_VERBS = frozenset("""
-acknowledge add-agent attach consensus delete files inbox note pause remove-agent report resume
+acknowledge attach consensus files inbox note pause report resume
 say show start status stop
 """.split())
 ENGAGEMENT_VERBS = frozenset({"show", "set", "approve",
@@ -178,24 +178,8 @@ def check(argv: list[str]) -> None:
     # name's shape was not enough: the CLI's own top-level words ('new' ...)
     # have that shape too and reached root before any gate (audit run 2).
     _need(_is_agent(first) and len(argv) > 1 and argv[1] in AGENT_VERBS, f"{first} {argv[1:2]}")
-    if argv[1] == "logs":
-        _check_logs(argv[2:])
-
-
-def _check_logs(rest: list[str]) -> None:
-    """`<agent> logs` reaches a root journalctl: only -n N and the global
-    --owner/--copy/--json options (F12)."""
-    i = 0
-    while i < len(rest):
-        a = rest[i]
-        if a == "-n" and i + 1 < len(rest) and rest[i + 1].isdigit():
-            i += 2
-        elif a in ("--owner", "--copy") and i + 1 < len(rest) and NAME.match(rest[i + 1].replace(".", "-")):
-            i += 2
-        elif a.startswith(("--owner=", "--copy=")) or a == "--json":
-            i += 1
-        else:
-            raise Refused(f"logs does not take {a!r} from the web tier")
+    # Task History is read from the web, never edited: no `history hide`.
+    _need(not (argv[1] == "history" and "hide" in argv[2:3]), f"{first} history hide")
 
 
 def _is_agent(name: str) -> bool:

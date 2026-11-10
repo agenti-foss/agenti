@@ -6044,7 +6044,6 @@ set -- "${ARGS[@]}"
 
 # ---------------------------------------------------------------------------
 # Generic action-approval verbs — action-pending / action-approve / action-reject
-# (exploit-pending / exploit-approve / exploit-reject are kept as aliases)
 # ---------------------------------------------------------------------------
 # Any plugin agent whose run slot writes pending-actions.jsonl can use these.
 # Currently only the exploit agent does.
@@ -6369,8 +6368,8 @@ need_root
 # run slot, resolved (and owner-checked) here.
 case "$VERB" in
     engagement|tools|approval|provision|set-key|controls|agent-scope|tool-settings) ;;
-    # action-pending (and its exploit-pending alias) lists all slots; approve/reject target one.
-    action-pending|exploit-pending) ;;
+    # action-pending lists all slots; approve/reject target one.
+    action-pending) ;;
     *) resolve_slot ;;
 esac
 
@@ -6439,9 +6438,9 @@ case "$VERB" in
     export)         require_slot "$AGENT"; cmd_export "$AGENT" "$@" ;;
     purge)          require_slot "$AGENT"; cmd_purge "$AGENT" ;;
     # Generic action-approval flow (any plugin agent that proposes actions).
-    action-pending|exploit-pending)  require_agent "$AGENT"; cmd_action_pending "$AGENT" "$@" ;;
-    action-approve|exploit-approve)  require_agent "$AGENT"; cmd_action_approve "$AGENT" "$@" ;;
-    action-reject|exploit-reject)    require_agent "$AGENT"; cmd_action_reject "$AGENT" "$@" ;;
+    action-pending) require_agent "$AGENT"; cmd_action_pending "$AGENT" "$@" ;;
+    action-approve) require_agent "$AGENT"; cmd_action_approve "$AGENT" "$@" ;;
+    action-reject)  require_agent "$AGENT"; cmd_action_reject "$AGENT" "$@" ;;
     # About the agent type.
     engagement)     require_agent "$AGENT"; cmd_engagement "$AGENT" ;;
     controls)       require_agent "$AGENT"; cmd_controls "$AGENT" ;;
