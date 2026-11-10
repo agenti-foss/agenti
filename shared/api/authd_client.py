@@ -27,12 +27,14 @@ MAX_RESPONSE_BYTES = 1024 * 1024
 
 
 class AuthdError(Exception):
-    """`status` is the HTTP status to return, `message` the detail."""
+    """`status` is the HTTP status to return, `message` the detail,
+    `retry_after` the seconds a lockout has left (0 = none)."""
 
-    def __init__(self, status: int, message: str):
+    def __init__(self, status: int, message: str, retry_after: float = 0.0):
         super().__init__(message)
         self.status = status
         self.message = message
+        self.retry_after = retry_after
 
 
 def _connect(path: str, timeout: float) -> socket.socket:
@@ -97,6 +99,8 @@ def call(op: str, *, socket_path: str | None = None, timeout: float = TIMEOUT_S,
     if not isinstance(resp, dict):
         raise AuthdError(502, "the authentication service sent an unexpected response shape")
     if not resp.get("ok"):
+        wait = resp.get("retry_after")
         raise AuthdError(int(resp.get("status", 500)),
-                         str(resp.get("error", "authentication service error")))
+                         str(resp.get("error", "authentication service error")),
+                         float(wait) if isinstance(wait, (int, float)) and wait > 0 else 0.0)
     return resp

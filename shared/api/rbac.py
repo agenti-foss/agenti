@@ -21,6 +21,7 @@ by the CLI stops working on the very next call.
 
 from __future__ import annotations
 
+import math
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -68,7 +69,9 @@ def _authd(op: str, **fields) -> dict:
     try:
         return authd_call(op, **fields)
     except AuthdError as e:
-        raise HTTPException(status_code=e.status, detail=e.message)
+        # A lockout says when to try again, as the standard header.
+        headers = {"Retry-After": str(math.ceil(e.retry_after))} if e.retry_after else None
+        raise HTTPException(status_code=e.status, detail=e.message, headers=headers)
 
 
 def _authenticate(request: Request) -> Caller:

@@ -693,6 +693,15 @@ try:
     except authd_client.AuthdError as e:
         check("refusal raises AuthdError with authd's status", e.status, 401)
         check("...and message", e.message, "invalid credentials")
+        check("...and no retry time for a plain refusal", e.retry_after, 0.0)
+    for _ in range(iam.LOCKOUT_THRESHOLD + 1):
+        try:
+            authd_client.call("login", socket_path=sock, principal="alice", password="wrong")
+        except authd_client.AuthdError as e:
+            _last = e
+    check("a lockout reaches the client with its retry time (the API's Retry-After header)",
+          (_last.status, _last.retry_after > 0), (429, True))
+    _c = iam.open_runtime(rt_path); iam.clear_failures(_c, "alice"); _c.close()
     # Oversized and malformed on the wire
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.connect(sock)
     s.sendall(b"not json\n"); s.shutdown(socket.SHUT_WR)
