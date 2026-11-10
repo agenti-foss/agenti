@@ -111,18 +111,6 @@ CONTRACT = None
 MCP_SERVER = None
 TOOL_ALLOWLIST_HOOK = None
 
-TASK = ("Assess the authorized host(s) for live services and exposure, "
-        "then give me a findings summary.")
-_OPERATIONAL_NOTES = """\
-Interact with the network ONLY via run_scan. Enumeration only: discover hosts,
-ports and services. Never exploit, brute force, or run DoS.
-
-Output is trimmed by default and saved to disk. When the summary or index
-suggests detail you need, call read_scan with a TARGETED grep pattern or a
-specific line range — do not pull whole files unless you truly need them.
-
-If a finding looks critical, stop and summarize it for human review.
-"""
 
 
 class ManifestError(Exception):
@@ -198,15 +186,15 @@ def setup(manifest_path: Path) -> None:
     SCOPE = CIDRScope(agent_name=AGENT_NAME)
 
     # AGENTI_INSTANCE, when set, is the authoritative absolute path for this
-    # run's own run-slot directory (CLAUDE.md §4 item 71: every run is some
-    # user's, in <agent>/instances/<owner>[.<copy>]).
+    # run's own run-slot directory (every run is some user's, in
+    # <agent>/instances/<slot>).
     AGENT_DIR = Path(os.environ["AGENTI_INSTANCE"]) if os.environ.get("AGENTI_INSTANCE") \
         else ORG_DIR / AGENT_NAME
 
     # Placeholder numbers — agent_runtime.load_run_config() ALWAYS overwrites
     # every one of these before a run starts, resolved against the organization's
     # own policy. Still a one-entry dict so AgentContract's "profiles must be
-    # non-empty" invariant (§3f) holds.
+    # non-empty" invariant holds.
     PROFILES = {"run": Profile(name="run", model=None, max_turns=0, max_budget_usd=0.0,
                                timeout_s=0, data_root=AGENT_DIR)}
 
@@ -251,7 +239,6 @@ def setup(manifest_path: Path) -> None:
         name=AGENT_NAME, tool_names=tool_names, tools=tools,
         mcp_server_name="recon", mcp_server_version="2.0.0",
         scope=SCOPE, profiles=PROFILES,
-        operational_notes=_OPERATIONAL_NOTES, task=TASK,
     )
     MCP_SERVER = None   # built by engine_claude, only for a run on Claude
     TOOL_ALLOWLIST_HOOK = CONTRACT.make_tool_allowlist_hook(LOG)
@@ -274,11 +261,8 @@ def configure(profile: Profile) -> Profile:
     PROFILE = profile
 
     # -- 1. load the engagement this profile is bound to ---------------------
-    # CLAUDE.md "Current plan": ONE master scope, the organization's
-    # engagement record, viewed through this agent's scope kind — read by
-    # BOTH profiles now, not a separate box-wide "lab" record only dev used
-    # to read. Editing/approving it from the GUI is what makes it the
-    # single source of truth for every launch, not just commercial ones.
+    # ONE master scope, the organization's engagement record, viewed through
+    # this agent's scope kind: the single source of truth for every launch.
     # Every failure the loader raises names the command that fixes it.
     try:
         ENGAGEMENT = load_engagement(SCOPE.kind, org_dir=ORG_DIR,
@@ -419,7 +403,7 @@ def write_report(profile: Profile, result, started: float, status: str,
     if note:
         L += ["", f"> **Note:** {note}"]
 
-    # Every note and steering message this run received (CLAUDE.md §3h).
+    # Every note and steering message this run received.
     # In EVERY report, not just ones that got input: "the operator steered this
     # run" is material context for whoever reads the findings.
     L += agent_runtime.report_inputs(AGENT_DIR, since=started)

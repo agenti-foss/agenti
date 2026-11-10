@@ -25,13 +25,12 @@ FOUR BOUNDARIES, each enforced somewhere the agent cannot reach:
   4. Backstops       — turns, spend, wall clock.
 
 Auth:     ANTHROPIC_API_KEY, or secrets.env (agent's own key wins over shared).
-Run:      sudo agenti trafficmon start -t <ip-or-cidr>
-Dev:      python3 trafficmon-agent.py --dev
+Run:      sudo agenti trafficmon start -t <ip-or-cidr> --model <model>
 
 ON THE SHARED HARNESS: profile loading, secrets, run-target/run-config
 parsing, the SIGTERM handler, audit setup and the report skeleton now live in
 shared/agent_runtime.py; the CIDR narrowing rule lives in shared/scope_cidr.py.
-This agent was the first migrated onto both (CLAUDE.md §3f) — enum-agent.py
+This agent was the first migrated onto both — enum-agent.py
 still carries its own copy of the same logic until it migrates too.
 """
 
@@ -92,15 +91,8 @@ ORG_DIR = AGENTI_ROOT / "org"
 AGENT_NAME = "trafficmon"
 AGENT_TITLE = "Traffic monitor"              # shown in the GUI
 AGENT_DESCRIPTION = "Passively captures and summarizes network traffic for in-scope hosts."
-# AGENTI_INSTANCE, when set, is the authoritative absolute path for this
-# run's own instance directory — for the default (single) instance it is
-# always identical to ORG_DIR/AGENT_NAME (the unit sets it to
-# exactly that), so reading it here changes nothing for existing runs. A
-# NAMED instance's unit (CLAUDE.md "Current plan" — concurrent same-type
-# instances) points it at a nested .../instances/<label>/ directory
-# instead, which is what makes a second concurrent enum against a
-# different target fully isolated from the first without this agent's
-# own code needing to know instances exist at all.
+# AGENTI_INSTANCE (set by the run's unit) is this run's own slot folder,
+# .../instances/<slot>/; every run is isolated without this code knowing.
 AGENT_DIR = Path(os.environ["AGENTI_INSTANCE"]) if os.environ.get("AGENTI_INSTANCE") \
     else ORG_DIR / AGENT_NAME
 SHARED_DIR = AGENTI_ROOT / "shared"
@@ -109,7 +101,7 @@ SHARED_DIR = AGENTI_ROOT / "shared"
 # Placeholder numbers for the ceiling-governed fields — agent_runtime.
 # load_run_config() ALWAYS overwrites max_turns/max_budget_usd/timeout_s/
 # model before a run starts, resolved against the organization's policy
-# (CLAUDE.md "Current plan"). window_s is NOT part of that ceiling system
+#. window_s is NOT part of that ceiling system
 # (it is a capture-length knob, not a cost cap — see
 # agent_runtime._OTHER_NUMERIC_OVERRIDES) so it keeps a REAL default here,
 # narrowable via --window same as before. model=None is never actually used
@@ -601,7 +593,7 @@ def _count_lines(p: Path) -> int | None:
 
 # ---------------------------------------------------------------------------
 # 4. TOOLS — list_evidence / read_evidence / capture_host now live in
-# shared/tool_registry.py (CLAUDE.md "Current plan", phase 2). Built below
+# shared/tool_registry.py. Built below
 # from TOOL_CTX plus the trafficmon-specific capture backends this file
 # still owns (_default_iface, _bpf_from_scope, _management_exclusion,
 # capture_window, tshark_evidence) — none of that is generic across agents.
@@ -617,69 +609,8 @@ TOOL_CTX = tool_registry.ToolContext(
 
 
 # ---------------------------------------------------------------------------
-# 5. HARD TOOL ALLOW-LIST  (deny by default)
-#
-# The MCP server, the qualified allow-list and the PreToolUse hard-deny hook
-# are all now DERIVED from CONTRACT (shared/agent_contract.py, built below
-# once TASK exists) rather than hand-written here. This used to be a
-# hand-written AGENT_TOOL_ALLOWLIST set + enforce_tool_allowlist hook —
-# byte-for-byte identical in shape to enum's own copy, differing only in the
-# tool names. See agent_contract.AgentContract.make_tool_allowlist_hook for
-# the shared implementation: allowed_tools alone does not restrict
-# availability (an unlisted tool falls through to the permission mode), so
-# this hook is the hard block — hooks run first in the SDK's pipeline and a
-# hook deny wins even under bypass. ToolSearch is permitted (via the
-# contract's extra_allowed_tools default) because it is the runtime's tool
-# LOADER; discovering a schema is not executing it, and any real call still
-# passes through here.
-# ---------------------------------------------------------------------------
-
-# ---------------------------------------------------------------------------
 # 6. SYSTEM PROMPT
 # ---------------------------------------------------------------------------
-_OPERATIONAL_NOTES = """\
-This is a PASSIVE assessment. You observe traffic that already happened; you do
-not scan, connect to, probe or interact with any host. capture_host only listens
-for longer on one address — it sends nothing.
-
-Start with list_evidence to see what the window produced. Then read_evidence
-with a TARGETED grep or line range. Evidence files can be very large and every
-byte you retrieve stays in context for the rest of the run, so pull slices, not
-whole files. A pattern of "." matches every line and simply burns the response
-cap — use line ranges to page through a file, and patterns to find something
-specific.
-
-What to look for, roughly in order of value:
-  - Cleartext protocols carrying credentials (telnet, ftp, http basic auth,
-    unencrypted smtp/pop/imap, plain LDAP).
-  - Outdated or weak TLS. READ tls.log CAREFULLY: hs_type 1 is a ClientHello,
-    which shows only what the CLIENT offered, and a scanner deliberately offers
-    ancient versions to test what is accepted. hs_type 2 is a ServerHello — what
-    the server AGREED to — and only that is evidence about the server's
-    configuration. Never report a weak-crypto finding from a ClientHello alone.
-  - Unexpected external destinations, or internal hosts talking to each other
-    in ways the engagement notes do not explain.
-  - Service and OS fingerprints visible in banners and headers.
-  - IDS alerts, if Suricata ran — treat each as a lead to corroborate in the
-    connection logs, not as a conclusion.
-
-REPORTING RULE — this matters more here than in an active assessment. Describe
-findings by LOCATION and TYPE, never by quoting the sensitive value. Write
-"cleartext credentials observed in the FTP session at conn.log line 412", never
-the username or password itself. The same applies to tokens, cookies, personal
-data and any payload bytes. A report that leaks what it found is worse than no
-report.
-
-If the capture produced nothing, say so plainly and explain the likely reason
-(a switched network shows this interface only broadcast traffic plus this host's
-own conversations). Do not speculate about hosts you have no evidence for.
-
-If a finding looks critical, stop and summarize it for human review.
-
-Your final message IS the client deliverable and is written into the report
-verbatim. Begin it directly with the report content — no "Perfect", no "Let me
-now generate...", no announcing what you are about to do.
-"""
 
 RUN_CTX: dict = {}       # this run's instruction files, loaded by configure()
 SYSTEM_PROMPT = ""
@@ -713,7 +644,7 @@ def configure(profile: Profile) -> Profile:
     agent_runtime.configure_audit_log(LOG, profile.data_root / "audit.log",
                                       also_stdout=True)
 
-    # 1. the engagement must load. CLAUDE.md "Current plan": ONE master
+    # 1. the engagement must load. ONE master
     #    scope, the engagement record, viewed through this
     #    agent's scope kind. Editing/approving it from the GUI is what
     #    makes it the single source of truth for every launch. Every
@@ -803,6 +734,7 @@ def write_report(profile: Profile, result, started: float, status: str,
     the record of what it collected matters at least as much as one that
     finished. The journal rotates; this does not, and it sits in the vault.
     """
+    findings = findings or agent_runtime.findings_text(result)
     reports = profile.data_root / "reports"
     try:
         reports.mkdir(parents=True, exist_ok=True)
@@ -875,16 +807,8 @@ def write_report(profile: Profile, result, started: float, status: str,
 # ---------------------------------------------------------------------------
 # 10. RUN
 # ---------------------------------------------------------------------------
-TASK = """\
-A {window}s passive capture has already completed for the in-scope address(es).
-Review the collected evidence and produce a findings summary for the client:
-what services and protocols were observed, any cleartext or weakly protected
-traffic, any unexpected destinations, and anything warranting human attention.
 
-Begin with list_evidence.
-"""
-
-# The declarative manifest (CLAUDE.md §3f). Built here, not at the top of the
+# The declarative manifest. Built here, not at the top of the
 # file, because it needs every piece — the tool functions, PROFILES, the
 # scope boundary, the prompt notes and the task — to already exist.
 
@@ -907,8 +831,6 @@ CONTRACT = AgentContract(
     mcp_server_name="trafficmon",
     scope=SCOPE,
     profiles=PROFILES,
-    operational_notes=_OPERATIONAL_NOTES,
-    task=TASK,
 )
 MCP_SERVER = None   # built by engine_claude, only for a run on Claude
 TOOL_ALLOWLIST_HOOK = CONTRACT.make_tool_allowlist_hook(LOG)
@@ -942,18 +864,13 @@ async def run(profile: Profile) -> int:
         LOG.warning("%s", note)
         return note
 
-    def report(profile, result, started, status, note=None, resumed_from=None):
-        findings = agent_runtime.FINDINGS.text() or getattr(result, "result", None)
-        return write_report(profile, result, started, status, findings, note,
-                            resumed_from=resumed_from)
-
     return await session_runner.run_session(session_runner.Session(
         profile=profile, contract=CONTRACT, mcp_server=MCP_SERVER,
         allowlist_hook=TOOL_ALLOWLIST_HOOK, system_prompt=SYSTEM_PROMPT,
         agent_dir=AGENT_DIR, org_dir=ORG_DIR, log=LOG, state_holder=_STATE_HOLDER,
         engagement_id=ENGAGEMENT.engagement_id,
         target_label=SCOPE.describe(ALLOWED_NETWORKS),
-        write_report=report, prepare=collect,
+        write_report=write_report, prepare=collect,
         kickoff=(f"A {profile.window_s}s passive capture has already completed "
                  f"for this run's scope. " + agent_runtime.KICKOFF)))
 

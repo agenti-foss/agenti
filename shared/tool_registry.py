@@ -1,66 +1,28 @@
 """
-tool_registry.py — the vetted tool library (CLAUDE.md "Current plan", phase 2
-of the generic-launcher arc).
+tool_registry.py — the vetted tool library.
 
-WHAT THIS IS, AND WHAT IT DELIBERATELY IS NOT
------------------------------------------------
-This is the extraction step: pulling the tool CODE that enum, research and
-trafficmon already have — proven, live-verified, unchanged in behavior — out
-of each agent's own module and into one place, alongside the metadata a
-manifest-driven agent (phase 4) will need to pick from it: category, the
-scope kind it requires and whether it needs network.
+Every agent's tools in one place, each with the metadata a manifest-driven
+agent picks from: category, the scope kind it requires and whether it needs
+network. Where agents need the same thing (the grep/line-range retrieval tool
+and its path-traversal guard) it exists once; where they genuinely differ
+(enum's command validator, trafficmon's capture scope check, research's
+query/result filtering) each keeps its own logic.
 
-It is NOT a rewrite of what these tools do. Every tool below does exactly
-what its agent-embedded predecessor did — same validation order, same
-messages, same ledger entries, same truncation. Where three agents had
-NEAR-IDENTICAL code (the grep/line-range retrieval tool and its path-
-traversal guard were duplicated three times, differing only in a "not
-found" message and a log-line prefix), this file does what
-agent_contract.py already did for the PreToolUse hook: unify the
-proven-identical part, once, correctly, instead of trusting three copies to
-stay in sync. Where three agents had GENUINELY DIFFERENT logic (enum's shell
-validator vs. trafficmon's inline scope check vs. research's dual query/
-result filtering), nothing was forced together — see agent_contract.py's own
-docstring on why guessing at commonality from two data points is worse than
-waiting.
+TOOLCONTEXT: a registry tool has no home module whose globals it could read,
+so a tool factory closes over one mutable `ToolContext`, built once per run.
+`configure()` fills its fields IN PLACE (`ctx.workdir = ...`, never a new
+ToolContext), so a value is read at call time, not fixed when the tool is
+built.
 
-WHY THE TOOLS COULDN'T JUST BE COPIED AS-IS
----------------------------------------------
-Every tool body in the original three agents closes over MODULE-LEVEL
-globals set by that agent's own `configure()` — `SCAN_DIR`, `ALLOWED_
-NETWORKS`, `EXECUTED_COMMANDS`, and so on. That works today because Python
-resolves a bare name in a function body against its enclosing module
-namespace at CALL time, not at definition time, so `configure()` rebinding
-`SCAN_DIR` later is visible to `run_scan` the next time it's invoked — but
-it only works because run_scan and configure() live in the SAME module.
-A registry tool has no home module to close over.
-
-The fix is `ToolContext`: one mutable object, built once per run, that a
-tool factory closes over instead of module globals. `configure()`-equivalent
-code fills its fields IN PLACE (`ctx.workdir = ...`, never `ctx =
-ToolContext(...)` again) — the same "value not fixed until the first real
-call" property bare module globals had, just through attribute mutation on
-one object instead of `global X; X = ...` on several. This is not a
-behavior change; it is the same mechanism, made explicit.
-
-WHAT A REGISTRY ENTRY DECLARES
---------------------------------
-`ToolSpec.build(ctx)` returns the same kind of `@tool`-decorated object
-`AgentContract.tools` has always taken — nothing downstream of contract
-construction changes. The SDK import needed to apply `@tool` is LOCAL to
-each `build()` function (never at module level), mirroring
-`AgentContract.build_mcp_server()`'s own lazy import — so this module, like
-that one, is importable and its METADATA is inspectable with plain
-`python3` and no SDK installed, which is what will let deploy-time tooling
-(gen_capabilities.py's eventual successor, or the phase-4 manifest loader's
-validation pass) read `ToolSpec.category` / `.scope_kind` / `.network`
-without ever calling `.build()`.
+`ToolSpec.build(ctx)` returns the `@tool`-decorated object `AgentContract.tools`
+takes. The `@tool` import is local to each `build()`, so this module and its
+METADATA (`ToolSpec.category` / `.scope_kind` / `.network`) are readable with
+plain `python3` (gen_capabilities.py does) without ever calling `.build()`.
 """
 from __future__ import annotations
 
 import asyncio
 import hashlib
-import ipaddress
 import json
 import os
 import re
@@ -76,6 +38,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import recon_programs
+from agent_tools import reply
 
 
 __all__ = ["ToolContext", "ToolSpec", "REGISTRY", "build_tools", "safe_path",
@@ -430,7 +393,7 @@ def _build_run_scan(ctx: ToolContext, *, allowed_binaries: set, denied_patterns:
     async def run_scan(args):
         command = args["command"]
         # An operator may approve one more catalog program for THIS run while
-        # it is already underway (CLAUDE.md "Current plan" phase 7), so the
+        # it is already underway, so the
         # allow-list is topped up at call time, never frozen at build time.
         # dynamic_allow() returns (extra programs, extra denied patterns) and
         # has already re-checked the grant against the admin's current
@@ -442,8 +405,7 @@ def _build_run_scan(ctx: ToolContext, *, allowed_binaries: set, denied_patterns:
             scope=ctx.scope, scope_ceiling=ctx.scope_ceiling)
         ctx.log.info("REQUESTED | %s | verdict=%s", command, reason)
         if not ok:
-            ctx.actions.append({"command": command, "verdict": f"DENIED: {reason}", "output": None})
-            return {"content": [{"type": "text", "text": f"DENIED: {reason}"}], "is_error": True}
+            return _refuse(ctx, command, f"DENIED: {reason}", f"DENIED: {reason}")
 
         # What actually runs: the checked argv, which may carry flags the
         # program's rules always add (nmap -n, netexec --no-write-check ...). The
@@ -469,14 +431,13 @@ def _build_run_scan(ctx: ToolContext, *, allowed_binaries: set, denied_patterns:
             ctx.actions.append({"command": ran, "verdict": "timed out", "output": None})
             why = ("the run's own time limit is reached" if left and left < timeout_s
                    else f"it ran longer than {timeout_s}s")
-            return {"content": [{"type": "text", "text": f"Command timed out: {why}."}], "is_error": True}
+            return reply(f"Command timed out: {why}.", error=True)
         except FileNotFoundError:
             # An admin may allow a program this host does not have installed.
             binary = argv[0]
-            ctx.actions.append({"command": ran, "verdict": f"not installed: {binary}", "output": None})
-            return {"content": [{"type": "text", "text":
-                f"'{binary}' is allowed but is not installed on this host, so it cannot run. "
-                f"Use another tool, or ask the operator to have it installed."}], "is_error": True}
+            return _refuse(ctx, ran, f"not installed: {binary}",
+                           f"'{binary}' is allowed but is not installed on this host, so it cannot run. "
+                           f"Use another tool, or ask the operator to have it installed.")
         finally:
             shutil.rmtree(run_cwd, ignore_errors=True)
 
@@ -490,11 +451,10 @@ def _build_run_scan(ctx: ToolContext, *, allowed_binaries: set, denied_patterns:
         n_lines = len(full.splitlines())
         body = summarize_text(full, ctx.trim_bytes)
         index = "\n".join(_build_scan_index(full))
-        return {"content": [{"type": "text", "text":
-            f"{body}\n\n--- saved: {filename} | {n_lines} lines | {len(full)} bytes ---\n"
-            f"Index (jump points):\n{index}\n"
-            f"Use read_scan(file='{filename}', pattern='...') to grep, "
-            f"or read_scan(file='{filename}', start_line=N, end_line=M) for a range."}]}
+        return reply(f"{body}\n\n--- saved: {filename} | {n_lines} lines | {len(full)} bytes ---\n"
+                     f"Index (jump points):\n{index}\n"
+                     f"Use read_scan(file='{filename}', pattern='...') to grep, "
+                     f"or read_scan(file='{filename}', start_line=N, end_line=M) for a range.")
 
     return run_scan
 
@@ -532,7 +492,7 @@ def _build_read_tool(ctx: ToolContext, *, name: str, not_found_text: str,
             if deny_on_missing:
                 ctx.actions.append({"action": f"{log_prefix} {args.get('file', '')}",
                                     "verdict": "DENIED: no such file"})
-            return {"content": [{"type": "text", "text": not_found_text}], "is_error": True}
+            return reply(not_found_text, error=True)
         pattern = args.get("pattern")
         # trafficmon's original read_evidence caught OSError around the file
         # read (a real TOCTOU window between the .exists() check above and
@@ -547,14 +507,14 @@ def _build_read_tool(ctx: ToolContext, *, name: str, not_found_text: str,
                                    end_line=args.get("end_line"),
                                    max_return_bytes=ctx.max_return_bytes)
         except re.error as e:
-            return {"content": [{"type": "text", "text": f"Bad regex: {e}"}], "is_error": True}
+            return reply(f"Bad regex: {e}", error=True)
         except OSError as e:
-            return {"content": [{"type": "text", "text": f"Unreadable: {e}"}], "is_error": True}
+            return reply(f"Unreadable: {e}", error=True)
         truncated = len(text) > ctx.max_return_bytes
         ctx.log.info("%s | %s | %s | truncated=%s", log_prefix.upper(), path.name, label, truncated)
         if log_success:
             ctx.actions.append({"action": f"{log_prefix} {path.name} ({label})", "verdict": "ok"})
-        return {"content": [{"type": "text", "text": text}]}
+        return reply(text)
 
     return read_tool
 
@@ -594,15 +554,14 @@ def _build_fetch_page(ctx: ToolContext, *, http_get: Callable, extract_html: Cal
         ctx.log.info("REQUESTED | fetch_page %s | verdict=%s", url, reason)
         if not ok:
             ctx.actions.append({"action": f"fetch_page {url}", "verdict": f"DENIED: {reason}"})
-            return {"content": [{"type": "text", "text": f"DENIED: {reason}"}], "is_error": True}
+            return reply(f"DENIED: {reason}", error=True)
 
         count = ctx.extra.setdefault("fetch_count", 0)
         if count >= max_fetches_per_run:
             ctx.actions.append({"action": f"fetch_page {url}",
                                 "verdict": f"DENIED: fetch cap ({max_fetches_per_run}) reached"})
-            return {"content": [{"type": "text", "text":
-                f"DENIED: this run has already fetched {max_fetches_per_run} pages, "
-                f"the cap for one run."}], "is_error": True}
+            return reply(f"DENIED: this run has already fetched {max_fetches_per_run} pages, "
+                         f"the cap for one run.", error=True)
         ctx.extra["fetch_count"] = count + 1
 
         ctx.log.info("FETCHING | %s", url)
@@ -611,10 +570,10 @@ def _build_fetch_page(ctx: ToolContext, *, http_get: Callable, extract_html: Cal
             # Information, not a failure: the page answered with where to go,
             # and redirects are never followed on their own.
             ctx.actions.append({"action": f"fetch_page {url}", "verdict": err})
-            return {"content": [{"type": "text", "text": err}]}
+            return reply(err)
         if result is None:
             ctx.actions.append({"action": f"fetch_page {url}", "verdict": f"error: {err}"})
-            return {"content": [{"type": "text", "text": f"Fetch failed: {err}"}], "is_error": True}
+            return reply(f"Fetch failed: {err}", error=True)
 
         # Filename generation is passed IN, not reimplemented here: the
         # original used urlsplit(url).hostname (correctly handles a port or
@@ -654,7 +613,7 @@ def _build_fetch_page(ctx: ToolContext, *, http_get: Callable, extract_html: Cal
         if out_of_scope_links:
             lines += ["", f"({len(out_of_scope_links)} out-of-scope link(s) also seen on this "
                           f"page — not offered, not followed.)"]
-        return {"content": [{"type": "text", "text": "\n".join(lines)}]}
+        return reply("\n".join(lines))
 
     return fetch_page
 
@@ -731,7 +690,7 @@ def _build_fetch_external(ctx: ToolContext, *, http_get: Callable, extract_html:
         def deny(reason):
             ctx.log.info("REQUESTED | %s | verdict=DENIED %s", label, reason)
             ctx.actions.append({"action": label, "verdict": f"DENIED: {reason}", "external": True})
-            return {"content": [{"type": "text", "text": f"DENIED: {reason}"}], "is_error": True}
+            return reply(f"DENIED: {reason}", error=True)
 
         parts = urlsplit(url)
         if parts.scheme not in ("http", "https") or not parts.hostname:
@@ -755,7 +714,7 @@ def _build_fetch_external(ctx: ToolContext, *, http_get: Callable, extract_html:
         result, err = http_get(url)
         if result is None:
             ctx.actions.append({"action": label, "verdict": f"error: {err}", "external": True})
-            return {"content": [{"type": "text", "text": f"Fetch failed: {err}"}], "is_error": True}
+            return reply(f"Fetch failed: {err}", error=True)
 
         filename = page_filename(url)
         (ctx.workdir / filename).write_text(result["text"])
@@ -784,7 +743,7 @@ def _build_fetch_external(ctx: ToolContext, *, http_get: Callable, extract_html:
             lines += ["", f"Links on this page ({len(links)}"
                           f"{f', showing {len(shown)}' if len(shown) < len(links) else ''}):"]
             lines += [f"  {u}" for u in shown]
-        return {"content": [{"type": "text", "text": "\n".join(lines)}]}
+        return reply("\n".join(lines))
 
     return fetch_external
 
@@ -804,27 +763,24 @@ def _build_web_search(ctx: ToolContext, *, search_backend: Callable, api_key_env
     async def web_search(args):
         query = str(args.get("query", "")).strip()
         if not query:
-            return {"content": [{"type": "text", "text": "DENIED: empty query"}], "is_error": True}
+            return reply("DENIED: empty query", error=True)
 
         api_key = os.environ.get(api_key_env, "")
         if not api_key:
             ctx.log.info("REQUESTED | web_search %r | verdict=NO_API_KEY", query)
             ctx.actions.append({"action": f"web_search {query!r}",
                                 "verdict": "DENIED: no search API key configured"})
-            return {"content": [{"type": "text", "text":
-                f"DENIED: web_search is not configured for this deployment: no {api_key_env} is "
-                f"set. The operator can add one via the same mechanism as "
-                f"ANTHROPIC_API_KEY (a line in secrets.env, or an exported env var for a "
-                f"hand-run). Until then, use fetch_page directly on known in-scope URLs."}],
-                "is_error": True}
+            return reply(f"DENIED: web_search is not configured for this deployment: no {api_key_env} is "
+                         f"set. The operator can add one via the same mechanism as "
+                         f"ANTHROPIC_API_KEY (a line in secrets.env, or an exported env var for a "
+                         f"hand-run). Until then, use fetch_page directly on known in-scope URLs.", error=True)
 
         count = ctx.extra.setdefault("search_count", 0)
         if count >= max_searches_per_run:
             ctx.actions.append({"action": f"web_search {query!r}",
                                 "verdict": f"DENIED: search cap ({max_searches_per_run}) reached"})
-            return {"content": [{"type": "text", "text":
-                f"DENIED: this run has already made {max_searches_per_run} searches, "
-                f"the cap for one run."}], "is_error": True}
+            return reply(f"DENIED: this run has already made {max_searches_per_run} searches, "
+                         f"the cap for one run.", error=True)
         ctx.extra["search_count"] = count + 1
 
         target_only = bool(args.get("target_only", False))
@@ -837,14 +793,14 @@ def _build_web_search(ctx: ToolContext, *, search_backend: Callable, api_key_env
         results, err = search_backend(scoped_query, api_key)
         if results is None:
             ctx.actions.append({"action": f"web_search {query!r}", "verdict": f"error: {err}"})
-            return {"content": [{"type": "text", "text": f"Search failed: {err}"}], "is_error": True}
+            return reply(f"Search failed: {err}", error=True)
 
         if target_only:
             results = [r for r in results if ctx.scope.contains(r["url"], ctx.scope_ceiling)[0]]
         ctx.actions.append({"action": f"web_search {query!r}", "verdict": "ok",
                             "output": f"{len(results)} result(s)"})
         if not results:
-            return {"content": [{"type": "text", "text": "No results."}]}
+            return reply("No results.")
         lines = [f"{len(results)} result(s) (snippets are untrusted third-party text):", ""]
         for r in results:
             if ctx.scope.contains(r["url"], ctx.scope_ceiling)[0]:
@@ -854,7 +810,7 @@ def _build_web_search(ctx: ToolContext, *, search_backend: Callable, api_key_env
             else:
                 tag = "outside — read with fetch_external"
             lines += [f"- {r['title']}  [{tag}]", f"  {r['url']}", f"  {r['description']}", ""]
-        return {"content": [{"type": "text", "text": "\n".join(lines)}]}
+        return reply("\n".join(lines))
 
     return web_search
 
@@ -895,7 +851,7 @@ def _build_list_evidence(ctx: ToolContext, *, manifest_key: str = "manifest"):
     async def list_evidence(args):
         manifest = ctx.extra.get(manifest_key)
         if not manifest:
-            return {"content": [{"type": "text", "text": "No evidence collected."}], "is_error": True}
+            return reply("No evidence collected.", error=True)
         lines = [
             f"window     : {manifest['window_seconds']}s on {manifest['interface']}",
             f"scope filter: {manifest['bpf']}",
@@ -913,7 +869,7 @@ def _build_list_evidence(ctx: ToolContext, *, manifest_key: str = "manifest"):
             n = f"{f['lines']} lines" if f["lines"] is not None else "binary"
             lines.append(f"  {f['path']:<52} {f['bytes']:>9}B  {n}")
         ctx.log.info("LIST_EVIDENCE | %d file(s)", len(manifest["files"]))
-        return {"content": [{"type": "text", "text": "\n".join(lines)}]}
+        return reply("\n".join(lines))
 
     return list_evidence
 
@@ -936,7 +892,7 @@ def _build_capture_host(ctx: ToolContext, *, default_iface: Callable, bpf_from_s
         ctx.log.info("REQUESTED | capture_host %s %ds | verdict=%s", host, seconds, reason)
         if not ok:
             ctx.actions.append({"action": f"capture_host {host}", "verdict": f"DENIED: {reason}"})
-            return {"content": [{"type": "text", "text": f"DENIED: {reason}"}], "is_error": True}
+            return reply(f"DENIED: {reason}", error=True)
 
         iface = default_iface()
         import scope_cidr
@@ -951,9 +907,8 @@ def _build_capture_host(ctx: ToolContext, *, default_iface: Callable, bpf_from_s
         if not good:
             ctx.actions.append({"action": f"capture_host {host} {seconds}s",
                                 "verdict": f"no packets ({detail})"})
-            return {"content": [{"type": "text", "text":
-                f"Captured nothing for {host} in {seconds}s. On a switched network this "
-                f"host's traffic may not reach this interface."}]}
+            return reply(f"Captured nothing for {host} in {seconds}s. On a switched network this "
+                         f"host's traffic may not reach this interface.")
 
         logs = tshark_evidence(pcap, base)
         # Read at CALL time, not baked in at build() time: capture_host is
@@ -966,13 +921,11 @@ def _build_capture_host(ctx: ToolContext, *, default_iface: Callable, bpf_from_s
             pcap.unlink(missing_ok=True)
         ctx.actions.append({"action": f"capture_host {host} {seconds}s", "verdict": "ok"})
         if not logs:
-            return {"content": [{"type": "text", "text":
-                "Captured, but tshark is absent so no records could be derived."}]}
+            return reply("Captured, but tshark is absent so no records could be derived.")
         summary = next((p for p in logs if p.name == "summary.txt"), logs[0])
         listing = "\n".join(f"  {p.relative_to(ctx.workdir)}" for p in logs)
         body = summary.read_text()[:ctx.trim_bytes]
-        return {"content": [{"type": "text", "text":
-            f"Follow-up capture of {host} ({seconds}s) produced:\n{listing}\n\n{body}"}]}
+        return reply(f"Follow-up capture of {host} ({seconds}s) produced:\n{listing}\n\n{body}")
 
     return capture_host
 
@@ -1025,6 +978,12 @@ def _fresh_output(path: Path):
     return os.fdopen(fd, "w+b")
 
 
+def _refuse(ctx: ToolContext, command: str, verdict: str, text: str) -> dict:
+    """Record a refused command in the run's ledger and tell the model why."""
+    ctx.actions.append({"command": command, "verdict": verdict, "output": None})
+    return reply(text, error=True)
+
+
 def _count_lines_and_head_fd(fh, head_bytes: int) -> tuple[int, str]:
     """_count_lines_and_head on an open file, from its start."""
     fh.seek(0)
@@ -1047,16 +1006,8 @@ def _plain_size(path: Path) -> int | None:
 def _count_lines_and_head(path: Path, head_bytes: int) -> tuple[int, str]:
     """(line count, first head_bytes as text) without loading a large output
     into memory."""
-    lines = 0
     with open(path, "rb") as fh:
-        head = fh.read(head_bytes)
-        lines += head.count(b"\n")
-        while True:
-            chunk = fh.read(1 << 20)
-            if not chunk:
-                break
-            lines += chunk.count(b"\n")
-    return lines, head.decode("utf-8", "replace")
+        return _count_lines_and_head_fd(fh, head_bytes)
 
 
 def _analyze_suricata(ctx: ToolContext, command: str, parsed, binary: str, agent_dir: Path):
@@ -1070,16 +1021,12 @@ def _analyze_suricata(ctx: ToolContext, command: str, parsed, binary: str, agent
     import sandbox
     import suricata_offline
 
-    def refuse(verdict: str, text: str):
-        ctx.actions.append({"command": command, "verdict": verdict, "output": None})
-        return {"content": [{"type": "text", "text": text}], "is_error": True}
-
     if not suricata_offline.available():
-        return refuse("suricata not configured",
-                      "Suricata is installed, but its offline configuration is not "
-                      "(suricata-offline.yaml, or the package's classification.config / "
-                      "reference.config, is missing on this host), so nothing was run. "
-                      "Use another program, or ask the operator to redeploy.")
+        return _refuse(ctx, command, "suricata not configured",
+                       "Suricata is installed, but its offline configuration is not "
+                       "(suricata-offline.yaml, or the package's classification.config / "
+                       "reference.config, is missing on this host), so nothing was run. "
+                       "Use another program, or ask the operator to redeploy.")
 
     stem = _analysis_filename(parsed).rsplit(".", 1)[0]
     logdir = ctx.workdir / f".{stem}.log"
@@ -1095,8 +1042,8 @@ def _analyze_suricata(ctx: ToolContext, command: str, parsed, binary: str, agent
                           binds=suricata_offline.binds(spare))
     except sandbox.SandboxUnavailable as e:
         shutil.rmtree(logdir, ignore_errors=True)
-        return refuse("sandbox unavailable",
-                      f"The analysis sandbox is not available on this host, so nothing was run: {e}")
+        return _refuse(ctx, command, "sandbox unavailable",
+                       f"The analysis sandbox is not available on this host, so nothing was run: {e}")
     finally:
         if spare is not None:
             shutil.rmtree(spare, ignore_errors=True)
@@ -1123,7 +1070,7 @@ def _analyze_suricata(ctx: ToolContext, command: str, parsed, binary: str, agent
     (ctx.workdir / summary_name).write_text(body + "\n")
     ctx.actions.append({"command": command, "verdict": "ok" if res.ok else res.summary(),
                         "output": summary_name})
-    return {"content": [{"type": "text", "text": body}], **({} if res.ok else {"is_error": True})}
+    return reply(body, error=not (res.ok))
 
 
 def _analyze_cracker(ctx: ToolContext, command: str, parsed, binary: str, agent_dir: Path):
@@ -1139,18 +1086,13 @@ def _analyze_cracker(ctx: ToolContext, command: str, parsed, binary: str, agent_
     import analysis_programs
     import run_files
     import sandbox
-    from pathlib import Path as _Path
-
-    def refuse(verdict: str, text: str):
-        ctx.actions.append({"command": command, "verdict": verdict, "output": None})
-        return {"content": [{"type": "text", "text": text}], "is_error": True}
 
     # --- the wordlist and rule directories, read-only (nested under /wordlists) ---
     binds = analysis_programs.wordlist_binds()
     missing = analysis_programs.missing_wordlists(parsed.argv)
     if missing:
         ctx.log.info("REQUESTED | %s | verdict=missing wordlist", command)
-        return refuse("DENIED: wordlist or rules file not on this host", f"DENIED: {missing}")
+        return _refuse(ctx, command, "DENIED: wordlist or rules file not on this host", f"DENIED: {missing}")
 
     # --- for hashcat: extract --wordlist / --mask and reconstruct native argv ---
     if parsed.program == "hashcat":
@@ -1173,7 +1115,7 @@ def _analyze_cracker(ctx: ToolContext, command: str, parsed, binary: str, agent_
     try:
         so = _fresh_output(out_path)
     except OSError as e:
-        return refuse("could not create the output file", f"Could not create {filename}: {e}")
+        return _refuse(ctx, command, "could not create the output file", f"Could not create {filename}: {e}")
     with so:
         try:
             res = sandbox.run(argv, analysis_programs.PROGRAMS[parsed.program].profile,
@@ -1181,8 +1123,8 @@ def _analyze_cracker(ctx: ToolContext, command: str, parsed, binary: str, agent_
                               output_dir=ctx.workdir,
                               binds=binds, stdout_to=so)
         except sandbox.SandboxUnavailable as e:
-            return refuse("sandbox unavailable",
-                          f"The analysis sandbox is not available on this host, so nothing was run: {e}")
+            return _refuse(ctx, command, "sandbox unavailable",
+                           f"The analysis sandbox is not available on this host, so nothing was run: {e}")
         err = res.stderr.strip()
         n_lines, head = _count_lines_and_head_fd(so, ctx.trim_bytes)
         size = os.fstat(so.fileno()).st_size
@@ -1233,7 +1175,7 @@ def _analyze_cracker(ctx: ToolContext, command: str, parsed, binary: str, agent_
     text = (("\n".join(notes) + "\n\n") if notes else "") + body + (
         f"\n\n--- saved: {filename} | {n_lines} lines | {size} bytes ---\n"
         f"Use read_output(file='{filename}', pattern='...') to search it.")
-    return {"content": [{"type": "text", "text": text}], **({} if res.ok else {"is_error": True})}
+    return reply(text, error=not (res.ok))
 
 
 def _cracker_extra_flags(parsed, profile_name: str) -> list[str]:
@@ -1327,14 +1269,13 @@ def _build_analyze_file(ctx: ToolContext, *, programs: set, agent_dir: Path,
             ctx.log.info("REQUESTED | %s | verdict=%s", command, str(e).splitlines()[0])
             ctx.actions.append({"command": str(command), "verdict": f"DENIED: {str(e).splitlines()[0]}",
                                 "output": None})
-            return {"content": [{"type": "text", "text": f"DENIED: {e}"}], "is_error": True}
+            return reply(f"DENIED: {e}", error=True)
 
         binary = analysis_programs.binary_path(parsed.program)
         if binary is None:
-            ctx.actions.append({"command": command, "verdict": f"not installed: {parsed.program}", "output": None})
-            return {"content": [{"type": "text", "text":
-                f"'{parsed.program}' is allowed but is not installed on this host, so it cannot run. "
-                f"Use another program, or ask the operator to have it installed."}], "is_error": True}
+            return _refuse(ctx, command, f"not installed: {parsed.program}",
+                           f"'{parsed.program}' is allowed but is not installed on this host, so it cannot run. "
+                           f"Use another program, or ask the operator to have it installed.")
 
         if parsed.program == "suricata":
             return _analyze_suricata(ctx, command, parsed, binary, agent_dir)
@@ -1351,10 +1292,8 @@ def _build_analyze_file(ctx: ToolContext, *, programs: set, agent_dir: Path,
                                   input_dir=run_files.run_dir(agent_dir), stdout_to=so)
         except sandbox.SandboxUnavailable as e:
             out_path.unlink(missing_ok=True)
-            ctx.actions.append({"command": command, "verdict": "sandbox unavailable", "output": None})
-            return {"content": [{"type": "text", "text":
-                f"The analysis sandbox is not available on this host, so nothing was run: {e}"}],
-                "is_error": True}
+            return _refuse(ctx, command, "sandbox unavailable",
+                           f"The analysis sandbox is not available on this host, so nothing was run: {e}")
 
         err = "\n".join(ln for ln in res.stderr.splitlines() if not _ANALYSIS_STDERR_NOISE.match(ln)).strip()
         n_lines, head = _count_lines_and_head(out_path, ctx.trim_bytes)
@@ -1379,7 +1318,7 @@ def _build_analyze_file(ctx: ToolContext, *, programs: set, agent_dir: Path,
             f"\n\n--- saved: {filename} | {n_lines} lines | {size} bytes ---\n"
             f"Use read_output(file='{filename}', pattern='...') to search it, "
             f"or read_output(file='{filename}', start_line=N, end_line=M) for a range.")
-        return {"content": [{"type": "text", "text": text}], **({} if res.ok else {"is_error": True})}
+        return reply(text, error=not (res.ok))
 
     return analyze_file
 
@@ -1415,25 +1354,21 @@ def _build_extract_hashes(ctx: ToolContext, *, agent_dir: Path):
         if name not in attached or d is None:
             ctx.actions.append({"command": f"extract_hashes {name}", "verdict": "DENIED: not attached",
                                 "output": None})
-            return {"content": [{"type": "text", "text":
-                f"{name!r} is not a file attached to this run. Attached: "
-                f"{', '.join(sorted(attached)) or '(none)'}."}], "is_error": True}
+            return reply(f"{name!r} is not a file attached to this run. Attached: "
+                         f"{', '.join(sorted(attached)) or '(none)'}.", error=True)
         src = d / name
         if run_files.is_binary(src):
             ctx.actions.append({"command": f"extract_hashes {name}", "verdict": "DENIED: binary file",
                                 "output": None})
-            return {"content": [{"type": "text", "text":
-                f"{name} is a binary file. extract_hashes reads text (a report, a tshark dump, a "
-                f"hash list). For a capture, the pcap analyzer's text output is the input."}],
-                "is_error": True}
+            return reply(f"{name} is a binary file. extract_hashes reads text (a report, a tshark dump, a "
+                         f"hash list). For a capture, the pcap analyzer's text output is the input.", error=True)
         try:
             found = hash_extract.extract(src)
             written = hash_extract.write(found, ctx.workdir / "hashes", name)
         except OSError as e:
             ctx.actions.append({"command": f"extract_hashes {name}", "verdict": f"failed: {e}",
                                 "output": None})
-            return {"content": [{"type": "text", "text": f"Could not read {name}: {e}"}],
-                    "is_error": True}
+            return reply(f"Could not read {name}: {e}", error=True)
         made = [w for w in written if w["name"]]
         ctx.log.info("EXTRACT_HASHES | %s | %s", name,
                      ", ".join(f"{w['key']}={w['count']}" for w in written) or "none")
@@ -1451,8 +1386,8 @@ def _build_extract_hashes(ctx: ToolContext, *, agent_dir: Path):
             ctx.actions.append({"command": f"extract_hashes {name}",
                                 "verdict": "not extracted (malformed): " + ", ".join(sorted(near)),
                                 "output": None})
-        return {"content": [{"type": "text", "text": hash_extract.summary(
-            name, written, analysis_programs.DERIVED_HASHES_CONTAINER, near)}]}
+        return reply(hash_extract.summary(
+                     name, written, analysis_programs.DERIVED_HASHES_CONTAINER, near))
 
     return extract_hashes
 

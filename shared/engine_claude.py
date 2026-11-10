@@ -65,7 +65,7 @@ def open_session(spec: SessionSpec) -> _ClaudeSession:
         # Attach to the previous conversation when resuming. Per-run caps are
         # deliberately NOT carried over: they are re-read from run-config.json
         # every time, so a resume can never inherit a looser budget than the
-        # operator set for it (CLAUDE.md §1 invariant 7).
+        # operator set for it.
         resume=spec.resume,
         env=spec.env,
     )

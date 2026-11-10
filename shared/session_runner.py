@@ -183,6 +183,23 @@ def journal_line(message) -> str:
     return f"[{who}] " + ("; ".join(parts) or "(empty)")
 
 
+def _finish(s: "Session", store, profile, result, started: float, status: str,
+            reason: str | None, *, note: str | None, resumed_from) -> Path | None:
+    """How every run ends (safety invariant 6: a report on EVERY outcome; an
+    interrupted run still touched a client network). The report first, then
+    the terminal snapshot that names it, so a history row opens ITS OWN
+    report; then a teammate is told this run is done (a no-op solo)."""
+    report = s.write_report(profile, result, started, status, note=note, resumed_from=resumed_from)
+    if reason in ("stopped", "interrupted") and report:
+        agent_runtime.mark_stop_report_written()
+    try:
+        store.finished(status=status, reason=reason, report=report.name if report else None)
+    except Exception as e:
+        print(f"[warn] state tracking: {e}")
+    agent_runtime.announce_team_member_ended(s.agent_dir, status=status, reason=reason)
+    return report
+
+
 async def run_session(s: Session) -> int:
     profile, log, agent_dir = s.profile, s.log, s.agent_dir
     # Epoch-based (not monotonic): report_header() reconstructs the wall-clock
@@ -196,7 +213,7 @@ async def run_session(s: Session) -> int:
           f"<= {profile.max_turns} turns, "
           f"<= ${profile.max_budget_usd}, <= {profile.timeout_s}s\n")
 
-    # Durable live status + findings (CLAUDE.md §3d, shared/state.py). Every
+    # Durable live status + findings. Every
     # STATE.* call below is wrapped defensively (never lets a state-tracking
     # bug abort the actual run) — this is an observability layer, not a
     # safety boundary, and must degrade gracefully if the SDK's message
@@ -206,7 +223,7 @@ async def run_session(s: Session) -> int:
     _used = {"turns": 0, "cost": 0.0}   # pump_channels' own cap accounting for this run
     launched_by = agent_runtime.read_launched_by(agent_dir)
     launched_via = agent_runtime.read_launched_via(agent_dir)
-    # A resume continues the PREVIOUS conversation (CLAUDE.md §3d): the CLI
+    # A resume continues the PREVIOUS conversation: the CLI
     # wrote the persisted SDK session id, and STATE.resume() appends to the
     # existing findings ledger instead of truncating it, so a resumed run keeps
     # everything it already found. If there is no prior state to continue,
@@ -239,33 +256,20 @@ async def run_session(s: Session) -> int:
             # A stop during the prepare step (trafficmon's capture window) is a
             # stop like any other: a partial report, a 'stopped' history row,
             # and a teammate told (audit run 2: it used to leave nothing).
-            report = s.write_report(profile, None, started, "incomplete",
-                                    note="Run was stopped before the model started (during its "
-                                         "preparation step). Nothing was analyzed.",
-                                    resumed_from=resume_session)
-            if report:
-                agent_runtime.mark_stop_report_written()
-            try:
-                STATE.finished(status="incomplete", reason="stopped",
-                               report=report.name if report else None)
-            except Exception as e:
-                print(f"[warn] state tracking: {e}")
-            agent_runtime.announce_team_member_ended(agent_dir, status="incomplete", reason="stopped")
+            _finish(s, STATE, profile, None, started, "incomplete", "stopped",
+                    note="Run was stopped before the model started (during its "
+                         "preparation step). Nothing was analyzed.",
+                    resumed_from=resume_session)
             print("\n[STOPPED] during preparation; partial report written.")
             raise                  # run_agent ends a stop whose report is written as a stop (exit 0)
         if early:
             # Nothing to hand the model. Still a finished run with a report
             # and a history row, and a teammate is told it is over.
-            report = s.write_report(profile, None, started, "no data", note=early,
-                                    resumed_from=resume_session)
-            try:
-                STATE.finished(status="no data", report=report.name if report else None)
-            except Exception as e:
-                print(f"[warn] state tracking: {e}")
-            agent_runtime.announce_team_member_ended(agent_dir, status="no data")
+            _finish(s, STATE, profile, None, started, "no data", None, note=early,
+                    resumed_from=resume_session)
             return 0
 
-    # The message-stream tracker lives in the harness now (CLAUDE.md §3d):
+    # The message-stream tracker lives in the harness now:
     # narration, tool calls and their results into the one ledger, in order.
     tracker = agent_runtime.StateTracker(STATE, summarize_tool_content)
 
@@ -284,7 +288,7 @@ async def run_session(s: Session) -> int:
         # Attach to the previous conversation when resuming. Per-run caps are
         # deliberately NOT carried over: they are re-read from run-config.json
         # every time, so a resume can never inherit a looser budget than the
-        # operator set for it (CLAUDE.md §1 invariant 7).
+        # operator set for it.
         resume=resume_session,
         state_dir=profile.data_root / "state",
         env=agent_runtime.cli_env(),
@@ -333,7 +337,7 @@ async def run_session(s: Session) -> int:
                     # (agent_runtime.pump_channels), so a question asked early
                     # cannot use the working hour up before anyone has read it.
                     agent_runtime.bind_run_deadline(deadline)
-                    # OUTER LOOP: one pass per turn cycle (CLAUDE.md §3h).
+                    # OUTER LOOP: one pass per turn cycle.
                     # Operator messages also arrive after each tool call, via
                     # the PostToolUse hook; whatever is still waiting is
                     # delivered here, at the turn boundary. A tool is never
@@ -410,7 +414,7 @@ async def run_session(s: Session) -> int:
     # limit, a network failure to Anthropic's API), anything not handled
     # above — must not propagate past write_report() below: that crashed the
     # process with NO REPORT, contradicting "a report is written on EVERY
-    # outcome" (§1 invariant 6; CLAUDE.md §4 item 18).
+    # outcome".
     except* Exception as eg:
         inner = eg.exceptions[0] if eg.exceptions else eg
         reason = "error"
@@ -449,7 +453,7 @@ async def run_session(s: Session) -> int:
         clean = (result.subtype == "success" and not result.is_error)
         # A resource cap (turns or budget) ending the run with no operator
         # interrupt or exception is the organization's own configured ceiling
-        # doing exactly its job (§1 invariant 7), not a crash.
+        # doing exactly its job, not a crash.
         if reason is None:
             reason = agent_runtime.resource_cap_reason(result)
             if reason:
@@ -485,22 +489,8 @@ async def run_session(s: Session) -> int:
     # and wrote its report; systemd used to show those as "failed" too.
     rc = 1 if status == "failed" else 0
 
-    # A report is written on EVERY outcome. An interrupted run still touched a
-    # client network; the record of what it did matters just as much.
-    report = s.write_report(profile, result, started, status, note=note,
-                            resumed_from=resume_session)
-    if reason in ("stopped", "interrupted") and report:
-        agent_runtime.mark_stop_report_written()
-    # The report first, then the terminal snapshot that names it, so a
-    # history row can open ITS OWN report rather than "the latest one".
-    try:
-        STATE.finished(status=status, reason=reason,
-                       report=report.name if report else None)
-    except Exception as e:
-        print(f"[warn] state tracking: {e}")
-    # Tells a teammate this run is genuinely done (CLAUDE.md §4 item 47) —
-    # a no-op for a solo run. Every failure/success path reaches here.
-    agent_runtime.announce_team_member_ended(agent_dir, status=status, reason=reason)
+    report = _finish(s, STATE, profile, result, started, status, reason, note=note,
+                     resumed_from=resume_session)
     if report:
         print(f"  report      : {report}")
     return rc

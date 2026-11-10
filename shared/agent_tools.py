@@ -106,6 +106,15 @@ def to_sdk(td: ToolDef):
                       input_schema=td.input_schema, handler=td.handler)
 
 
+def reply(text: str, error: bool = False) -> dict:
+    """A tool's answer: one text item, flagged when it is an error (the
+    inverse of result_text)."""
+    out = {"content": [{"type": "text", "text": text}]}
+    if error:
+        out["is_error"] = True
+    return out
+
+
 def result_text(result: dict | None) -> tuple[str, bool]:
     """(text, is_error) of a tool's result, for an engine that sends text back."""
     result = result or {}

@@ -72,16 +72,9 @@ CONTRACT = None
 MCP_SERVER = None
 TOOL_ALLOWLIST_HOOK = None
 
-TASK = "Analyze the attached file(s) as your instructions describe, then report what you found."
-_OPERATIONAL_NOTES = """\
-You work only on the files the operator attached to this run. Use list_files to
-see them, analyze_file to run an analysis program on one, and read_output to
-search what a command saved. You cannot reach the network or any other file.
-"""
 
 # What every file-analysis agent is told before its own instructions. The
-# credentials paragraph is the product decision recorded in CLAUDE.md
-# "Current plan" phase 2: a credential's VALUE is reported only when the
+# credentials paragraph is a product decision: a credential's VALUE is reported only when the
 # agent's own instructions (written by an admin) ask for credentials.
 PREAMBLE = """\
 You are a file-analysis agent. An operator has attached one or more files to
@@ -191,7 +184,6 @@ def setup(manifest_path: Path) -> None:
         name=AGENT_NAME, tool_names=tool_names, tools=tools,
         mcp_server_name="analysis", mcp_server_version="1.0.0",
         scope=SCOPE, profiles=PROFILES,
-        operational_notes=_OPERATIONAL_NOTES, task=TASK,
     )
     MCP_SERVER = None   # built by engine_claude, only for a run on Claude
     TOOL_ALLOWLIST_HOOK = CONTRACT.make_tool_allowlist_hook(LOG)

@@ -1,39 +1,23 @@
 """
-agent_contract.py — the declarative manifest each agent pack provides.
+agent_contract.py — the declarative manifest each agent provides.
 
-Per CLAUDE.md §3f, the platform has two halves: a reusable *harness*
-(agent_runtime.py — the plumbing identical across agents) and a declarative
-*contract* (this file's `AgentContract`) — the small set of things that
-actually vary between agents, made explicit and required. `enum` and
-`trafficmon` are the two real agents this was drawn from; treat it as
-provisional until a third, non-network agent (`research`) has been built on
-it — see the sequencing note in CLAUDE.md §3f for why that one is the sharp
-test.
+The platform has two halves: a reusable *harness* (agent_runtime.py — the
+plumbing identical across agents) and a declarative *contract* (this file's
+`AgentContract`) — the small set of things that actually vary between agents,
+made explicit and required.
 
 THE SAFETY PROPERTY THIS FILE EXISTS FOR: an `AgentContract` cannot be
 constructed without at least one tool and a scope boundary. Not a lint rule,
-not a code-review checklist item — `__post_init__` raises. A GUI "Create
-Agent" flow or an `agent new <name>` scaffold that fills in this same object
-therefore cannot produce an agent with no allow-list or no scope either. That
-is the whole point of centralizing this here instead of leaving each agent to
-remember to check it (§3b: "the safe shape is the only shape").
-
-WHAT THIS DELIBERATELY DOES NOT DO YET: fully unify each agent's `configure()`
-into one shared function. enum and trafficmon's `configure()` bodies differ in
-more than one place (found while migrating them onto agent_runtime.py) — for
-instance enum refuses to start the commercial profile against a data root
-that doesn't exist yet, trafficmon does not. Forcing that into one shared
-function now, on two data points, risks baking in an accidental one-agent
-behavior as if it were universal — the AgentContract centralizes what IS
-genuinely proven-identical (the tool allow-list and its hard PreToolUse deny,
-which were byte-for-byte duplicated in both agents down to the docstring) and
-leaves the rest for after agent #3.
+not a code-review checklist item — `__post_init__` raises. A built agent or an
+`agenti new <name>` scaffold that fills in this same object therefore cannot
+produce an agent with no allow-list or no scope either. It also builds the
+hard PreToolUse deny (make_tool_allowlist_hook) every agent runs under.
 """
 
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Callable, Protocol, runtime_checkable
 
 
@@ -54,21 +38,24 @@ class ScopeBoundary(Protocol):
     def describe(self, scope: Any) -> str: ...
 
 
+def _deny(reason: str) -> dict:
+    """The PreToolUse hook's answer that refuses a tool call, with why."""
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                   "permissionDecisionReason": reason}}
+
+
 @dataclass(frozen=True)
 class AgentContract:
-    """The manifest. Every field maps directly to one of the required fields
-    listed in CLAUDE.md §3f:
+    """The manifest: what an agent may use and where it may act.
 
       tools / allow-list      -> tool_names, tools, mcp_server_name
       scope / authorization   -> scope
-      system prompt + task    -> operational_notes, task
       profile defaults        -> profiles
 
-    `validator rules` (the fifth field CLAUDE.md lists) is deliberately NOT a
-    field here yet: enum's validator is a pure function over a shell command
-    string, trafficmon has no equivalent single function (its scope check is
-    inline in capture_host). Forcing one shape onto both now would be
-    guessing; wait for `research` to show what's actually common.
+    The model's instructions come from the agent's context files
+    (agent_runtime.compose_instructions), not from this object:
+    `operational_notes` and `task` are kept, optional and unread, only so a
+    plugin built against plugin API v1 still constructs one.
     """
 
     name: str
@@ -80,8 +67,8 @@ class AgentContract:
     mcp_server_name: str
     scope: ScopeBoundary
     profiles: dict[str, Any]
-    operational_notes: str
-    task: str
+    operational_notes: str = ""
+    task: str = ""
     mcp_server_version: str = "1.0.0"
     # Tools every agent gets regardless of its own MCP server: ToolSearch is
     # the runtime's tool-LOADER, not something that touches the network or
@@ -166,14 +153,9 @@ class AgentContract:
             if interrupted:
                 logger.info("TOOL_DENIED | %s | run is being interrupted by the operator",
                             tool_name)
-                return {"hookSpecificOutput": {
-                    "hookEventName": "PreToolUse",
-                    "permissionDecision": "deny",
-                    "permissionDecisionReason": (
-                        "The operator has interrupted this run. No further tool "
-                        "calls will execute; the run is ending and a partial "
-                        "report will be written."),
-                }}
+                return _deny("The operator has interrupted this run. No further tool "
+                             "calls will execute; the run is ending and a partial "
+                             "report will be written.")
             try:
                 import engagement_context as _ec
                 closed = _ec.run_window_closed()
@@ -181,23 +163,11 @@ class AgentContract:
                 closed = ""
             if closed:
                 logger.info("TOOL_DENIED | %s | REFUSING: %s", tool_name, closed)
-                return {"hookSpecificOutput": {
-                    "hookEventName": "PreToolUse",
-                    "permissionDecision": "deny",
-                    "permissionDecisionReason": (
-                        f"REFUSING: {closed} No further tool calls will execute. "
-                        f"Stop and give your final summary now."),
-                }}
+                return _deny(f"REFUSING: {closed} No further tool calls will execute. "
+                             f"Stop and give your final summary now.")
             if tool_name in allowed:
                 return {}   # allow: pass through to the rest of the pipeline
             logger.info("TOOL_DENIED | %s | not in agent tool allow-list", tool_name)
-            return {"hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": "deny",
-                "permissionDecisionReason": (
-                    f"Tool '{tool_name}' is disabled. This agent may act ONLY "
-                    f"via {tool_desc}."
-                ),
-            }}
+            return _deny(f"Tool '{tool_name}' is disabled. This agent may act ONLY via {tool_desc}.")
 
         return enforce_tool_allowlist
