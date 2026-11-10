@@ -274,6 +274,40 @@ try:   # the real thing, where FastAPI is installed (the Pi; CI has no FastAPI)
 except ImportError:
     print("  [skip] FastAPI is not installed here: the source checks above stand in")
 
+section("the link brake: per address, no shared bucket behind a proxy, bounded memory")
+import collections as _co, threading as _th, time as _tm  # noqa: E401,E402
+_lg_src = _src[_src.index("LINK_WINDOW_S, LINK_MAX_PER_ADDR"):_src.index('@app.post("/auth/login")')]
+
+
+class _HTTPExc(Exception):
+    def __init__(self, status_code, detail):
+        self.status_code = status_code
+
+
+_lg = {"deque": _co.deque, "threading": _th, "time": _tm, "HTTPException": _HTTPExc,
+       "Request": object, "_client_addr": lambda r: r}
+exec(_lg_src, _lg)
+
+
+def _hit(addr):
+    try:
+        with _lg["_LinkGate"](addr):
+            return 200
+    except _HTTPExc as e:
+        return e.status_code
+
+
+check("one address is stopped after its allowance",
+      [_hit("10.0.0.9") for _ in range(_lg["LINK_MAX_PER_ADDR"] + 1)][-1], 429)
+check("...another address is not affected", _hit("10.0.0.10"), 200)
+check("no client address (a proxy that sent none) never shares one bucket",
+      {_hit("") for _ in range(_lg["LINK_MAX_PER_ADDR"] + 5)}, {200})
+_lg["LINK_ADDRS_MAX"] = 3
+for _a in ("a1", "a2", "a3", "a4"):
+    _hit(_a)
+check("the table stays bounded, forgetting the least recent address (not every window)",
+      (len(_lg["_link_hits"]), "10.0.0.9" in _lg["_link_hits"], "a4" in _lg["_link_hits"]), (3, False, True))
+
 section("grant ids may start with '-' (base64url): their own type, always --grant=<id>")
 import re as _re  # noqa: E402
 _gid = _re.search(r'GrantId = Annotated\[str, Field\(pattern=r"([^"]+)"\)\]', _src)

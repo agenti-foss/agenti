@@ -338,7 +338,7 @@ def _client_addr(request: Request) -> str:
 # their own brake: per address, a few dozen tries in five minutes, and at most
 # four at once overall, each of which costs a root CLI process (audit run 1,
 # N13). Over either limit: 429, and nothing reaches root.
-LINK_WINDOW_S, LINK_MAX_PER_ADDR, LINK_MAX_INFLIGHT = 300, 30, 4
+LINK_WINDOW_S, LINK_MAX_PER_ADDR, LINK_MAX_INFLIGHT, LINK_ADDRS_MAX = 300, 30, 4, 10000
 _link_hits: dict[str, deque] = {}
 _link_lock = threading.Lock()
 _link_inflight = threading.BoundedSemaphore(LINK_MAX_INFLIGHT)
@@ -346,20 +346,25 @@ _link_inflight = threading.BoundedSemaphore(LINK_MAX_INFLIGHT)
 
 class _LinkGate:
     def __init__(self, request: Request):
-        self.addr = _client_addr(request) or (request.client.host if request.client else "?")
+        # "" (behind a proxy that sent no client address) means "do not
+        # throttle by address", as for login (proxytrust): falling back to
+        # the TCP peer would put every caller in 127.0.0.1's one bucket.
+        self.addr = _client_addr(request)
 
     def __enter__(self):
         now = time.monotonic()
         with _link_lock:
-            q = _link_hits.setdefault(self.addr, deque())
-            while q and now - q[0] > LINK_WINDOW_S:
-                q.popleft()
-            if len(q) >= LINK_MAX_PER_ADDR:
-                raise HTTPException(status_code=429, detail="too many link attempts from this "
-                                    "address — wait a few minutes and try again")
-            q.append(now)
-            if len(_link_hits) > 10000:          # never grows without bound
-                _link_hits.clear()
+            if self.addr:
+                q = _link_hits.pop(self.addr, None) or deque()
+                while q and now - q[0] > LINK_WINDOW_S:
+                    q.popleft()
+                _link_hits[self.addr] = q            # most recently seen last
+                if len(q) >= LINK_MAX_PER_ADDR:
+                    raise HTTPException(status_code=429, detail="too many link attempts from this "
+                                        "address — wait a few minutes and try again")
+                q.append(now)
+                while len(_link_hits) > LINK_ADDRS_MAX:   # bounded: forget the least recent
+                    _link_hits.pop(next(iter(_link_hits)))
         if not _link_inflight.acquire(blocking=False):
             raise HTTPException(status_code=429, detail="the server is busy — try again in a moment")
         return self
