@@ -210,6 +210,8 @@ _res = func("cmd_resume")
 check("cmd_resume checks authority before it thaws or starts anything",
       _res.index("_assert_start_authority") < min(_res.index("systemctl thaw"), _res.index("systemctl start")), True)
 check("cmd_start uses the same helper", "_assert_start_authority \"$launched_by\"" in func("cmd_start"), True)
+check("start records how it was launched from sudo, never a caller's --launched-via",
+      ('launched_via="$(_via)"' in func("cmd_start"), "--launched-via)" in func("cmd_start")), (True, False))
 
 print("\n=== audit run 2: logs shows only this slot's own lifetime ===")
 _ls = Path(tempfile.mkdtemp()); (_ls / "run-created").write_text("1792800000\n")

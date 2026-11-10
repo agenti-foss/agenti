@@ -876,7 +876,10 @@ or turn the policy off if one operator doing both jobs is expected right now:
 cmd_start() {
     local agent="$1"; shift
     local target="" follow=0
-    local launched_via="cli" linger=""
+    # How it was launched, for the audit record: from sudo, like every other
+    # verb ($(_via)), never a caller's claim. WHO launched it is the slot's owner.
+    local launched_via; launched_via="$(_via)"
+    local linger=""
     local model="" budget="" turns="" timeout="" window="" run_name=""
 
     # Every value flag checks $# before `shift 2`, which under set -e would
@@ -912,15 +915,6 @@ cmd_start() {
                 linger="$2"; shift 2 ;;
             --follow|-f) follow=1; shift ;;
             --dry-run)   DRY_RUN=1; shift ;;
-            # How it was launched, for the audit record; WHO launched it is
-            # the slot's owner (--owner), never a separate claim.
-            --launched-via)
-                [[ $# -ge 2 ]] || die "--launched-via needs a value: cli or api"
-                case "$2" in
-                    cli|api) launched_via="$2" ;;
-                    *) die "--launched-via must be 'cli' or 'api', not '$2'" ;;
-                esac
-                shift 2 ;;
             *) die "unknown option for start: $1" ;;
         esac
     done

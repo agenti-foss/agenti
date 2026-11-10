@@ -2287,7 +2287,6 @@ def start(agent: AgentName, body: StartRequest,
     args = [agent, "start", *_slot(caller.principal, body.copy)]
     if body.target:
         args += ["-t", body.target]
-    args += ["--launched-via", "api"]
     args += ["--model", body.model]
     args += _opt(("--budget", body.budget), ("--turns", body.turns), ("--timeout", body.timeout),
                  ("--window", body.window), ("--linger", body.linger))
@@ -2814,7 +2813,7 @@ class TeamStartRequest(BaseModel):
 def start_team(team: TeamName, body: TeamStartRequest,
                caller: Caller = Depends(require("agent:start"))) -> dict:
     # Every member runs in the caller's own slot for this team.
-    args = ["team", team, "start", *_slot(caller.principal), "--launched-via", "api"]
+    args = ["team", team, "start", *_slot(caller.principal)]
     args += _opt(("--target", body.target))
     args += _each("--target", (f"{a}={v}" for a, v in body.overrides.items()))
     args += _each("--role", (f"{a}={v}" for a, v in body.roles.items()))
