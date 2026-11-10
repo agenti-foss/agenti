@@ -139,6 +139,17 @@ try:
 except ValueError:
     check("an empty command is refused", True, True)
 
+section("no limits, no run: a missing prlimit refuses like a missing bubblewrap")
+_real = sandbox.PRLIMIT, sandbox.BWRAP
+sandbox.PRLIMIT, sandbox.BWRAP = str(tmp / "no-prlimit"), "/bin/true"
+try:
+    sandbox.run(["/bin/true"], "light", input_dir=IN)
+    _got = "ran"
+except sandbox.SandboxUnavailable as e:
+    _got = "refused" if "util-linux" in str(e) else str(e)
+sandbox.PRLIMIT, sandbox.BWRAP = _real
+check("sandbox.run refuses, naming the package to install", _got, "refused")
+
 # ---------------------------------------------------------------------------
 if not sandbox.available():
     section("live containment")

@@ -364,6 +364,11 @@ def run(command: list[str], profile: SandboxProfile | str = "light", *,
             f"{BWRAP} not found. The sandbox is a prerequisite for any program "
             f"that opens an attached file — install bubblewrap (apt install "
             f"bubblewrap) rather than running such a program unconfined.")
+    if not Path(PRLIMIT).exists():
+        raise SandboxUnavailable(
+            f"{PRLIMIT} not found. It sets the sandbox's CPU, memory and file-size "
+            f"limits, and the sandbox refuses to run without them, as it does "
+            f"without bubblewrap or seccomp — install util-linux (apt install util-linux).")
 
     argv, files = build_argv(command, profile, input_dir=input_dir, output_dir=output_dir,
                               binds=binds)
@@ -402,7 +407,7 @@ def run(command: list[str], profile: SandboxProfile | str = "light", *,
                f"--cpu={profile.cpu_seconds}:{profile.cpu_seconds + 5}",
                f"--as={profile.memory_bytes}",
                f"--fsize={profile.output_bytes}",
-               "--"] + final if Path(PRLIMIT).exists() else final
+               "--"] + final
 
     started = time.monotonic()
     limit_hit: str | None = None
