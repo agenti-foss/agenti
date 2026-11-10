@@ -356,11 +356,11 @@ check("a relative wordlist path is refused",
 # ---------------------------------------------------------------------------
 section("what the builder and the model see")
 off = {o["name"]: o for o in ap.offered()}
-check("all five programs are offered", sorted(off), ["capinfos", "hashcat", "john", "suricata", "tshark"])
+check("the builder is offered every program but the cracking ones (Carve-out A)",
+      sorted(off), ["capinfos", "suricata", "tshark"])
 check("each offering names the package to install",
       {n: o["package"] for n, o in off.items()},
-      {"capinfos": "tshark", "suricata": "suricata", "tshark": "tshark",
-       "john": "john", "hashcat": "hashcat"})
+      {"capinfos": "tshark", "suricata": "suricata", "tshark": "tshark"})
 check("each offering says whether it is installed", all(isinstance(o["installed"], bool) for o in off.values()), True)
 text = ap.tool_description({"tshark"})
 check("the tool description names the program and shows an example",

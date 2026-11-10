@@ -254,6 +254,10 @@ def normalize(raw, root: Path, *, for_create: bool = True) -> dict:
     offered = {p["name"]: p for p in programs_for(root, kind)}
     for t in programs:
         if t not in offered:
+            reviewed = _lib_module("analysis_programs").PROGRAMS.get(t)
+            if reviewed is not None and reviewed.profile == "cracker":
+                raise BuildError(f"'{t}' is offered only by the cracker agent: offline hash cracking "
+                                 f"stays with that one reviewed agent (Carve-out A), never a built one.")
             if kind == "analysis":
                 raise BuildError(f"'{t}' is not a program a file-analysis agent may run. The reviewed "
                                  f"ones are: {', '.join(sorted(offered))}. A developer adds a program "

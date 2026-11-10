@@ -184,7 +184,7 @@ cat = ab.catalog(root)
 kinds = {k["id"]: k for k in cat["kinds"]}
 check("the catalog describes both, each with its own programs",
       (sorted(kinds), sorted(p["name"] for p in kinds["analysis"]["programs"])),
-      (["analysis", "recon"], ["capinfos", "hashcat", "john", "suricata", "tshark"]))
+      (["analysis", "recon"], ["capinfos", "suricata", "tshark"]))
 check("the analysis list has only the reviewed analysis programs — nothing from the recon list",
       {p["name"] for p in kinds["analysis"]["programs"]} & {p["name"] for p in kinds["recon"]["programs"]}, set())
 check("the old top-level `programs` is still the recon list", {p["name"] for p in cat["programs"]} >= {"nmap", "curl"}, True)
@@ -199,7 +199,9 @@ pspec = ab.normalize(PCAP, root)
 check("a file-analysis spec is accepted", (pspec["kind"], pspec["programs"]), ("analysis", ["tshark", "capinfos"]))
 badp = lambda **kw: (lambda: ab.normalize({**PCAP, **kw}, root))
 check("a recon program is refused for a file-analysis agent", refused(badp(programs=["nmap"]), "not a program a file-analysis agent"), True)
-check("...and the refusal lists the reviewed ones", refused(badp(programs=["nmap"]), "capinfos, hashcat, john, suricata, tshark"), True)
+check("...and the refusal lists the reviewed ones", refused(badp(programs=["nmap"]), "capinfos, suricata, tshark"), True)
+check("john and hashcat are never offered to a built agent (Carve-out A: the cracker agent alone)",
+      all(refused(badp(programs=[c]), "only by the cracker agent") for c in ("john", "hashcat")), True)
 check("a shell is refused here too", refused(badp(programs=["bash"]), "not a program"), True)
 check("an analysis program is refused for a recon agent", refused(lambda: ab.normalize({**GOOD, "programs": ["tshark"]}, root), "not a program"), True)
 ANALYSIS_INSTALLED.discard("tshark")

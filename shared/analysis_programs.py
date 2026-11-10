@@ -514,10 +514,11 @@ def binary_path(name: str) -> str | None:
 
 def offered() -> list[dict]:
     """What the agent builder may offer: each program, whether it is installed,
-    and its purpose."""
+    and its purpose. Never the cracking programs: john and hashcat belong to
+    the cracker agent alone (Carve-out A)."""
     return [{"name": p.name, "purpose": p.purpose, "installed": bool(binary_path(p.name)),
              "package": p.package or p.name, "examples": list(p.examples)}
-            for p in PROGRAMS.values()]
+            for p in PROGRAMS.values() if p.profile != "cracker"]
 
 
 # ---------------------------------------------------------------------------
