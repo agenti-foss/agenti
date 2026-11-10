@@ -393,6 +393,17 @@ def write_consumed_id(state_dir: Path, last_id: int) -> None:
         pass  # observability, never a reason to fail a run
 
 
+# Whether this process really continues an earlier run: session_runner sets
+# it once it knows (a resume can fall back to a fresh start when no prior
+# state exists, and the root-written resume marker stays behind). None = not
+# known yet, so the marker decides.
+_RUN_RESUMED: dict[str, bool | None] = {"value": None}
+
+
+def mark_run_resumed(resumed: bool) -> None:
+    _RUN_RESUMED["value"] = bool(resumed)
+
+
 def pending_inbox(agent_dir: Path, state_dir: Path) -> list[dict]:
     """Entries not yet consumed. NOTES ARE INCLUDED so they get recorded in the
     ledger and the report, but callers must not put them in the model prompt —
@@ -406,7 +417,10 @@ def pending_inbox(agent_dir: Path, state_dir: Path) -> list[dict]:
     # root CLI just before the unit starts, so its mtime is the run's start;
     # 5s of slack keeps a message sent in the same breath. A RESUME keeps the
     # old behavior: something said to a stopped run is delivered on return.
-    if entries and not (agent_dir / "run-resume-session").exists():
+    resuming = _RUN_RESUMED["value"]
+    if resuming is None:
+        resuming = (agent_dir / "run-resume-session").exists()
+    if entries and not resuming:
         try:
             cutoff = (agent_dir / "run-config.json").stat().st_mtime - 5
         except OSError:
@@ -2309,7 +2323,14 @@ def run_briefing(agent_dir: Path) -> str:
 def report_inputs(agent_dir: Path, since: float | None = None) -> list[str]:
     """What the operator gave this run, for its report: the attached files
     (with their SHA-256, so the evidence can be matched later) and every note
-    and message it received."""
+    and message it received. A resumed run's report covers the whole run:
+    from its original start (state.json keeps it across a resume), never just
+    from the moment it was resumed."""
+    import state
+    st = state.read_live_status(Path(agent_dir) / "state") or {}
+    first = st.get("started")
+    if since is not None and isinstance(first, (int, float)) and not isinstance(first, bool):
+        since = min(since, float(first))
     return run_files.report_section(agent_dir) + operator_notes_section(agent_dir, since=since)
 
 

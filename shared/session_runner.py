@@ -239,6 +239,9 @@ async def run_session(s: Session) -> int:
                 print(f"[warn] asked to resume {resume_session[:8]}… but no prior "
                       f"state was found — starting a fresh run instead")
                 resume_session = None
+        # The inbox's fresh-start cutoff follows what really happened, not the
+        # resume marker (which stays when a resume falls back to a fresh start).
+        agent_runtime.mark_run_resumed(resumed)
         if not resumed:
             STATE.start(engagement_id=s.engagement_id, target=s.target_label,
                         profile_name=profile.name,

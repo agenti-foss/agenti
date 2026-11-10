@@ -366,6 +366,28 @@ check("...the old one is gone", any("previous run" in l for l in lines_run), Fal
 check("...one second of slack for a note sent as the run started",
       sum(1 for l in agent_runtime.operator_notes_section(adir, since=2001.0) if l.startswith("- **")), 2)
 check("since with nothing in range: no section at all", agent_runtime.operator_notes_section(adir, since=9999.0), [])
+# A resumed run: its report covers the whole run, from the original start
+# (state.json's "started", which a resume keeps), not from the resume moment.
+(adir / "state").mkdir(exist_ok=True)
+(adir / "state" / "state.json").write_text(_json.dumps({"started": 2000.0, "phase": "running"}))
+_ri = agent_runtime.report_inputs(adir, since=3000.0)          # resumed at 3000
+check("a resumed run's report keeps the notes from before it was stopped",
+      sum(1 for l in _ri if l.startswith("- **")), 2)
+(adir / "state" / "state.json").unlink()
+
+# A resume that fell back to a fresh start: the old resume marker stays (root
+# wrote it), but the fresh run must not be handed old steering messages.
+import os as _os
+(adir / "run-resume-session").write_text("abc\n")
+(adir / "run-config.json").write_text("{}")
+_os.utime(adir / "run-config.json", (2400.0, 2400.0))
+agent_runtime.mark_run_resumed(False)
+check("a resume that became a fresh start gets only what was sent once it began",
+      [e["id"] for e in agent_runtime.pending_inbox(adir, adir / "state")], [3])
+agent_runtime.mark_run_resumed(True)
+check("...while a real resume still gets everything said while it was stopped",
+      [e["id"] for e in agent_runtime.pending_inbox(adir, adir / "state")], [1, 2, 3])
+agent_runtime._RUN_RESUMED["value"] = None
 
 section("StateStore.set_awaiting_operator / clear / read (ask_operator, "
         "the agent-initiated pause)")
