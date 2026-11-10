@@ -844,21 +844,22 @@ checked correctly). Nothing was $past."
     # Segregation of duties (`require-separate-approver`): enforced here, as
     # root, because preflight runs as the service account and cannot read
     # iam.db. Applies whenever an approval is on record.
+    # It fails closed: a policy or approval that cannot be read refuses the
+    # start rather than reading as "off".
     local approval; approval="$(org_dir)/approval.json"
-    if [[ -r "$approval" && -f "$IAM_PY" ]]; then
-        local _policy; _policy=$(python3 "$IAM_PY" --json policy 2>/dev/null \
-            | python3 -c 'import json,sys
-try:
-    print(json.load(sys.stdin).get("require-separate-approver","off"))
-except Exception:
-    print("off")' 2>/dev/null || echo off)
+    if [[ -e "$approval" ]]; then
+        local _policy="" _approved_by=""
+        _policy=$(python3 "$IAM_PY" --json policy 2>/dev/null \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin).get("require-separate-approver","off"))' \
+              2>/dev/null) || _policy=""
+        [[ "$_policy" == on || "$_policy" == off ]] || die "REFUSING: the require-separate-approver policy could not be read,
+so whether '$who' may start a run they approved is unknown. Nothing was $past.
+Check it with:  sudo agenti admin policy"
         if [[ "$_policy" == "on" ]]; then
-            local _approved_by; _approved_by=$(python3 -c '
-import json, sys
-try:
-    print(json.load(open(sys.argv[1])).get("approved_by") or "")
-except Exception:
-    print("")' "$approval")
+            _approved_by=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["approved_by"] or "")' \
+                "$approval" 2>/dev/null) || die "REFUSING: require-separate-approver is on, and the engagement's
+approval record ($approval) cannot be read, so who approved it is unknown.
+Nothing was $past. Approve the engagement again:  sudo agenti engagement approve"
             if [[ -n "$_approved_by" && "$_approved_by" == "$who" ]]; then
                 die "REFUSING: require-separate-approver is on, and '$who' both
 approved this engagement's scope and is the one $doing the run.

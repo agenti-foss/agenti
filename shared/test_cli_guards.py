@@ -197,6 +197,15 @@ for who, user, want in (("alice", "root", "DIE"), ("bob", "root", "PASSED"), ("n
     out = subprocess.run(["bash", "-c", PRELUDE + _asa, "t", who], capture_output=True, text=True,
                          env={**os.environ, "SUDO_USER": user}).stdout
     check(f"resume by {who} (via {user}): {want}", "DIE:" in out if want == "DIE" else "PASSED" in out, True)
+# Fails closed: an unreadable policy or approval refuses instead of reading as "off".
+(_org / "iam.py").write_text('import sys; sys.exit(1)')
+out = subprocess.run(["bash", "-c", PRELUDE + _asa, "t", "bob"], capture_output=True, text=True).stdout
+check("the policy cannot be read: the start is refused, naming the check", "policy could not be read" in out, True)
+(_org / "iam.py").write_text('import json; print(json.dumps({"require-separate-approver": "on"}))')
+(_org / "approval.json").write_text('{"approved_by": ')
+out = subprocess.run(["bash", "-c", PRELUDE + _asa, "t", "bob"], capture_output=True, text=True).stdout
+check("the policy is on and the approval cannot be read: refused", "approval record" in out, True)
+(_org / "approval.json").write_text('{"approved_by": "alice"}')
 _res = func("cmd_resume")
 check("cmd_resume checks authority before it thaws or starts anything",
       _res.index("_assert_start_authority") < min(_res.index("systemctl thaw"), _res.index("systemctl start")), True)
