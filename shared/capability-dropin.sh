@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 #
 # capability-dropin.sh — the shared systemd-unit helpers for agent run slots,
-# sourced by deploy.sh, vault.sh and the agenti CLI so the three can never
-# render a unit fragment differently.
+# sourced by configure.sh (and verify.sh through it) and the agenti CLI, so
+# they can never render a unit fragment differently.
 #
 # Every agent run uses one unit template per agent,
-# agenti-<agent>-instance@.service, where %i is the run slot
-# (CLAUDE.md §4 item 71). Two kinds of drop-in sit on top of it:
+# agenti-<agent>-instance@.service, where %i is the run slot. Two kinds of drop-in sit on top of it:
 #   - capabilities.conf on the TEMPLATE (…-instance@.service.d/) — narrows
 #     what every slot of that agent may do. A property of the agent's code,
 #     so every slot gets the same one.
@@ -30,6 +29,7 @@
 #   remove_dropin <unit> <name>                      idempotent; reloads on change
 #   render_capability_dropin <agent> [<capfile>]
 #   team_dropin <agent> <slot>                       -> content, or empty for a solo slot
+#   userkey_dropin <owner>, scope_dropin <networks…> -> a run's own drop-in content
 
 SYSTEMD_DIR="${SYSTEMD_DIR:-/etc/systemd/system}"
 
@@ -41,8 +41,8 @@ fi
 
 # TEMPLATE_CAPS must match agenti-instance@.service's own AmbientCapabilities /
 # CapabilityBoundingSet exactly — it is the CEILING a drop-in may only
-# narrow, never widen (the same narrowing-only rule §1 states for -t on
-# run-target, applied here to Linux capabilities).
+# narrow, never widen (the same narrowing-only rule as -t on run-target,
+# applied here to Linux capabilities).
 TEMPLATE_CAPS="CAP_NET_RAW CAP_NET_ADMIN"
 
 # BOUNDING-SET-ONLY, never ambient. shared/sandbox.py's bubblewrap needs
@@ -79,6 +79,10 @@ _reload_systemd() {
     command -v systemctl >/dev/null 2>&1 && systemctl daemon-reload 2>/dev/null || true
 }
 
+# The agents whose runs may open raw packet sockets (AF_PACKET): a capture
+# needs them, and nothing else does. Every other agent's template drops them.
+PACKET_CAPTURE_AGENTS="trafficmon"
+
 # render_slot_template <agent> <service-account> <template-src>
 # Installs agenti-<agent>-instance@.service from the template, with the paths
 # from paths.sh and the agent's own code folder (shipped or built). The vault
@@ -86,10 +90,6 @@ _reload_systemd() {
 # enable|disable` re-renders every template.
 # Content-compared: prints the unit path only when it actually wrote it.
 # Returns 1 (writing nothing) when the template source is missing.
-# The agents whose runs may open raw packet sockets (AF_PACKET): a capture
-# needs them, and nothing else does. Every other agent's template drops them.
-PACKET_CAPTURE_AGENTS="trafficmon"
-
 render_slot_template() {
     local agent="$1" acct="$2" src="$3"
     [[ -f "$src" ]] || return 1
@@ -112,7 +112,7 @@ render_slot_template() {
 }
 
 # The agent a rendered slot template belongs to, read from the file itself.
-slot_template_agent() { sed -n 's/^Environment=AGENT_NAME=//p' "$1" | head -n1; }
+slot_template_agent() { sed -n 's/^Environment=AGENT_NAME=//p' "$1" | sed -n 1p; }
 
 # all_unit_paths: every systemd file that belongs to an agent — each slot
 # template and its template- and slot-level drop-in directories.
@@ -188,14 +188,13 @@ AmbientCapabilities/CapabilityBoundingSet first if every agent genuinely needs
 it, or remove it from $capfile if it was a typo."
     done
 
-    # $SANDBOX_CAP is bounding-set-only: split what goes AMBIENT (the real,
-    # exercised network capabilities) from the full BOUNDING set.
-    local ambient_caps=() bounding_caps=() wants_sandbox=0
+    # $SANDBOX_CAP is bounding-set-only: the BOUNDING set is everything
+    # requested; what goes AMBIENT is the real, exercised network capabilities.
+    local ambient_caps=() wants_sandbox=0
     for cap in "${requested[@]}"; do
-        bounding_caps+=("$cap")
         if [[ "$cap" == "$SANDBOX_CAP" ]]; then wants_sandbox=1; else ambient_caps+=("$cap"); fi
     done
-    local ambient_line="${ambient_caps[*]:-}" bounding_line="${bounding_caps[*]:-}"
+    local ambient_line="${ambient_caps[*]:-}" bounding_line="${requested[*]:-}"
 
     if [[ "$bounding_line" == "$TEMPLATE_CAPS" ]]; then
         # Exactly the template default: no override needed.
@@ -259,18 +258,10 @@ ReadWritePaths=$own
 EOF
 }
 
-# scope_dropin <networks...>: the kernel fence for one IP-scoped run (audit run
-# 1, fix 1b). Every packet the run sends or receives must be to/from one of the
-# run's approved networks or this machine; systemd enforces it with a cgroup
-# BPF filter, so no check in Agenti's own code and no misbehaving tool can get
-# around it. The Claude CLI reaches Anthropic through the local relay
-# (egress_relay.py), the only non-target way out. bpf() is refused so nothing
-# in the run can touch packet filters. Link-layer traffic (ARP on the local
-# segment) is below IP and not covered.
-# <owner>: the owner's own API key (org/users/<owner>/secrets.env), read by
-# systemd as root before the run's namespace exists and loaded LAST, so it wins
-# over the agent, org and shared keys (audit run 1, N01: the per-user tier was
-# documented but never reached a run). "-": no file, no change.
+# userkey_dropin <owner>: the owner's own API key (org/users/<owner>/secrets.env),
+# read by systemd as root before the run's namespace exists and loaded LAST, so
+# it wins over the agent, org and shared keys (audit run 1, N01: the per-user
+# tier was documented but never reached a run). "-": no file, no change.
 userkey_dropin() {
     cat <<EOF2
 # Rendered by the agenti CLI at start/resume — DO NOT hand-edit.
@@ -281,6 +272,14 @@ EnvironmentFile=-$AGENTI_KEYS_RUN/org/users/$1/secrets.env
 EOF2
 }
 
+# scope_dropin <networks...>: the kernel fence for one IP-scoped run (audit run
+# 1, fix 1b). Every packet the run sends or receives must be to/from one of the
+# run's approved networks or this machine; systemd enforces it with a cgroup
+# BPF filter, so no check in Agenti's own code and no misbehaving tool can get
+# around it. The Claude CLI reaches Anthropic through the local relay
+# (egress_relay.py), the only non-target way out. bpf() is refused so nothing
+# in the run can touch packet filters. Link-layer traffic (ARP on the local
+# segment) is below IP and not covered.
 scope_dropin() {
     local relay="${AGENTI_RELAY_ADDR:-127.0.0.1:8429}"
     cat <<EOF2

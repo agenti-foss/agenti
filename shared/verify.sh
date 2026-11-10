@@ -63,7 +63,7 @@ verify_platform() {
     else
         fail "runtime: Claude Code is not installed, so no agent run can start — fetch it: sudo $AGENTI_RUNTIME/fetch-claude-code"; rc=1
     fi
-    if "$AGENTI_RUNTIME/authd/bin/python3" -c "import fastapi" 2>/dev/null; then
+    if "$AUTHD_PYTHON" -c "import fastapi" 2>/dev/null; then
         fail "runtime: authd's environment can import fastapi — it must hold cryptography only"; rc=1
     else
         ok "runtime: authd's environment holds only its own library"
@@ -82,7 +82,7 @@ verify_platform() {
     fi
     # The vault, if it is on: its empty mount point must refuse files while locked.
     if agenti_vault_enabled; then
-        local img; img=$(sed -n 's/^IMAGE=//p' "$AGENTI_VAULT_CONF" | head -n1)
+        local img; img=$(agenti_vault_conf IMAGE)
         [[ -f "$img" ]] && ok "vault: container $img present" || { fail "vault: enabled but $img is missing"; rc=1; }
         if [[ -e "$AGENTI_ROOT.pre-vault" ]]; then
             warn "vault: an UNENCRYPTED copy of the data from before the vault is still at $AGENTI_ROOT.pre-vault"
@@ -112,8 +112,6 @@ verify_platform() {
             none) warn "DATA FROM AGENTS IS CURRENTLY NOT ENCRYPTED (${enc#* }): reports, scans and attached files are plain files (API keys are encrypted either way). Turn on the vault: Settings → Platform → Vault, or sudo agenti vault enable" ;;
             *) warn "data at rest: could not tell whether $AGENTI_ROOT is encrypted" ;;
         esac
-    fi
-    if agenti_data_ready; then
         mode=$(stat -c '%a %U:%G' "$AGENTI_ROOT")
         [[ "$mode" == "751 root:root" ]] && ok "$AGENTI_ROOT is 0751 root:root (traversable, not listable)" \
             || { fail "$AGENTI_ROOT is $mode — expected 751 root:root. Fix: sudo dpkg-reconfigure agenti"; rc=1; }
@@ -128,6 +126,9 @@ verify_gui() {
     local probe="$BIND_HOST"
     case "$probe" in 0.0.0.0) probe=127.0.0.1 ;; ::) probe=::1 ;; esac
     if [[ -n "$TLS_CERT" ]]; then BASE_URL="https://$(listen_addr "$probe" "$BIND_PORT")"; CURL_TLS="-k"; else BASE_URL="http://$(listen_addr "$probe" "$BIND_PORT")"; fi
+    # The status code of one request to the GUI (000 when it cannot connect).
+    # shellcheck disable=SC2086  # CURL_TLS is empty or one flag
+    http_code() { curl -s $CURL_TLS -o /dev/null -w '%{http_code}' "$@" 2>/dev/null || echo 000; }
     echo "the web GUI and sign-in:"
 
     id "$API_USER" &>/dev/null && ok "service account '$API_USER' exists" \
@@ -186,8 +187,8 @@ from cryptography.hazmat.primitives import hashes" 2>/dev/null; then
             || { fail "$AGENTI_IAM_DB is $mode $owner — expected 640 root:$AUTHD_USER"; rc=1; }
 
         # THE property the split exists to protect, proven rather than
-        # asserted, in both directions. Since §4 item 23 the API must not be
-        # able to READ the identity store either: a process that can read
+        # asserted, in both directions. The API must not be able to READ the
+        # identity store either: a process that can read
         # TOTP secrets can compute anyone's second factor, and one that can
         # read hashes can crack them offline at leisure.
         if runuser -u "$API_USER" -- test -r "$AGENTI_IAM_DB" 2>/dev/null; then
@@ -366,14 +367,11 @@ except c.AuthdError as e:
     # The web tier reaches root only through the bridge (api_bridge.py): the
     # command goes as one JSON line on stdin, never as sudo arguments. These run
     # a command exactly the way the API does.
-    api_agenti() {
-        local line; line=$(python3 -c 'import json,sys; print(json.dumps({"argv": sys.argv[1:]}))' "$@")
-        printf '%s\n' "$line" | runuser -u "$API_USER" -- sudo -n "$API_BRIDGE"
-    }
-    api_agenti_body() {      # the same, with this function's stdin sent as the body
+    api_agenti_body() {      # this function's stdin goes after the line, as the body
         local line; line=$(python3 -c 'import json,sys; print(json.dumps({"argv": sys.argv[1:]}))' "$@")
         { printf '%s\n' "$line"; cat; } | runuser -u "$API_USER" -- sudo -n "$API_BRIDGE"
     }
+    api_agenti() { api_agenti_body "$@" </dev/null; }   # no body
 
     # Prove the sudoers grant actually works, not just that we printed it once.
     if api_agenti agents --json &>/dev/null; then
@@ -419,55 +417,17 @@ except c.AuthdError as e:
             || { fail "PRIVILEGE ESCALATION: '$API_USER' was NOT refused 'admin issue-key --principal'"; rc=1; }
 
         # The other half of the same boundary, checked in the opposite
-        # direction: these verbs (self + the narrow "web IAM" verbs —
-        # create-user, disable-user, mint-enrolment-link, enrol-check,
-        # enrol-consume — plus the read verb list-users and set-limit,
-        # a settings write that is a numeric LIMIT, never a
-        # permission — plus, from phase 7 of
-        # the generic-launcher arc,
-        # outputs-path (a download route's resolve, read-only, same
-        # ownership check outputs-delete already had)) are the ONLY
-        # identity-store actions the API may
-        # reach; every one of them was chosen because it can only remove
-        # authority or grant none at all (CLAUDE.md's "authority rule").
-        # rename-user/delete-user (§4 item 59) and
-        # reset-user-password/reset-user-mfa/password-reset-check/
-        # password-reset-consume (added after, at the operator's request) are
-        # a SECOND, narrower exception to that rule: each one genuinely
-        # RESTORES or re-points authority, which is why it is reachable ONLY
-        # on the strength of a real, single-use approval grant agenti-authd
-        # mints after the requesting admin re-proves their own password and
-        # 2FA (or a passkey) — never on a bare permission check the way
-        # everything else in this table is.
-        # Each call below is crafted to fail for ITS OWN reason — a bad
-        # password, a name that doesn't exist, a bogus token — WITHOUT
-        # mutating or leaving behind anything real (set-webauthn is the one
-        # deliberate exception: its argument space is only on/off, so it's
-        # called with 'off' to prove the verb reaches real iam.py logic —
-        # which DOES change real, observable state on a deployment that
-        # had it on, so its current value is saved before this table runs
-        # and restored right after; see that save/restore just above and
-        # below this loop. First shipped without the restore, and it
-        # showed live: an operator turned passkeys on, hit an unrelated
-        # bug, and their own --verify run while chasing it silently turned
-        # passkeys back off in the middle of their own troubleshooting).
-        # The one thing that must NEVER appear is refuse_iam_writes_from_api's REFUSING
-        # message: if it does, one of these fell out of shared/agenti's
-        # forwarding case pattern or got added to IAM_WRITE_VERBS by
-        # mistake, and the GUI's
-        # account page or admin Users view breaks silently until this runs.
-        # set-webauthn's own probe below is a REAL, observable mutation —
-        # the one deliberate exception in this table (see the comment
-        # above). Save whatever it's set to now and put it back after, so
-        # a --verify run never silently turns passkey sign-in back OFF for
-        # a deployment where an admin has it deliberately on. Found live,
-        # the hard way: this exact side effect masked a real passkey bug
-        # during Phase F testing on 2026-09-24 — an operator turned
-        # WebAuthn on, hit an unrelated failure, and both their own
-        # follow-up --verify run and a diagnostic one run on their behalf
-        # each silently flipped it back off in between attempts.
-        _webauthn_before=$(api_agenti admin policy --json 2>/dev/null \
-            | grep -o '"webauthn-enabled"[[:space:]]*:[[:space:]]*"[^"]*"' | grep -o '"[^"]*"$' | tr -d '"')
+        # direction: the verbs below are the ONLY identity actions the API may
+        # reach. Each removes authority or grants none, or (rename/delete-user,
+        # reset-user-*, password-reset-*) restores it only on a single-use
+        # approval grant agenti-authd mints after the admin re-proves password
+        # and 2FA (or a passkey). Each call fails for its own reason (a bad
+        # password, an unknown name, a bogus token) and leaves nothing behind,
+        # except set-webauthn (on/off only): its value is saved here and
+        # restored after the table, so a verify run never turns passkey sign-in
+        # off. REFUSING must never appear: it means a verb fell out of agenti's
+        # forwarding pattern or into IAM_WRITE_VERBS.
+        _webauthn_before=$(api_agenti admin policy --json 2>/dev/null | agenti_json_field webauthn-enabled)
         [[ "$_webauthn_before" != "on" ]] && _webauthn_before="off"
 
         _narrow_ok=1; _narrow_n=0; _narrow_locked=0
@@ -641,8 +601,7 @@ PROBES
             # A request addressed to some OTHER name must be refused: that is
             # what stops DNS rebinding and a misrouted proxy vhost.
             local hcode
-            hcode=$(curl -s $CURL_TLS -o /dev/null -w '%{http_code}' -H "Host: not-this-deploy.invalid" \
-                    "$BASE_URL/login.html" 2>/dev/null || echo 000)
+            hcode=$(http_code -H "Host: not-this-deploy.invalid" "$BASE_URL/login.html")
             [[ "$hcode" == "400" ]] \
                 && ok "a request for a foreign Host header is refused (400)" \
                 || { fail "a foreign Host header returned $hcode — expected 400"; rc=1; }
@@ -654,16 +613,15 @@ PROBES
             || { fail "agenti-api.service does not set AGENTI_AUTHD_SOCKET=$AUTHD_SOCK"; rc=1; }
 
         local code
-        code=$(curl -s $CURL_TLS -o /dev/null -w '%{http_code}' \
-               "$BASE_URL/auth/me" 2>/dev/null || echo 000)
+        code=$(http_code "$BASE_URL/auth/me")
         [[ "$code" == "401" ]] && ok "unauthenticated request rejected (401)" \
             || { fail "unauthenticated /auth/me returned $code — expected 401"; rc=1; }
 
         local docs_code oa_code
-        docs_code=$(curl -s $CURL_TLS -o /dev/null -w '%{http_code}' "$BASE_URL/docs/search?q=pass" 2>/dev/null || echo 000)
+        docs_code=$(http_code "$BASE_URL/docs/search?q=pass")
         [[ "$docs_code" == "401" ]] && ok "the help pages need a sign-in (/docs/search without one: 401)" \
             || { fail "unauthenticated /docs/search returned $docs_code — expected 401"; rc=1; }
-        oa_code=$(curl -s $CURL_TLS -o /dev/null -w '%{http_code}' "$BASE_URL/openapi.json" 2>/dev/null || echo 000)
+        oa_code=$(http_code "$BASE_URL/openapi.json")
         [[ "$oa_code" == "404" ]] && ok "FastAPI's route map is off (/openapi.json: 404)" \
             || { fail "/openapi.json returned $oa_code — expected 404 (docs_url/openapi_url must stay None)"; rc=1; }
         if [[ -f "$AGENTI_LIBDIR/help_docs.py" ]] \
@@ -674,9 +632,7 @@ PROBES
         fi
 
         local fake_key="agk_deadbeef_notarealkey"   # gitleaks:allow (a made-up key that must be refused)
-        code=$(curl -s $CURL_TLS -o /dev/null -w '%{http_code}' \
-               -H "Authorization: Bearer $fake_key" \
-               "$BASE_URL/auth/me" 2>/dev/null || echo 000)
+        code=$(http_code -H "Authorization: Bearer $fake_key" "$BASE_URL/auth/me")
         [[ "$code" == "401" ]] && ok "invalid key rejected (401)" \
             || { fail "/auth/me with an invalid key returned $code — expected 401"; rc=1; }
 
@@ -780,7 +736,7 @@ verify_agent_data() {
         return 0
     fi
 
-    # Every user's run slot (CLAUDE.md §4 item 71): the per-run inputs are
+    # Every user's run slot: the per-run inputs are
     # root-owned (an agent cannot set its own target or budget), and its
     # working directories are writable by the service account.
     local wdirs=(scans reports state) slot nslots=0 f d
@@ -853,14 +809,9 @@ verify_agent_data() {
                 read -ra requested < <(sed -n 's/^AmbientCapabilities=//p' "$AGENTI_LIBDIR/agenti-instance@.service" | tail -n1)
                 against="the template's ceiling (no ${AGENT}.capabilities)"
             fi
-            # Mirror render_capability_dropin's own split EXACTLY (same
-            # capability-dropin.sh, same $SANDBOX_CAP): SANDBOX_CAP
-            # (CAP_SYS_ADMIN) is bounding-set-only, never ambient — bwrap
-            # only ever exercises it inside its own namespace. Comparing
-            # "requested" against BOTH live sets unsplit made every
-            # file-analysis agent fail verify even when correctly deployed
-            # (found live 2026-10-08 on cracker: bounding=[cap_sys_admin],
-            # correct, flagged as a mismatch anyway).
+            # Mirror render_capability_dropin's own split EXACTLY: SANDBOX_CAP
+            # (CAP_SYS_ADMIN) is bounding-set-only, never ambient, so the
+            # ambient set is compared without it.
             for cap in "${requested[@]}"; do [[ "$cap" == "$SANDBOX_CAP" ]] || ambient_only+=("$cap"); done
             local want_amb want_bnd got_amb got_bnd
             want_amb=$(printf '%s\n' "${ambient_only[@]-}" | tr 'A-Z' 'a-z' | sed '/^$/d' | sort -u)
@@ -969,10 +920,7 @@ verify_agent() {
     local binlist core
     case "$AGENT" in
         enum)        binlist="nmap nikto gobuster dig whatweb enum4linux-ng rpcclient smbclient netexec ping"; core="nmap" ;;
-        # zeek is deliberately absent: trafficmon uses it only when present, and the
-        # Kali package is uninstallable on this box (pins libc6 << 2.38; see
-        # preflight.py's AGENT_TOOLS and trafficmon.deps), so listing it only made
-        # every verify end in a warning nobody could act on.
+        # zeek is deliberately absent: see preflight.py's AGENT_TOOLS.
         trafficmon)  binlist="tcpdump tshark dumpcap suricata"; core="tcpdump" ;;
         research)    binlist="none"; core="" ;;
         cracker)     binlist="john hashcat"; core="" ;;
@@ -1017,7 +965,7 @@ verify_main() {
             verify_platform || rc=1; echo
             verify_gui || rc=1; echo
             if agenti_data_ready; then
-                while read -r a; do [[ -n "$a" ]] && { verify_agent "$a" || rc=1; echo; }; done < <(installed_agents)
+                while read -r a; do [[ -n "$a" ]] && { verify_agent "$a" || rc=1; echo; }; done < <(agenti_installed_agents)
             else
                 warn "the vault is locked: the agents' data was not checked (unlock, then re-run)"
             fi ;;

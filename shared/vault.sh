@@ -39,9 +39,9 @@
 # NEVER handles the passphrase itself: cryptsetup prompts for it on the terminal.
 set -euo pipefail
 
-# shellcheck source=paths.sh
-source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/paths.sh"
 HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+# shellcheck source=paths.sh
+source "$HERE/paths.sh"
 CONFIGURE="$HERE/configure.sh"
 DATA="$AGENTI_ROOT"
 SIZE="8G"
@@ -49,13 +49,13 @@ MAPPER="agenti_vault"
 IMG="$AGENTI_STATE/vault.img"
 # An enabled vault records where its container is; that file IS the switch.
 if [[ -f "$AGENTI_VAULT_CONF" ]]; then
-    IMG=$(sed -n 's/^IMAGE=//p' "$AGENTI_VAULT_CONF" | head -n1)
-    MAPPER=$(sed -n 's/^MAPPER=//p' "$AGENTI_VAULT_CONF" | head -n1)
+    IMG=$(agenti_vault_conf IMAGE)
+    MAPPER=$(agenti_vault_conf MAPPER)
     [[ -n "$IMG" && -n "$MAPPER" ]] || { printf '\nERROR: %s is damaged (needs IMAGE= and MAPPER= lines).\n' "$AGENTI_VAULT_CONF" >&2; exit 1; }
 fi
 DEV="/dev/mapper/$MAPPER"
 # The API keys' encryption (keystore.py) follows the vault: a vault seal opens
-# and closes with it, so one unlock opens both (operator decision 2026-11-08).
+# and closes with it, so one unlock opens both.
 # (agenti_keystore and agenti_json_field come from paths.sh.)
 
 ok()   { printf '  [ OK ] %s\n' "$*"; }
@@ -257,9 +257,10 @@ EOF
     _E_DONE=1; trap - EXIT
     ok "vault mounted at $DATA"
     rm -rf "${DATA:?}.pre-vault" && ok "the unencrypted original was deleted (the checked copy is in the vault)"
-    local ks_out
+    local ks_out seal
     if ks_out=$(agenti_keystore vault-enabled 2>/dev/null); then
-        ok "API keys sealed by $(printf '%s' "$ks_out" | agenti_json_field seal): $( [[ "$(printf '%s' "$ks_out" | agenti_json_field seal)" == vault ]] && echo "unlocking the vault unlocks them" || echo "they unlock by themselves")"
+        seal=$(printf '%s' "$ks_out" | agenti_json_field seal)
+        ok "API keys sealed by $seal: $( [[ "$seal" == vault ]] && echo "unlocking the vault unlocks them" || echo "they unlock by themselves")"
     else
         warn "the API keys could not follow the vault: $(printf '%s' "$ks_out" | agenti_json_field error) (sudo agenti keys status)"
     fi
@@ -365,10 +366,11 @@ cmd_unlock() {
     chown root:root "$DATA"; chmod 0751 "$DATA"
     ok "mounted at $DATA"
     provision_data
-    local ks_out
+    local ks_out state
     if ks_out=$(agenti_keystore unlock --auto 2>/dev/null); then
-        [[ "$(printf '%s' "$ks_out" | agenti_json_field state)" != unlocked ]] || ok "API keys unlocked"
-        [[ "$(printf '%s' "$ks_out" | agenti_json_field state)" != locked ]] \
+        state=$(printf '%s' "$ks_out" | agenti_json_field state)
+        [[ "$state" != unlocked ]] || ok "API keys unlocked"
+        [[ "$state" != locked ]] \
             || warn "the API keys use their own passphrase: sudo agenti keys unlock"
     else
         warn "the API keys did not unlock: $(printf '%s' "$ks_out" | agenti_json_field error)"

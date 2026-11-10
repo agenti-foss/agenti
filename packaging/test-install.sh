@@ -20,8 +20,8 @@ DIST="${1:-}"
 [[ $EUID -eq 0 ]] || { echo "must run as root (inside a throwaway container)" >&2; exit 2; }
 [[ -f /.dockerenv || -n "${CI:-}" ]] || { echo "refusing: this deletes Agenti from the machine. Run it in a throwaway container." >&2; exit 2; }
 DIST="$(cd "$DIST" && pwd)"
-RUNTIME=$(ls "$DIST"/agenti-runtime_*_"$(dpkg --print-architecture)".deb | head -n1)
-AGENTI=$(ls "$DIST"/agenti_*_all.deb | head -n1)
+RUNTIME=$(ls "$DIST"/agenti-runtime_*_"$(dpkg --print-architecture)".deb | sed -n 1p)
+AGENTI=$(ls "$DIST"/agenti_*_all.deb | sed -n 1p)
 
 n=0
 pass() { n=$((n + 1)); printf '  [ OK ] %s\n' "$*"; }

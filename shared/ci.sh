@@ -51,7 +51,7 @@ lint() {
     # checked before its first commit, not after.
     local scripts=(shared/agenti)
     mapfile -t -O 1 scripts < <(git ls-files --cached --others --exclude-standard \
-                                'shared/*.sh' 'packaging/*.sh' 'packaging/**/*.sh' | sort -u)
+                                'shared/*.sh' 'packaging/*.sh' | sort -u)   # a pathspec * crosses /
     local s bad=0
     for s in "${scripts[@]}"; do
         bash -n "$s" || { fail "bash -n $s"; bad=1; }

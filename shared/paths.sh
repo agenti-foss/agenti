@@ -35,6 +35,9 @@ AGENTI_RUNTIME_DB="${AGENTI_RUNTIME_DB:-$AGENTI_STATE/authd/runtime.db}"
 AGENTI_KEYS_RUN="${AGENTI_KEYS_RUN:-/run/agenti-keys}"
 # The local relay IP-scoped runs reach Anthropic through (egress_relay.py).
 AGENTI_RELAY_ADDR="${AGENTI_RELAY_ADDR:-127.0.0.1:8429}"
+# The ONE service account every agent runs as. A literal, never taken from
+# the environment: it reaches unit files and chown.
+SVC_USER="agenti-run"
 
 # The key store (keystore.py, beside this table) and the Python its crypto
 # needs: the bundled runtime's, which carries the cryptography package.
@@ -70,6 +73,21 @@ agenti_master_dir() {
     else printf '%s/%s' "$AGENTI_BUILT_AGENTS" "$1"; fi
 }
 
+# agenti_installed_agents: every agent installed, one name per line: shipped
+# with the package or built in Settings. A real master copy has its own
+# <name>-agent.py, which keeps a stray or half-removed folder out of the list.
+agenti_installed_agents() {
+    local d n
+    for d in "$AGENTI_SHIPPED_AGENTS"/*/ "$AGENTI_BUILT_AGENTS"/*/; do
+        [[ -d "$d" ]] || continue
+        n=$(basename "$d")
+        [[ -f "$d/$n-agent.py" ]] || continue
+        printf '%s\n' "$n"
+    done | sort -u
+}
+
+# agenti_vault_conf <KEY>: a value from vault.conf (its first KEY= line).
+agenti_vault_conf() { sed -n "s/^$1=//p" "$AGENTI_VAULT_CONF" | sed -n 1p; }
 # agenti_vault_enabled: true when `agenti vault enable` has been run. The data
 # root is then an encrypted container's mount point, and nothing that needs
 # data may run while it is not mounted.

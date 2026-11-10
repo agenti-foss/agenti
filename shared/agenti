@@ -104,11 +104,7 @@ run() {
 
 need_root() { [[ $EUID -eq 0 ]] || die "this needs root. Try: sudo agenti $ORIG_ARGS"; }
 
-# The ONE service account every agent runs as (created by vault.sh). Kept
-# identical in vault.sh, configure.sh, set-secret.sh and here — small enough that
-# duplicating the literal beats a shared-bash mechanism this codebase doesn't
-# otherwise have.
-SVC_USER="agenti-run"
+# SVC_USER, the one service account every agent runs as, comes from paths.sh.
 
 # code_file <name>: the installed copy of one of Agenti's own files, else the
 # one beside this script (running from a source checkout). Fails when neither
@@ -178,17 +174,7 @@ run_active()    { systemctl is-active --quiet "$(unit "$1")" 2>/dev/null; }
 # Lists every agent INSTALLED: shipped with the package ($LIBDIR/agents/) or
 # built in Settings (the data root's shared/agents/). Every installed agent is
 # available to every user.
-list_agents() {
-    local d n
-    for d in "$AGENTI_SHIPPED_AGENTS"/*/ "$AGENTI_BUILT_AGENTS"/*/; do
-        [[ -d "$d" ]] || continue
-        n=$(basename "$d")
-        # A real master copy has its own <name>-agent.py — keeps a stray or
-        # half-removed directory out of the list.
-        [[ -f "$d/$n-agent.py" ]] || continue
-        printf '%s\n' "$n"
-    done | sort -u
-}
+list_agents() { agenti_installed_agents; }
 
 # The data root is usable. With the vault on and locked, nothing is visible.
 require_data() {

@@ -32,7 +32,7 @@ for _f in sorted((HERE / "fixtures").glob("*.json")):
     _doc = json.loads(_f.read_text())
     if _f.stem not in FIXTURES and _doc.get("base") in FIXTURES:
         FIXTURES[_f.stem] = {**FIXTURES[_doc["base"]], **_doc["answers"]}
-# The real server's headers (shared/api/main.py, _security_headers), so a
+# The real server's headers (shared/api/main.py, _gui_cache_policy), so a
 # page that would break under them breaks here too.
 HEADERS = {"Content-Security-Policy": "frame-ancestors 'self'", "X-Frame-Options": "SAMEORIGIN",
            "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin"}

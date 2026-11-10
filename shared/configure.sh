@@ -35,7 +35,7 @@ export PYTHONPATH="$HERE"
 # shellcheck source=paths.sh
 source "$HERE/paths.sh"
 
-SVC_USER="agenti-run"          # every agent run (also in agenti, vault.sh, set-secret.sh)
+# SVC_USER (every agent run) comes from paths.sh.
 SHARED_GROUP="agenti-shared"   # the service account reads code-adjacent data and the shared key through it
 API_USER="agenti-api"          # the web tier: owns nothing, reaches root only through sudoers
 AUTHD_USER="agenti-authd"      # login, sessions, authorization; the only reader of iam.db
@@ -54,6 +54,8 @@ RETENTION_TIMER="$SYSTEMD_DIR/agenti-retention.timer"
 RELAY_UNIT="$SYSTEMD_DIR/agenti-relay.service"
 RELAY_SOCKET="$SYSTEMD_DIR/agenti-relay.socket"
 KEYS_UNIT="$SYSTEMD_DIR/agenti-keys.service"
+# Every service unit configure_service_units writes (and cmd_remove deletes).
+SERVICE_UNIT_FILES=("$AUTHD_UNIT" "$API_UNIT" "$API_SOCKET" "$RETENTION_SERVICE" "$RETENTION_TIMER" "$RELAY_UNIT" "$RELAY_SOCKET" "$KEYS_UNIT")
 
 ok()   { printf '  [ OK ] %s\n' "$*"; }
 warn() { printf '  [WARN] %s\n' "$*"; }
@@ -128,9 +130,6 @@ valid_hostname() {
     local re="^${label}(\\.${label})+\$"
     [[ "$h" =~ $re ]]
 }
-# A literal address only: a name ('localhost') or an out-of-range IPv4 was
-# accepted before and rendered a socket systemd refused to load, so nothing
-# held the GUI's port (audit run 2).
 # A self-signed certificate at $TLS_CERT/$TLS_KEY naming this machine: its
 # host name, loopback, and the bind address (every network address for a
 # bind on all of them). Returns non-zero, having changed nothing, on failure.
@@ -174,6 +173,9 @@ write_first_api_conf() {
         warn "open it to the network later:  sudo agenti gui configure --bind 0.0.0.0 --tls"
     fi
 }
+# A literal address only: a name ('localhost') or an out-of-range IPv4
+# renders a socket systemd refuses to load, so nothing holds the GUI's port
+# (audit run 2).
 valid_bind() {
     local o
     if [[ "$1" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
@@ -196,7 +198,7 @@ ensure_user() {
     fi
     local g
     for g in $groups; do
-        id -nG "$u" | tr ' ' '\n' | grep -qx "$g" || usermod -aG "$g" "$u"
+        [[ " $(id -nG "$u") " == *" $g "* ]] || usermod -aG "$g" "$u"
     done
 }
 configure_accounts() {
@@ -292,7 +294,7 @@ configure_data() {
         [[ -n "$a" ]] || continue
         "$AGENTI_BIN" "$a" provision --json >/dev/null 2>&1 && n=$((n + 1)) \
             || warn "$a: could not prepare its data folder (sudo agenti $a provision says why)"
-    done < <(installed_agents)
+    done < <(agenti_installed_agents)
     ok "data folders ready ($n agents)"
 }
 
@@ -320,15 +322,6 @@ configure_keys() {
     fi
 }
 
-installed_agents() {
-    local d n
-    for d in "$AGENTI_SHIPPED_AGENTS"/*/ "$AGENTI_BUILT_AGENTS"/*/; do
-        [[ -d "$d" ]] || continue
-        n=$(basename "$d")
-        [[ -f "$d/$n-agent.py" ]] && printf '%s\n' "$n"
-    done | sort -u
-}
-
 configure_agent_units() {
     step "agent run units:"
     local src="$AGENTI_LIBDIR/agenti-instance@.service" a capf n=0
@@ -336,11 +329,11 @@ configure_agent_units() {
     while read -r a; do
         [[ -n "$a" ]] || continue
         render_slot_template "$a" "$SVC_USER" "$src" >/dev/null || die "could not render the run unit for $a"
+        # A missing .capabilities file is the template default (render_capability_dropin).
         capf="$(agenti_master_dir "$a")/$a.capabilities"
-        [[ -f "$capf" ]] || capf=""
         render_capability_dropin "$a" "$capf" >/dev/null || die "could not render the capability drop-in for $a"
         n=$((n + 1))
-    done < <(installed_agents)
+    done < <(agenti_installed_agents)
     # An agent the package no longer ships (and nobody built) loses its unit,
     # unless a run of it is still going. Skipped while the vault is locked:
     # built agents are invisible then.
@@ -369,9 +362,9 @@ configure_service_units() {
     # local process is a loopback peer and could otherwise pick the address
     # the login throttle sees (audit run 1, F33). Behind a proxy,
     # api/proxytrust.py applies one explicit rule instead.
-    local uvicorn_tls=" --no-proxy-headers" api_env="" authd_env="" scheme=http port
+    local uvicorn_tls=" --no-proxy-headers" api_env="" authd_env="" scheme=http port origin
     if [[ -n "$TLS_CERT" ]]; then
-        uvicorn_tls=" --no-proxy-headers --ssl-certfile $TLS_CERT --ssl-keyfile $TLS_KEY"
+        uvicorn_tls+=" --ssl-certfile $TLS_CERT --ssl-keyfile $TLS_KEY"
         api_env="Environment=AGENTI_TLS=1"
         scheme=https
     elif [[ $BEHIND_PROXY -eq 1 ]]; then
@@ -388,13 +381,10 @@ Environment=AGENTI_HOSTNAME=$HOSTNAME"
     if [[ -n "$HOSTNAME" ]]; then
         port="${ORIGIN_PORT:-$BIND_PORT}"
         [[ $BEHIND_PROXY -eq 1 && -z "$ORIGIN_PORT" ]] && port=443
-        if [[ ( "$scheme" == https && "$port" == 443 ) || ( "$scheme" == http && "$port" == 80 ) ]]; then
-            authd_env="Environment=AGENTI_HOSTNAME=$HOSTNAME
-Environment=AGENTI_ORIGIN=$scheme://$HOSTNAME"
-        else
-            authd_env="Environment=AGENTI_HOSTNAME=$HOSTNAME
-Environment=AGENTI_ORIGIN=$scheme://$HOSTNAME:$port"
-        fi
+        origin="$scheme://$HOSTNAME"
+        [[ ( "$scheme" == https && "$port" == 443 ) || ( "$scheme" == http && "$port" == 80 ) ]] || origin+=":$port"
+        authd_env="Environment=AGENTI_HOSTNAME=$HOSTNAME
+Environment=AGENTI_ORIGIN=$origin"
     fi
 
     cat > "$AUTHD_UNIT" <<EOF
@@ -597,7 +587,7 @@ ExecStart=$AGENTI_KS_PY $AGENTI_LIBDIR/keystore.py unlock --auto
 [Install]
 WantedBy=multi-user.target
 EOF
-    chmod 0644 "$AUTHD_UNIT" "$API_UNIT" "$API_SOCKET" "$RETENTION_SERVICE" "$RETENTION_TIMER" "$RELAY_UNIT" "$RELAY_SOCKET" "$KEYS_UNIT"
+    chmod 0644 "${SERVICE_UNIT_FILES[@]}"
     reload
     if is_loopback "$BIND_HOST"; then ok "GUI on $(listen_addr "$BIND_HOST" "$BIND_PORT") (this machine only${HOSTNAME:+; public name $HOSTNAME})"
     elif is_wildcard "$BIND_HOST"; then ok "GUI on port $BIND_PORT of every network address, over HTTPS (password + 2FA protect it)"
@@ -727,10 +717,10 @@ Full guide: docs/remote-access.md
 EOF
 }
 
+# Reached only with at least one option (configure_main answers a bare `gui`).
 cmd_gui() {
     read_api_conf
-    local gen_tls=0 changed=0
-    [[ $# -gt 0 ]] || { gui_usage; exit 0; }
+    local gen_tls=0
     while [[ $# -gt 0 ]]; do
         case "$1" in
             -h|--help) gui_usage; exit 0 ;;
@@ -756,9 +746,7 @@ cmd_gui() {
                                 CLIENT_IP_HEADER="$2"; shift 2 ;;
             *) gui_usage >&2; die "unknown option '$1'" ;;
         esac
-        changed=1
     done
-    [[ $changed -eq 1 ]] || { gui_usage; exit 0; }
 
     if [[ -n "$HOSTNAME" ]]; then
         valid_hostname "$HOSTNAME" || die "--hostname '$HOSTNAME' is not a domain name.
@@ -836,7 +824,7 @@ cmd_remove() {
     fi
     local p
     while read -r p; do rm -rf "${p:?}"; done < <(all_unit_paths)
-    rm -f "$API_UNIT" "$API_SOCKET" "$AUTHD_UNIT" "$RETENTION_SERVICE" "$RETENTION_TIMER" "$RELAY_UNIT" "$RELAY_SOCKET" "$KEYS_UNIT" "$SUDOERS_DST" "$SUDOERS_DST.agenti-new"
+    rm -f "${SERVICE_UNIT_FILES[@]}" "$SUDOERS_DST" "$SUDOERS_DST.agenti-new"
     # The unlocked keys live in memory: gone with Agenti (the encrypted files stay).
     agenti_keystore lock >/dev/null 2>&1 || true
     clean_bytecode
@@ -845,7 +833,7 @@ cmd_remove() {
     # With Agenti gone nothing could lock the vault again, so it is locked now
     # (operator decision 2026-10-21). Nothing is deleted.
     if agenti_vault_enabled; then
-        local img; img=$(sed -n 's/^IMAGE=//p' "$AGENTI_VAULT_CONF" | sed -n 1p)
+        local img; img=$(agenti_vault_conf IMAGE)
         if "$AGENTI_LIBDIR/vault.sh" lock >/dev/null 2>&1; then
             ok "the vault is locked; the data stays encrypted in ${img:-the vault image}"
         else

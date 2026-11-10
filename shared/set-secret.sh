@@ -42,9 +42,7 @@ HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 # shellcheck source=paths.sh
 source "$HERE/paths.sh"
 
-# The ONE service account every agent runs as (kept identical in vault.sh,
-# agenti, configure.sh and here).
-SVC_USER="agenti-run"
+# SVC_USER (the one service account every agent runs as) comes from paths.sh.
 
 die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
 
@@ -150,14 +148,14 @@ if [[ "${1:-}" == "--show" ]]; then
         echo "$TIER tier:"
         # Show ONLY a fingerprint — never the key.
         for var in ANTHROPIC_API_KEY OPENAI_API_KEY LOCAL_LLM_API_KEY; do
-            key=$(printf '%s\n' "$TEXT" | sed -n "s/^$var=//p" | head -1)
+            key=$(printf '%s\n' "$TEXT" | sed -n "s/^$var=//p" | sed -n 1p)
             if [[ -n "$key" ]]; then
                 echo "$var set: ${key:0:7}… (${#key} chars, sha256 $(printf '%s' "$key" | sha256sum | cut -c1-12))"
             else
                 echo "$var: NOT SET"
             fi
         done
-        url=$(printf '%s\n' "$TEXT" | sed -n 's/^LOCAL_LLM_BASE_URL=//p' | head -1)
+        url=$(printf '%s\n' "$TEXT" | sed -n 's/^LOCAL_LLM_BASE_URL=//p' | sed -n 1p)
         echo "LOCAL_LLM_BASE_URL: ${url:-NOT SET}"
         unset TEXT key
     else

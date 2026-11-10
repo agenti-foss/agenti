@@ -143,9 +143,9 @@ printf '%s\n' "$sdk_req" > "$WORK/sdk/req.txt"
     --cache-dir "$CACHE/pip" -d "$WORK/sdk" -r "$WORK/sdk/req.txt" \
     || die "could not download the claude-agent-sdk wheel for $ARCH"
 whl=$(ls "$WORK"/sdk/claude_agent_sdk-*.whl)
-"$PY" - "$whl" "$R" "$ROOT" <<'PY' > "$R/claude-code.pin" || die "could not pin Claude Code"
+"$PY" - "$whl" "$R" <<'PY' > "$R/claude-code.pin" || die "could not pin Claude Code"
 import hashlib, json, pathlib, sys, urllib.request
-whl, r, root = map(pathlib.Path, sys.argv[1:])
+whl, r = map(pathlib.Path, sys.argv[1:])
 name, ver = "claude-agent-sdk", whl.name.split("-")[1]
 meta = json.load(urllib.request.urlopen(f"https://pypi.org/pypi/{name}/{ver}/json", timeout=60))
 wheel_sha = hashlib.sha256(whl.read_bytes()).hexdigest()

@@ -161,8 +161,7 @@ gui="$DEST/$LIB/api/gui"
 rm -rf "${gui:?}"
 mkdir -p "$gui"
 cp -r "$SRC/shared/gui/." "$gui/"
-find "$gui" -type d -exec chmod 0755 {} +
-find "$gui" -type f -exec chmod 0644 {} +
+find "$gui" -type f -exec chmod 0644 {} +   # its folders: the 0755 pass over usr/ below
 # Every local script and stylesheet link carries a hash of the whole GUI, so a
 # browser or a CDN can never pair a new page with an old script.
 ver=$(cd "$gui" && find . -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' \) -print0 \
