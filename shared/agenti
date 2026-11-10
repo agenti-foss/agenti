@@ -2355,22 +2355,22 @@ _inbox_append() {
         return 0
     fi
 
-    # Built in Python so the body is JSON-escaped: a quote or a newline in a
-    # message cannot corrupt the ledger. Printed as "<id><TAB><entry>".
-    local entry id
-    entry=$(python3 -c '
-import json, sys, time, os
+    # Built in Python so the body is JSON-escaped (a quote or a newline in a
+    # message cannot corrupt the ledger), and flock'd like the team channel
+    # (_team_channel_append) so two quick messages never get one id.
+    local id
+    id=$(python3 -c '
+import fcntl, json, os, sys, time
 path, kind, body, author, via = sys.argv[1:6]
-next_id = 1
-if os.path.exists(path):
-    with open(path) as fh:
-        next_id = sum(1 for line in fh if line.strip()) + 1
-print(next_id, json.dumps({"id": next_id, "ts": time.time(), "author": author,
-                           "via": via, "kind": kind, "body": body}), sep="\t")' \
-        "$f" "$kind" "$body" "$author" "$via") || die "could not build the inbox entry"
-    id=${entry%%$'\t'*}; entry=${entry#*$'\t'}
-
-    printf '%s\n' "$entry" >> "$f"
+fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o644)
+with os.fdopen(fd, "a+") as fh:
+    fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+    fh.seek(0)
+    next_id = sum(1 for line in fh if line.strip()) + 1
+    fh.write(json.dumps({"id": next_id, "ts": time.time(), "author": author,
+                         "via": via, "kind": kind, "body": body}) + "\n")
+    fh.flush()
+    print(next_id)' "$f" "$kind" "$body" "$author" "$via") || die "could not append to the inbox"
     _root_file "$f"
 
     if [[ $JSON -eq 1 ]]; then

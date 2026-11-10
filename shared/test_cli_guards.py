@@ -11,6 +11,7 @@ loaded from shared/agenti and run with journalctl/exec stubbed.
   * `set-key` is console-only;
   * every Python the CLI starts ignores the caller's working directory (F14).
 """
+import json
 import os
 import re
 import subprocess
@@ -176,6 +177,18 @@ check("addresses render as systemd reads them; names and bad addresses are refus
       ["127.0.0.1=127.0.0.1:8420", "::1=[::1]:8420", "192.168.1.20=192.168.1.20:8420", "localhost=REFUSED",
        "beef=REFUSED", "999.1.1.1=REFUSED", "0.0.0.0=0.0.0.0:8420", "fe80::1=[fe80::1]:8420"])
 check("the socket unit is rendered through listen_addr", 'ListenStream=$(listen_addr "$BIND_HOST" "$BIND_PORT")' in CONF, True)
+
+print("\n=== the operator inbox: concurrent say/note never share an id ===")
+_ib = Path(tempfile.mkdtemp())
+_ibs = (f'set -euo pipefail\nJSON=1; DRY_RUN=0\nagent_dir() {{ printf %s "{_ib}"; }}\n'
+        'die() { echo "DIE: $*"; exit 3; }; _root_file() { :; }\n'
+        'json_str() { python3 -c "import json,sys; print(json.dumps(sys.argv[1]))" "$1"; }\n'
+        + func("_inbox_append") + '\n_inbox_append enum message "hello $1" alice cli')
+_procs = [subprocess.Popen(["bash", "-c", _ibs, "t", str(i)], stdout=subprocess.DEVNULL) for i in range(12)]
+for _pr in _procs:
+    _pr.wait()
+_ids = [json.loads(line)["id"] for line in (_ib / "inbox.jsonl").read_text().splitlines()]
+check("12 appends at once: 12 entries with ids 1..12, none repeated", sorted(_ids), list(range(1, 13)))
 
 print("\n=== agenti verify: probes prove what they claim, no false alarms a run can cause ===")
 _VER = (HERE / "verify.sh").read_text()
