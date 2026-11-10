@@ -737,6 +737,8 @@ check("dummy hash is cached (identical across calls, not re-salted each time)", 
 check("dummy hash is a real scrypt hash", h1.startswith("scrypt$"), True)
 check("dummy hash actually verifies against itself",
       iam.verify_password("timing-equalizer", h1), True)
+check("...and costs what a real check costs: the live scrypt parameters (a constant, no per-process hashing)",
+      h1.split("$")[1:4], [str(iam._SCRYPT_N), str(iam._SCRYPT_R), str(iam._SCRYPT_P)])
 
 section("per-address login throttle (added with LAN/HTTPS exposure)")
 # The per-principal lockout above cannot see an attacker spreading guesses

@@ -20,7 +20,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-VAULT_CONF = Path("/etc/agenti/vault.conf")
+import paths
+
+VAULT_CONF = paths.etc() / "vault.conf"     # the path table's (honours AGENTI_ETC)
 
 
 def _run(*cmd: str) -> str:

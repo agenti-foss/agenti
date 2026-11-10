@@ -502,16 +502,18 @@ def hash_password(password: str) -> str:
     return f"scrypt${_SCRYPT_N}${_SCRYPT_R}${_SCRYPT_P}${base64.b64encode(salt).decode()}${base64.b64encode(dk).decode()}"
 
 
-@functools.lru_cache(maxsize=1)
-def _dummy_password_hash() -> str:
-    """A fixed scrypt hash, computed once per process on first use, spent by
-    verify_login()'s missing-principal branch so it costs exactly the same
-    ONE scrypt call as the real-principal-wrong-password branch.
+# A fixed scrypt hash (of a public dummy string, with the same parameters as
+# hash_password), spent by verify_login()'s missing-principal branch so it
+# costs exactly the same ONE scrypt call as the real-principal-wrong-password
+# branch. A constant, not computed per process: the CLI is a fresh process
+# every call, where computing it would cost a second scrypt and make a
+# nonexistent name answer measurably slower (an enumeration oracle).
+_DUMMY_PASSWORD_HASH = ("scrypt$32768$8$1$4CSq90wCACi/MH6p63iVGg==$"
+                        "LszmsRAWksWFuCwEsm671ujTlY88Qi6yJCcP9a9AmFE=")
 
-    Computed once: hash_password() fresh on every request would cost TWO
-    scrypt hashes, making a nonexistent name answer measurably slower than a
-    real one (an enumeration oracle)."""
-    return hash_password("timing-equalizer")
+
+def _dummy_password_hash() -> str:
+    return _DUMMY_PASSWORD_HASH
 
 
 def verify_password(password: str, stored: str | None) -> bool:
@@ -1481,7 +1483,7 @@ def _qr_modules(text: str) -> list[str] | None:
 # The permanent record of role changes, renames and hard deletes. Outside the
 # vault, so it survives even a vault re-create.
 PRINCIPAL_HISTORY_PATH = Path(os.environ.get(
-    "AGENTI_PRINCIPAL_HISTORY_PATH", "/var/lib/agenti/principal-history.jsonl"))
+    "AGENTI_PRINCIPAL_HISTORY_PATH", str(paths.state() / "principal-history.jsonl")))
 
 
 def _append_jsonl(path: Path, row: dict, *, mkdir: bool = False) -> None:
@@ -1743,10 +1745,28 @@ def _rename_runs(old: str, new: str) -> int:
             doc = json.loads(tf.read_text())
             if doc.get("owner") == old:
                 doc["owner"] = new
-                tf.write_text(json.dumps(doc))
+                _replace_keeping_owner(tf, json.dumps(doc))
         except (OSError, ValueError):
             continue
     return moved
+
+
+def _replace_keeping_owner(path: Path, text: str) -> None:
+    """Rewrite a root-managed file atomically (a crash leaves the old one, never
+    a truncated one), with its mode and owner as they were."""
+    st = path.stat()
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, stat.S_IMODE(st.st_mode))
+    try:
+        with os.fdopen(fd, "w") as fh:
+            fh.write(text)
+        if os.geteuid() == 0:
+            os.chown(tmp, st.st_uid, st.st_gid)
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
 
 
 # What is keyed by a user's name besides the principals row: per-user setting
@@ -3787,7 +3807,7 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
                 raise IAMError(f"unhandled self subcommand {a.sub!r}")
 
         if a.cmd == "passkey-commit":
-            with contextlib.closing(open_runtime()) as rt:
+            with runtime_store() as rt:
                 out = passkey_commit(conn, rt, a.principal, a.credential_id, a.alg, a.x, a.y,
                                      a.sign_count, a.name, a.grant)
             return emit(out, [f"  ✓ passkey '{out['name'] or out['credential_id'][:12]}' "
@@ -3895,7 +3915,10 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
                               f"(approved by {out['approved_by']})"])
 
         if a.cmd == "user-history":
-            rows = _principal_history()
+            try:
+                rows = _principal_history()
+            except OSError as e:
+                raise IAMError(f"cannot read the account history ({PRINCIPAL_HISTORY_PATH}): {e}")
             # Rows written before every event shared one shape used
             # "op"/"actor"; read either rather than fail the whole list.
             for r in rows:
@@ -3975,7 +3998,7 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
             return approved(web_approve_api_key, a.sha256)
 
         if a.cmd == "setup-code":
-            with contextlib.closing(open_runtime()) as rt:
+            with runtime_store() as rt:
                 if a.clear or not setup_needed(conn):
                     clear_setup_code(rt)
                     if a.clear:
@@ -4099,7 +4122,7 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
                          f"agent:start {ORG_RESOURCE}"])
 
         if a.cmd == "web-bind":
-            with contextlib.closing(open_runtime()) as rt:
+            with runtime_store() as rt:
                 out = web_bind(conn, rt, a.principal, a.role, ORG_RESOURCE, a.grant)
             return emit(out, [f"  ✓ user '{out['principal']}' is now {out['role']} "
                               f"(approved by {out['approved_by']})"])
