@@ -1,7 +1,7 @@
 /* Agenti GUI — shared theme.
  *
  * Plain CSS, no build step, no framework — matches this project's
- * deliberate no-dependency posture elsewhere (see CLAUDE.md §3f/§4).
+ * deliberate no-dependency posture elsewhere.
  * Light/dark: system preference by default, overridable per-viewer via
  * data-theme on <html>, persisted to localStorage by js/theme.js (a
  * per-viewer UI preference — the one thing this project's own conventions
@@ -54,16 +54,15 @@
   --space-4: 16px;
   --space-5: 24px;
   --space-6: 32px;
-  --space-7: 48px;
   --gap: 16px;               /* kept: existing rules reference it */
   --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
-  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
   /* Reports read the same in every skin: a report is a document people print,
    * export and hand on, not part of the app's look. These two are the Original
-   * skin's faces and no skin redefines them (arcade.css changes --font). */
+   * skin's faces and no skin redefines them (arcade.css changes --font/--mono). */
   --report-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --report-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --font: var(--report-font);
+  --mono: var(--report-mono);
   /* The heading face. The Original skin sets it to the body face; a skin
    * (css/arcade.css) points it at a display font, and every h1/h2 and the
    * brand follow without a rule of their own. --border-w is the same idea
@@ -129,7 +128,7 @@
   --shadow-lg: 0 2px 6px rgba(0, 0, 0, 0.45), 0 16px 40px rgba(0, 0, 0, 0.45);
 }
 
-* { box-sizing: border-box; }
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
 
 /* The HTML `hidden` attribute comes from the UA stylesheet as
  * `[hidden] { display: none }`, and ANY author rule that sets display beats
@@ -187,7 +186,6 @@ p { margin: 0 0 var(--space-2); line-height: 1.55; }
 /* Thin, self-effacing scrollbars. The platform default is a heavy
  * light-gray slab that, inside a dark card, became the loudest element on
  * the page — visible in the very first screenshots of the dashboard. */
-* { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
 *::-webkit-scrollbar { width: 10px; height: 10px; }
 *::-webkit-scrollbar-track { background: transparent; }
 *::-webkit-scrollbar-thumb {
@@ -208,10 +206,8 @@ p { margin: 0 0 var(--space-2); line-height: 1.55; }
   /* Translucent rather than opaque, so content scrolling under the sticky bar
    * stays faintly visible instead of vanishing at a hard edge. The opaque
    * fallback comes first for engines without backdrop-filter.
-   * A light blur and no saturate(): the old saturate(180%) blur(20px) is
-   * re-rendered under the bar on every scroll frame and dropped every other
-   * frame on a big screen (measured 2026-11-07: p95 frame 33 ms → 16.8 ms;
-   * operator note "scrolling feels low-FPS"). */
+   * A light blur and no saturate(): a heavier filter is re-rendered under
+   * the bar on every scroll frame and dropped every other frame on a big screen. */
   background: var(--bg-elevated);
   background: color-mix(in srgb, var(--bg-elevated) 86%, transparent);
   -webkit-backdrop-filter: blur(8px);
@@ -224,7 +220,7 @@ p { margin: 0 0 var(--space-2); line-height: 1.55; }
  * the bar's full height in the page (nav.js sets it), always the same:
  *  * slimming the bar on scroll no longer shortens the page, which on a
  *    short page made a fast flick jitter as it landed on the moving bottom
- *    edge (operator note 2026-11-08, iPhone);
+ *    edge (iPhone);
  *  * a fixed bar stays put while the page bounces at either end, where a
  *    sticky one was dragged off screen with it (Mac). */
 #topnav-mount { position: relative; z-index: 20; height: var(--nav-full-h, 59px); }
@@ -261,13 +257,13 @@ p { margin: 0 0 var(--space-2); line-height: 1.55; }
  * The bar's spacer (margin-right: auto) lives on the LAST docking slot all
  * the time, never on whichever is showing: an auto margin can't animate, so
  * moving it when a pill leaves flung the shrinking pill to the far right for
- * its whole exit (operator note 2026-11-07). Hidden, a slot is 0 px wide, so
+ * its whole exit. Hidden, a slot is 0 px wide, so
  * it is still just the spacer. */
 .topnav .nav-back {
   display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0;
   max-width: 0; padding: 0; margin: 0 auto 0 0; overflow: hidden; white-space: nowrap;
   opacity: 0; transform: translateX(-6px); pointer-events: none;
-  height: 30px; border: 0; border-radius: 999px; background: var(--bg-hover, transparent);
+  height: 30px; border: 0; border-radius: 999px; background: var(--bg-hover);
   color: var(--text-dim); font: inherit; font-size: 0.86rem; font-weight: 550; cursor: pointer;
   transition: max-width 240ms var(--ease), opacity 180ms var(--ease), transform 240ms var(--ease),
               padding 240ms var(--ease);
@@ -386,7 +382,6 @@ p { margin: 0 0 var(--space-2); line-height: 1.55; }
   box-shadow: var(--shadow-lg);
   z-index: 30;
 }
-.dropdown-panel[hidden] { display: none; }
 .menu-item {
   display: flex;
   align-items: center;
@@ -464,7 +459,6 @@ main > h1 + .hint, main > h1 + p.hint { margin-bottom: var(--space-5); max-width
   transition: background 150ms var(--ease), color 150ms var(--ease);
 }
 .back-link:hover { background: var(--bg-hover); color: var(--text); }
-.back-link svg { flex: 0 0 auto; }
 
 /* ---------- cards / panels ---------- */
 
@@ -504,11 +498,8 @@ main > h1 + .hint, main > h1 + p.hint { margin-bottom: var(--space-5); max-width
   gap: var(--gap);
 }
 /* A grid item's default min-width is auto, not 0 — it refuses to shrink
- * below its own content's natural width — the same class of bug the old
- * tab row in .topnav had (fixed there with min-width:0, since removed with
- * the tabs themselves). A category card's longer description text
- * (phase 7 of the generic-launcher arc) made this large enough to notice;
- * .agent-card had the identical, smaller-scale bug already. */
+ * below its own content's natural width (a category card's long
+ * description made that visible). */
 .card-grid > * { min-width: 0; }
 
 @media (min-width: 720px) {
@@ -620,11 +611,10 @@ main > h1 + .hint, main > h1 + p.hint { margin-bottom: var(--space-5); max-width
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.team-member-name small { display: block; font-weight: 400; font-size: 0.74rem; color: var(--text-dim); }
+.team-member-name small { display: block; }   /* its type: the .ti-sub group below */
 
 /* A quiet caption above a secondary block inside a card, so a two-line log
- * box isn't an unlabeled mystery. Sentence case: an uppercase micro-label is
- * the same mistake the old h3 made, one size down. */
+ * box isn't an unlabeled mystery. Sentence case, not an uppercase micro-label. */
 .card-caption {
   font-size: 0.75rem;
   font-weight: 550;
@@ -674,7 +664,7 @@ td .run-kind { font-size: 0.76rem; }
  * sends out a slow ring, like a live broadcast light. Completed trades its dot
  * for a check, so the two read apart even in grayscale. */
 .badge.running   { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
-.badge.running::before { animation: badge-live 1.8s var(--ease, ease-out) infinite; }
+.badge.running::before { animation: badge-live 1.8s var(--ease) infinite; }
 @keyframes badge-live {
   0%   { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 55%, transparent); }
   70%  { box-shadow: 0 0 0 6px color-mix(in srgb, currentColor 0%, transparent); }
@@ -699,24 +689,13 @@ td .run-kind { font-size: 0.76rem; }
   .badge.running::before { animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 25%, transparent); }
   .agent-card.is-running::before { animation: none; background: var(--accent); background-size: auto; }
 }
-.badge.awaiting  { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
 .badge.completed { background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); }
-.badge.incomplete{ background: color-mix(in srgb, var(--info) 18%, transparent); color: var(--info); }
-.badge.canceled  { background: color-mix(in srgb, var(--info) 18%, transparent); color: var(--info); }
-.badge.paused    { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+.badge.incomplete, .badge.canceled { background: color-mix(in srgb, var(--info) 18%, transparent); color: var(--info); }
+/* warn-soft: a quota nearing its limit is a warning, not a failure. */
+.badge.paused, .badge.warn-soft { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
 .badge.failed    { background: color-mix(in srgb, var(--err) 16%, transparent); color: var(--err); }
-/* A quota nearing its limit is a warning, not a failure — it had been reusing
- * .badge.failed, so "you have used 91% of your storage" rendered in red. */
-.badge.warn-soft { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
 
-/* activity feed — a SECONDARY surface on a dashboard card.
- *
- * It used to be `flex: 1` with a 220px cap, so it took every pixel the card's
- * header didn't, and in the 3-column grid at desktop width each one wrapped
- * into a ~20-character column of monospace with its own scrollbar. The card
- * exists to say which agent this is and what it is doing; the log is
- * supporting detail. The console on the agent page is deliberately NOT this —
- * that page IS the log, and keeps its own prominent .console styling below. */
+/* The recovery-codes box. */
 .feed {
   background: var(--bg-inset);
   border: 1px solid var(--border);
@@ -728,34 +707,10 @@ td .run-kind { font-size: 0.76rem; }
   font-size: 0.74rem;
   line-height: 1.45;
   color: var(--text-dim);
-  /* A flex item's default min-width is auto: real scan output (long
-   * unbroken lines — a URL, an IP:port run) can set this item's automatic
-   * minimum size wider than the viewport, pushing the WHOLE page into
-   * horizontal overflow on a phone even though .feed's own overflow-y:auto
-   * (which computes overflow-x to auto too, per the CSS overflow spec's
-   * mixed-axis rule) would otherwise contain it just fine. Same class of
-   * bug as .card-grid > * above (and the old nav tab row); found the same way, live,
-   * on a real dashboard card showing real nmap output. */
+  /* A flex item's default min-width is auto: one long unbroken line could
+   * push the whole page into horizontal overflow on a phone. */
   min-width: 0;
 }
-
-.feed .row {
-  display: flex; gap: 8px; padding: 1px 0;
-  /* One line per entry. Wrapped monospace inside a narrow grid column turns
-   * into a ragged block that is harder to skim than the single truncated
-   * line it replaces — and the agent page's console shows the full text. */
-  white-space: nowrap;
-}
-.feed .row .turn { color: var(--text-faint); flex: 0 0 auto; }
-.feed .row .tool { color: var(--accent); flex: 0 0 auto; }
-.feed .row .summary {
-  color: var(--text);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.feed .row.verdict-error .summary { color: var(--err); }
-.feed .row.operator .tool { color: var(--warn); }
 
 /* chat box */
 .chatbox { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -828,8 +783,6 @@ label { font-size: 0.82rem; font-weight: 500; color: var(--text-dim); display: b
 .choice-role { align-items: flex-start; width: 100%; gap: 9px; }
 .choice-role input { margin-top: 3px; }
 .choice-role-body { display: flex; flex-direction: column; gap: 1px; }
-.choice-role-name { font-weight: 500; }
-.choice-role-desc { font-style: italic; font-size: 0.78rem; font-weight: 400; color: var(--text-dim); }
 
 button, .btn {
   font-family: inherit;
@@ -888,7 +841,6 @@ button:disabled, .btn[aria-disabled="true"], .btn.disabled {
 .btn-sm { padding: 6px 12px; font-size: 0.8rem; }
 
 .hint { font-size: 0.82rem; line-height: 1.5; color: var(--text-dim); }
-.hint.warn { color: var(--warn); }
 
 /* An empty state should say what the thing is, why it's empty, and what to do
  * next — not just "Nothing yet." in gray. */
@@ -1079,48 +1031,24 @@ td.actions { text-align: right; white-space: nowrap; }
  * Everything above is already mobile-first; these are the few places a
  * narrow viewport needs different values rather than smaller ones. */
 @media (max-width: 480px) {
-  main { padding: var(--space-4) 12px var(--space-6); }
-  .topnav { padding: 8px 12px; gap: 8px; }
   .topnav .brand { font-size: 1rem; }
-  .topnav .whoami { font-size: 0.85rem; }
-  .topnav .nav-icon-btn, #theme-toggle { width: 40px; height: 40px; }
   /* Comfortable touch targets — 40px is the low end of what a thumb hits
    * reliably, and these are destructive controls (Stop, Interrupt). */
   button, .btn { min-height: 40px; }
-  .btn-sm { min-height: 36px; }
   .page-header { gap: 10px; }
-  .panel { padding: var(--space-4); }
   /* Avatar + title + badge on one row leaves the title about 130px on a
-   * phone, so the meta line ("target · turn · findings · launched by")
-   * shreds into a narrow column. The badge goes on its own row under the
-   * title instead — which the grid does by spanning it across both columns,
-   * rather than by the flex-wrap the previous version relied on (that also
-   * let a long meta string overflow into the badge at desktop width; see
-   * .agent-card-head above).
-   *
-   * Long names/targets no longer need forced wrapping here: both .name and
-   * .meta truncate with an ellipsis at every width now, inside a
-   * minmax(0, 1fr) track, so neither can widen the card — and the full text
-   * is on a title= attribute, so nothing is actually lost. */
+   * phone, so the meta line shreds into a narrow column: the badge goes on
+   * its own row under the title. .name and .meta truncate with an ellipsis
+   * inside a minmax(0, 1fr) track (full text on title=). */
   .agent-card-head {
     grid-template-columns: auto minmax(0, 1fr);
     row-gap: var(--space-2);
   }
-  /* Column 2, not 1/-1: a grid item spanning an `auto` track contributes
-   * its own min-content width to that track, so a badge spanning both
-   * columns silently inflated the avatar's column from 52px to 95px and
-   * pushed the title a third of the way across a phone screen. Measured,
-   * not guessed. Starting at column 2 also lines the badge up under the
-   * title, which reads better than under the avatar. */
-  /* Both the dashboard's bare .badge and the agent page's #ag-badge
-   * wrapper, which is what actually sits in the grid there — a rule naming
-   * only .badge silently missed the agent page entirely. */
+  /* Column 2, not 1/-1: a grid item spanning an `auto` track adds its
+   * min-content width to that track and widens the avatar column. Both the
+   * dashboard's bare .badge and the agent page's #ag-badge wrapper. */
   .agent-card-head > .badge,
   .agent-card-head > .badge-slot { grid-column: 2 / -1; justify-self: start; }
-  /* Two-up toggles ("Start an existing agent" / "Create a new agent type")
-   * are wider than a phone once their labels can't wrap. Give them the full
-   * width and let the labels break — the usual mobile segmented-control
-   * shape — rather than let them push the page sideways. */
   /* "Storage" and its picker sat shoulder to shoulder with nothing
    * between them at 390px. A heading and its control are two things, so
    * they get two rows. */
@@ -1142,7 +1070,7 @@ td.actions { text-align: right; white-space: nowrap; }
 /* Any touch screen, whatever its width: a finger needs a ~44px target. Small
  * icon buttons (copy, row actions) keep their small look and get the extra
  * target from an invisible ring around them instead of being drawn at 44px,
- * which made them dwarf the text beside them (operator note 2026-11-08). */
+ * which made them dwarf the text beside them. */
 @media (pointer: coarse) {
   .topnav .nav-icon-btn, #theme-toggle { min-width: 44px; min-height: 44px; }
   .icon-btn:not(.with-label), .btn-icon, button.copy-btn { position: relative; }
@@ -1172,9 +1100,9 @@ footer.page-footer {
   padding: 20px;
 }
 
-/* ---- §4 item 24: the grant dialog and access chips ---------------------- */
-dialog#grant-dialog, dialog#new-user-dialog, dialog#user-rename-dialog, dialog#engagement-dialog { border: 1px solid var(--border, #ccc); border-radius: 12px; padding: 18px;
-  background: var(--bg-panel, var(--bg, #fff)); color: inherit; width: min(560px, calc(100vw - 32px)); }
+/* ---- the grant dialog and access chips ------------------------------------ */
+dialog#grant-dialog, dialog#new-user-dialog, dialog#user-rename-dialog, dialog#engagement-dialog { border: 1px solid var(--border); border-radius: 12px; padding: 18px;
+  background: var(--bg); color: inherit; width: min(560px, calc(100vw - 32px)); }
 dialog#grant-dialog::backdrop, dialog#new-user-dialog::backdrop, dialog#user-rename-dialog::backdrop, dialog#engagement-dialog::backdrop { background: rgba(0,0,0,0.45); }
 dialog#engagement-dialog { width: min(640px, calc(100vw - 32px)); }
 /* A dialog's own section heading: a quiet rule above, so a long form reads
@@ -1184,16 +1112,16 @@ dialog h3.dlg-section:first-of-type { border-top: 0; padding-top: 0; }
 /* ---- the universal "admin authentication required" popup (api.js
  * requireApproval) — one look, wherever the site asks for it, the same way
  * a UAC prompt looks the same regardless of which program triggered it. */
-dialog.agenti-modal { border: 1px solid var(--border, #ccc); border-radius: 12px; padding: 22px;
-  background: var(--bg-panel, var(--bg, #fff)); color: inherit; width: min(400px, calc(100vw - 32px)); }
+dialog.agenti-modal { border: 1px solid var(--border); border-radius: 12px; padding: 22px;
+  background: var(--bg); color: inherit; width: min(400px, calc(100vw - 32px)); }
 dialog.agenti-modal::backdrop { background: rgba(0,0,0,0.55); }
 .approval-head { display: flex; align-items: center; gap: 10px; }
 .approval-head svg { flex: 0 0 auto; color: var(--accent); }
 .approval-title { margin: 0; font-size: 1.05rem; }
 .approval-desc { margin: -6px 0 0; }
-.approval-code-input { font-family: var(--font-mono, monospace); font-size: 1.4rem;
+.approval-code-input { font-family: monospace; font-size: 1.4rem;
   letter-spacing: 0.35em; text-align: center; }
-.approval-confirm-input { font-family: var(--font-mono, monospace); font-weight: 600; }
+.approval-confirm-input { font-family: monospace; font-weight: 600; }
 /* ---- the one popup frame (api.js frameDialog) ------------------------------
  * Header (title + X) and footer (the button row) stay put; only the middle
  * scrolls — so Save / Cancel / X are on screen however long the form is. */
@@ -1203,7 +1131,7 @@ dialog.dlg-framed[open] { display: flex; flex-direction: column; }
 dialog.dlg-framed > form { display: flex; flex-direction: column; gap: 0; min-height: 0; width: 100%; flex: 1 1 auto; }
 .dlg-head {
   flex: 0 0 auto; display: flex; align-items: center; gap: var(--space-3);
-  padding: 14px 14px 12px 20px; border-bottom: var(--border-w, 1px) solid var(--border);
+  padding: 14px 14px 12px 20px; border-bottom: var(--border-w) solid var(--border);
 }
 .dlg-head > h1, .dlg-head > h2, .dlg-head > .approval-head { flex: 1 1 auto; min-width: 0; margin: 0; }
 .dlg-head > h2 { font-size: 1.1rem; }
@@ -1213,12 +1141,12 @@ dialog.dlg-framed > form { display: flex; flex-direction: column; gap: 0; min-he
   background: transparent; color: var(--text-dim); cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease;
 }
-.dlg-x:hover { background: var(--bg-sunken, color-mix(in srgb, var(--text) 8%, transparent)); color: var(--text); }
+.dlg-x:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
 .dlg-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .dlg-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 20px; }
 .dlg-foot {
   flex: 0 0 auto; margin: 0; padding: 12px 20px; align-self: stretch !important;
-  border-top: var(--border-w, 1px) solid var(--border); background: var(--bg);
+  border-top: var(--border-w) solid var(--border); background: var(--bg);
   padding-bottom: calc(12px + env(safe-area-inset-bottom));
 }
 dialog.send-modal.dlg-framed .send-items { max-height: none; }
@@ -1238,10 +1166,9 @@ dialog.send-modal { width: min(540px, calc(100vw - 32px)); max-height: calc(100d
 .send-group legend { font-size: 0.78rem; color: var(--text-dim); padding: 0 6px; }
 .send-item { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; cursor: pointer; }
 .send-item input { flex: 0 0 auto; }
-.send-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-family: var(--mono, monospace); font-size: 0.85rem; }
+.send-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-family: var(--mono); font-size: 0.85rem; }
 .send-item .hint { flex: 0 0 auto; white-space: nowrap; }
 .send-actions .btn { flex: 1 1 auto; }
-.send-link svg { flex: 0 0 auto; }
 dialog.send-modal textarea { width: 100%; }
 /* Three limit boxes side by side; the default field-row minimum is too wide for them in a dialog. */
 dialog.send-modal .field-row { flex-wrap: nowrap; gap: var(--space-2); }
@@ -1249,7 +1176,7 @@ dialog.send-modal .field-row .field { min-width: 0; flex: 1 1 0; }
 dialog.send-modal .field-row input { width: 100%; min-width: 0; }
 @media (max-width: 480px) { dialog.send-modal .field-row { flex-wrap: wrap; } dialog.send-modal .field-row .field { flex: 1 1 100%; } }
 .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px;
-  border: 1px solid var(--border, #ccc); font-size: 0.8rem; margin: 2px 2px 2px 0; white-space: nowrap; max-width: 100%; }
+  border: 1px solid var(--border); font-size: 0.8rem; margin: 2px 2px 2px 0; white-space: nowrap; max-width: 100%; }
 .chip-locked { opacity: 0.75; }
 .access-cell { max-width: 280px; white-space: normal; }
 /* A plain active/disabled indicator for a compact table row — the word
@@ -1272,7 +1199,6 @@ button.link-btn, button.link-btn:hover:not(:disabled), button.link-btn:active:no
 button.link-btn:hover:not(:disabled) { color: var(--accent-hover); }
 /* In a row of card actions, the destructive one sits apart on the right. */
 .chat-actions .push-right { margin-left: auto; }
-.status-cell { text-align: center; }
 
 /* ---- the target bank: pick from the organization's authorized scope ----------
  * The engagement record already says exactly what an agent may be pointed
@@ -1282,44 +1208,43 @@ button.link-btn:hover:not(:disabled) { color: var(--accent-hover); }
  * scope_cidr/scope_domain both parse it with re.split(r"[,\s]+", ...).  */
 .target-bank { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; }
 .target-chip { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 0;
-  padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border, #ccc);
-  background: var(--bg-panel, transparent); color: inherit; cursor: pointer;
-  font-size: 0.82rem; font-family: var(--font-mono, monospace); line-height: 1.25;
+  padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border);
+  background: transparent; color: inherit; cursor: pointer;
+  font-size: 0.82rem; font-family: monospace; line-height: 1.25;
   min-height: 32px; max-width: 100%; text-align: left; }
-.target-chip:hover { border-color: var(--accent, #4a7); }
-.target-chip[aria-pressed="true"] { border-color: var(--accent, #4a7);
-  background: color-mix(in srgb, var(--accent, #4a7) 16%, transparent);
+.target-chip:hover { border-color: var(--accent); }
+.target-chip[aria-pressed="true"] { border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
   font-weight: 600; }
-.target-chip .tc-note { font-family: var(--font-sans, sans-serif); font-weight: 400;
+.target-chip .tc-note { font-family: sans-serif; font-weight: 400;
   font-size: 0.72rem; opacity: 0.7; white-space: normal; overflow-wrap: anywhere; }
 .target-bank-empty { font-size: 0.85rem; opacity: 0.8; margin: 2px 0 6px; }
-[data-skin="arcade"] .target-chip { border-radius: 3px; }
+[data-skin="arcade"] .target-chip { border-radius: 3px; }   /* here, not in arcade.css: its :focus-visible radius wins on focus */
 /* Files attached to a run (attachments.js): a dashed drop zone on Launch,
  * and one plain list of file rows on Launch, the agent and the team page. */
-.file-drop { border: 1.5px dashed var(--border, #ccc); border-radius: var(--radius-sm);
+.file-drop { border: 1.5px dashed var(--border); border-radius: var(--radius-sm);
   padding: 10px 12px; transition: border-color .15s, background .15s; }
-.file-drop.drag { border-color: var(--accent, #4a7);
-  background: color-mix(in srgb, var(--accent, #4a7) 8%, transparent); }
+.file-drop.drag { border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .file-drop-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .file-drop-row .hint { margin: 0; }
 .file-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
 .file-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .file-row .ti { flex: 1; }
 .file-row .ti-title { overflow-wrap: anywhere; }
-.file-problem { color: var(--warn, #b60); }
-[data-skin="arcade"] .file-drop { border-radius: 3px; border-width: 2px; }
+.file-problem { color: var(--warn); }
+[data-skin="arcade"] .file-drop { border-radius: 3px; border-width: 2px; }   /* (same) */
 /* Users table: on a wide screen the row's action buttons wrap two to a row
  * and a name keeps a readable width; phones get their own fixed layout
  * (below, in the max-width: 480px block), where the buttons stack. */
-#users-table td.actions { text-align: right; white-space: nowrap; }
 #users-table td:first-child { min-width: 9rem; overflow-wrap: anywhere; }
 #users-table .actions-wrap { display: inline-flex; gap: 4px; justify-content: flex-end; align-items: center; }
 #users-table .name-cell .row-glyph, #users-table .status-cell .row-glyph { margin-left: 6px; }
 #users-table td.status-cell, #users-table th.status-cell { white-space: nowrap; text-align: left; }
 
 /* A row action drawn as a bare glyph: no box, faint until pointed at.
- * Used where a row of boxed buttons crowds the table (Users, review
- * 2026-11-08). Touch screens get an invisible ring for the finger. */
+ * Used where a row of boxed buttons crowds the table (Users).
+ * Touch screens get an invisible ring for the finger. */
 button.row-glyph {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   min-height: 0; padding: 4px; margin: 0; border: 0; border-radius: 6px;
@@ -1333,7 +1258,6 @@ button.row-glyph:hover { background: var(--bg-hover); color: var(--text); }
 button.row-glyph.accent:hover { color: var(--accent-hover); }
 button.row-glyph.danger:hover { color: var(--err); }
 button.row-glyph:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-button.row-glyph svg { flex: 0 0 auto; }
 @media (pointer: coarse) {
   button.row-glyph { min-height: 0; }
   button.row-glyph::after { content: ""; position: absolute; inset: -7px; }
@@ -1382,8 +1306,7 @@ code.value {
   word-break: break-all; max-width: 100%;
 }
 /* The 2FA QR code (api.js qrCode): round dots, rounded corner eyes, a soft
- * card, the favicon in the center, and ONE color for every dot (operator
- * note 2026-11-08). It follows the theme: black on white in light mode,
+ * card, the favicon in the center, and ONE color for every dot. It follows the theme: black on white in light mode,
  * white on near-black in dark mode, which current authenticator apps and
  * phone cameras read (--qr-card / --qr-ink, with the theme's colors). */
 .qr-card {
@@ -1395,8 +1318,7 @@ code.value {
 }
 .qr-card svg { display: block; width: 100%; height: 100%; }
 .qr-card .qr-bg { fill: var(--qr-card); }
-.qr-card .qr-ink { fill: var(--qr-ink); }
-.qr-card .qr-eye { fill: var(--qr-ink); }
+.qr-card .qr-ink, .qr-card .qr-eye { fill: var(--qr-ink); }
 
 .qr-row { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
 .qr-row .qr-side { flex: 1; min-width: 200px; }
@@ -1414,7 +1336,6 @@ code.value {
 }
 .secret-box > button.copy-btn { flex: 0 0 auto; margin: 0; }
 
-/* ---- the console (§4 item 25): activity + chat + controls in one pane ---- */
 /* ---------- team group chat ----------
  * One hue per member (set as --hue on each row by team.js, in roster
  * order); the operator is the accent color and sits on the right. Every
@@ -1486,8 +1407,7 @@ code.value {
 }
 .chat-name { font-weight: 650; color: color-mix(in srgb, hsl(var(--hue) 60% 50%) 75%, var(--text)); }
 .chat-msg.you .chat-name { color: var(--accent); }
-.chat-time { color: var(--text-faint); font-size: 0.72rem; }
-.chat-tag { color: var(--text-faint); font-size: 0.72rem; }
+.chat-time, .chat-tag { color: var(--text-faint); font-size: 0.72rem; }
 .chat-bubble {
   display: inline-block;
   max-width: 100%;
@@ -1499,7 +1419,6 @@ code.value {
   font-size: 0.92rem;
   line-height: 1.45;
   overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
 .chat-msg.you .chat-bubble {
   background: var(--accent);
@@ -1517,26 +1436,14 @@ code.value {
   background: transparent;
   color: var(--text-dim);
   border: 1px dashed color-mix(in srgb, hsl(var(--hue) 60% 50%) 40%, var(--border));
-  font-style: italic;
-  font-size: 0.86rem;
-}
-.chat-bubble.thought::before {
-  content: "thinking · ";
   font-style: normal;
-  font-size: 0.7rem;
-  color: var(--text-faint);
+  font-size: 0.86rem;
 }
 .chat-bubble.ask {
   border-color: var(--warn);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 22%, transparent);
 }
-@media (max-width: 480px) {
-  .console.activity { padding: var(--space-3); font-size: 0.9rem; }
-  .say { max-width: 100%; }
-  .chat-steps { margin-left: 8px; }
-  .chat-msg { max-width: 94%; }
-  .chat { max-height: 70vh; }
-}
+@media (max-width: 480px) { .chat { max-height: 70vh; } }
 
 /* ---- Rendered Markdown inside chat bubbles and console messages ----------
  * Agents write Markdown. It is rendered (markdown.js), but small: the text
@@ -1555,7 +1462,6 @@ code.value {
 .md table { font-size: 0.85em; }
 .md blockquote { margin: 0.4em 0; padding-left: 10px; border-left: 3px solid var(--border-strong); color: var(--text-dim); }
 .md a { color: var(--accent); }
-.chat-bubble.md { white-space: normal; }
 
 /* ---- The agent console (activity.js) --------------------------------------
  * A conversation, not a log: short bubbles for what was said, ONE folded line
@@ -1567,7 +1473,7 @@ code.value {
 }
 /* What people READ and quote — the agent console (also the dashboard cards'
  * "latest" box), the team chat and the message box — is set in the report's
- * typeface in every skin, not the skin's own (2026-10-19, operator note). The
+ * typeface in every skin, not the skin's own. The
  * two custom properties are re-pointed on the container, so every rule inside
  * that says var(--font) / var(--mono) follows without an override of its own;
  * the buttons and labels around them keep the skin. */
@@ -1591,7 +1497,6 @@ code.value {
   background: none; border: 0; box-shadow: none;
   color: var(--accent); font-size: 0.8rem; font-weight: 550; cursor: pointer;
 }
-.say-more[hidden] { display: none; }
 .say-meta { font-size: 0.74rem; font-weight: 600; color: var(--text-dim); margin-bottom: 2px; }
 .say-head {
   display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
@@ -1678,9 +1583,6 @@ code.value {
 .kick-row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; padding: 2px 0; }
 .kick-row .dot { width: 8px; height: 8px; border-radius: 50%; background: hsl(var(--hue) 55% 50%); flex: 0 0 auto; position: relative; top: -1px; }
 .kick-row span:last-child { color: var(--text-dim); }
-/* A chat message body is Markdown now; the thinking bubble stays dim. */
-.chat-bubble.thought::before { content: none; }
-.chat-bubble.thought { font-style: normal; }
 
 /* ---- Team roster rows ----------------------------------------------------- */
 .member-row {
@@ -1701,28 +1603,12 @@ code.value {
 .console-status { font-size: 0.8rem; color: var(--text-dim); }
 .console-status.running { color: var(--ok); }
 .console-status.paused { color: var(--warn); }
+/* Every console is also .console.activity, which sets its type and padding. */
 .console {
   background: var(--bg-inset); border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: var(--space-3); height: 56vh; min-height: 300px; overflow-y: auto;
-  font-family: var(--mono); font-size: 0.78rem; line-height: 1.5;
-}
-.console .row { display: flex; gap: 8px; padding: 3px 0; align-items: flex-start; }
-.console .row .turn { color: var(--text-dim); flex: 0 0 2.6em; text-align: right; }
-.console .row .tool { color: var(--accent); flex: 0 0 auto; }
-.console .row .tool em { font-style: normal; color: var(--text-dim); }
-.console .row .summary { color: var(--text); overflow-wrap: anywhere; min-width: 0; }
-.console .row.verdict-error .summary { color: var(--err); }
-.console .row.operator .tool { color: var(--warn); }
-.console .row.call .tool::before { content: "▸ "; }
-.console .row.call .summary { color: var(--text-dim); }
-.console .row.call.running .summary::after {
-  content: " ●"; color: var(--ok); animation: agenti-pulse 1.2s ease-in-out infinite;
+  height: 56vh; min-height: 300px; overflow-y: auto;
 }
 @keyframes agenti-pulse { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
-.console .row.says { padding: 6px 0; }
-.console .row.queued { opacity: 0.7; font-style: italic; }
-.console .row.queued .tool { color: var(--warn); }
-.console .row.muted { color: var(--text-dim); }
 .composer {
   display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: center;
   padding: var(--space-2);
@@ -1790,9 +1676,7 @@ code.value {
 .report-actions { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; margin-left: auto; min-width: 0; }
 .report-actions select { max-width: 16rem; }
 @media (max-width: 480px) { .report-actions { margin-left: 0; width: 100%; } .report-actions select { flex: 1 1 100%; max-width: none; } }
-/* The report's Markdown source. It used to borrow .feed, which is now a
- * small, dim, one-line-per-row surface sized for a dashboard card — the
- * wrong shape entirely for a full source dump. */
+/* The report's Markdown source. */
 .raw-source {
   background: var(--bg-inset); border: 1px solid var(--border);
   border-radius: var(--radius-sm); padding: var(--space-4);
@@ -1819,7 +1703,7 @@ code.value {
   @page { margin: 18mm 16mm; }
 }
 
-/* ---- tools & permissions panel (§4 item 26) ---------------------------- */
+/* ---- tools & permissions panel ------------------------------------------ */
 details.tools-panel > summary {
   cursor: pointer;
   /* The UA triangle sits in a default sans-serif position that does not line
@@ -1868,8 +1752,8 @@ details.disclosure > summary:hover { color: var(--text); }
 details.disclosure > :not(summary) { margin-top: var(--space-2); }
 details.tools-panel h3 { margin: 12px 0 4px; }
 
-/* ---------- quick-launch category cards (phase 7 of the generic-launcher
-   arc) — .agent-card's own look, plus clickable/selected/disabled states ---------- */
+/* ---------- quick-launch category cards: .agent-card's own look, plus
+   clickable and selected states ---------- */
 .category-card {
   cursor: pointer;
   text-align: left;
@@ -1890,26 +1774,6 @@ details.tools-panel h3 { margin: 12px 0 4px; }
   box-shadow: 0 0 0 3px var(--accent-soft);
   background: color-mix(in srgb, var(--accent) 3%, var(--bg-elevated));
 }
-/* A disabled card is not merely dimmer — clicking it does something DIFFERENT
- * (it jumps to the request form), so it has to look like a different thing,
- * not a grayed version of the same thing. */
-/* Quieter than an available card, not louder: a dashed --border-strong edge
- * against a darker fill actually out-contrasted the real options in dark
- * mode, inverting the hierarchy the dashed style was meant to create. */
-.category-card.disabled {
-  cursor: pointer;
-  background: transparent;
-  border-style: dashed;
-  border-color: var(--border);
-  box-shadow: none;
-}
-.category-card.disabled:hover {
-  transform: none;
-  background: var(--bg-inset);
-  border-color: var(--border-strong);
-}
-.category-card.disabled .cat-icon { background: var(--bg-inset); color: var(--text-faint); }
-.category-card.disabled .cat-title { color: var(--text-dim); }
 .cat-icon {
   width: 34px; height: 34px; border-radius: 10px;
   background: var(--accent-soft); color: var(--accent);
@@ -1921,12 +1785,9 @@ details.tools-panel h3 { margin: 12px 0 4px; }
   overflow-wrap: anywhere;
 }
 .category-card .cat-desc {
-  color: var(--text-dim); font-size: 0.86rem; line-height: 1.45;
   /* A <button>'s default text layout does not reliably wrap the way a
-   * <div>'s does across engines — the description sentence pushed the
-   * whole card (and the page) wider on a phone until this was explicit.
-   * Found live, not by reading the CSS. */
-  white-space: normal; overflow-wrap: anywhere;
+   * <div>'s does across engines; without this the sentence widened the page. */
+  white-space: normal;
   flex: 1;
 }
 
@@ -1960,15 +1821,11 @@ details.tools-panel h3 { margin: 12px 0 4px; }
   width: 34px; height: 34px; min-height: 34px; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
 }
-.btn-icon svg { flex: 0 0 auto; }
-.segmented button svg, .settings-tab svg { flex: 0 0 auto; }
 .segmented button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
 
 /* ---------- list rows ----------
- * The Settings lists (per-person overrides,
- * passkeys) used to nest a .panel inside a .panel with inline padding. A
- * grouped list — one bordered stack, a hairline between rows, the action on
- * the right — is what a settings screen reads as, and it is one rule. */
+ * A grouped list — one bordered stack, a hairline between rows, the action
+ * on the right — is what a settings screen reads as, and it is one rule. */
 .list { border: var(--border-w) solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--bg-elevated); }
 .list-row {
   display: flex; align-items: center; gap: var(--space-3);
@@ -1977,8 +1834,7 @@ details.tools-panel h3 { margin: 12px 0 4px; }
 }
 .list-row:last-child { border-bottom: 0; }
 .list-row > .list-main { flex: 1; min-width: 0; }
-.list-row .list-title { font-weight: 600; font-size: 0.92rem; overflow-wrap: anywhere; }
-.list-row .list-sub { font-size: 0.8rem; color: var(--text-dim); margin-top: 1px; overflow-wrap: anywhere; }
+.list-row .list-sub { margin-top: 1px; }
 .list-row .list-actions { display: flex; gap: 6px; flex: 0 0 auto; align-items: center; }
 .list-row .list-icon {
   width: 32px; height: 32px; border-radius: 9px; flex: 0 0 auto;
@@ -2039,7 +1895,6 @@ details.tools-panel h3 { margin: 12px 0 4px; }
 .settings-tab:hover { color: var(--text); border-color: var(--border-strong); }
 .settings-tab.active { background: var(--accent-soft); color: var(--accent); border-color: transparent; font-weight: 600; }
 .settings-tab .tab-note { font-size: 0.7rem; color: var(--text-faint); font-weight: 500; }
-.settings-pane[hidden] { display: none; }
 .settings-pane > h1 { margin-bottom: var(--space-1); }
 .settings-pane > h1 + .hint { margin-bottom: var(--space-4); max-width: 68ch; }
 @media (min-width: 860px) {
@@ -2077,7 +1932,6 @@ details.tools-panel h3 { margin: 12px 0 4px; }
 .theme-card.active { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .theme-previews { display: grid; grid-template-columns: 1fr 1fr; }
 .theme-preview {
-  --p-bg: #fff; --p-panel: #fff; --p-text: #000; --p-dim: #888; --p-accent: #00f; --p-border: #ddd;
   background: var(--p-bg); color: var(--p-text);
   padding: 10px; min-height: 92px;
   display: flex; flex-direction: column; gap: 6px;
@@ -2102,8 +1956,7 @@ details.tools-panel h3 { margin: 12px 0 4px; }
 .theme-card.active .theme-card-body .check { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .theme-card-body > span { min-width: 0; flex: 1; }
 .theme-card-body .theme-name { font-weight: 600; font-size: 0.95rem; }
-.theme-card-body .theme-blurb { font-size: 0.8rem; color: var(--text-dim); line-height: 1.4; margin-top: 2px; }
-.mode-seg button { gap: 7px; }
+.theme-card-body .theme-blurb { margin-top: 2px; }
 
 /* ---------- avatars: initials (Original) or a sprite (a skin) ----------
  * Agenti.avatarInner(name) renders BOTH; the skin decides which shows. The
@@ -2111,7 +1964,7 @@ details.tools-panel h3 { margin: 12px 0 4px; }
  * per name, so the same agent has the same face on every page. */
 .avatar { position: relative; overflow: hidden; }
 .avatar .av-sprite { display: none; width: 100%; height: 100%; }
-.avatar .av-sprite svg, svg.av-sprite { display: block; width: 100%; height: 100%; }
+svg.av-sprite { display: block; width: 100%; height: 100%; }
 .chat-avatar .av-sprite { display: none; }
 
 /* ---------- role-aware chrome ----------
@@ -2153,18 +2006,13 @@ details.tools-panel h3 { margin: 12px 0 4px; }
   th, td { padding: 8px 6px; }
   .table-scroll table { min-width: 30rem; }
   .kv { font-size: 0.86rem; gap: 4px 12px; }
-  .console { height: 46vh; min-height: 220px; padding: 8px; font-size: 0.74rem; }
-  .console .row.says .says-text { font-size: 0.84rem; padding: 5px 8px; }
+  .console { height: 46vh; min-height: 220px; }
   .composer { padding: 6px; gap: 6px; }
   .composer input[type=text] { flex: 1 1 100%; }
-  .composer-controls { margin-left: auto; }
   /* Icon-only controls stay in proportion with the text (the tap target is
    * widened invisibly, above); labeled ones get a 40px line. */
   .icon-btn, .btn-icon { width: 34px; height: 34px; min-height: 34px; padding: 0; }
   button.copy-btn { width: 30px; height: 30px; min-height: 30px; }
-  .composer-controls .icon-btn.with-label { width: auto; }
-  .btn-sm { min-height: 40px; }
-  .settings-tab { min-height: 44px; }
   details.disclosure > summary, details.tools-panel > summary { min-height: 44px; }
   .list-pager .pager-size select { min-height: 40px; padding: 6px 8px; }
   .back-link { min-height: 40px; }
@@ -2178,13 +2026,13 @@ details.tools-panel h3 { margin: 12px 0 4px; }
   .field { margin-bottom: 12px; }
   .hint { font-size: 0.8rem; }
   .btn, button { padding: 8px 13px; }
-  .btn-sm { padding: 5px 10px; font-size: 0.78rem; }
+  .btn-sm { min-height: 40px; padding: 5px 10px; font-size: 0.78rem; }
   /* A labeled button in a crowded row keeps its icon and drops its word;
    * the name stays on title/aria-label. */
-  .compact .btn-label, .btn.compact .btn-label { display: none; }
+  .compact .btn-label { display: none; }
   /* Icon-only on a phone, so the same 44px floor as every other icon control. */
-  .compact.btn, .btn-sm.compact { padding-left: 9px; padding-right: 9px; min-width: 44px; min-height: 44px; }
-  .settings-tab { padding: 7px 12px; font-size: 0.84rem; }
+  .compact.btn { padding-left: 9px; padding-right: 9px; min-width: 44px; min-height: 44px; }
+  .settings-tab { min-height: 44px; padding: 7px 12px; font-size: 0.84rem; }
   .theme-preview { min-height: 80px; }
   .list-row { padding: 9px 12px; gap: 10px; }
   .report { font-size: 0.9rem; }
@@ -2201,8 +2049,8 @@ body.embedded main { padding-top: 12px; }
 /* "<name>'s dashboard" (Settings → Users): a near-full-screen pop-up holding
  * that user's own dashboard page in embed mode. */
 dialog#user-dashboard-dialog {
-  border: 1px solid var(--border, #ccc); border-radius: 12px; padding: 0;
-  background: var(--bg, #fff); color: inherit;
+  border: 1px solid var(--border); border-radius: 12px; padding: 0;
+  background: var(--bg); color: inherit;
   width: min(1180px, calc(100vw - 24px)); height: min(860px, calc(100vh - 24px));
   max-width: none; max-height: none; overflow: hidden;
 }
@@ -2210,10 +2058,10 @@ dialog#user-dashboard-dialog[open] { display: flex; flex-direction: column; }
 dialog#user-dashboard-dialog::backdrop { background: rgba(0,0,0,0.55); }
 #user-dashboard-dialog .ud-head {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 12px 16px; border-bottom: 1px solid var(--border, #ccc); background: var(--bg-panel, var(--bg));
+  padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--bg);
 }
 #user-dashboard-dialog .ud-head h2 { margin: 0; font-size: 1.1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#user-dashboard-dialog iframe { flex: 1; width: 100%; border: 0; background: var(--bg, #fff); }
+#user-dashboard-dialog iframe { flex: 1; width: 100%; border: 0; background: var(--bg); }
 /* "View dashboard" is short and fixed: keep it on one line. */
 #users-table td.dashboard-cell .row-glyph { white-space: nowrap; }
 @media (max-width: 480px) {
@@ -2248,7 +2096,7 @@ dialog#user-dashboard-dialog::backdrop { background: rgba(0,0,0,0.55); }
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.85rem; line-height: 1.5; resize: vertical; margin-top: 6px;
 }
-.ctx-editor .ctx-text[readonly] { background: var(--bg-sunken, var(--bg-panel)); }
+.ctx-editor .ctx-text[readonly] { background: transparent; }
 .ctx-editor .ctx-meta { margin-top: 4px; font-size: 0.8rem; }
 .ctx-editor .ctx-blurb { margin: 0 0 8px; }
 .ctx-editor .ctx-source { margin: 4px 0 0; font-size: 0.85rem; }
@@ -2265,7 +2113,6 @@ dialog#user-dashboard-dialog::backdrop { background: rgba(0,0,0,0.55); }
 }
 .agent-type-main { flex: 1 1 260px; min-width: 0; }
 .agent-type-title { display: flex; align-items: baseline; gap: var(--space-2); flex-wrap: wrap; }
-.agent-type-desc { margin: 2px 0 6px; color: var(--text-dim); font-size: 0.88rem; overflow-wrap: anywhere; }
 .agent-type-meta { display: flex; align-items: center; gap: 4px var(--space-2); flex-wrap: wrap; font-size: 0.8rem; }
 .agent-type-meta .chip { margin: 0; }
 .agent-type-actions { display: flex; gap: var(--space-2); flex: 0 0 auto; }
@@ -2318,9 +2165,7 @@ dialog.wizard::backdrop { background: rgba(0, 0, 0, 0.5); }
 .wiz-kit:has(input:checked), .wiz-tool:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
 .wiz-kit input, .wiz-tool input { width: auto; margin-top: 3px; flex: 0 0 auto; }
 .wiz-kit-body, .wiz-tool-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.wiz-kit-name, .wiz-tool-name { font-weight: 550; font-size: 0.9rem; overflow-wrap: anywhere; }
 .wiz-tool-name code { font-weight: 400; font-size: 0.75rem; color: var(--text-faint); margin-left: 4px; }
-.wiz-kit-desc, .wiz-tool-desc { font-size: 0.8rem; color: var(--text-dim); overflow-wrap: anywhere; }
 .wiz-tool.disabled { cursor: not-allowed; opacity: 0.6; }
 .wiz-tool-group { border: 0; padding: 0; margin: 0 0 var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .wiz-tool-group legend { font-size: 0.78rem; font-weight: 600; color: var(--text-faint); text-transform: uppercase;
@@ -2383,8 +2228,6 @@ dialog.danger-modal { border-color: color-mix(in srgb, var(--err) 45%, var(--bor
   line-height: 1.4; overflow-wrap: anywhere;
 }
 .agent-type-desc { margin: 1px 0 6px; }
-/* A plain stack of .ti items (no borders) — the agent page's tool lists. */
-.ti-list { display: grid; gap: 10px; margin: 6px 0 14px; }
 .ti-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px 18px; margin: 6px 0 14px; }
 /* A small section heading with an icon in front of it. */
 .ih { display: flex; align-items: center; gap: 7px; }
@@ -2508,7 +2351,6 @@ mark.docs-mark {
 .provider-picker { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--space-3); }
 .provider-legend { padding: 0; font-weight: 500; font-size: 0.9rem; margin-bottom: var(--space-2); }
 .provider-choices { display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); gap: var(--space-3); }
-.provider-choices[hidden], .provider-choice[hidden] { display: none; }
 .provider-choice {
   position: relative; cursor: pointer; margin: 0;
   font-size: 0.95rem; font-weight: 400; color: var(--text);
@@ -2580,7 +2422,6 @@ mark.docs-mark {
 .provider-card .provider-form .btn { flex: 0 0 auto; }
 /* The first key on a box with no TPM and no vault: its key passphrase. */
 .provider-card .provider-form .key-pass-fields { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: var(--space-3); }
-.provider-card .provider-form .key-pass-fields[hidden] { display: none; }
 .provider-card .provider-form .key-pass-fields .hint { flex-basis: 100%; margin: 0; }
 #providers-list { gap: var(--space-4); }
 .provider-card .provider-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin-top: var(--space-3); font-size: 0.86rem; }
@@ -2614,7 +2455,8 @@ mark.docs-mark {
 }
 .session .say.final { max-width: none; padding: 11px 14px; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
   border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 5%, var(--bg-elevated)); }
-.session .say.final::before, .session .say.you::before, .session .say.ask::before { display: none; }
+.session .say.final::before, .session .say.you::before, .session .say.ask::before,
+.session .say.mate::before, .session .say.post::before { display: none; }
 .session .say.you {
   max-width: none; padding: 8px 12px 8px 14px; color: var(--text);
   background: var(--accent-soft); border-left: 3px solid var(--accent); border-radius: var(--radius-sm);
@@ -2623,7 +2465,6 @@ mark.docs-mark {
 .session .say.you .md a, .session .say.you .md code { color: inherit; }
 .session .say.ask { padding: 9px 13px; border: 1px solid var(--warn); border-radius: var(--radius-sm); }
 .session .say.mate, .session .say.post { padding: 8px 12px; border: 1px dashed var(--border); border-left: 3px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: var(--radius-sm); }
-.session .say.mate::before, .session .say.post::before { display: none; }
 
 .sess-step > summary {
   display: flex; flex-direction: column; gap: 2px; cursor: pointer; list-style: none;
@@ -2705,7 +2546,6 @@ mark.docs-mark {
   background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: var(--radius);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16);
 }
-.slash-menu[hidden] { display: none; }
 .slash-title {
   padding: 5px 10px 4px; font-size: 0.7rem; font-weight: 650; letter-spacing: 0.06em;
   text-transform: uppercase; color: var(--text-dim);
@@ -2714,7 +2554,7 @@ mark.docs-mark {
   display: flex; align-items: baseline; gap: 14px; padding: 7px 10px; border-radius: 7px; cursor: pointer;
 }
 .slash-item.active { background: var(--accent-soft); }
-.slash-label { font-family: var(--report-mono, var(--mono)); font-size: 0.84rem; color: var(--text); flex: 0 0 auto; }
+.slash-label { font-family: var(--report-mono); font-size: 0.84rem; color: var(--text); flex: 0 0 auto; }
 .slash-item.active .slash-label { color: var(--accent); }
 .slash-hint { color: var(--text-dim); font-size: 0.8rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 480px) {
@@ -2759,7 +2599,6 @@ mark.docs-mark {
   background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: var(--radius);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
 }
-.pw-panel[hidden] { display: none; }
 .pw-panel-row { display: flex; justify-content: space-between; align-items: baseline; }
 .pw-panel-row label { margin: 0; font-weight: 600; color: var(--text); }
 .pw-panel output { font-variant-numeric: tabular-nums; font-weight: 650; color: var(--accent); }
@@ -2813,7 +2652,7 @@ mark.docs-mark {
 .model-chip-wrap:focus-within > .model-chip { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 480px) { .model-chip-wrap { margin-left: 0; } }
 
-/* ---- The engagement window and card (settings.js, operator notes 13 + 16) -- */
+/* ---- The engagement window and card (settings.js) ---------------------------- */
 /* Title + subtitle: a short title, a quieter line under it. */
 .dlg-section-head { margin-top: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--border); }
 .dlg-section-head:first-of-type { margin-top: 0; padding-top: 0; border-top: 0; }
@@ -2870,7 +2709,6 @@ dialog .dlg-section-head h3.dlg-section { margin: 0; padding: 0; border: 0; }
 }
 .info-tip::before { content: "i"; }
 .info-tip:hover, .info-tip[aria-expanded="true"] { color: var(--accent); opacity: 1; }
-.info-tip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (pointer: coarse) {
   /* A 16 px dot, a 32 px target. */
   .info-tip { position: relative; }
@@ -2895,7 +2733,7 @@ dialog .dlg-section-head h3.dlg-section { margin: 0; padding: 0; border: 0; }
 
 /* iPhone/iPad Safari: a native date field ignores width:100% and keeps its own
  * wider size, which pushed the engagement dialog wider than the screen so it
- * scrolled sideways (operator note 2026-11-08). Plain box, left-aligned. */
+ * scrolled sideways. Plain box, left-aligned. */
 @supports (-webkit-touch-callout: none) {
   input[type="date"] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; min-height: 42px; text-align: left; }
   input[type="date"]::-webkit-date-and-time-value { text-align: left; }
@@ -2905,7 +2743,7 @@ dialog .dlg-section-head h3.dlg-section { margin: 0; padding: 0; border: 0; }
 .dlg-body .field, .dlg-body .field-row > .field { min-width: 0; }
 
 /* Launch: the run's name comes first and reads as the run's title, so it is
- * not missed (operator note 2026-11-08). */
+ * not missed. */
 .launch-name label { font-weight: 600; }
 .launch-name-box { position: relative; }
 .launch-name-box .launch-name-ico {
