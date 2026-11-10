@@ -507,8 +507,7 @@ class Service:
                  "reset-password", "reset-mfa",
                  "edit-context", "build-agent", "remove-agent", "update-agent", "edit-catalog",
                  "action-approve", "action-reject", "vault-enable", "set-api-key",
-                 "keys-unlock", "keys-seal",
-                 "exploit-approve", "exploit-reject")  # kept as aliases
+                 "keys-unlock", "keys-seal")
 
     @staticmethod
     def _grant_field(action: dict, key: str, *, kind: str = "name", max_len: int = MAX_RESOURCE) -> str:
@@ -665,8 +664,7 @@ class Service:
                 clean["version"] = ver
             return clean
 
-        if op in ("action-approve", "action-reject",
-                  "exploit-approve", "exploit-reject"):  # exploit-* kept as aliases
+        if op in ("action-approve", "action-reject"):
             # Bound to the exact pending request (its id) AND the exact
             # options it was proposed with (options_hash, from the pending
             # record) — so a grant approved for what the operator actually
@@ -681,9 +679,8 @@ class Service:
                 raise AuthError(400, "action.options_hash is not an options hash")
             # ...and to the run's OWNER (audit run 1, F26): only the operator
             # whose run proposed it may decide it, so a grant one operator
-            # approves can never be spent on another operator's request. The
-            # legacy exploit-* names are the same grant.
-            return {"op": op.replace("exploit-", "action-"), "agent": agent,
+            # approves can never be spent on another operator's request.
+            return {"op": op, "agent": agent,
                     "request_id": request_id, "options_hash": options_hash,
                     "owner": cls._grant_field(action, "owner"), "resource": resource}
 

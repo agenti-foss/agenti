@@ -1757,23 +1757,9 @@ check("the team's owner field moved",
 pd_rt.close(); pd.close()
 
 # ---------------------------------------------------------------------------
-print("\nthe public vocabulary is 'user'; the old spellings still work (2026-10-19)")
-ca = iam.canonical_argv
-check("an old verb is rewritten", ca(["principal", "add", "bob"]), ["user", "add", "bob"])
-check("...every old verb, one by one",
-      [ca([old])[0] for old in iam.OLD_VERBS], list(iam.OLD_VERBS.values()))
-check("a new verb is left alone", ca(["user", "list"]), ["user", "list"])
-check("global flags before the verb are skipped over",
-      ca(["--actor", "root", "--json", "list-principals"]), ["--actor", "root", "--json", "list-users"])
-check("--principal becomes --user", ca(["issue-key", "--principal", "bob"]), ["issue-key", "--user", "bob"])
-check("--principal=VALUE too (a base64url value can start with '-')",
-      ca(["bindings", "--principal=bob"]), ["bindings", "--user=bob"])
-check("a user NAMED 'principal' is not rewritten",
-      ca(["can", "principal", "agent:read"]), ["can", "principal", "agent:read"])
-check("...nor is anything after a bare '--'",
-      ca(["bindings", "--", "--principal"]), ["bindings", "--", "--principal"])
-check("--actor's own value is never mistaken for the verb",
-      ca(["--actor", "principal", "user", "list"]), ["--actor", "principal", "user", "list"])
+print("\nthe public vocabulary is 'user'; the old 'principal' spellings are retired")
+check("no rewriting of old spellings is left (OLD_VERBS / canonical_argv are gone)",
+      (hasattr(iam, "OLD_VERBS"), hasattr(iam, "canonical_argv")), (False, False))
 
 pj = iam.public_json
 check("a 'principal' key reads 'user' in --json output",
@@ -1868,17 +1854,18 @@ print("\nshared/agenti: the two lists cover the old AND the new spelling of ever
 import re as _re
 _cli_text = (Path(__file__).resolve().parent / "agenti").read_text()
 _wv = _re.search(r'^IAM_WRITE_VERBS="([^"]*)"', _cli_text, _re.M)
-check("IAM_WRITE_VERBS is exactly the identity-WRITING verbs, under both spellings of the user verb",
+check("IAM_WRITE_VERBS is exactly the identity-WRITING verbs",
       sorted(_wv.group(1).split()) if _wv else None,
-      sorted("user principal bind unbind issue-key bootstrap set-policy setup-code".split()))
-_case = _re.search(r'^        user\|principal\|bind\|.*?\)\n', _cli_text, _re.M | _re.S)
+      sorted("user bind issue-key bootstrap set-policy setup-code".split()))
+_case = _re.search(r'^        user\|bind\|.*?\)\n', _cli_text, _re.M | _re.S)
 _forwarded = set(_re.split(r'[|\\\s)]+', _case.group(0))) if _case else set()
-missing = sorted(v for v in list(iam.OLD_VERBS) + list(iam.OLD_VERBS.values()) if v not in _forwarded)
-check("the forwarding case pattern reaches every old verb and every new verb", missing, [])
+missing = sorted(v for v in ("user", "list-users", "create-user", "disable-user", "enable-user", "rename-user",
+                             "delete-user", "user-history", "user-exists", "reset-user-password",
+                             "reset-user-mfa") if v not in _forwarded)
+check("the forwarding case pattern reaches every user verb", missing, [])
+check("...and no retired 'principal' spelling", sorted(v for v in _forwarded if "principal" in v), [])
 check("a read-only twin is NOT refused to the API (list-users, user-exists, create-user stay reachable)",
-      [v for v in ("list-users", "user-exists", "create-user", "disable-user", "list-principals",
-                   "principal-exists", "create-principal", "disable-principal")
-       if v in _wv.group(1).split()], [])
+      [v for v in ("list-users", "user-exists", "create-user", "disable-user") if v in _wv.group(1).split()], [])
 
 
 section("F18: the runtime store refuses a planted link (root never follows one)")

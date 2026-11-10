@@ -897,13 +897,12 @@ def setup_first_admin(conn, runtime, name: str, grant_id: str) -> str:
 
 
 def web_approve_exploit_action(conn, runtime, action: dict, grant_id: str) -> str:
-    """Consumes an 'action-approve' or 'action-reject' grant (or their legacy
-    'exploit-approve'/'exploit-reject' names) for exactly `action`. Deliberately
+    """Consumes an 'action-approve' or 'action-reject' grant for exactly
+    `action`. Deliberately
     NOT iam:manage — approving a live module is an operator deciding on their
     own run; the fresh re-authentication is what raises the bar.
     Returns the approver; shared/agenti writes the approval record."""
-    if action.get("op") not in ("action-approve", "action-reject",
-                                 "exploit-approve", "exploit-reject"):
+    if action.get("op") not in ("action-approve", "action-reject"):
         raise IAMError("not an action-approve/action-reject action")
     if action.get("resource") != ORG_RESOURCE:
         raise IAMError("an exploit approval is bound to the organization's engagement")
@@ -3127,7 +3126,6 @@ def bootstrap(conn, principal: str, actor: str) -> str:
 # Every subcommand supports --json, so the API's own `agenti admin ...` calls
 # and a human at a terminal get the same data in the shape each needs.
 # ---------------------------------------------------------------------------
-# ---------------------------------------------------------------------------
 # The public vocabulary is "user" (operator decision, 2026-10-19).
 #
 # Everything an operator can type or read says "user": CLI verbs and flags,
@@ -3135,22 +3133,12 @@ def bootstrap(conn, principal: str, actor: str) -> str:
 # tables and columns, the Python names, the `subject_kind` value stored in
 # `bindings`, and the op names and keys of the grant actions that agenti-authd binds a grant
 # to) -- renaming those buys nothing and a mistake in a hash-bound action would
-# break approvals. Two small functions are the whole boundary:
+# break approvals. One small function is the whole boundary:
 #
-#   canonical_argv()  the OLD spellings still work for one release: the old verb
-#                     names and --principal are rewritten before argparse sees
-#                     them, so --help only ever shows the new names;
 #   public_json()     every --json document goes out with "user" keys.
+# (The old "principal" spellings of the verbs and --principal were accepted
+# for a while after the rename and are retired.)
 # ---------------------------------------------------------------------------
-OLD_VERBS = {
-    "principal": "user", "list-principals": "list-users",
-    "create-principal": "create-user", "disable-principal": "disable-user",
-    "enable-principal": "enable-user", "rename-principal": "rename-user",
-    "delete-principal": "delete-user", "principal-history": "user-history",
-    "principal-exists": "user-exists",
-    "reset-principal-password": "reset-user-password",
-    "reset-principal-mfa": "reset-user-mfa",
-}
 
 
 _ENV_ARG = re.compile(r"@env:(AGENTI_ARG_[0-9]{1,3})")
@@ -3175,31 +3163,6 @@ def resolve_env_args(argv: list[str]) -> list[str]:
     return [one(a) for a in argv]
 
 
-def canonical_argv(argv: list) -> list:
-    """Rewrite the old spellings (verb names, --principal) to the current ones.
-
-    Only the verb (the first word that is not a global flag) and tokens that are
-    exactly `--principal` / `--principal=...` are touched, and nothing after a
-    bare `--`: a user who happens to be NAMED "principal" is left alone."""
-    out, verb_seen, i = [], False, 0
-    while i < len(argv):
-        tok = argv[i]
-        if tok == "--":
-            out.extend(argv[i:])
-            break
-        if not verb_seen:
-            if tok == "--actor" and i + 1 < len(argv):
-                out.extend(argv[i:i + 2]); i += 2; continue
-            if not tok.startswith("-"):
-                tok = OLD_VERBS.get(tok, tok)
-                verb_seen = True
-        elif tok == "--principal":
-            tok = "--user"
-        elif tok.startswith("--principal="):
-            tok = "--user=" + tok[len("--principal="):]
-        out.append(tok)
-        i += 1
-    return out
 
 
 def public_json(obj):
@@ -3537,8 +3500,8 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
     q.add_argument("name")
     q.add_argument("--grant", required=True)
 
-    q = add("approve-exploit-action", "consume an action-approve/action-reject (or legacy "
-            "exploit-approve/reject) approval grant for exactly this pending request "
+    q = add("approve-exploit-action", "consume an action-approve/action-reject approval "
+            "grant for exactly this pending request "
             "and return who approved it — agenti <agent> action-approve / action-reject do the work")
     q.add_argument("decision", choices=("approve", "reject"))
     q.add_argument("agent")
@@ -3614,7 +3577,7 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
                    help="only refusals — the signal that a binding is wrong or "
                         "someone is probing")
 
-    a = ap.parse_args(canonical_argv(resolve_env_args(sys.argv[1:])))
+    a = ap.parse_args(resolve_env_args(sys.argv[1:]))
 
     def emit(obj, lines: Iterable[str] = ()) -> int:
         if a.json:

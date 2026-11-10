@@ -4294,7 +4294,7 @@ details:   agenti gui help" ;;
 #     enrol-consume: each grants nothing, or only behind its own grant (see
 #     their --help).
 # "principal" is the old spelling of "user", refused as long as iam.py accepts it.
-IAM_WRITE_VERBS="user principal bind unbind issue-key bootstrap set-policy setup-code"
+IAM_WRITE_VERBS="user bind issue-key bootstrap set-policy setup-code"
 
 refuse_iam_writes_from_api() {
     local verb="$1" api_user="${AGENTI_API_USER:-agenti-api}"
@@ -4932,14 +4932,11 @@ Restarts the active relay to apply it; wait for current model requests to finish
         # Forwarded to shared/iam.py, which owns the argument parsing, the
         # schema and the rules. Root-gated: the web tier changes nothing here
         # except through authd's grants (refuse_iam_writes_from_api).
-        user|principal|bind|unbind|bindings|issue-key|revoke-key|list-keys|\
+        user|bind|bindings|issue-key|revoke-key|list-keys|\
         can|bootstrap|set-policy|policy|permissions|authz-log|self|web-bind|web-unbind|\
         create-user|disable-user|\
         rename-user|delete-user|enable-user|user-history|\
         reset-user-password|reset-user-mfa|\
-        create-principal|disable-principal|rename-principal|delete-principal|\
-        enable-principal|principal-history|reset-principal-password|\
-        reset-principal-mfa|list-principals|principal-exists|\
         password-reset-check|password-reset-consume|\
         user-exists|dashboard-access|\
         mint-enrolment-link|enrol-check|enrol-consume|list-users|\

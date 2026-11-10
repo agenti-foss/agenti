@@ -504,11 +504,11 @@ r = H({"op": "approve_action", "session_id": gadmin_sid, "password": "gadmin-pw"
 check("edit-catalog: a resource other than the organization is refused", r["status"], 400)
 conn.close(); rt.close()
 
-# ---- exploit-approve / exploit-reject: the exploit agent's per-action -----
+# ---- action-approve / action-reject: the exploit agent's per-action -----
 # approval, from the GUI. Unlike the ops above, this is an OPERATOR deciding
 # on their own live run (not a global-admin-only action) — alice (operator,
 # no iam:manage) proves that the re-auth grant works for a plain operator,
-# the same bar the CLI's own exploit-approve already enforces.
+# the same bar the CLI's own action-approve already enforces.
 r = H({"op": "login", "principal": "alice", "password": "correct-horse"})
 alice_sid3 = r["session_id"]
 ea = {"op": "action-approve", "agent": "exploit", "request_id": "a1b2c3d4",
@@ -524,12 +524,9 @@ check("...the grant cannot be spent on DIFFERENT options (the hash is bound)", g
 r = H({"op": "approve_action", "session_id": alice_sid3, "password": "correct-horse", "action": ea})
 check("...and the root side names the approver",
       iam.web_approve_exploit_action(conn, rt, ea, r["grant"]), "alice")
-# The legacy exploit-approve name mints the SAME grant the CLI consumes (the
-# API used action-*, the CLI exploit-*: every web approval failed, closed).
 r = H({"op": "approve_action", "session_id": alice_sid3, "password": "correct-horse",
        "action": {**ea, "op": "exploit-approve"}})
-check("a legacy exploit-approve grant is consumed as action-approve",
-      iam.web_approve_exploit_action(conn, rt, ea, r["grant"]), "alice")
+check("the retired exploit-approve op name is refused", r.get("status"), 400)
 # F26: bound to the run's owner.
 r = H({"op": "approve_action", "session_id": alice_sid3, "password": "correct-horse",
        "action": {**ea, "owner": "bob"}})
@@ -555,13 +552,13 @@ check("action-reject: an operator may reject their own request",
 conn.close(); rt.close()
 r = H({"op": "approve_action", "session_id": alice_sid3, "password": "correct-horse",
        "action": {**ea, "request_id": "not-hex!"}})
-check("exploit-approve: a malformed request_id is refused", r["status"], 400)
+check("action-approve: a malformed request_id is refused", r["status"], 400)
 r = H({"op": "approve_action", "session_id": alice_sid3, "password": "correct-horse",
        "action": {**ea, "options_hash": "short"}})
-check("exploit-approve: a malformed options_hash is refused", r["status"], 400)
+check("action-approve: a malformed options_hash is refused", r["status"], 400)
 r = H({"op": "approve_action", "session_id": alice_sid3, "password": "correct-horse",
        "action": {**ea, "resource": "tenant/acme"}})
-check("exploit-approve: a resource other than the organization is refused", r["status"], 400)
+check("action-approve: a resource other than the organization is refused", r["status"], 400)
 conn = iam.open_iam(readonly=False, path=iam_path); rt = iam.open_runtime(rt_path)
 try:
     iam.web_approve_exploit_action(conn, rt, {"op": "build-agent", **{k: v for k, v in ea.items() if k != "op"}},

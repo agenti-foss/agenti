@@ -407,22 +407,11 @@ except c.AuthdError as e:
             && ok "'$API_USER' is refused 'admin bind' (cannot grant itself a role)" \
             || { fail "PRIVILEGE ESCALATION: '$API_USER' was NOT refused 'admin bind'"; rc=1; }
 
-        # "principal" is the old name for "user" and is still accepted, so the
-        # refusal has to hold under BOTH spellings (verb and flag); a refusal
-        # list that knew only one of them would be a hole, not a typo.
-        local _spelling
-        for _spelling in "user add" "principal add" "bind principal"; do
-            out=$(api_agenti admin \
-                  $_spelling __deploy_verify_never_created__ --role admin 2>&1 || true)
-            refused "$out" \
-                && ok "'$API_USER' is refused 'admin $_spelling'" \
-                || { fail "PRIVILEGE ESCALATION: '$API_USER' was NOT refused 'admin $_spelling'"; rc=1; }
-        done
         out=$(api_agenti admin \
-              issue-key --principal "$API_USER" 2>&1 || true)
+              user add __deploy_verify_never_created__ --role admin 2>&1 || true)
         refused "$out" \
-            && ok "'$API_USER' is refused 'admin issue-key --principal' (the old flag spelling)" \
-            || { fail "PRIVILEGE ESCALATION: '$API_USER' was NOT refused 'admin issue-key --principal'"; rc=1; }
+            && ok "'$API_USER' is refused 'admin user add'" \
+            || { fail "PRIVILEGE ESCALATION: '$API_USER' was NOT refused 'admin user add'"; rc=1; }
 
         # The other half of the same boundary, checked in the opposite
         # direction: the verbs below are the ONLY identity actions the API may
