@@ -222,6 +222,20 @@ _r = subprocess.run(["bash", "-c", "set -euo pipefail\n" + _acv + '\nv=$(api_con
 check("api_conf_value with no api.conf: empty, and the script goes on (setup-code no longer dies silently)",
       _r.stdout.strip(), "got[]")
 
+print("\n=== dry runs act on nothing; verbs with no options refuse any ===")
+_r = subprocess.run(["bash", str(HERE / "agenti"), "enum", "stop", "--dry-run"], capture_output=True, text=True,
+                    env={**os.environ, "AGENTI_LIBDIR": str(HERE)})
+check("stop --dry-run is refused, not carried out (it used to stop the run)",
+      (_r.returncode != 0, "takes no options" in _r.stderr + _r.stdout, "Nothing was done" in _r.stderr + _r.stdout),
+      (True, True, True))
+_cs = func("cmd_start")
+check("start --dry-run provisions no run folder, unit or drop-in",
+      bool(re.search(r"if \[\[ \$DRY_RUN -eq 1 \]\]; then[^\n]*\n\s+note [^\n]*provision[^\n]*\n\s+else\n\s+ensure_slot_provisioned", _cs)),
+      True)
+_ts = func("cmd_team_start")
+check("team start --dry-run is a dry run for the team itself (no kickoff, roles or provisioning)",
+      ("--dry-run) DRY_RUN=1" in _ts, "|| ensure_slot_provisioned" in _ts), (True, False))
+
 print("\n=== exploit action decisions: one per request, never a silent exit ===")
 _ad = Path(tempfile.mkdtemp())
 _slot = _ad / "alice.run-0001"

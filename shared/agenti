@@ -980,12 +980,17 @@ $(printf '%s\n' "$pre" | sed 's/^/  - /')"
     fi
     ensure_vault
     require_agent "$agent"
-    ensure_slot_provisioned "$agent"
-    # Files attached with no --copy are waiting in the owner's plain slot
-    # (there was no run to attach them to yet): they go with this run.
-    if [[ $auto_copy -eq 1 && $DRY_RUN -eq 0 && -d "$(agent_base_dir "$agent")/instances/$stage_slot" ]]; then
-        STAGE_DIR="$(agent_base_dir "$agent")/instances/$stage_slot"
-        _run_files transfer-pending --from "$STAGE_DIR" --to "$(agent_dir "$agent")" --group "$SVC_USER"
+    local stage_dir; stage_dir="$(agent_base_dir "$agent")/instances/$stage_slot"
+    if [[ $DRY_RUN -eq 1 ]]; then        # a dry run creates no run folder, unit or drop-in
+        note '  %s$ provision the run folder %s%s\n' "$c_d" "$(agent_dir "$agent")" "$c_0"
+    else
+        ensure_slot_provisioned "$agent"
+        # Files attached with no --copy are waiting in the owner's plain slot
+        # (there was no run to attach them to yet): they go with this run.
+        if [[ $auto_copy -eq 1 && -d "$stage_dir" ]]; then
+            STAGE_DIR="$stage_dir"
+            _run_files transfer-pending --from "$STAGE_DIR" --to "$(agent_dir "$agent")" --group "$SVC_USER"
+        fi
     fi
 
     # A pinned label that is still running is refused rather than queued.
@@ -998,7 +1003,10 @@ $(printf '%s\n' "$pre" | sed 's/^/  - /')"
     # An analysis run with nothing to analyze would only spend a model's time
     # finding that out. Files waiting for the next run are what it will get.
     if [[ "$scope_kind" == files ]]; then
-        _run_files list --slot "$dir"
+        # A dry run moved nothing: count what waits where `attach` staged it.
+        local files_slot="$dir"
+        [[ $DRY_RUN -eq 1 && $auto_copy -eq 1 ]] && files_slot="$stage_dir"
+        _run_files list --slot "$files_slot"
         local waiting; waiting=$(printf '%s' "$RF_OUT" | python3 -c 'import json,sys
 print(len(json.load(sys.stdin).get("pending") or []))' 2>/dev/null || echo 0)
         [[ "$waiting" -gt 0 ]] || die "'$agent' has no file to analyze: none is waiting for this run.
@@ -5269,6 +5277,9 @@ cmd_team_start() {
   --role enum-internal='internal network assessment'"
                 role_overrides["${2%%=*}"]="${2#*=}"
                 shift 2 ;;
+            # A dry run of the whole team: nothing is posted, written or
+            # provisioned here, and each member's start is a dry run too.
+            --dry-run) DRY_RUN=1; passthrough+=("$1"); shift ;;
             *) passthrough+=("$1"); shift ;;
         esac
     done
@@ -5354,8 +5365,7 @@ $(printf '%s\n' "$pre_result" | sed 's/^/  - /')"
         agent="${line%%$'\t'*}"; scope_mode="${line#*$'\t'}"
         target="${m_target[$agent]}"
 
-        # The roster pass provisioned every slot, except under --dry-run.
-        [[ $DRY_RUN -ne 1 ]] || ensure_slot_provisioned "$agent"
+        # The roster pass provisioned every slot (a dry run provisions none).
         adir=$(agent_dir "$agent")
         # A file-analysis member is started with no target (cmd_start refuses
         # one); it needs a file attached to it instead, which cmd_start checks.
@@ -6282,6 +6292,13 @@ valid_name "$AGENT" || die "invalid agent name '$AGENT'.
 agent names must match ^[a-z0-9][a-z0-9_-]{0,63}\$ — no '/', '.', or
 other path characters. list agents:  agenti agents"
 shift $(( $# >= 2 ? 2 : $# ))
+# A verb that takes no options or arguments refuses any rather than ignoring
+# them: `stop --dry-run` used to stop the run for real.
+case "$VERB" in
+    status|show|reports|scans|stop|pause|resume|interrupt|verify|purge|engagement|controls|tools|approval|provision)
+        [[ $# -eq 0 ]] || die "'$VERB' takes no options or arguments (got: $*). Nothing was done.
+  sudo agenti $AGENT $VERB" ;;
+esac
 need_root
 
 # Verbs about the agent TYPE name no run; every other verb acts on ONE user's
