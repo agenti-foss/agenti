@@ -127,6 +127,15 @@ for name in present:
     got = {pro_item(p.relative_to(pro_root).as_posix()) for p in pro_root.rglob("*") if p.is_file()}
     check(f"agenti-{name} holds its own harness files, agent and help, nothing else",
           sorted(got), sorted(PLUGIN_WANT.get(name, got)))
+if present:
+    _umask_root = tmp / "plugin-umask"
+    r = subprocess.run(["bash", str(tree_sh), str(REPO), str(_umask_root), "--edition", present[0]],
+                       capture_output=True, text=True, env=env, preexec_fn=lambda: os.umask(0o077))
+    _dirs = {oct(d.stat().st_mode & 0o777) for d in (_umask_root / "usr").rglob("*") if d.is_dir()}
+    check("a plugin built under umask 077 still ships 0755 folders", (r.returncode, _dirs), (0, {"0o755"}))
+r = subprocess.run(["bash", str(tree_sh), str(REPO), "/"], capture_output=True, text=True, env=env)
+check("the real / is refused as a destination, naming deploy.sh",
+      (r.returncode != 0, "destination is /" in r.stderr and "deploy.sh" in r.stderr), (True, True))
 r = run(tree_sh, REPO, tmp / "nope", "--edition", "pro", env=env)
 check("an edition with no plugin conf is refused, naming the plugins there are",
       (r.returncode != 0, "plugin present" in r.stderr), (True, True))

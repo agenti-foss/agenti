@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 #
 # install-tree.sh — place every file Agenti installs at its final path under a
-# root folder: a package's staging tree (build-deb.sh) or the real / (a
-# developer's shared/deploy.sh). ONE list of what ships, so the package and a
-# deploy from a checkout can never install different files.
+# staging folder: a package's tree (build-deb.sh) or the folder
+# shared/deploy.sh copies onto the box. Never the real /: its last steps reset
+# every folder mode and remove every __pycache__ under <dest>/usr. ONE list of
+# what ships, so the package and a deploy from a checkout can never install
+# different files.
 #
 #   packaging/install-tree.sh <source-checkout> <dest-root> [--edition open|<plugin>]
 #
@@ -51,7 +53,9 @@ for f in "$SRC"/packaging/plugins/*.conf; do [[ -f "$f" ]] && PLUGINS+=("$(basen
 export PYTHONSAFEPATH=1
 export PYTHONPATH="$SRC/shared"
 [[ -f "$SRC/shared/agenti" && -f "$SRC/shared/paths.sh" ]] || die "$SRC is not an Agenti checkout (no shared/agenti)"
-mkdir -p "$DEST"; DEST="$(cd "$DEST" && pwd)"
+mkdir -p "$DEST"; DEST="$(cd "$DEST" && pwd -P)"
+[[ "$DEST" != / ]] || die "the destination is / — install-tree.sh writes into a staging folder (it
+resets folder modes and removes __pycache__ under <dest>/usr). To install on this box: sudo ./shared/deploy.sh"
 
 # --- what ships --------------------------------------------------------------
 # The code folder (/usr/lib/agenti): the harness every run imports, the
@@ -143,6 +147,9 @@ if [[ "$EDITION" != open ]]; then
         # its summary and icon (index.json is the open package's)
         [[ -f "$SRC/docs/help/$p.json" ]] && put "$SRC/docs/help/$p.json" "$LIB/help/$p.json"
     done
+    # Folders made by install -D follow the builder's umask: the same 0755
+    # pass the open core gets below, so a umask 077 build ships readable folders.
+    find "$DEST/usr" -type d -exec chmod 0755 {} +
     ok "agenti-$EDITION files: ${#PLUGIN_FILES[@]} harness file(s), agent ${PLUGIN_AGENTS[*]}, ${#PLUGIN_HELP[@]} help page(s)"
     exit 0
 fi
