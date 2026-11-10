@@ -1332,8 +1332,7 @@ def verify_second_factor(conn, runtime, principal: str, code: str,
 
 
 def reauthenticate_self(conn, runtime, name: str, current_password: str,
-                        totp_code: str | None, addr: str = "",
-                        require_password: bool = True) -> None:
+                        totp_code: str | None, addr: str = "") -> None:
     """Re-prove a principal's OWN current credential before a self-service
     identity change (`self password` / `self mfa-start` / `self mfa-confirm`
     in shared/agenti) or a web-tier action gated behind fresh proof of
@@ -1344,9 +1343,7 @@ def reauthenticate_self(conn, runtime, name: str, current_password: str,
     password nor a live TOTP code. It is the actual authorization mechanism
     for the whole 'self' verb family, not a formality on top of one.
 
-    `require_password=False` relies on the 2FA code alone (production always
-    asks for both; tests cover this mode). A code-only caller MUST have 2FA
-    enrolled: there is no weaker fallback.
+    It always asks for the password, and the 2FA code when one is enrolled.
 
     Unlike the network-facing /auth/login endpoint, error messages here are
     specific rather than deliberately vague: by the time this runs, the
@@ -1356,16 +1353,12 @@ def reauthenticate_self(conn, runtime, name: str, current_password: str,
                        (name,)).fetchone()
     if row is None:
         raise IAMError(f"no user named {name!r}")
-    if require_password:
-        result = verify_login(conn, runtime, name, current_password, addr=addr)
-        if not result.ok:
-            raise IAMError("current password is incorrect" if result.reason == "invalid credentials"
-                           else result.reason)
+    result = verify_login(conn, runtime, name, current_password, addr=addr)
+    if not result.ok:
+        raise IAMError("current password is incorrect" if result.reason == "invalid credentials"
+                       else result.reason)
     if not row["totp_secret"]:
-        if require_password:
-            return
-        raise IAMError("this account has no 2FA enrolled, so there is nothing "
-                       "a code-only check can verify — enroll 2FA first")
+        return
     if not totp_code:
         raise IAMError("this account has 2FA enrolled — a current code "
                        "(or a recovery code) is required too")
@@ -2637,23 +2630,6 @@ ACTION_GRANT_TTL_S = 120
 # (operator decision 2026-10-23, audit run 2). The earlier 60 s ticket let a
 # hijacked session ride a recent check without any credential.
 
-# Web-grant re-authentication: every grant needs the approver's password AND a
-# fresh 2FA code (or a passkey, which proves both on its own).
-def web_grant_requires_password(role: str) -> bool:
-    """Every role assignment requires password + 2FA (or a passkey)."""
-    return role in WEB_GRANTABLE_ROLES
-
-
-def web_grant_resource(role: str, resource: str) -> str:
-    """Validate a web grant's role and resource."""
-    if role not in WEB_GRANTABLE_ROLES:
-        raise IAMError(f"the web tier may set only {' or '.join(WEB_GRANTABLE_ROLES)}, not "
-                       f"{role!r}. Use the CLI: sudo agenti admin bind user <name> --role {role}")
-    if resource != ORG_RESOURCE:
-        raise IAMError(f"resource must be {ORG_RESOURCE!r}, not {resource!r}")
-    return resource
-
-
 def action_hash(action: dict) -> str:
     """What a grant is bound to. A password inside the action (an admin
     setting someone's password directly) goes in only as a slow scrypt
@@ -3230,8 +3206,7 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
                            help="read the password (one line) from standard input")
 
     q = add("bind", "set a user's role (operator or admin)")
-    q.add_argument("subject_kind", choices=("user", "principal"),
-                   metavar="{user}", help="always 'user'")
+    q.add_argument("subject_kind", choices=("user",), help="always 'user'")
     q.add_argument("subject", metavar="user")
     q.add_argument("--role", required=True, choices=WEB_GRANTABLE_ROLES)
 

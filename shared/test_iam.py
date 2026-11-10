@@ -332,53 +332,8 @@ except iam.IAMError:
     check("password + correct 2FA code: passes", False, True)
 iam.reset_totp(conn, "logintest", rt)  # back to a clean slate
 
-section("reauthenticate_self: require_password=False — the stakes-based web "
-        "grant re-auth (§4 item 55 follow-up, at the operator's request)")
-# logintest ends the section above with a password and NO 2FA — a clean
-# slate again. Code-only re-auth exists specifically for the LOWER tier of
-# WEB_GRANTABLE_ROLES (operator and below); it must still refuse
-# outright when there's no 2FA to check, since skipping the one factor that
-# WAS asked for without still requiring the other would leave nothing
-# proven at all.
-try:
-    iam.reauthenticate_self(conn, rt, "logintest", "", None, require_password=False)
-    check("code-only, no 2FA enrolled: refused rather than silently passing", False, True)
-except iam.IAMError as e:
-    check("code-only, no 2FA enrolled: refused, names why",
-          "no 2FA enrolled" in str(e), True)
-
-code_secret, _ = iam.enroll_totp(conn, "logintest", rt)
-try:
-    iam.reauthenticate_self(conn, rt, "logintest", "totally-the-wrong-password",
-                            iam.totp_code(code_secret), require_password=False)
-    check("code-only: a WRONG password alongside a correct code still passes "
-          "(the password is never checked in this mode)", True, True)
-except iam.IAMError:
-    check("code-only: a WRONG password alongside a correct code still passes "
-          "(the password is never checked in this mode)", False, True)
-iam.clear_failures(rt, "logintest")
-
-try:
-    iam.reauthenticate_self(conn, rt, "logintest", "", "000000", require_password=False)
-    check("code-only, wrong code: still refused", False, True)
-except iam.IAMError:
-    check("code-only, wrong code: still refused", True, True)
-iam.clear_failures(rt, "logintest")
-
-try:
-    iam.reauthenticate_self(conn, rt, "logintest", "", None, require_password=False)
-    check("code-only, no code given: refused", False, True)
-except iam.IAMError as e:
-    check("code-only, no code given: refused, names why", "code" in str(e), True)
-
-check("web_grant_requires_password: viewer does NOT need a password",
-      iam.web_grant_requires_password("reader"), False)
-check("every web-grantable role needs the password (one universal popup, 2026-10-04)",
-      [iam.web_grant_requires_password(r) for r in iam.WEB_GRANTABLE_ROLES],
-      [True] * len(iam.WEB_GRANTABLE_ROLES))
-check("web_grant_requires_password: an unknown/made-up role name also "
-      "reads as not-required (an empty tuple can never contain it)",
-      iam.web_grant_requires_password("not-a-real-role"), False)
+section("reauthenticate_self always asks for the password (no code-only mode)")
+check("there is no require_password switch", "require_password" in __import__("inspect").signature(iam.reauthenticate_self).parameters, False)
 
 iam.reset_totp(conn, "logintest", rt)  # back to a clean slate
 
@@ -1065,13 +1020,6 @@ except iam.IAMError as e:
 section("admin: web-grantable at the operator's explicit request, bounded by the "
         "APPROVER already holding it — never 'the API already has this anyway'")
 check("'admin' joined WEB_GRANTABLE_ROLES", "admin" in iam.WEB_GRANTABLE_ROLES, True)
-check("web_grant_resource('admin', org) accepts it", iam.web_grant_resource("admin", ORG), ORG)
-for res in ("*", "tenant/acme"):
-    try:
-        iam.web_grant_resource("admin", res)
-        check(f"web_grant_resource('admin', {res!r}) is refused", False, True)
-    except iam.IAMError as e:
-        check(f"web_grant_resource('admin', {res!r}) is refused", True, True)
 
 iam.add_principal(conn, "ga-admin", "user", "test", role="admin")
 iam.add_principal(conn, "ga-newbie", "user", "test")

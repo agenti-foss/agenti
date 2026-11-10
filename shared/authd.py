@@ -479,15 +479,6 @@ class Service:
             iam.log_decision(rt, decision, via)
             return {"allowed": decision.allowed, "reason": decision.reason}
 
-    def op_can(self, req: dict) -> dict:
-        """A bare yes/no for result FILTERING — no audit row, or a listing
-        would write one per candidate and drown the log."""
-        principal = _str(req, "principal", MAX_NAME)
-        permission = _str(req, "permission", MAX_NAME)
-        resource = iam.ORG_RESOURCE   # the organization is the only resource
-        with contextlib.closing(self._iam()) as conn:
-            return {"allowed": iam.check(conn, principal, permission, resource).allowed}
-
     def op_permissions(self, req: dict) -> dict:
         principal = _str(req, "principal", MAX_NAME)
         resource = iam.ORG_RESOURCE   # the organization is the only resource
@@ -781,7 +772,7 @@ class Service:
 
     def op_dashboard_access(self, req: dict) -> dict:
         """May `viewer` act on `target`'s runs (runs are private to their
-        owner)? A bare read like op_can: no audit row."""
+        owner)? A bare read: no audit row."""
         viewer = _str(req, "viewer", MAX_NAME)
         target = _str(req, "target", MAX_NAME)
         with contextlib.closing(self._iam()) as conn:

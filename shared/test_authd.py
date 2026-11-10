@@ -258,14 +258,9 @@ rt = iam.open_runtime(rt_path)
 rows = rt.execute("SELECT decision, via FROM authz_log WHERE principal='alice' ORDER BY id").fetchall()
 check("every authorize wrote an audit row (allow AND deny)",
       [(x[0], x[1]) for x in rows], [("allow", "api:session"), ("deny", "api:session"), ("deny", "api:session")])
-n_before = rt.execute("SELECT count(*) FROM authz_log").fetchone()[0]
 rt.close()
-check("can: same answer", H({"op": "can", "principal": "alice", "permission": "agent:start",
-                            "resource": "org"})["allowed"], True)
-rt = iam.open_runtime(rt_path)
-check("can: writes NO audit row (filtering must not drown the log)",
-      rt.execute("SELECT count(*) FROM authz_log").fetchone()[0], n_before)
-rt.close()
+check("the unaudited 'can' op is gone (every authorization writes its row)",
+      H({"op": "can", "principal": "alice", "permission": "agent:start", "resource": "org"})["status"], 400)
 check("permissions: resolved set", "agent:start" in
       H({"op": "permissions", "principal": "alice", "resource": "org"})["permissions"], True)
 section("approve_action: re-auth mints a single-use grant bound to the action (§4 item 24)")
