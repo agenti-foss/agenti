@@ -304,9 +304,10 @@ document.addEventListener("DOMContentLoaded", async function () {
       ceilingInfo.innerHTML = outs ? `Excluded from scope: ${outs}` : "";
       if (!st.current) {
         // Dismissible: a run would still be refused, with a clear message.
-        Agenti.banner(ceilingBanner, "warn", st.approved
+        Agenti.banner(ceilingBanner, "warn", "");
+        ceilingBanner.innerHTML = st.approved
           ? "<strong>The engagement changed since it was approved.</strong> An admin approves it in Settings → Engagement before a run can start."
-          : `<strong>The engagement isn't approved yet.</strong> An admin approves it in Settings → Engagement before a run can start.${st.reason ? ` (${esc(st.reason)})` : ""}`, { html: true });
+          : `<strong>The engagement isn't approved yet.</strong> An admin approves it in Settings → Engagement before a run can start.${st.reason ? ` (${esc(st.reason)})` : ""}`;
         await Agenti.dismissibleBanner(ceilingBanner, "engagement-not-approved");
       } else if (data.pending) {
         Agenti.banner(ceilingBanner, "warn",

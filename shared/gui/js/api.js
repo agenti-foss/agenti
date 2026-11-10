@@ -106,12 +106,13 @@ const Agenti = (() => {
     const d = new Date(Number(ts) * 1000);
     return isNaN(d) ? "—" : d.toLocaleString();
   }
-  // `html: true` only for markup the page itself wrote (values escaped).
-  function banner(el, kind, text, { html = false } = {}) {
+  // Text only, always: a page that needs markup in a banner writes it itself
+  // (one innerHTML sink per call site keeps every other banner provably safe).
+  function banner(el, kind, text) {
     if (!el) return;
     el.hidden = false;   // a banner given text is meant to be seen, whatever the markup started as
     el.className = `banner ${kind} show`;
-    if (html) el.innerHTML = text; else el.textContent = text;
+    el.textContent = text;
   }
   // A status line under a control: "hint", or "hint warn" for a problem.
   function hint(el, warn, text) {

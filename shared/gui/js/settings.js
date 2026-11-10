@@ -1488,7 +1488,8 @@ document.addEventListener("DOMContentLoaded", async function () {
           vState.innerHTML = `<p>The vault is off, but this server's disk is encrypted (full-disk encryption), so the data is encrypted at rest. You can still add the vault.</p>`;
         } else {
           vState.innerHTML = "";
-          Agenti.banner(vBanner, "warn", "<strong>Data from agents is currently not encrypted.</strong> Reports, scans and attached files are plain files on this server's disk.", { html: true });
+          Agenti.banner(vBanner, "warn", "");
+          vBanner.innerHTML = "<strong>Data from agents is currently not encrypted.</strong> Reports, scans and attached files are plain files on this server's disk.";
           await Agenti.dismissibleBanner(vBanner, "vault-unencrypted");
         }
       } catch (err) {
@@ -1565,7 +1566,8 @@ document.addEventListener("DOMContentLoaded", async function () {
           }
         } else if (k.state === "plain") {
           kState.innerHTML = "";
-          Agenti.banner(kBanner, "warn", "<strong>The API keys are not encrypted yet.</strong> They were saved before this version, and this server has no TPM security chip and no vault. Set a key passphrase to encrypt them.", { html: true });
+          Agenti.banner(kBanner, "warn", "");
+          kBanner.innerHTML = "<strong>The API keys are not encrypted yet.</strong> They were saved before this version, and this server has no TPM security chip and no vault. Set a key passphrase to encrypt them.";
           kMode = "seal"; kRow.hidden = false; kBtn.lastChild.textContent = "Set a key passphrase";
         } else {
           kState.innerHTML = `<p>No key is saved yet. ${k.needs_passphrase
