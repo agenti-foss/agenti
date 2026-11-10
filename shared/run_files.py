@@ -708,6 +708,28 @@ def walk_regular(slot, folder: str, suffixes: tuple[str, ...] = ()) -> list[dict
     return rows
 
 
+def export_copy(slot, folders: list[str], dest) -> dict:
+    """`agenti export`: copy a run's plain files from each folder into
+    dest/<folder>/..., each read through open_in_slot (no link followed,
+    singly-linked files only, no FIFO), so the delivery copy holds nothing but
+    what the run wrote as plain files. `dest` is a fresh folder root chose."""
+    copied = 0
+    for folder in folders:
+        for row in walk_regular(slot, folder):
+            rel = f"{folder}/{row['name']}"
+            try:
+                fh, _size = open_in_slot(slot, rel)
+            except FilesError:
+                continue                       # replaced since the walk: skipped
+            target = Path(dest) / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with fh, open(target, "xb") as out:
+                while chunk := fh.read(1 << 20):
+                    out.write(chunk)
+            copied += 1
+    return {"exported": copied}
+
+
 def find_regular(slot, folder: str, name: str) -> list[str]:
     """Every plain file called `name` anywhere under slot/<folder>, as paths
     relative to the slot. Walks by descriptor and never enters a link."""
@@ -832,6 +854,10 @@ def main(argv: list[str] | None = None) -> int:
     lr.add_argument("--status", action="store_true", help="also each report's **Status:** line")
     lr.add_argument("--recursive", action="store_true",
                     help="every file under the folder (names relative to it); --suffix may list several, comma separated")
+    ex = sub.add_parser("export", allow_abbrev=False, help="copy a run's plain files out (agenti export)")
+    ex.add_argument("--slot", required=True)
+    ex.add_argument("--folder", action="append", required=True)
+    ex.add_argument("--to", dest="dest", required=True)
     fd_ = sub.add_parser("find", allow_abbrev=False, help="every plain file with this name under one of a run's folders")
     fd_.add_argument("--slot", required=True)
     fd_.add_argument("--folder", required=True)
@@ -869,6 +895,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.cmd == "find":
             print(json.dumps({"files": find_regular(args.slot, args.folder, args.name)}))
+            return 0
+        if args.cmd == "export":
+            print(json.dumps(export_copy(args.slot, args.folder, args.dest)))
             return 0
         if args.cmd == "attach":
             if args.src == "-":

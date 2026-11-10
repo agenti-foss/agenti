@@ -340,6 +340,23 @@ cli = subprocess.run([sys.executable, str(HERE / "run_files.py"), "send", "--slo
                      capture_output=True, text=True)
 check("...and a refusal is JSON with an error and a non-zero exit", (cli.returncode, "error" in json.loads(cli.stdout)), (1, True))
 
+section("export: the delivery copy holds only the run's plain files")
+_ex = Path(tempfile.mkdtemp()) / "alice.run-ex"
+(_ex / "reports").mkdir(parents=True)
+(_ex / "scans" / "sub").mkdir(parents=True)
+(_ex / "reports" / "r.md").write_text("# report\n")
+(_ex / "scans" / "sub" / "n.txt").write_text("scan\n")
+(_ex / "reports" / "link.md").symlink_to("/etc/hostname")
+os.mkfifo(_ex / "scans" / "pipe")
+os.link(_ex / "reports" / "r.md", _ex / "reports" / "hard.md")
+_dst = _ex.parent / "delivery"
+cli = subprocess.run([sys.executable, str(HERE / "run_files.py"), "export", "--slot", str(_ex),
+                      "--folder", "reports", "--folder", "scans", "--to", str(_dst)],
+                     capture_output=True, text=True, timeout=30)
+check("export copies plain files (nested too) and skips links, FIFOs and hard links, without hanging",
+      (cli.returncode, sorted(str(q.relative_to(_dst)) for q in _dst.rglob("*") if not q.is_dir())),
+      (0, ["scans/sub/n.txt"]))
+
 section("every start is its own run: waiting files move to the fresh slot")
 # `attach` with no --copy stages into the owner's plain slot; the next
 # unlabeled start creates a NEW slot and takes those files with it.

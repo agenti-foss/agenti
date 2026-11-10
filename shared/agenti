@@ -2259,12 +2259,15 @@ cmd_export() {
     done
     local dir; dir=$(agent_dir "$agent")
     local out="$dest/$agent-$(date +%Y%m%d-%H%M%S)"
+    # Plain files only, each read through run_files (a run writes these
+    # folders: no link followed, no hard link or FIFO copied).
+    local copy=(python3 "$LIBDIR/run_files.py" export --slot "$dir" --folder reports --folder scans --to "$out")
     run mkdir -p "$out"
-    run cp -a "$dir/reports" "$dir/scans" "$out/"
-    [[ $DRY_RUN -eq 1 ]] && return 0
+    if [[ $DRY_RUN -eq 1 ]]; then run "${copy[@]}"; return 0; fi
+    local copied; copied=$("${copy[@]}" | agenti_json_field exported) || die "the export did not finish: $out may be partial"
     # Whoever ran sudo should own the delivery copy, not root.
     [[ -n "${SUDO_USER:-}" ]] && chown -R "$SUDO_USER" "$out" 2>/dev/null || true
-    ok "exported to $out"
+    ok "exported $copied file(s) to $out"
     warn "this copy is OUTSIDE the encrypted vault — client data in the clear."
     warn "delete it once the engagement is delivered."
 }
