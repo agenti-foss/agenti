@@ -1,6 +1,6 @@
 // dashboard.js — one user's dashboard: Active Agents, Task History, Outputs.
 //
-// Runs are private to the user who launched them (CLAUDE.md §4 item 71), so
+// Runs are private to the user who launched them, so
 // this page only ever shows ONE user's runs: your own, or — opened with
 // ?user=<name>, normally inside the "<name>'s dashboard" pop-up in Settings →
 // Users (?embed=1) — the user an admin is allowed to look at. Everything comes
@@ -20,11 +20,7 @@ const MAX_LIVE_STREAMS = 4;
 const SLOW_REFRESH_MS = 8000;
 
 document.addEventListener("DOMContentLoaded", async function () {
-  const params = new URLSearchParams(location.search);
-  const viewUser = params.get("user") || "";
-  const embed = params.get("embed") === "1";
-  if (embed) document.body.classList.add("embedded");
-  else renderNav("dashboard");
+  const { user: viewUser, qs: viewQS } = runPageView();
 
   const esc = Agenti.esc;
   const enc = encodeURIComponent;
@@ -49,13 +45,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   const subOutputs = document.getElementById("sub-outputs");
   const historyFilterField = document.getElementById("history-filter-field");
   let lastSub = "history";   // the outer Task History tab returns to this
-  function setActive(switchSel, attr, value) {
-    document.querySelectorAll(`${switchSel} button`).forEach((b) => {
-      const on = b.dataset[attr] === value;
-      b.classList.toggle("active", on);
-      b.setAttribute("aria-selected", on ? "true" : "false");
-    });
-  }
+  const setActive = (switchSel, attr, value) => Agenti.selectTab(document.querySelectorAll(`${switchSel} button`), attr, value);
   function showView(view) {
     const inHistory = view === "history" || view === "outputs";
     setActive("#view-switch", "view", inHistory ? "history" : "active");
@@ -99,11 +89,10 @@ document.addEventListener("DOMContentLoaded", async function () {
   }
   const can = (a) => (dash.actions || []).includes(a);
   outputsReady({ owner: dash.owner, user: viewUser, canDelete: can("outputs_delete") });
-  // Every link from this view carries the view along, so an admin who opens
-  // a run from someone's dashboard keeps looking at THEIR run, in the pop-up.
-  const viewQS = viewUser ? `&user=${enc(viewUser)}${embed ? "&embed=1" : ""}` : "";
-  function slotQuery(sl, extra) {
-    const p = new URLSearchParams(extra || {});
+  // Every link from this view carries the view along (viewQS), so an admin who
+  // opens a run from someone's dashboard keeps looking at THEIR run, in the pop-up.
+  function slotQuery(sl) {
+    const p = new URLSearchParams();
     if (sl.copy) p.set("copy", sl.copy);
     if (viewUser) p.set("user", viewUser);
     const s = p.toString();
@@ -117,16 +106,9 @@ document.addEventListener("DOMContentLoaded", async function () {
 
   // No model provider at any level: say so until one is saved, unless this
   // person chose "Don't show again" (Agenti.dismissibleBanner).
-  const keyBanner = document.getElementById("key-banner");
-  if (dash.api_key === "missing" && !viewUser) {
-    const me = await Agenti.me().catch(() => ({}));
-    const admin = (me.permissions || []).includes("iam:manage");
-    keyBanner.innerHTML = `<strong>No model provider is configured yet.</strong> `
-      + (admin ? `Connect one in <a href="settings.html#providers">Settings → AI providers</a>.`
-               : `Ask an admin to connect one (Settings → AI providers).`);
-    keyBanner.classList.add("show");
-    await Agenti.dismissibleBanner(keyBanner, "no-provider");
-  }
+  if (dash.api_key === "missing" && !viewUser) await Agenti.noProviderBanner(document.getElementById("key-banner"));
+  // Asked only when a banner needs it (an embedded view may never ask).
+  const isAdmin = async () => ((await Agenti.me().catch(() => ({}))).permissions || []).includes("iam:manage");
 
   // The API keys (encrypted at all times): locked after a restart, or, on a
   // box upgraded from before 0.1.4 with no TPM and no vault, not encrypted
@@ -134,8 +116,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   // needs someone to act, and the fix is one step.
   const keys = dash.keys || {};
   if (!viewUser && dash.vault !== "locked" && (keys.state === "locked" || keys.state === "plain")) {
-    const me = await Agenti.me().catch(() => ({}));
-    const admin = (me.permissions || []).includes("iam:manage");
+    const admin = await isAdmin();
     const kb = document.getElementById("keys-banner");
     if (keys.state === "locked") {
       kb.className = "banner err";
@@ -162,8 +143,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     // Its own slot, so a later message never hides it (or is hidden by it);
     // full-disk encryption is the recommended alternative, so it may be
     // dismissed for good.
-    const me = await Agenti.me().catch(() => ({}));
-    const admin = (me.permissions || []).includes("iam:manage");
+    const admin = await isAdmin();
     const storageBanner = document.getElementById("storage-banner");
     storageBanner.innerHTML = `<strong>Data from agents is currently not encrypted.</strong> Reports, scans and attached files are stored as plain files on this server's disk. `
       + (admin ? `<a href="settings.html#platform">Turn on the vault</a> in Settings → Platform.`
@@ -222,10 +202,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   function paintAsk(box, live) {
     const q = live && live.awaiting_operator && live.awaiting_operator.question;
     box.hidden = !q;
-    box.innerHTML = q
-      ? `<div class="say ask"><div class="say-meta">Waiting on you — paused until you reply</div>
-         <div class="say-body md">${AgentiActivity.bodyHtml(q)}</div></div>`
-      : "";
+    box.innerHTML = q ? AgentiActivity.sayHtml("ask", "Waiting on you — paused until you reply", AgentiActivity.bodyHtml(q)) : "";
   }
   function setBadge(el, [cls, word, full]) {
     el.className = `badge ${cls}`;
@@ -235,9 +212,8 @@ document.addEventListener("DOMContentLoaded", async function () {
   // Every start gets a generated label (run-1a2b3c4d): plumbing, not a name to
   // read. Two cards of one agent are told apart by their target and times; only
   // a label somebody chose themselves (a script's --copy) is shown.
-  const isAutoCopy = (c) => /^run-[0-9a-f]{8}$/.test(c || "");
   const slotLabel = (sl) => sl.name ? sl.name
-    : sl.copy && !sl.copy.startsWith("team-") && !isAutoCopy(sl.copy) ? `${sl.agent} · ${sl.copy}` : agentTitle(sl.agent);
+    : sl.copy && !sl.copy.startsWith("team-") && !R.isAutoLabel(sl.copy) ? `${sl.agent} · ${sl.copy}` : agentTitle(sl.agent);
   // The run's name, then what kind of agent it is, in italics. A run from
   // before names existed is called by its agent, with no subtitle to repeat it.
   const nameHtml = (sl) => `<div class="name">${esc(slotLabel(sl))}</div>`
@@ -245,13 +221,13 @@ document.addEventListener("DOMContentLoaded", async function () {
   function slotMeta(sl, run) {
     const live = run || sl.live || {};
     return [
-      R.target(sl.target || live.target) || "no target",
+      String(sl.target || live.target || "") || "no target",
       live.turn !== undefined && !run ? `turn ${live.turn}` : null,
       live.findings_count !== undefined ? `${live.findings_count} findings` : null,
       run ? `ended ${Agenti.ago(run.ended)}` : sl.model || null,
     ].filter(Boolean).join(" · ");
   }
-  function msgInto(el, cls, text) { el.hidden = false; el.className = `hint${cls ? " " + cls : ""}`; el.textContent = text; }
+  const msgInto = (el, cls, text) => Agenti.hint(el, cls === "warn", text);
 
   // ---------- cards ----------
   const streams = [];
@@ -274,7 +250,8 @@ document.addEventListener("DOMContentLoaded", async function () {
 
   function activeCard(sl, live) {
     const card = document.createElement("div");
-    card.className = "agent-card" + (R.badge(sl)[0] === "running" ? " is-running" : "");
+    const badge = R.badge(sl);
+    card.className = "agent-card" + (badge[0] === "running" ? " is-running" : "");
     const own = can("chat");
     // Your own run: message, note, interrupt. An admin's view of someone
     // else's: Stop only — they may end a run, never steer it.
@@ -288,7 +265,7 @@ document.addEventListener("DOMContentLoaded", async function () {
         </div>
       </form>`
       : can("stop") ? `<div class="chat-actions"><button type="button" class="btn btn-sm btn-danger" data-stop>${Agenti.icon("stop", 14)}<span>Stop this run</span></button></div>` : "";
-    card.innerHTML = cardHead(sl, R.badge(sl), agentHref(sl), slotMeta(sl), sl.target) + `
+    card.innerHTML = cardHead(sl, badge, agentHref(sl), slotMeta(sl), sl.target) + `
       <div data-ask hidden></div>
       <div><p class="card-caption">Latest from the agent</p><div class="console activity card-console" data-feed></div></div>
       ${controls}
@@ -350,8 +327,9 @@ document.addEventListener("DOMContentLoaded", async function () {
           }
         },
         status: (s) => {
-          setBadge(card.querySelector(".badge"), R.badge(s));
-          card.classList.toggle("is-running", R.badge(s)[0] === "running");
+          const b = R.badge(s);
+          setBadge(card.querySelector(".badge"), b);
+          card.classList.toggle("is-running", b[0] === "running");
           paintAsk(askBox, s);
           if (s.state !== "active") setTimeout(refresh, 1200);
         },
@@ -375,10 +353,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       </div>
       <p class="hint" data-msg hidden></p>`;
     // sl.recent is the slot's CURRENT state.json feed — only means anything
-    // for the latest run. An older unreviewed run (found live 2026-10-08: a
-    // second run started in the same slot before the first was reviewed,
-    // and the first's review prompt silently vanished from the dashboard —
-    // only sl.history[0] was ever checked) has no live feed of its own here;
+    // for the latest run. An older unreviewed run has no live feed of its own here;
     // point at its report instead of showing the wrong run's activity.
     const rfeed = newFeed(card.querySelector("[data-feed]"));
     if (isLatest) {
@@ -525,6 +500,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     historyRows = [];
     signature = sig(dash);
     const openTeams = dash.teams.filter((t) => !t.acknowledged);
+    const openNames = new Set(openTeams.map((t) => t.name));
     const membersOf = {};
     dash.teams.filter((t) => t.acknowledged).forEach((t) => historyRows.push({
       team: t.name, label: `team · ${t.name}`, target: "", status: "completed", reason: null,
@@ -534,7 +510,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     let liveCount = 0;
     dash.slots.forEach((sl) => {
       const active = sl.state === "active";
-      if (sl.team && openTeams.some((t) => t.name === sl.team)) {
+      if (sl.team && openNames.has(sl.team)) {
         (membersOf[sl.team] = membersOf[sl.team] || []).push(sl);
       } else if (active) {
         activeGrid.appendChild(stamp(activeCard(sl, liveCount++ < MAX_LIVE_STREAMS),
@@ -543,15 +519,13 @@ document.addEventListener("DOMContentLoaded", async function () {
       // EVERY unacknowledged finished run asks for review. A start now gets
       // its own slot, so a slot normally holds one run; an older slot (made
       // before that) may hold several, and none of them may silently drop off
-      // the operator's radar before being marked complete (found live
-      // 2026-10-08: "it replaced the run in the dashboard without me marking
-      // it complete").
+      // the operator's radar before being marked complete.
       const latest = sl.history[0];
       const unreviewed = active || sl.team ? [] : sl.history.filter((r) => !r.acknowledged);
       unreviewed.forEach((row) => activeGrid.appendChild(stamp(reviewCard(sl, row, row === latest),
         { started: row.started, kind: agentTitle(sl.agent), name: slotLabel(sl), rank: 1 })));
       sl.history.forEach((row) => {
-        if (unreviewed.includes(row)) return;
+        if (!active && !sl.team && !row.acknowledged) return;   // it has its own card above
         historyRows.push({ ...row, slot: sl,
           label: sl.team ? `${agentTitle(sl.agent)} · team ${sl.team}` : slotLabel(sl),
           kind: sl.name && !sl.team ? agentTitle(sl.agent) : "" });
@@ -596,7 +570,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       const who = r.acknowledged_by === dash.viewer && dash.viewer !== dash.owner ? "you" : r.acknowledged_by;
       return `<tr>
         <td>${esc(r.label)}${r.kind ? `<div class="run-kind">${esc(r.kind)}</div>` : ""}</td>
-        <td title="${esc(r.target || "")}">${esc(R.target(r.target) || "—")}</td>
+        <td title="${esc(r.target || "")}">${esc(String(r.target || "") || "—")}</td>
         <td><span class="badge ${R.outcomeOf(r)}" title="${esc(R.statusFull(r.status, r.reason))}">${esc(R.statusWord(r.status, r.reason))}</span></td>
         <td>${r.findings_count === null || r.findings_count === undefined ? "—" : esc(r.findings_count)}</td>
         <td>${esc(Agenti.when(r.ended))}</td>

@@ -98,7 +98,7 @@
   </div>
 
   <script>
-    // First-run setup (operator decision 2026-10-26). Step 1 sends the setup
+    // First-run setup. Step 1 sends the setup
     // code and a name to POST /setup/admin (no sign-in: nobody can sign in
     // yet; the code, checked by agenti-authd, stands in for it) and gets back
     // a one-time enrollment token. Step 2 is the ordinary enrollment page
@@ -200,11 +200,9 @@
           if (bad) { Agenti.banner(kBanner, "err", bad); return; }
           kBtn.disabled = true;
           try {
-            const r = await Agenti.requireApproval({
+            const r = await Agenti.approvePost("admin/api-key", { key, provider, passphrase }, {
               title: "Save the API key",
               description: `Confirm it's you to save this ${name} key for the organization's runs.`,
-              submit: (creds) => Agenti.post("admin/api-key", { key, provider, passphrase,
-                ...creds }),
             });
             if (!r) { Agenti.banner(kBanner, "warn", "Canceled — nothing was saved."); return; }
             kForm.reset();

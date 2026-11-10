@@ -14,7 +14,9 @@
 // reports: opts.docLink(href) turns a relative link into a same-tab URL (or
 // returns "" to leave it as text), opts.headingId(text) names a heading's id.
 const AgentiMarkdown = (() => {
-  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  // Its own copy (this file stands alone, like docx.py), the map built once.
+  const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
 
   const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
   const UL = /^\s{0,3}[-*+]\s+(.*)$/;
@@ -138,5 +140,5 @@ const AgentiMarkdown = (() => {
     return parts.join("\n");
   }
 
-  return { render, parseBlocks, inline };
+  return { render };
 })();

@@ -72,15 +72,12 @@ function renderNav(active) {
     </div>`;
 
   wireDropdown(document.getElementById("menu-btn"), document.getElementById("menu-panel"));
-  const btn = document.getElementById("logout-btn");
-  if (btn) btn.addEventListener("click", agentiLogout);
-  const btn2 = document.getElementById("logout-btn-2");
+  document.getElementById("logout-btn").addEventListener("click", agentiLogout);
+  const btn2 = document.getElementById("logout-btn-2");   // Settings' own
   if (btn2) btn2.addEventListener("click", agentiLogout);
   // theme.js can't safely wire this itself (see the ordering note in
   // theme.js) — the button was just created above, so wire it here.
-  if (window.agentiWireThemeToggle) {
-    window.agentiWireThemeToggle(document.getElementById("theme-toggle"));
-  }
+  agentiWireThemeToggle(document.getElementById("theme-toggle"));
 
   wireStickyBar(mount);
 
@@ -92,6 +89,25 @@ function renderNav(active) {
     document.getElementById("whoami-user").textContent = m.user || "";
     who.hidden = !m.user;
   }).catch(() => { /* the page reports its own errors */ });
+}
+
+// The run pages (dashboard, agent, team, report) open two ways besides your
+// own: an admin looking at someone else's (?user=) and the Settings pop-up
+// (?embed=1, no bar). Draws the bar or not, and returns what links need.
+function runPageView() {
+  const params = new URLSearchParams(location.search);
+  const user = params.get("user") || "";
+  const embed = params.get("embed") === "1";
+  if (embed) document.body.classList.add("embedded");
+  else renderNav("dashboard");
+  const qs = user ? `&user=${encodeURIComponent(user)}${embed ? "&embed=1" : ""}` : "";
+  return { params, user, embed, qs, dashboardHref: user ? `dashboard.html?${qs.slice(1)}` : "dashboard.html" };
+}
+
+// A page that cannot show what it is for: why, and (given a link) the way back.
+function pageEmpty(text, backHref) {
+  document.querySelector("main").innerHTML = `<div class="empty-state"><p>${Agenti.esc(text)}</p>`
+    + (backHref ? `\n       <a class="btn btn-primary" href="${backHref}">Back to the dashboard</a>` : "") + "</div>";
 }
 
 // The bar's two scroll behaviors, wired once per page.

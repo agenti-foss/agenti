@@ -27,6 +27,7 @@
   const GROUP_LABEL = { network: "Network", web: "Web", tls: "TLS", windows: "Windows & directory",
     unix: "Unix", analysis: "Packet captures", "": "Other" };
 
+  const NAME_RE = /^[a-z][a-z0-9-]{0,31}$/;   // a built agent's short name
   let catalogP = null;          // one fetch per page load
   let dlg = null;
   let state = null;
@@ -177,7 +178,7 @@
     $("[data-wiz-cancel]").addEventListener("click", close);
     $("[data-wiz-back]").addEventListener("click", () => go(state.edit && state.step === 3 ? 1 : state.step - 1));
     $("[data-wiz-next]").addEventListener("click", next);
-    dlg.addEventListener("cancel", (e) => { if (state.busy) e.preventDefault(); else if (!confirmDiscard()) e.preventDefault(); });
+    dlg.addEventListener("cancel", (e) => { if (state.busy || !confirmDiscard()) e.preventDefault(); });
     // Enter in a one-line field moves on instead of submitting the form.
     dlg.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && e.target.tagName === "INPUT" && e.target.type === "text") { e.preventDefault(); next(); }
@@ -200,7 +201,7 @@
 
   function paintNameHint() {
     const h = $("#wiz-name-hint"), n = state.name;
-    const ok = /^[a-z][a-z0-9-]{0,31}$/.test(n);
+    const ok = NAME_RE.test(n);
     const taken = !state.edit && state.existing.includes(n);
     h.classList.toggle("warn", !!n && (!ok || taken));
     h.textContent = !n ? "Lowercase letters, digits and hyphens. Used in commands and links; it can't be changed later."
@@ -211,7 +212,7 @@
   }
   function paintDescCount() { $("#wiz-desc-count").textContent = `${state.description.length}/200`; }
   function paintPromptCount() {
-    const b = new TextEncoder().encode(state.prompt).length;
+    const b = A.byteLen(state.prompt);
     $("#wiz-prompt-count").textContent = `${b.toLocaleString()} / 20,000 bytes`;
   }
   function paintProgramCount() {
@@ -278,7 +279,7 @@
       <dt>What it does</dt><dd>${esc(s.description)}</dd>
       <dt>Programs</dt><dd>${s.programs.map((t) => `<span class="chip">${esc(t)}</span>`).join(" ")}</dd>
       ${state.edit ? "" : `<dt>Instructions</dt><dd>${esc(firstLine.slice(0, 140))}${(s.system_prompt || "").length > firstLine.length ? " …" : ""}
-        <span class="muted">(${new TextEncoder().encode(s.system_prompt || "").length.toLocaleString()} bytes)</span></dd>`}`;
+        <span class="muted">(${A.byteLen(s.system_prompt).toLocaleString()} bytes)</span></dd>`}`;
     $("#wiz-access").innerHTML = state.edit ? `${A.icon("info")}<div>
       <strong>Applies from the next run.</strong> Runs already going keep what they started with.</div>` : `${A.icon("info")}<div>
       <strong>Ready for everyone.</strong> ${state.kind === "analysis"
@@ -289,7 +290,7 @@
   function validateStep(i) {
     if (i === 0) {
       if (!state.title.trim()) return ["Give the agent a name.", "#wiz-title-in"];
-      if (!/^[a-z][a-z0-9-]{0,31}$/.test(state.name)) return ["The short name must be lowercase letters, digits and hyphens, starting with a letter.", "#wiz-name"];
+      if (!NAME_RE.test(state.name)) return ["The short name must be lowercase letters, digits and hyphens, starting with a letter.", "#wiz-name"];
       if (!state.edit && state.existing.includes(state.name)) return [`An agent called “${state.name}” already exists.`, "#wiz-name"];
       if (!state.description.trim()) return ["Say in one sentence what it does.", "#wiz-desc"];
     }
@@ -297,7 +298,7 @@
     if (i === 2 && !state.edit) {
       if (state.prompt.trim().length < 20) return ["Write the instructions: what it is for, what to produce, what it must not do.", "#wiz-prompt"];
       if (/<describe [^>]*>/.test(state.prompt)) return ["Replace the “<describe …>” line with the actual steps.", "#wiz-prompt"];
-      if (new TextEncoder().encode(state.prompt).length > 20000) return ["The instructions are over 20,000 bytes.", "#wiz-prompt"];
+      if (A.byteLen(state.prompt) > 20000) return ["The instructions are over 20,000 bytes.", "#wiz-prompt"];
     }
     return null;
   }
@@ -358,12 +359,10 @@
         const msg = A.errorText(e); go(stepForError(msg)); err(msg); return;
       }
       paintReview(checked);
-      const result = await A.requireApproval({
+      const result = await A.approvePost(state.edit ? "admin/agent-builder/update" : "admin/agent-builder/create", { spec }, {
         title: state.edit ? "Save these changes?" : "Build this agent?",
         description: state.edit ? `Changes “${checked.spec.title}”.`
           : `Builds “${checked.spec.title}” and makes it ready.`,
-        submit: (creds) => A.post(state.edit ? "admin/agent-builder/update" : "admin/agent-builder/create",
-          { spec, ...creds }),
       });
       if (!result) return;   // canceled — stay on Review
       $("#wiz-done-title").textContent = state.edit ? `${checked.spec.title} was updated` : `${checked.spec.title} is ready`;

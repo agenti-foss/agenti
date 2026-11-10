@@ -38,7 +38,7 @@
       <p class="hint" id="ag-awaiting" hidden></p>
     </div>
 
-    <!-- The console (CLAUDE.md §4 item 25): what the agent says and does, in
+    <!-- The console: what the agent says and does, in
          order, with the composer and the run controls at the bottom — one
          pane, the way a Claude Code session reads: every step on its own
          line, "/" commands in the box (slash.js). Not a terminal: nothing
@@ -106,7 +106,7 @@
 
     <!-- Reference, after the run itself: what this agent may do, the organization's
          engagement, and your own preferences for it. Collapsed by default. -->
-    <!-- Tools & permissions (CLAUDE.md §4 item 26): exactly what this agent
+    <!-- Tools & permissions: exactly what this agent
          is able to do — the MCP tools it calls, the command-line programs it
          may run, its scope kind. Read from the same declarations that enforce
          the boundary, so it can never overstate. Collapsed by default; it is
@@ -117,11 +117,9 @@
       <div id="ag-tools-body"><p class="muted">Loading…</p></div>
     </details>
 
-    <!-- Engagement (CLAUDE.md "Current plan", phase 1: engagement moved from
-         a per-agent file to ONE record for the organization, shared by every agent —
-         it — so this panel is read-only here, always: authoring and
-         approving it live in Settings, where one admin
-         action covers every agent. -->
+    <!-- Engagement: ONE record for the organization, shared by every agent,
+         so this panel is read-only here, always: authoring and approving it
+         live in Settings, where one admin action covers every agent. -->
     <details class="panel tools-panel" id="ag-engagement-panel" hidden>
       <summary><h2 class="ih" data-icon="shield" style="margin:0;">Engagement</h2>
         <span class="hint" id="ag-engagement-summary"></span></summary>

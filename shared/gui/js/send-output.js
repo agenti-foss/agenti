@@ -24,7 +24,7 @@
 //   <button type="button" class="link-btn send-link" data-send-agent="enum"
 //           data-send-copy="" data-send-pre="report:foo.md,output:bar.txt">…</button>
 const AgentiSend = (() => {
-  const esc = (s) => Agenti.esc(s);
+  const esc = Agenti.esc;
   const params = new URLSearchParams(location.search);
 
   const noteFor = (title) => `Complete your task with this output from ${title}.`;
@@ -33,15 +33,10 @@ const AgentiSend = (() => {
   // run's label now, so the files wait in THAT run's own slot (no earlier run
   // of the agent, and no other launch, can pick them up) and the start that
   // follows names the same one.
-  const newRunLabel = () => "run-" + Array.from(crypto.getRandomValues(new Uint8Array(4)),
-    (b) => b.toString(16).padStart(2, "0")).join("");
-
-  function size(n) {
-    if (n < 1024) return `${n} B`;
-    const u = ["KB", "MB", "GB"]; let v = n, i = -1;
-    do { v /= 1024; i++; } while (v >= 1024 && i < u.length - 1);
-    return `${v.toFixed(1).replace(/\.0$/, "")} ${u[i]}`;
-  }
+  const size = (n) => Agenti.size(n, "B");
+  // Reserve the receiving run (runLabel) and stage the picked items in it.
+  const stageItems = (source, to, items, copy, runLabel) => Agenti.post(`agents/${encodeURIComponent(source)}/send`,
+    { to, items, copy: copy || null, to_copy: runLabel });
 
   // style: "link" (text), "btn" (a small button) or "icon" (icon only, for a table row)
   function link({ agent = "", copy = "", pre = [], label = "Send output to another agent", style = "link" } = {}) {
@@ -72,12 +67,11 @@ const AgentiSend = (() => {
         <div class="btn-row send-actions">
           <button type="button" class="btn btn-primary" id="send-launch" data-icon="open"><span>Open Launch</span></button>
           <button type="button" class="btn" id="send-now" data-icon="play"><span>Start now</span></button>
-          <button type="button" class="btn btn-ghost" id="send-cancel">Cancel</button>
+          <button type="button" class="btn btn-ghost" id="send-cancel" data-dialog-close>Cancel</button>
         </div>
       </form>`;
     document.body.appendChild(dlg);
-    dlg.querySelector("#send-cancel").addEventListener("click", () => dlg.close());
-    if (typeof applyIcons === "function") applyIcons(dlg);
+    applyIcons(dlg);
     return dlg;
   }
 
@@ -98,7 +92,7 @@ const AgentiSend = (() => {
     const itemsEl = d.querySelector("#send-items"), toSel = d.querySelector("#send-to");
     const banner = d.querySelector("#send-banner"), toHint = d.querySelector("#send-to-hint");
     const btnLaunch = d.querySelector("#send-launch"), btnNow = d.querySelector("#send-now");
-    const runLabel = newRunLabel();
+    const runLabel = Agenti.run.newLabel();
     banner.className = "banner err";
     itemsEl.innerHTML = `<p class="hint">Loading…</p>`;
     toSel.innerHTML = ""; toHint.textContent = "";
@@ -137,10 +131,10 @@ const AgentiSend = (() => {
     // The sending run's own target can start the receiving agent only when both
     // take the same kind of target (cidr→cidr, domain→domain).
     const carriesTarget = (a) => !!a && !!src.target && !!me && a.scope_kind === me.scope_kind
-      && (a.scope_kind === "cidr" || a.scope_kind === "domain");
+      && Agenti.takesTarget(a.scope_kind);
     function refresh() {
       const a = chosen();
-      const needsTarget = !!a && (a.scope_kind === "cidr" || a.scope_kind === "domain");
+      const needsTarget = !!a && Agenti.takesTarget(a.scope_kind);
       const canStart = !needsTarget || carriesTarget(a);
       toHint.textContent = !a ? "" : !needsTarget ? (a.description || "")
         : canStart ? `${a.description ? a.description + " " : ""}Start now aims it at ${srcTitle}'s target, ${src.target} — you can narrow it first.`
@@ -151,29 +145,24 @@ const AgentiSend = (() => {
       btnNow.disabled = !ready || !canStart;
       btnNow.title = canStart ? "" : "This agent needs a target — use Open Launch";
     }
-    toSel.addEventListener("change", refresh);
-    itemsEl.addEventListener("change", refresh);
+    // Properties, not listeners: the dialog is reused, and only this opening's refresh may run.
+    toSel.onchange = refresh;
+    itemsEl.onchange = refresh;
     refresh();
 
-    async function stage() {
-      const a = chosen();
-      const items = ticked();
-      return Agenti.post(`agents/${encodeURIComponent(agent)}/send`,
-                         { to: a.agent, items, copy: copy || null, to_copy: runLabel });
-    }
 
     btnLaunch.onclick = async () => {
       banner.className = "banner err";
       btnLaunch.disabled = btnNow.disabled = true;
       try {
         const a = chosen();
-        await stage();
+        await stageItems(agent, a.agent, ticked(), copy, runLabel);
         // Carry the SENDING run's own target along (enum's CIDR, research's
         // domain, …) so Launch can prefill it instead of asking the operator
         // to retype a target the system already has on file. Only makes
         // sense when the destination actually takes a target of its own;
         // launch.js ignores an unknown/empty one harmlessly either way.
-        const targetQS = src.target && (a.scope_kind === "cidr" || a.scope_kind === "domain")
+        const targetQS = src.target && Agenti.takesTarget(a.scope_kind)
           ? `&target=${encodeURIComponent(src.target)}` : "";
         location.href = `launch.html?agent=${encodeURIComponent(a.agent)}`
           + `&copy=${encodeURIComponent(runLabel)}`
@@ -224,12 +213,11 @@ const AgentiSend = (() => {
         <div class="banner err" id="quick-banner"></div>
         <div class="btn-row">
           <button type="submit" class="btn btn-primary" id="quick-go" data-icon="play"><span>Start</span></button>
-          <button type="button" class="btn btn-ghost" id="quick-cancel">Cancel</button>
+          <button type="button" class="btn btn-ghost" id="quick-cancel" data-dialog-close>Cancel</button>
         </div>
       </form>`;
     document.body.appendChild(qdlg);
-    qdlg.querySelector("#quick-cancel").addEventListener("click", () => qdlg.close());
-    if (typeof applyIcons === "function") applyIcons(qdlg);
+    applyIcons(qdlg);
     return qdlg;
   }
 
@@ -261,8 +249,7 @@ const AgentiSend = (() => {
     }
     // The same picker as the launch page (models.js): the provider's live,
     // allowed models in the browser's own dropdown, starting on the model
-    // the sending run used. (It used to list raw allowed-list entries, so a
-    // default install offered "anthropic:*" as if it were a model.)
+    // the sending run used.
     const picker = AgentiModels.mount($("quick-model-host"), { agent: dest.agent, remembered: config.model || "", compact: true });
     // Limits default to the sending run's, held to this agent's ceilings.
     const cap = (v, ceil) => (v == null ? "" : (ceil != null && v > ceil ? ceil : v));
@@ -286,8 +273,7 @@ const AgentiSend = (() => {
       try {
         const key = `${source}|${copy}|${dest.agent}|${runLabel}`;
         if (stagedKey !== key) {
-          await Agenti.post(`agents/${encodeURIComponent(source)}/send`,
-                            { to: dest.agent, items, copy: copy || null, to_copy: runLabel });
+          await stageItems(source, dest.agent, items, copy, runLabel);
           stagedKey = key;
         }
         staged = true;
@@ -298,9 +284,7 @@ const AgentiSend = (() => {
           if (!t) throw new Error("A target is required for this agent.");
           body.target = t;
         }
-        if (n("quick-turns")) body.turns = parseInt(n("quick-turns"), 10);
-        if (n("quick-budget")) body.budget = parseFloat(n("quick-budget"));
-        if (n("quick-timeout")) body.timeout = parseInt(n("quick-timeout"), 10);
+        Agenti.capsInto(body, n("quick-turns"), n("quick-budget"), n("quick-timeout"));
         await Agenti.post(`agents/${encodeURIComponent(dest.agent)}/start`, body);
         const note = $("quick-note").value.trim();
         if (note) {
@@ -328,5 +312,5 @@ const AgentiSend = (() => {
            pre: (el.dataset.sendPre || "").split(",").filter(Boolean) });
   });
 
-  return { link, open, noteFor };
+  return { link };
 })();

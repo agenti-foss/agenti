@@ -25,7 +25,6 @@
     if (!ts) return "";
     return new Date(ts * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
   }
-  function byteLen(s) { return new TextEncoder().encode(s).length; }
 
   async function mount(el, opts) {
     el.innerHTML = `
@@ -52,6 +51,9 @@
     const q = (c) => el.querySelector(c);
     const banner = q(".ctx-banner"), text = q(".ctx-text"), count = q(".ctx-count");
     const saveBtn = q(".ctx-save"), resetBtn = q(".ctx-reset");
+    const resetLabel = document.createTextNode("");
+    resetBtn.append(resetLabel);
+    applyIcons(el);
     q(".ctx-blurb").textContent = opts.blurb || "";
     q(".ctx-blurb").hidden = !opts.blurb;
     let state = null, viewing = null;
@@ -68,7 +70,7 @@
           const r = await A.requireApproval({
             title: "Approve this change",
             description: `${what} — ${describe()}.`,
-            submit: (creds) => run({ password: creds.password || undefined, totp: creds.totp || undefined, reauth: creds.reauth }),
+            submit: (creds) => run(A.selfCreds(creds)),
           });
           if (!r) return;      // canceled
         } else {
@@ -92,8 +94,7 @@
       updateCount();
       saveBtn.hidden = !!opts.readOnly;
       resetBtn.hidden = !!opts.readOnly || d.source !== "edited";
-      resetBtn.lastChild && resetBtn.lastChild.nodeType === 3 ? (resetBtn.lastChild.textContent = d.has_default ? "Restore default" : "Clear")
-        : resetBtn.append(d.has_default ? "Restore default" : "Clear");
+      resetLabel.textContent = d.has_default ? "Restore default" : "Clear";
       const h = d.history || [];
       q(".ctx-hist-count").textContent = h.length ? `(${h.length})` : "(no edits yet)";
       q(".ctx-hist-list").innerHTML = h.length ? h.map((r) => `
@@ -103,10 +104,10 @@
           ${r.replaced ? `<button type="button" class="btn btn-sm btn-icon" data-view="${esc(r.replaced)}" data-icon="eye" title="View what it replaced" aria-label="View what it replaced"></button>` : ""}
         </div>`).join("") : `<p class="hint">Every save keeps the previous version here.</p>`;
       q(".ctx-view").hidden = true; viewing = null;
-      if (window.applyIcons) applyIcons(el);
+      applyIcons(el);
     }
     function updateCount() {
-      const n = byteLen(text.value);
+      const n = A.byteLen(text.value);
       count.textContent = `${n.toLocaleString()} of ${MAX.toLocaleString()} bytes`;
       count.style.color = n > MAX ? "var(--danger, #c0392b)" : "";
       saveBtn.disabled = n > MAX;

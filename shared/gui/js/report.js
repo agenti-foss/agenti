@@ -2,8 +2,8 @@
 //
 //   report.html?agent=[&copy=][&file=<name>][&user=][#print]
 //   report.html?team=[&user=][#print]       (the team document)
-// ?user= is another user's report, opened from their dashboard by an admin
-// (CLAUDE.md §4 item 71); ?embed=1 when inside the Settings pop-up.
+// ?user= is another user's report, opened from their dashboard by an admin;
+// ?embed=1 when inside the Settings pop-up.
 //
 // The report is the Markdown the agent wrote (GET /agents/{a}/report, the same
 // text `agenti ... report` prints), rendered by markdown.js. Two exports:
@@ -26,14 +26,10 @@
 
 document.addEventListener("DOMContentLoaded", async function () {
   const esc = Agenti.esc;
-  const params = new URLSearchParams(location.search);
+  const { params, user: viewUser, qs: viewQS } = runPageView();
   const agent = params.get("agent") || "";
   const team = params.get("team") || "";
   const copy = params.get("copy") || "";
-  const viewUser = params.get("user") || "";
-  const embed = params.get("embed") === "1";
-  if (embed) document.body.classList.add("embedded");
-  else renderNav("dashboard");
   let file = params.get("file") || "";
   const enc = encodeURIComponent;
   // Which run's reports (copy) and whose (user) ride on every request; the
@@ -44,7 +40,6 @@ document.addEventListener("DOMContentLoaded", async function () {
     if (viewUser) p.set("user", viewUser);
     return p;
   };
-  const viewQS = viewUser ? `&user=${enc(viewUser)}${embed ? "&embed=1" : ""}` : "";
   const base = team
     ? `teams/${encodeURIComponent(team)}`
     : `agents/${encodeURIComponent(agent)}`;
@@ -131,16 +126,15 @@ document.addEventListener("DOMContentLoaded", async function () {
   }
   await load();
 
-  // "Keep this report": copies it into YOUR permanent Outputs store (§4 item
-  // 78). Only for your own run's report, and only when you hold
-  // output:promote — never when an admin is viewing someone else's dashboard
-  // (the server refuses that too: the route takes no ?user=).
+  // Your own run's report only: never when an admin is viewing someone
+  // else's dashboard (the server refuses that too: the routes take no ?user=).
   const keepBtn = document.getElementById("rp-keep");
-  if (!team && !viewUser && !noReports && keepBtn) {
-    try {
-      const perms = (await Agenti.me()).permissions || [];
-      keepBtn.hidden = !perms.includes("output:promote");
-    } catch (e) { keepBtn.hidden = true; }
+  const sendBtn = document.getElementById("rp-send");
+  if (!team && !viewUser && !noReports) {
+    let perms = [];
+    try { perms = (await Agenti.me()).permissions || []; } catch (e) { /* both stay hidden */ }
+    // "Keep this report": copies it into YOUR permanent Outputs store.
+    keepBtn.hidden = !perms.includes("output:promote");
     keepBtn.addEventListener("click", async () => {
       keepBtn.disabled = true;
       try {
@@ -151,15 +145,8 @@ document.addEventListener("DOMContentLoaded", async function () {
         Agenti.banner(banner, "err", Agenti.errorText(err));
       } finally { keepBtn.disabled = false; }
     });
-  }
-
-  // Hand THIS report to another agent (send-output.js): your own run only.
-  const sendBtn = document.getElementById("rp-send");
-  if (!team && !viewUser && !noReports && sendBtn) {
-    try {
-      const perms = (await Agenti.me()).permissions || [];
-      sendBtn.hidden = !perms.includes("agent:start");
-    } catch (e) { sendBtn.hidden = true; }
+    // Hand THIS report to another agent (send-output.js).
+    sendBtn.hidden = !perms.includes("agent:start");
     sendBtn.dataset.sendAgent = agent;
     sendBtn.dataset.sendCopy = copy || "";
     sendBtn.dataset.sendPre = file ? `report:${file}` : "";

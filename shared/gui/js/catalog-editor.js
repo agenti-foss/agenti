@@ -25,7 +25,7 @@
         <header class="wizard-head">
           <div class="wizard-title-row">
             <h2 id="cat-title">Add a program</h2>
-            <button type="button" class="icon-btn" data-cat-close aria-label="Close">${A.icon("close")}</button>
+            <button type="button" class="icon-btn" data-dialog-close aria-label="Close">${A.icon("close")}</button>
           </div>
         </header>
         <div class="wizard-body">
@@ -49,14 +49,11 @@
         </div>
         <footer class="wizard-foot">
           <span class="wizard-spacer"></span>
-          <button type="button" class="btn" data-cat-cancel>Cancel</button>
+          <button type="button" class="btn" data-dialog-close>Cancel</button>
           <button type="button" class="btn btn-primary" data-cat-save>Save</button>
         </footer>
       </form>`;
     document.body.appendChild(dlg);
-    const $ = (s) => dlg.querySelector(s);
-    $("[data-cat-close]").addEventListener("click", () => dlg.close());
-    $("[data-cat-cancel]").addEventListener("click", () => dlg.close());
     $("#cat-name").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(check, 350); });
     $("#cat-purpose").addEventListener("input", () => {
       $("#cat-purpose-count").textContent = `${$("#cat-purpose").value.length}/200`;
@@ -115,13 +112,11 @@
     try {
       const r = await check();
       if (!r) { err($("#cat-status").textContent.trim() || "That program can't be added."); return; }
-      const res = await A.requireApproval({
+      const res = await A.approvePost(state.editing ? "admin/catalog/update" : "admin/catalog/add", { entry: e }, {
         title: state.editing ? `Change ${e.name}?` : `Offer ${e.name} to agents?`,
         description: state.editing
           ? `Changes how ${e.name} is described and which arguments are blocked.`
           : `Adds ${e.name} to the program catalog. No agent gets it until you switch it on for that agent.`,
-        submit: (creds) => A.post(state.editing ? "admin/catalog/update" : "admin/catalog/add",
-          { entry: e, ...creds }),
       });
       if (!res) return;
       dlg.close();
@@ -157,11 +152,9 @@
   }
 
   async function remove(name, onRemoved) {
-    const res = await A.requireApproval({
+    const res = await A.approvePost(`admin/catalog/${encodeURIComponent(name)}/remove`, {}, {
       title: `Remove ${name} from the catalog?`,
       description: `${name} stops being offered. This is refused while any agent still has it switched on.`,
-      submit: (creds) => A.post(`admin/catalog/${encodeURIComponent(name)}/remove`,
-        { ...creds }),
     });
     if (res && onRemoved) onRemoved(name);
     return res;

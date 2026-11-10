@@ -21,7 +21,6 @@ document.addEventListener("DOMContentLoaded", async function () {
   const viewOnly = document.getElementById("launch-view-only");
   const launchMain = document.getElementById("launch-main");
   const grid = document.getElementById("agent-grid");
-  const gridHeading = document.getElementById("grid-heading");
   const runPanel = document.getElementById("run-panel");
   const runTitle = document.getElementById("run-title");
   const runVia = document.getElementById("run-via");
@@ -29,15 +28,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   const runBanner = document.getElementById("run-banner");
   // No provider ready at any level: every start would be refused, so say so first.
   Agenti.get("dashboard").then(async (d) => {
-    if (!d || d.api_key !== "missing") return;
-    const me = await Agenti.me().catch(() => ({}));
-    const admin = (me.permissions || []).includes("iam:manage");
-    const kb = document.getElementById("key-banner");
-    kb.innerHTML = `<strong>No model provider is configured yet.</strong> `
-      + (admin ? `Connect one in <a href="settings.html#providers">Settings → AI providers</a>.`
-               : `Ask an admin to connect one (Settings → AI providers).`);
-    kb.classList.add("show");
-    await Agenti.dismissibleBanner(kb, "no-provider");
+    if (d && d.api_key === "missing") await Agenti.noProviderBanner(document.getElementById("key-banner"));
   }).catch(() => { /* the start itself still says why */ });
   const runBtn = document.getElementById("run-btn");
   const teamRoster = document.getElementById("team-roster");
@@ -63,10 +54,8 @@ document.addEventListener("DOMContentLoaded", async function () {
   // the life of the form, so a start that fails can be retried with the same
   // files still attached.
   const LABEL_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-  const newRunLabel = () => "run-" + Array.from(crypto.getRandomValues(new Uint8Array(4)),
-    (b) => b.toString(16).padStart(2, "0")).join("");
   const wantedLabel = new URLSearchParams(location.search).get("copy") || "";
-  const runLabel = LABEL_RE.test(wantedLabel) ? wantedLabel : newRunLabel();
+  const runLabel = LABEL_RE.test(wantedLabel) ? wantedLabel : Agenti.run.newLabel();
   const filesWaiting = document.getElementById("run-files-waiting");
   const filesStatus = document.getElementById("run-files-status");
   // Choosing or removing a file clears an earlier "attach a file" message.
@@ -84,7 +73,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   try {
     me = await Agenti.me();
   } catch (err) {
-    document.querySelector("main").innerHTML = `<div class="empty-state"><p>${esc(Agenti.errorText(err))}</p></div>`;
+    pageEmpty(Agenti.errorText(err));
     return;
   }
 
@@ -95,7 +84,6 @@ document.addEventListener("DOMContentLoaded", async function () {
     launchMain.hidden = true;
     return;
   }
-  const teamTab = document.querySelector('#launch-switch [data-mode="team"]');
 
   try {
     const r = await Agenti.get("agents");
@@ -120,11 +108,9 @@ document.addEventListener("DOMContentLoaded", async function () {
   // one pick.
   function paintGrid(preserve) {
     if (!preserve) resetSelection();
-    const agents = catalog;
-    gridHeading.textContent = "Which agent would you like to deploy?";
-    if (!agents.length) { grid.innerHTML = `<p class="hint">No agents are available to you yet.</p>`; return; }
+    if (!catalog.length) { grid.innerHTML = `<p class="hint">No agents are available to you yet.</p>`; return; }
     const isPicked = (name) => selected.some((a) => a.agent === name);
-    grid.innerHTML = agents.map((a) => {
+    grid.innerHTML = catalog.map((a) => {
       const sel = mode === "team" && isPicked(a.agent) ? " selected" : "";
       return `<button type="button" class="agent-card category-card${sel}" data-agent="${esc(a.agent)}"
                 title="Runs the ${esc(a.agent)} agent">
@@ -182,7 +168,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     ceilingInfo.innerHTML = ""; ceilingBanner.hidden = true;
     currentCeiling = null;
     runTurnsInput.value = ""; runBudgetInput.value = ""; runTimeoutInput.value = "";
-    if (kind === "cidr" || kind === "domain") {
+    if (Agenti.takesTarget(kind)) {
       await paintCeiling(agentInfo.agent, kind);
     }
     await paintModelAndCaps(agentInfo.agent, kind);
@@ -246,7 +232,9 @@ document.addEventListener("DOMContentLoaded", async function () {
   // 192.168.1.0/24 with one host of interest inside it is a normal thing
   // to want, and only free text can express it — and the two stay in sync
   // both ways.
+  const bankSync = new WeakMap();   // input -> the sync listener of the bank it drives now
   function wireTargetBank(bankEl, input, entries) {
+    if (bankSync.has(input)) { input.removeEventListener("input", bankSync.get(input)); bankSync.delete(input); }
     const list = (entries || []).filter((e) => scopeValue(e));
     if (!list.length) {
       bankEl.innerHTML = `<p class="target-bank-empty">Nothing is authorized for this agent's scope yet — an admin sets it in Settings &rarr; Engagement.</p>`;
@@ -274,6 +262,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       input.dispatchEvent(new Event("input", { bubbles: true }));
     }));
     input.addEventListener("input", syncFromInput);
+    bankSync.set(input, syncFromInput);
     syncFromInput();
   }
 
@@ -315,10 +304,9 @@ document.addEventListener("DOMContentLoaded", async function () {
       ceilingInfo.innerHTML = outs ? `Excluded from scope: ${outs}` : "";
       if (!st.current) {
         // Dismissible: a run would still be refused, with a clear message.
-        Agenti.banner(ceilingBanner, "warn", "");
-        ceilingBanner.innerHTML = st.approved
+        Agenti.banner(ceilingBanner, "warn", st.approved
           ? "<strong>The engagement changed since it was approved.</strong> An admin approves it in Settings → Engagement before a run can start."
-          : `<strong>The engagement isn't approved yet.</strong> An admin approves it in Settings → Engagement before a run can start.${st.reason ? ` (${esc(st.reason)})` : ""}`;
+          : `<strong>The engagement isn't approved yet.</strong> An admin approves it in Settings → Engagement before a run can start.${st.reason ? ` (${esc(st.reason)})` : ""}`, { html: true });
         await Agenti.dismissibleBanner(ceilingBanner, "engagement-not-approved");
       } else if (data.pending) {
         Agenti.banner(ceilingBanner, "warn",
@@ -444,7 +432,7 @@ document.addEventListener("DOMContentLoaded", async function () {
           <label>Role for ${esc(a.agent)}</label>
           <input type="text" class="team-role" placeholder="e.g. internal network assessment">
         </div>
-        ${(a.scope_kind === "cidr" || a.scope_kind === "domain") ? `
+        ${Agenti.takesTarget(a.scope_kind) ? `
         <div class="field">
           <label>Target for ${esc(a.agent)}</label>
           <p class="hint">Pick from the organization's authorized scope.</p>
@@ -459,11 +447,9 @@ document.addEventListener("DOMContentLoaded", async function () {
     // request. A member whose engagement can't be read keeps its text input
     // and says so, rather than the whole roster failing.
     selected.forEach(async (a) => {
-      const modelRow = teamRoster.querySelector(`[data-member="${CSS.escape(a.agent)}"]`);
-      memberModels.set(a.agent, AgentiModels.mount(modelRow.querySelector(".team-model-picker"), { agent: a.agent, compact: true }));
-      if (a.scope_kind !== "cidr" && a.scope_kind !== "domain") return;
       const row = teamRoster.querySelector(`[data-member="${CSS.escape(a.agent)}"]`);
-      if (!row) return;
+      memberModels.set(a.agent, AgentiModels.mount(row.querySelector(".team-model-picker"), { agent: a.agent, compact: true }));
+      if (!Agenti.takesTarget(a.scope_kind)) return;
       const bank = row.querySelector("[data-bank]");
       const input = row.querySelector(".team-target");
       if (!bank || !input) return;
@@ -488,25 +474,21 @@ document.addEventListener("DOMContentLoaded", async function () {
     runTurnsInput.value = ""; runBudgetInput.value = ""; runTimeoutInput.value = "";
     paintModelAndCaps(selected[0].agent, selected[0].scope_kind);
     // No scroll here, unlike a single run: picking a team member keeps you
-    // at the agent cards so you can pick the next one (operator note 2026-11-07).
+    // at the agent cards so you can pick the next one.
   }
 
   function setMode(m) {
     mode = m;
-    document.querySelectorAll("#launch-switch button").forEach((b) => {
-      const on = b.dataset.mode === m;
-      b.classList.toggle("active", on);
-      b.setAttribute("aria-selected", on ? "true" : "false");
-    });
+    Agenti.selectTab(document.querySelectorAll("#launch-switch button"), "mode", m);
     paintGrid(false);
   }
   document.getElementById("launch-switch").addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-mode]");
-    if (!btn || btn.hidden) return;
+    if (!btn) return;
     location.hash = btn.dataset.mode === "single" ? "" : btn.dataset.mode;
     setMode(btn.dataset.mode);
   });
-  function modeFromHash() { return (!teamTab.hidden && location.hash === "#team") ? "team" : "single"; }
+  const modeFromHash = () => (location.hash === "#team" ? "team" : "single");
   window.addEventListener("hashchange", () => setMode(modeFromHash()));
 
   setMode(modeFromHash());
@@ -555,7 +537,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     }
     const instructions = document.getElementById("run-instructions").value.trim();
     const target = runTargetInput.value.trim();
-    if ((agentInfo.scope_kind === "cidr" || agentInfo.scope_kind === "domain") && !target) {
+    if (Agenti.takesTarget(agentInfo.scope_kind) && !target) {
       Agenti.banner(runBanner, "err", "A target is required for this agent.");
       return;
     }
@@ -577,9 +559,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       const runName = runNameInput.value.trim();
       if (runName) body.name = runName;
       if (copy) body.copy = copy;
-      if (runTurnsInput.value) body.turns = parseInt(runTurnsInput.value, 10);
-      if (runBudgetInput.value) body.budget = parseFloat(runBudgetInput.value);
-      if (runTimeoutInput.value) body.timeout = parseInt(runTimeoutInput.value, 10);
+      Agenti.capsInto(body, runTurnsInput.value, runBudgetInput.value, runTimeoutInput.value);
       // Files first: a start hands every waiting file to the new run.
       if (filePicker.files().length) {
         await AgentiFiles.uploadAll(filesPath(agent), filePicker.files(), showFilesStatus);
@@ -651,9 +631,7 @@ document.addEventListener("DOMContentLoaded", async function () {
         filePicker.clear(); showFilesStatus("");
       }
       const startBody = { models, roles: rolesBody, overrides };
-      if (runTurnsInput.value) startBody.turns = parseInt(runTurnsInput.value, 10);
-      if (runBudgetInput.value) startBody.budget = parseFloat(runBudgetInput.value);
-      if (runTimeoutInput.value) startBody.timeout = parseInt(runTimeoutInput.value, 10);
+      Agenti.capsInto(startBody, runTurnsInput.value, runBudgetInput.value, runTimeoutInput.value);
       await Agenti.post(`teams/${encodeURIComponent(name)}/start`, startBody);
       AgentiModels.remember(models[agents[0]]);
       if (instructions) {

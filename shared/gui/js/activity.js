@@ -25,7 +25,7 @@
 //
 // Everything is built from escaped text (AgentiMarkdown escapes its input).
 const AgentiActivity = (() => {
-  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const esc = Agenti.esc;
   const baseTool = (t) => String(t || "?").replace(/^mcp__[a-z0-9_]+__/, "");
   const nice = (t) => baseTool(t).replace(/_/g, " ");
   // "run_scan" -> "Run scan": a step's name as a sentence starts.
@@ -44,12 +44,19 @@ const AgentiActivity = (() => {
     return String(text).replace(/\|[\s:|-]{3,}\|/g, " ").replace(/\s*\|\s*/g, " · ")
       .replace(/#{1,6}\s+/g, "").replace(/\*\*/g, "").replace(/`/g, "").replace(/\s+/g, " ").trim();
   }
+  // Rendered once per text: the team chat repaints every message on each snapshot.
+  const _bodies = new Map();
   function bodyHtml(text) {
     const t = String(text || "").trim();
-    if (looksFlattened(t)) return `<p>${esc(plainify(t))}</p>`;
+    let h = _bodies.get(t);
+    if (h !== undefined) return h;
+    if (looksFlattened(t)) h = `<p>${esc(plainify(t))}</p>`;
     // `const AgentiMarkdown` is a global binding, not a window property, so it
     // is tested with typeof — window.AgentiMarkdown would always be undefined.
-    return typeof AgentiMarkdown !== "undefined" ? AgentiMarkdown.render(t) : `<p>${esc(t)}</p>`;
+    else h = typeof AgentiMarkdown !== "undefined" ? AgentiMarkdown.render(t) : `<p>${esc(t)}</p>`;
+    if (_bodies.size >= 500) _bodies.clear();
+    _bodies.set(t, h);
+    return h;
   }
 
   // "[agent:research via tool] text" — how a delivered message is recorded.
@@ -67,6 +74,10 @@ const AgentiActivity = (() => {
     return m ? { body: m[1], to: m[2] || "" } : { body: s, to: "" };
   }
 
+  // A speech bubble: who and how (metaHtml, already escaped) over the body.
+  const sayHtml = (cls, metaHtml, body) => `<div class="say ${cls}"><div class="say-meta">${metaHtml}</div>
+        <div class="say-body md">${body}</div></div>`;
+
   function clampify(el) {
     // Called after the node is in the page, when its height can be measured.
     const body = el.querySelector(".say-body");
@@ -80,7 +91,7 @@ const AgentiActivity = (() => {
   }
 
   class Feed {
-    // opts: {onFirst, reportHref, you: "name to show for the operator's own rows"}
+    // opts: {you: "name to show for the operator's own rows", session, onModel}
     constructor(el, opts = {}) {
       this.el = el;
       this.opts = opts;
@@ -166,11 +177,17 @@ const AgentiActivity = (() => {
       this.lastSay = null;
       return this._append(node);
     }
-    _lineResult(f, tool) {
+    // The call a result answers: the oldest pending call to that tool, else
+    // the oldest pending call, else a row `make` adds for a result with no call.
+    _takePending(tool, make) {
       let i = this.pending.findIndex((p) => p.tool === tool);
-      if (i < 0) i = this.pending.length ? 0 : -1;
-      const node = i >= 0 ? this.pending.splice(i, 1)[0].node : this._line({ summary: "" }, tool, false);
-      if (i < 0) this.pending.pop();
+      if (i < 0 && this.pending.length) i = 0;
+      if (i >= 0) return this.pending.splice(i, 1)[0].node;
+      make();
+      return this.pending.pop().node;
+    }
+    _lineResult(f, tool) {
+      const node = this._takePending(tool, () => this._line({ summary: "" }, tool, false));
       const bad = f.verdict === "error", refused = f.verdict === "denied";
       node.classList.remove("run");
       node.classList.add("done");
@@ -244,16 +261,17 @@ const AgentiActivity = (() => {
       this._paintGroup();
       this.group = null;
     }
+    _paintGroupEl(el, n, failed, refused, workingTitle) {
+      const running = el.querySelector(".step.run");
+      el.classList.toggle("working", !!running);
+      el.querySelector(".steps-title").textContent = running ? workingTitle : `Ran ${n} step${n === 1 ? "" : "s"}`;
+      const meta = el.querySelector(".steps-meta");
+      meta.textContent = stepsMeta(failed, refused);
+      meta.classList.toggle("bad", failed > 0);
+    }
     _paintGroup() {
       const g = this.group;
-      if (!g) return;
-      const running = g.el.querySelector(".step.run");
-      const title = g.el.querySelector(".steps-title");
-      const meta = g.el.querySelector(".steps-meta");
-      g.el.classList.toggle("working", !!running);
-      title.textContent = running ? `Working · ${g.last}` : `Ran ${g.n} step${g.n === 1 ? "" : "s"}`;
-      meta.textContent = stepsMeta(g.failed, g.refused);
-      meta.classList.toggle("bad", g.failed > 0);
+      if (g) this._paintGroupEl(g.el, g.n, g.failed, g.refused, `Working · ${g.last}`);
     }
     _step(f, tool, live) {
       const g = this._openGroup();
@@ -272,14 +290,7 @@ const AgentiActivity = (() => {
       return node;
     }
     _result(f, tool) {
-      let i = this.pending.findIndex((p) => p.tool === tool);
-      if (i < 0) i = this.pending.length ? 0 : -1;
-      let step;
-      if (i >= 0) { step = this.pending.splice(i, 1)[0].node; }
-      else {
-        this._step({ summary: "" }, tool, false);
-        step = this.pending.pop().node;
-      }
+      const step = this._takePending(tool, () => this._step({ summary: "" }, tool, false));
       step.classList.remove("run");
       step.classList.add("done");
       // "denied" is the scope or allow-list refusing a step: the boundary
@@ -297,15 +308,8 @@ const AgentiActivity = (() => {
       else this._paintGroup();
     }
     _repaintClosed(grp) {
-      const steps = grp.querySelectorAll(".step");
-      const failed = grp.querySelectorAll(".step.bad").length;
-      const refused = grp.querySelectorAll(".step.refused").length;
-      grp.classList.toggle("working", !!grp.querySelector(".step.run"));
-      grp.querySelector(".steps-title").textContent = grp.querySelector(".step.run")
-        ? "Working…" : `Ran ${steps.length} step${steps.length === 1 ? "" : "s"}`;
-      const meta = grp.querySelector(".steps-meta");
-      meta.textContent = stepsMeta(failed, refused);
-      meta.classList.toggle("bad", failed > 0);
+      this._paintGroupEl(grp, grp.querySelectorAll(".step").length, grp.querySelectorAll(".step.bad").length,
+                         grp.querySelectorAll(".step.refused").length, "Working…");
     }
 
     // The run is over: nothing is still working.
@@ -326,18 +330,15 @@ const AgentiActivity = (() => {
     _teamPost(f) {
       this._closeGroup();
       const a = parseArgs(f.summary);
-      return this._append(this._html(`<div class="say post"><div class="say-meta">${a.to ? `to ${esc(a.to)}` : "to the team"}</div>
-        <div class="say-body md">${bodyHtml(a.body)}</div></div>`));
+      return this._append(this._html(sayHtml("post", a.to ? `to ${esc(a.to)}` : "to the team", bodyHtml(a.body))));
     }
     _vote(f) {
       this._closeGroup();
-      return this._append(this._html(`<div class="say post vote"><div class="say-meta">says the project is complete</div>
-        <div class="say-body md">${bodyHtml(parseArgs(f.summary).body)}</div></div>`));
+      return this._append(this._html(sayHtml("post vote", "says the project is complete", bodyHtml(parseArgs(f.summary).body))));
     }
     _ask(f) {
       this._closeGroup();
-      return this._append(this._html(`<div class="say ask"><div class="say-meta">Asks you — paused until you reply</div>
-        <div class="say-body md">${bodyHtml(f.summary)}</div></div>`));
+      return this._append(this._html(sayHtml("ask", "Asks you — paused until you reply", bodyHtml(f.summary))));
     }
     _muted(text) {
       this._closeGroup();
@@ -353,15 +354,12 @@ const AgentiActivity = (() => {
           if (q.dataset.body && r.body.endsWith(q.dataset.body)) q.remove();
         });
         if (isAgent(r.author)) {
-          return this._append(this._html(`<div class="say mate"><div class="say-meta">${esc(agentName(r.author))} says</div>
-            <div class="say-body md">${bodyHtml(r.body)}</div></div>`));
+          return this._append(this._html(sayHtml("mate", `${esc(agentName(r.author))} says`, bodyHtml(r.body))));
         }
-        return this._append(this._html(`<div class="say you"><div class="say-meta">${esc(this.opts.you || "You")}</div>
-          <div class="say-body md">${bodyHtml(r.body)}</div></div>`));
+        return this._append(this._html(sayHtml("you", esc(this.opts.you || "You"), bodyHtml(r.body))));
       }
       if (kind === "vote_complete") {
-        return this._append(this._html(`<div class="say mate vote"><div class="say-meta">${esc(agentName(r.author))} says the project is complete</div>
-          <div class="say-body md">${bodyHtml(r.body)}</div></div>`));
+        return this._append(this._html(sayHtml("mate vote", `${esc(agentName(r.author))} says the project is complete`, bodyHtml(r.body))));
       }
       if (kind === "member_ended") {
         const m = /^(\S+) has ended \(status: ([^,)]+)/.exec(r.body);
@@ -378,8 +376,7 @@ const AgentiActivity = (() => {
     // the run takes it in at its next break.
     queue(text) {
       this._closeGroup();
-      const node = this._html(`<div class="say you queued"><div class="say-meta">${esc(this.opts.you || "You")} · queued</div>
-        <div class="say-body md"><p>${esc(text)}</p></div></div>`);
+      const node = this._html(sayHtml("you queued", `${esc(this.opts.you || "You")} · queued`, `<p>${esc(text)}</p>`));
       node.dataset.body = text;
       return this._append(node);
     }
@@ -389,5 +386,5 @@ const AgentiActivity = (() => {
   // the operator's own color. Shared by the team page and the dashboard card.
   const MEMBER_HUES = [168, 280, 28, 330, 120, 48, 200, 0];
 
-  return { Feed, bodyHtml, plainify, parseReceived, MEMBER_HUES };
+  return { Feed, bodyHtml, sayHtml, baseTool, stepsMeta, MEMBER_HUES };
 })();

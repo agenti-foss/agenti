@@ -3,7 +3,7 @@
 //
 //   team.html?team=[&user=<owner>][&embed=1]
 //
-// A team belongs to whoever started it (CLAUDE.md §4 item 71); its members
+// A team belongs to whoever started it; its members
 // run in that user's "team-<team>" copies. ?user= is another user's team,
 // opened from their dashboard by an admin, who may stop it or mark it
 // complete but not message it.
@@ -33,24 +33,13 @@ const TEAM_FALLBACK_POLL_MS = 15000;
 document.addEventListener("DOMContentLoaded", async function () {
   const esc = Agenti.esc;
   const enc = encodeURIComponent;
-  const params = new URLSearchParams(location.search);
+  const { params, user: viewUser, qs: viewQS, dashboardHref } = runPageView();
   const team = params.get("team") || "";
-  const viewUser = params.get("user") || "";
-  const embed = params.get("embed") === "1";
-  if (embed) document.body.classList.add("embedded");
-  else renderNav("dashboard");
   const base = `teams/${enc(team)}`;
   const userQ = (path) => (viewUser ? `${path}${path.includes("?") ? "&" : "?"}user=${enc(viewUser)}` : path);
-  const viewQS = viewUser ? `&user=${enc(viewUser)}${embed ? "&embed=1" : ""}` : "";
-  const dashboardHref = viewUser ? `dashboard.html?${viewQS.slice(1)}` : "dashboard.html";
   const R = Agenti.run;
 
-  if (!team) {
-    document.querySelector("main").innerHTML =
-      `<div class="empty-state"><p>No team named in the URL.</p>
-       <a class="btn btn-primary" href="${dashboardHref}">Back to the dashboard</a></div>`;
-    return;
-  }
+  if (!team) { pageEmpty("No team named in the URL.", dashboardHref); return; }
 
   const els = {
     avatar: document.getElementById("tm-avatar"),
@@ -75,23 +64,17 @@ document.addEventListener("DOMContentLoaded", async function () {
   els.avatar.innerHTML = Agenti.avatarInner(`team:${team}`, { initials: "TM" });
   els.title.textContent = viewUser ? `${viewUser}'s ${team}` : team;
 
-  function say(kind, el, text) {
-    el.hidden = false;
-    el.className = kind === "err" ? "banner err show" : "banner ok show";
-    el.textContent = text;
-  }
+  const say = (kind, el, text) => Agenti.banner(el, kind === "err" ? "err" : "ok", text);
 
   // ---------- permissions ----------
-  let perms = [];
+  let me;
   try {
-    const p = await Agenti.me();
-    perms = p.permissions || [];
+    me = await Agenti.me();
   } catch (err) {
-    document.querySelector("main").innerHTML =
-      `<div class="empty-state"><p>${esc(Agenti.errorText(err))}</p>
-       <a class="btn btn-primary" href="${dashboardHref}">Back to the dashboard</a></div>`;
+    pageEmpty(Agenti.errorText(err), dashboardHref);
     return;
   }
+  const perms = me.permissions || [];
   // On someone else's team an admin may only stop it or mark it complete.
   const may = (p) => perms.includes(p) && (!viewUser || p === "agent:stop");
 
@@ -112,14 +95,14 @@ document.addEventListener("DOMContentLoaded", async function () {
           const r = await Agenti.post(userQ(`${base}/acknowledge`));
           const stopped = r.stopped || [];
           say("ok", els.msg, `Marked complete by ${r.acknowledged_by}${stopped.length ? ` — stopped first: ${stopped.join(", ")}` : ""}.`);
-          setTimeout(refresh, 1200);
+          setTimeout(paint, 1200);
           return;
         }
         const r = await Agenti.post(action === "stop" ? userQ(`${base}/stop`) : `${base}/${action}`);
         const n = (r.ok || []).length, f = (r.failed || []).length;
         const done = { stop: "stopped", pause: "paused", resume: "resumed" }[action];
         say(f ? "err" : "ok", els.msg, `${n} member${n === 1 ? "" : "s"} ${done}${f ? `, ${f} could not be` : ""}.`);
-        setTimeout(refresh, 1200);
+        setTimeout(paint, 1200);
       } catch (e) {
         say("err", els.msg, Agenti.errorText(e));
       } finally {
@@ -141,7 +124,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       say("ok", els.msg, kind === "note"
         ? "Note saved. The agents never see notes."
         : "Sent — every agent sees it after its next step.");
-      setTimeout(refresh, 1500);
+      setTimeout(paint, 1500);
     } catch (e) {
       say("err", els.msg, Agenti.errorText(e));
     } finally {
@@ -186,17 +169,14 @@ document.addEventListener("DOMContentLoaded", async function () {
   if (viewUser || !may("agent:start")) attachBtn.hidden = true;
   else AgentiFiles.wireAttachButton(attachBtn, {
     path: () => `${base}/files`, say: (kind, text) => say(kind, els.msg, text),
-    done: () => { loadFiles(); setTimeout(refresh, 1500); },
+    done: () => { loadFiles(); setTimeout(paint, 1500); },
   });
 
   // ---------- colors, names, time ----------
-  // One hue per member, in roster order. None of these sits near the accent
-  // blue, which is the operator's own color — "you" and "a member" must
-  // never read alike. Eight is plenty; a ninth member wraps.
+  // One hue per member, in roster order (activity.js says why these); a ninth wraps.
   const MEMBER_HUES = AgentiActivity.MEMBER_HUES;
   let hueOf = {};
   const hue = (agent) => (hueOf[agent] !== undefined ? hueOf[agent] : 215);
-  const me = await Agenti.me().catch(() => ({}));
   // A channel author is "agent:<name>" for a member, a user name otherwise.
   function who(author) {
     const a = String(author || "?");
@@ -359,6 +339,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   // their canonical copy: a member's own team_message / propose_complete call,
   // and every operator:* row (a channel message being DELIVERED to a member).
   const AX = AgentiActivity;
+  let lastChatHtml = null;   // a snapshot that changes nothing in the chat leaves it alone
   function renderChat(inbox, ledgers, sinceTs) {
     const atBottom = els.feed.scrollHeight - els.feed.scrollTop - els.feed.clientHeight < 80;
     const items = [];
@@ -366,7 +347,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     Object.entries(ledgers).forEach(([agent, rows]) => (rows || []).forEach((r, i) => {
       const ts = Number(r.ts) || 0;
       if (ts < sinceTs) return;
-      const tool = String(r.tool || "").replace(/^mcp__[a-z0-9_]+__/, "");
+      const tool = AX.baseTool(r.tool);
       if (tool.startsWith("operator:") || tool === "team_message" || tool === "propose_complete") return;
       if (tool === "ask_operator" && r.verdict !== "call") return;   // the question is the call; its result is plumbing
       items.push({ ts, seq: 1e9 + i, agent, tool, row: r });
@@ -383,7 +364,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     const out = [];
     const flushSteps = () => {
       if (!steps) return;
-      const bad = (steps.refused ? ` · ${steps.refused} refused` : "") + (steps.failed ? ` · ${steps.failed} failed` : "");
+      const meta = AX.stepsMeta(steps.failed, steps.refused), bad = meta ? ` · ${meta}` : "";
       out.push(`<div class="chat-steps${steps.failed ? " bad" : ""}" style="--hue:${hue(steps.agent)}"><span class="dot"></span>${esc(steps.agent)} ran ${steps.n} step${steps.n === 1 ? "" : "s"}${bad}</div>`);
       steps = null;
     };
@@ -432,7 +413,8 @@ document.addEventListener("DOMContentLoaded", async function () {
       else if (r.verdict === "denied") steps.refused += 1;
     });
     flushSteps();
-    els.feed.innerHTML = out.join("") || `<p class="muted" style="margin:auto;">Nothing posted yet.</p>`;
+    const html = out.join("") || `<p class="muted" style="margin:auto;">Nothing posted yet.</p>`;
+    if (html !== lastChatHtml) { els.feed.innerHTML = html; lastChatHtml = html; }
     if (atBottom) els.feed.scrollTop = els.feed.scrollHeight;
   }
 
@@ -468,8 +450,6 @@ document.addEventListener("DOMContentLoaded", async function () {
       <div class="md">${AX.bodyHtml(e.body || "")}</div></div>`;
   }
 
-  async function refresh() { await paint(); }
-
   await paint();
   let painting = false;
   const live = Agenti.stream(`${base}/stream${viewUser ? `?user=${enc(viewUser)}` : ""}`, {
@@ -482,5 +462,5 @@ document.addEventListener("DOMContentLoaded", async function () {
     error: () => { /* EventSource reconnects on its own */ },
   });
   let liveEnded = false;
-  setInterval(() => { if (live.readyState !== 1 && !liveEnded) refresh(); }, TEAM_FALLBACK_POLL_MS);
+  setInterval(() => { if (live.readyState !== 1 && !liveEnded) paint(); }, TEAM_FALLBACK_POLL_MS);
 });

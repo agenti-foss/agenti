@@ -17,7 +17,7 @@
 // — password and a 2FA code, or a passkey), never a bare permission check.
 // Granting admin only succeeds when the approver already holds it.
 //
-// THE DASHBOARD COLUMN (CLAUDE.md §4 item 71). Runs are private to the user
+// THE DASHBOARD COLUMN. Runs are private to the user
 // who launched them; an admin's only way to see someone else's is their
 // "Dashboard" button here, which opens an exact copy of their landing page
 // (dashboard.html?user=…&embed=1) in a pop-up. Who may open whose is the
@@ -31,13 +31,10 @@
 // the URL fragment (#security …); ?mfa=required lands on Security.
 
 document.addEventListener("DOMContentLoaded", async function () {
-  renderNav("settings");
+  renderNav("settings");   // also adds the glyphs to the page's labeled buttons (applyIcons)
   const esc = Agenti.esc;
-
-  // ---------- icons on the labeled buttons ----------
-  // Markup carries the words (so a failed fetch never leaves a blank
-  // button); the glyph is added here from the shared set.
-  applyIcons(document);
+  // A textarea's non-empty lines, trimmed (scope lists, model lists, …).
+  const linesOf = (id) => document.getElementById(id).value.split("\n").map((x) => x.trim()).filter(Boolean);
 
   // ---------- a fixed-window pager over an already-fetched array ----------
   // Client-side only: the backend routes this page calls (list-users) return their full result set every time, unfiltered by page —
@@ -120,7 +117,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     });
     if (push !== false) {
       const want = id === "account" ? "" : `#${id}`;
-      if (location.hash !== want && !(want === "" && location.hash === "")) {
+      if (location.hash !== want) {
         history.replaceState(null, "", location.pathname + location.search + want);
       }
     }
@@ -184,7 +181,6 @@ document.addEventListener("DOMContentLoaded", async function () {
     </div>`;
   }
   function paintThemes() {
-    if (!T) { cards.innerHTML = `<p class="hint">Theme switching is unavailable (theme.js did not load).</p>`; return; }
     const current = T.skin();
     cards.innerHTML = Object.entries(T.SKINS).map(([id, s]) => `
       <button type="button" class="theme-card${id === current ? " active" : ""}" role="radio" aria-checked="${id === current}" data-skin="${esc(id)}">
@@ -207,13 +203,13 @@ document.addEventListener("DOMContentLoaded", async function () {
   }
   cards.addEventListener("click", (e) => {
     const b = e.target.closest("[data-skin]");
-    if (b && T) T.setSkin(b.dataset.skin);
+    if (b) T.setSkin(b.dataset.skin);
   });
   modeSeg.addEventListener("click", (e) => {
     const b = e.target.closest("[data-mode]");
-    if (b && T) T.setMode(b.dataset.mode);
+    if (b) T.setMode(b.dataset.mode);
   });
-  if (T) T.onChange(paintThemes);
+  T.onChange(paintThemes);
   paintThemes();
 
   // ---------- who am I ----------
@@ -239,16 +235,12 @@ document.addEventListener("DOMContentLoaded", async function () {
   const canEditEngagement = perms.includes("engagement:manage");
   const canApproveEngagement = perms.includes("engagement:approve");
   const showEngagementBtn = canEditEngagement || canApproveEngagement;
-  const showUsers = canReadIam;
-  const showPlatform = canManage || canReadIam;
-  // Agents: admins (and readers, view only). The agent catalog, the control
-  // center, building and removing agents.
-  const showAgents = canManage || canReadIam;
-  tabs.querySelector('[data-pane="agents"]').hidden = !showAgents;
+  // Agents, Users and Platform: admins (and readers, view only).
+  tabs.querySelector('[data-pane="agents"]').hidden = !canReadIam;
   tabs.querySelector('[data-pane="providers"]').hidden = !canManage;
   tabs.querySelector('[data-pane="engagement"]').hidden = !showEngagementBtn;
-  tabs.querySelector('[data-pane="users"]').hidden = !showUsers;
-  tabs.querySelector('[data-pane="platform"]').hidden = !showPlatform;
+  tabs.querySelector('[data-pane="users"]').hidden = !canReadIam;
+  tabs.querySelector('[data-pane="platform"]').hidden = !canReadIam;
   // A fragment naming a section this caller cannot see falls back to Account.
   showPane(paneFromHash(), { push: false });
 
@@ -264,13 +256,15 @@ document.addEventListener("DOMContentLoaded", async function () {
   }
 
   // ---------- password change ----------
-  // Like 2FA set-up (operator note 2026-11-08): only a "Change password"
+  // Like 2FA set-up: only a "Change password"
   // button until you've confirmed it's you in the ONE popup
   // (Agenti.requireApproval). That re-authentication mints a single-use,
   // two-minute grant server-side (`self password-start`); then the box
   // appears, filled with a generated password (password-gen.js), and saving
   // spends the grant. A too-short or unchanged password is refused without
   // spending it, so it can be fixed in place.
+  // After a change that ends every session: say so, then go to the login page.
+  const signOutSoon = () => setTimeout(() => { Agenti.clearAuth(); location.href = "login.html"; }, 1600);
   const pwForm = document.getElementById("password-form");
   const pwBanner = document.getElementById("pw-banner");
   const pwStartPanel = document.getElementById("pw-start-panel");
@@ -290,8 +284,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     const r = await Agenti.requireApproval({
       title: "Change password",
       description: "Confirm it's you, then choose your new password.",
-      submit: (creds) => Agenti.post("auth/password/start",
-        { current: creds.password || undefined, totp: creds.totp || undefined, reauth: creds.reauth }),
+      submit: (creds) => Agenti.post("auth/password/start", Agenti.selfCreds(creds, "current")),
     });
     if (!r) return; // canceled — nothing changed
     pwGrant = r.grant;
@@ -323,7 +316,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       clearTimeout(pwTimer);
       await pwGen.saved(me.user);
       Agenti.banner(pwBanner, "ok", "Password changed. Signing you out — log back in with the new one.");
-      setTimeout(() => { Agenti.clearAuth(); location.href = "login.html"; }, 1600);
+      signOutSoon();
     } catch (err) {
       const msg = String((err && err.message) || err);
       // A spent or expired grant can't be retried: back to the button.
@@ -368,14 +361,10 @@ document.addEventListener("DOMContentLoaded", async function () {
       description: me.totp_enrolled
         ? "Confirm your password and a current code from the device you're replacing."
         : "Confirm your password to generate a new 2FA secret.",
-      submit: (creds) => Agenti.post("auth/mfa/enrol/start",
-        { current: creds.password || undefined, totp: creds.totp || undefined, reauth: creds.reauth }),
+      submit: (creds) => Agenti.post("auth/mfa/enrol/start", Agenti.selfCreds(creds, "current")),
     });
     if (!r) return; // canceled
-    const secretEl = document.getElementById("mfa-secret");
-    secretEl.textContent = r.secret;
-    secretEl.parentElement.querySelectorAll("button.copy-btn").forEach((b) => b.remove());
-    secretEl.parentElement.appendChild(Agenti.copyButton(r.secret, "Copy secret"));
+    Agenti.showCopyable(document.getElementById("mfa-secret"), r.secret, "Copy secret");
     const qrHost = document.getElementById("mfa-qr");
     qrHost.innerHTML = "";
     const qr = Agenti.qrCode(r.qr_modules, "QR code for your authenticator app");
@@ -405,10 +394,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       mfaConfirmPanel.hidden = true;
       mfaRecoveryPanel.hidden = false;
       const codes = (r.recovery_codes || []).join("\n");
-      const pre = document.getElementById("mfa-recovery-codes");
-      pre.textContent = codes;
-      pre.parentElement.querySelectorAll("button.copy-btn").forEach((b) => b.remove());
-      pre.parentElement.appendChild(Agenti.copyButton(codes, "Copy recovery codes"));
+      Agenti.showCopyable(document.getElementById("mfa-recovery-codes"), codes, "Copy recovery codes");
       mfaStatus.textContent = "Enabled. You've been signed out everywhere — sign in again with your new code.";
       // Enrolling lifts the require-2fa confinement on the next request; the
       // rest of the page can be used again, so tell them so.
@@ -438,8 +424,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   const passkeyName = document.getElementById("passkey-name");
 
   // The whole section exists only where passkeys can work: turned on, a
-  // domain set, and this tab open at that domain (operator note 2026-11-06 —
-  // opened by IP, it used to show a red warning and a grayed button).
+  // domain set, and this tab open at that domain.
   const passkeysHere = await Agenti.passkeysUsable();
   document.getElementById("passkeys-panel").hidden = !passkeysHere;
 
@@ -478,77 +463,67 @@ document.addEventListener("DOMContentLoaded", async function () {
       title: "Remove passkey",
       description: "Confirm it's you to remove this passkey.",
       submit: (creds) => Agenti.post(`auth/webauthn/passkeys/${encodeURIComponent(credentialId)}/remove`,
-        { current: creds.password || undefined, totp: creds.totp || undefined, reauth: creds.reauth }),
+        Agenti.selfCreds(creds, "current")),
     });
     if (!r) return; // canceled
     // Removing a passkey signs the account out everywhere (a session opened
     // with a lost passkey must not outlive it), this one included.
     Agenti.banner(passkeyBanner, "ok", "Passkey removed. Signing you out everywhere — sign in again.");
-    setTimeout(() => { Agenti.clearAuth(); location.href = "login.html"; }, 1600);
+    signOutSoon();
   }
 
   const passkeyAddBtn = document.getElementById("passkey-add-btn");
-  if (passkeyAddBtn) {
-    passkeyAddBtn.addEventListener("click", async () => {
-      passkeyBanner.className = "banner";
-      if (passkeyOriginHint) {
-        Agenti.banner(passkeyBanner, "err", passkeyOriginHint);
-        return;
-      }
-      const name = passkeyName.value.trim();
-      passkeyAddBtn.disabled = true;
-      try {
-        const r = await Agenti.requireApproval({
-          title: "Add a passkey",
-          description: "Confirm it's you to start adding a new passkey.",
-          submit: async (creds) => {
-            const options = await Agenti.post("auth/webauthn/register/start",
-              { password: creds.password, totp: creds.totp || undefined, reauth: creds.reauth });
-            let credential;
-            try {
-              credential = await Agenti.webauthnCreate(options);
-            } catch (ceremonyErr) {
-              const ceremonyName = ceremonyErr && ceremonyErr.name;
-              const msg = (ceremonyName === "NotAllowedError" || ceremonyName === "AbortError")
-                ? "Passkey setup was canceled."
-                : Agenti.errorText(ceremonyErr);
-              throw new Error(msg);
-            }
-            // finish deliberately does NOT re-send password/totp — the
-            // server no longer asks for them here (see authd.py's
-            // op_webauthn_register_finish docstring): sending the same
-            // code twice used to trip its own replay defense on the
-            // second use, meaning any account with 2FA enrolled could
-            // never finish adding a passkey at all.
-            return Agenti.post("auth/webauthn/register/finish", { name, credential });
-          },
-        });
-        if (!r) return; // canceled
-        Agenti.banner(passkeyBanner, "ok", "Passkey added.");
-        passkeyName.value = "";
-        await loadPasskeys();
-      } finally {
-        passkeyAddBtn.disabled = false;
-      }
-    });
-  }
+  passkeyAddBtn.addEventListener("click", async () => {
+    passkeyBanner.className = "banner";
+    if (passkeyOriginHint) {
+      Agenti.banner(passkeyBanner, "err", passkeyOriginHint);
+      return;
+    }
+    const name = passkeyName.value.trim();
+    passkeyAddBtn.disabled = true;
+    try {
+      const r = await Agenti.requireApproval({
+        title: "Add a passkey",
+        description: "Confirm it's you to start adding a new passkey.",
+        submit: async (creds) => {
+          const options = await Agenti.post("auth/webauthn/register/start", Agenti.selfCreds(creds));
+          let credential;
+          try {
+            credential = await Agenti.webauthnCreate(options);
+          } catch (ceremonyErr) {
+            throw new Error(Agenti.passkeyCanceled(ceremonyErr) ? "Passkey setup was canceled." : Agenti.errorText(ceremonyErr));
+          }
+          // finish deliberately does NOT re-send password/totp — the
+          // server no longer asks for them here (see authd.py's
+          // op_webauthn_register_finish docstring): sending the same
+          // code twice used to trip its own replay defense on the
+          // second use, meaning any account with 2FA enrolled could
+          // never finish adding a passkey at all.
+          return Agenti.post("auth/webauthn/register/finish", { name, credential });
+        },
+      });
+      if (!r) return; // canceled
+      Agenti.banner(passkeyBanner, "ok", "Passkey added.");
+      passkeyName.value = "";
+      await loadPasskeys();
+    } finally {
+      passkeyAddBtn.disabled = false;
+    }
+  });
 
   // Every section below loads independently; each is started here and awaited
   // together at the end, so the slowest one (the control center) no longer
   // holds up the Users list or the Platform cards.
   const tasks = [];
-  // One GET /dashboard shared by the vault, key-encryption and provider cards
-  // (each used to fetch its own); `fresh` after a change re-reads it.
-  let dashMemo = null;
-  function dashboard(fresh) {
-    if (fresh || !dashMemo) dashMemo = Agenti.get("dashboard").catch((e) => { dashMemo = null; throw e; });
-    return dashMemo;
-  }
+  // One GET /dashboard shared by the vault, key-encryption and provider cards;
+  // `fresh` after a change re-reads it.
+  const dashboard = (fresh) => Agenti.memo("dashboard", { fresh: !!fresh });
 
   // ---------- Agents: the agent types on this server, and building one ----------
   // Hand-built agents arrive with a deploy; built agents (manifest "built")
   // were made with the wizard (agent-builder.js) and can be removed here.
   const SCOPE_WORD = { cidr: "Network (IP ranges)", domain: "Web (domains)", files: "Attached files" };
+  const agentOptions = (list) => list.map((a) => `<option value="${esc(a.agent)}">${esc(a.agent)}</option>`).join("");
   let agentCatalog = [];   // the latest GET /agents rows, refreshed after a build or removal
   async function paintDeployedAgents() {
     const panel = document.getElementById("deployed-agents-panel");
@@ -583,7 +558,7 @@ document.addEventListener("DOMContentLoaded", async function () {
           </div>
         </article>`;
       }).join("") : `<p class="hint">No agent types are installed yet.${canManage ? " Build one, or deploy a hand-built one from a terminal." : ""}</p>`;
-      if (window.applyIcons) applyIcons(list);
+      applyIcons(list);
       return rows;
     } catch (err) {
       Agenti.banner(banner, "err", Agenti.errorText(err));
@@ -594,18 +569,14 @@ document.addEventListener("DOMContentLoaded", async function () {
   // ---------- Agents: control center + per-agent scope (admin) ----------
   async function paintAgentScope(deployedAgents) {
     const panel = document.getElementById("agent-scope-panel");
-    if (!canManage) { panel.hidden = true; return; }
-    if (!deployedAgents.length) { panel.hidden = true; return; }
+    if (!canManage || !deployedAgents.length) { panel.hidden = true; return; }
     panel.hidden = false;
     const aSel = document.getElementById("agent-scope-agent");
     const editor = document.getElementById("agent-scope-editor");
     const banner = document.getElementById("agent-scope-banner");
     const drift = document.getElementById("agent-drift");
     const controls = document.getElementById("agent-controls");
-    if (!aSel.options.length) {
-      aSel.innerHTML = deployedAgents.map((a) => `<option value="${esc(a.agent)}">${esc(a.agent)}</option>`).join("");
-    }
-    const lines = (id) => document.getElementById(id).value.split("\n").map((x) => x.trim()).filter(Boolean);
+    if (!aSel.options.length) aSel.innerHTML = agentOptions(deployedAgents);
     const path = (kind) => `admin/${kind}/${encodeURIComponent(aSel.value)}`;
     const isScoped = () => {
       const a = agentCatalog.find((x) => x.agent === aSel.value);
@@ -653,7 +624,6 @@ document.addEventListener("DOMContentLoaded", async function () {
         title: { "system-prompt": "System prompt", "skills": "Skills", "platform-skills": "Skills for every agent" }[kind],
         where: perAgent ? agent : "all agents", blurb: blurbs[kind], reauth: true, required: kind === "system-prompt",
       });
-      if (window.applyIcons) applyIcons(document.getElementById("agent-context-editor"));
     }
 
     async function load() {
@@ -690,7 +660,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       await loadToolSettings();
     }
 
-    // ---------- the tool allow-list override (CLAUDE.md "Current plan" phase 6) ----------
+    // ---------- the tool allow-list override ----------
     const toolsEditor = document.getElementById("agent-tools-editor");
     const toolsBanner = document.getElementById("agent-tools-banner");
     let toolsCatalog = [];
@@ -698,11 +668,12 @@ document.addEventListener("DOMContentLoaded", async function () {
     // The reviewed + admin-added programs, searchable, each marked installed
     // or not. Rows are hidden (never removed) by the search so Save still
     // sees every row's checkboxes.
+    // The programs ticked in one column ("enable" or "approvable").
+    const pickedNames = (mode) => [...document.querySelectorAll("#agent-tools-catalog [data-cat]")]
+      .filter((r) => r.querySelector(`input[data-mode="${mode}"]`).checked).map((r) => r.dataset.cat);
     function currentPicks() {
-      const rows = [...document.querySelectorAll("#agent-tools-catalog [data-cat]")];
-      if (!rows.length) return { enable: toolsEnabled, approvable: toolsApprovable };
-      const pick = (mode) => new Set(rows.filter((r) => r.querySelector(`input[data-mode="${mode}"]`).checked).map((r) => r.dataset.cat));
-      return { enable: pick("enable"), approvable: pick("approvable") };
+      if (!document.querySelector("#agent-tools-catalog [data-cat]")) return { enable: toolsEnabled, approvable: toolsApprovable };
+      return { enable: new Set(pickedNames("enable")), approvable: new Set(pickedNames("approvable")) };
     }
     function paintCatalog() {
       const { enable: enabled, approvable } = currentPicks();
@@ -744,8 +715,8 @@ document.addEventListener("DOMContentLoaded", async function () {
           <div class="prog-group" data-group="${esc(g)}">
             <p class="muted prog-group-label">${esc(g)}</p>
             <div class="list">${groups[g].map(row).join("")}</div></div>`).join("")}`;
-      if (window.applyIcons) applyIcons(document.getElementById("agent-tools-catalog"));
-      if (Agenti.wireCopyButtons) Agenti.wireCopyButtons(document.getElementById("agent-tools-catalog"));
+      applyIcons(document.getElementById("agent-tools-catalog"));
+      Agenti.wireCopyButtons(document.getElementById("agent-tools-catalog"));
       filterCatalog();
     }
     function filterCatalog() {
@@ -768,10 +739,7 @@ document.addEventListener("DOMContentLoaded", async function () {
         // An agent with no shell allow-list at all (research, trafficmon) answers a plain, expected refusal here — hide the
         // section rather than show it as an error. Anything else (a real
         // failure) still shows, same as every other panel on this page.
-        if (!/no enforced shell allow-list/i.test(Agenti.errorText(err))) {
-          toolsBanner.className = "banner show err";
-          toolsBanner.textContent = Agenti.errorText(err);
-        }
+        if (!/no enforced shell allow-list/i.test(Agenti.errorText(err))) Agenti.banner(toolsBanner, "err", Agenti.errorText(err));
         return;
       }
       toolsEditor.hidden = false;
@@ -839,9 +807,7 @@ document.addEventListener("DOMContentLoaded", async function () {
         e.target.disabled = true; toolsBanner.className = "banner";
         const disable = [...document.querySelectorAll('#agent-tools-baseline [data-base]')]
           .filter((row) => !row.querySelector("input").checked).map((row) => row.dataset.base);
-        const picked = (mode) => [...document.querySelectorAll('#agent-tools-catalog [data-cat]')]
-          .filter((row) => row.querySelector(`input[data-mode="${mode}"]`).checked).map((row) => row.dataset.cat);
-        const enable = picked("enable"), approvable = picked("approvable");
+        const enable = pickedNames("enable"), approvable = pickedNames("approvable");
         try {
           const r = await Agenti.post(path("tool-settings"), { enable, disable, approvable });
           await loadToolSettings();
@@ -859,7 +825,7 @@ document.addEventListener("DOMContentLoaded", async function () {
         e.target.disabled = true; banner.className = "banner";
         try {
           const r = await Agenti.post(path("agent-scope"),
-            { in_scope: lines("agent-scope-in"), out_of_scope: lines("agent-scope-out") });
+            { in_scope: linesOf("agent-scope-in"), out_of_scope: linesOf("agent-scope-out") });
           await load();
           Agenti.banner(banner, "ok", (r.unchanged ? "No change." : "Saved.") + stoppedNote(r));
         } catch (err) {
@@ -884,7 +850,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     const deployed = await paintDeployedAgents();
     const aSel = document.getElementById("agent-scope-agent");
     const keep = selectAgent || aSel.value;
-    aSel.innerHTML = deployed.map((a) => `<option value="${esc(a.agent)}">${esc(a.agent)}</option>`).join("");
+    aSel.innerHTML = agentOptions(deployed);
     if (deployed.some((a) => a.agent === keep)) aSel.value = keep;
     await paintAgentScope(deployed);
     if (aSel.options.length) aSel.dispatchEvent(new Event("change"));
@@ -914,13 +880,11 @@ document.addEventListener("DOMContentLoaded", async function () {
     const dataLine = (pv.slots || pv.reports)
       ? ` This also permanently deletes its ${pv.slots} run slot${pv.slots === 1 ? "" : "s"} and ${pv.reports} report${pv.reports === 1 ? "" : "s"}.`
       : " It has no runs or reports yet.";
-    const r = await Agenti.requireApproval({
+    const r = await Agenti.approvePost(`admin/agent-builder/${encodeURIComponent(name)}/remove`, {}, {
       title: `Remove ${pv.title}?`,
       description: `Removes “${pv.title}” from everyone's Launch page.${dataLine}`
         + ` Kept outputs are not touched. This cannot be undone.`,
       confirmText: "DELETE",
-      submit: (creds) => Agenti.post(`admin/agent-builder/${encodeURIComponent(name)}/remove`,
-        { ...creds }),
     });
     if (!r) return;
     await refreshAgents();
@@ -928,7 +892,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   }
 
   let deployed = [];   // the latest catalog; read at click time by the Build button below
-  if (showAgents) {
+  if (canReadIam) {
     const list = document.getElementById("deployed-agents-list");
     list.addEventListener("click", (e) => {
       const ctl = e.target.closest("[data-open-controls]");
@@ -961,7 +925,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   // The organization's ONE engagement record: client, authorization, the
   // scope every agent is narrowed from, the validity window and the
   // operational policy (caps, models). A card summarizes it; the dialog
-  // edits it. Operator decision 2026-11-06:
+  // edits it:
   //   * the second-approver policy OFF (default): one "Save and close", one
   //     confirmation — the save also records you as its approver;
   //   * ON: a save becomes a pending change that ANOTHER admin approves or
@@ -983,7 +947,6 @@ document.addEventListener("DOMContentLoaded", async function () {
     const engToggle = document.getElementById("eng-view-toggle");
     const rejectField = document.getElementById("eng-reject-field");
     const $id = (id) => document.getElementById(id);
-    const engLinesOf = (id) => $id(id).value.split("\n").map((s) => s.trim()).filter(Boolean);
     const when = (ts) => { const a = ts ? Agenti.ago(ts) : ""; return /ago|now/.test(a) ? a : a ? `on ${a}` : ""; };
     let data = null;            // GET /engagement, as opened
     let view = "current";       // which version the form shows
@@ -1072,8 +1035,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     const policyOn = () => data && data.second_approver === "on";
     const isAuthor = () => !!(data && data.pending && data.pending.author === me.user);
     function status(kind, text, extraHtml) {
-      engStatus.className = `banner ${kind} show`;
-      engStatus.textContent = text;
+      Agenti.banner(engStatus, kind, text);
       if (extraHtml) { engStatus.insertAdjacentHTML("beforeend", extraHtml); Agenti.wireCopyButtons(engStatus); }
     }
     function paintStatus() {
@@ -1136,11 +1098,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     }
     function setView(v) {
       view = v;
-      engToggle.querySelectorAll("[data-view]").forEach((b) => {
-        const on = b.dataset.view === v;
-        b.classList.toggle("active", on);
-        b.setAttribute("aria-selected", String(on));
-      });
+      Agenti.selectTab(engToggle.querySelectorAll("[data-view]"), "view", v);
       fillAuth(v === "pending" && data.pending ? data.pending.record : data.record);
       fillPolicy(data.record || (data.pending || {}).record);
       clearCeilings = new Set();
@@ -1178,13 +1136,13 @@ document.addEventListener("DOMContentLoaded", async function () {
           engSummary.innerHTML = `<p class="hint">No engagement yet. Nothing can be scanned until one is saved.</p>`;
           return;
         }
-        const scope = (d.exists ? rec : p.record).scope || {};
+        const r = d.exists ? rec : p.record;
+        const scope = r.scope || {};
         const count = (k) => ((scope[k] || {}).in_scope || []).length;
         const st = d.approval_status || {};
         const approval = st.current
           ? `<span class="ok-text">Approved by ${esc(st.approved_by || "?")}</span>`
           : `<span class="warn-text">${d.exists ? "Not approved" : "Waiting for its first approval"}</span>`;
-        const r = d.exists ? rec : p.record;
         engSummary.innerHTML = `<dl class="kv">
           <dt>Engagement</dt><dd>${esc(r.engagement_id || "—")}</dd>
           <dt>Client</dt><dd>${esc(r.client || "—")}</dd>
@@ -1219,7 +1177,6 @@ document.addEventListener("DOMContentLoaded", async function () {
     // dialog without synthesizing a click.
     window.__agentiOpenEngagement = openEngagement;
     $id("eng-edit-btn").addEventListener("click", openEngagement);
-    $id("engagement-cancel").addEventListener("click", () => engDlg.close());
     // Closed any way (Close, ✕, Esc): the card shows what is true now.
     engDlg.addEventListener("close", () => { if (!engDlg.dataset.keepMsg) paintEngagementSummary(); delete engDlg.dataset.keepMsg; });
     function done(message) {
@@ -1236,21 +1193,21 @@ document.addEventListener("DOMContentLoaded", async function () {
         authorizing_title: $id("eng2-title").value.trim(),
         valid_from: $id("eng2-from").value,
         valid_until: $id("eng2-until").value,
-        cidr_in: engLinesOf("eng2-cidr-in"),
-        cidr_out: engLinesOf("eng2-cidr-out"),
-        domain_in: engLinesOf("eng2-domain-in"),
-        domain_out: engLinesOf("eng2-domain-out"),
+        cidr_in: linesOf("eng2-cidr-in"),
+        cidr_out: linesOf("eng2-cidr-out"),
+        domain_in: linesOf("eng2-domain-in"),
+        domain_out: linesOf("eng2-domain-out"),
         emergency_contact: $id("eng2-contact").value.trim(),
         notes: $id("eng2-notes").value.trim(),
         capture_payloads: $id("eng2-capture").checked,
         enabled_capabilities: $id("eng2-exploitation-enabled").checked ? ["exploit"] : [],
         exploitation_enabled: false,
         retention_days: parseInt($id("eng2-retention").value, 10) || 0,
-        redact: engLinesOf("eng2-redact"),
-        allowed_models: engLinesOf("eng2-models"),
+        redact: linesOf("eng2-redact"),
+        allowed_models: linesOf("eng2-models"),
         model_prices: {},
       };
-      for (const line of engLinesOf("eng2-model-prices")) {
+      for (const line of linesOf("eng2-model-prices")) {
         const [name, pair, extra] = line.split("=");
         const parts = (pair || "").split(",");
         const values = parts.map(Number);
@@ -1259,12 +1216,13 @@ document.addEventListener("DOMContentLoaded", async function () {
         }
         body.model_prices[name] = values;
       }
-      if (clearCeilings.has("turns")) body.clear_max_turns_ceiling = true;
-      else { const v = $id("eng2-turns-ceiling").value; if (v) body.max_turns_ceiling = parseInt(v, 10); }
-      if (clearCeilings.has("budget")) body.clear_max_budget_ceiling = true;
-      else { const v = $id("eng2-budget-ceiling").value; if (v) body.max_budget_ceiling = parseFloat(v); }
-      if (clearCeilings.has("timeout")) body.clear_timeout_ceiling = true;
-      else { const v = $id("eng2-timeout-ceiling").value; if (v) body.timeout_ceiling = parseInt(v, 10); }
+      // Each ceiling: reset to the platform default, or a new value, or left alone.
+      for (const [key, clear, field, num] of [["turns", "clear_max_turns_ceiling", "max_turns_ceiling", (v) => parseInt(v, 10)],
+                                              ["budget", "clear_max_budget_ceiling", "max_budget_ceiling", parseFloat],
+                                              ["timeout", "clear_timeout_ceiling", "timeout_ceiling", (v) => parseInt(v, 10)]]) {
+        if (clearCeilings.has(key)) body[clear] = true;
+        else { const v = $id(`eng2-${key}-ceiling`).value; if (v) body[field] = num(v); }
+      }
       // What was being edited, and under which policy: a save is refused if
       // either moved on meanwhile (nobody's change is silently overwritten).
       body.base_digest = data.pending ? data.pending.digest : (data.digest || "none");
@@ -1285,13 +1243,11 @@ document.addEventListener("DOMContentLoaded", async function () {
       try {
         // The engagement is the legal boundary: saving it is confirmed like
         // any other admin action (audit run 1, F13).
-        const r = await Agenti.requireApproval({
+        const r = await Agenti.approvePost("engagement", body, {
           title: policyOn() ? "Submit the engagement change" : "Save the engagement",
           description: policyOn()
             ? "Confirm it's you. Another admin approves it before it takes effect; until then, runs must fit both versions."
             : "Confirm it's you. It takes effect at once, approved by you.",
-          submit: (creds) => Agenti.post("engagement", { ...body,
-            ...creds }),
         });
         if (!r) return;
         done((r.pending ? "Change submitted: another admin approves it before it takes effect."
@@ -1309,11 +1265,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       engBanner.className = "banner";
       btn.disabled = true;
       try {
-        const r = await Agenti.requireApproval({
-          title, description,
-          submit: (creds) => Agenti.post(path, { ...body,
-            ...creds }),
-        });
+        const r = await Agenti.approvePost(path, body, { title, description });
         if (!r) return;
         done(message + stoppedNote(r));
       } catch (err) {
@@ -1377,7 +1329,6 @@ document.addEventListener("DOMContentLoaded", async function () {
         url: "context/org", postUrl: "context/org",
         title: "Organization instructions", where: "everyone", reauth: true, blurb: "",
       });
-      if (window.applyIcons) applyIcons(document.getElementById("org-policy-editor"));
     }
   }
 
@@ -1424,22 +1375,14 @@ document.addEventListener("DOMContentLoaded", async function () {
       dsBanner.className = "banner";
       try {
         const cfg = await Agenti.get("auth/webauthn/config");
-        if (!cfg.configured) {
-          Agenti.banner(dsBanner, "err",
-            "No domain configured yet — complete steps 1 and 2 below.");
-          dsEnableBtn.disabled = true;
-          dsEnableBtn.textContent = "Turn on WebAuthn / passkeys";
-        } else if (!cfg.enabled) {
-          Agenti.banner(dsBanner, "ok",
-            `Domain configured (${cfg.rpId}). WebAuthn is still OFF — turn it on below.`);
-          dsEnableBtn.disabled = false;
-          dsEnableBtn.textContent = "Turn on WebAuthn / passkeys";
-        } else {
-          Agenti.banner(dsBanner, "ok",
-            `All set — ${cfg.rpId}, WebAuthn is ON. Register a passkey under Security and test it.`);
-          dsEnableBtn.disabled = true;
-          dsEnableBtn.textContent = "Already on";
-        }
+        const [kind, text, off, label] = !cfg.configured
+          ? ["err", "No domain configured yet — complete steps 1 and 2 below.", true, "Turn on WebAuthn / passkeys"]
+          : !cfg.enabled
+            ? ["ok", `Domain configured (${cfg.rpId}). WebAuthn is still OFF — turn it on below.`, false, "Turn on WebAuthn / passkeys"]
+            : ["ok", `All set — ${cfg.rpId}, WebAuthn is ON. Register a passkey under Security and test it.`, true, "Already on"];
+        Agenti.banner(dsBanner, kind, text);
+        dsEnableBtn.disabled = off;
+        dsEnableBtn.textContent = label;
       } catch (err) {
         Agenti.banner(dsBanner, "err", Agenti.errorText(err));
       }
@@ -1545,8 +1488,7 @@ document.addEventListener("DOMContentLoaded", async function () {
           vState.innerHTML = `<p>The vault is off, but this server's disk is encrypted (full-disk encryption), so the data is encrypted at rest. You can still add the vault.</p>`;
         } else {
           vState.innerHTML = "";
-          Agenti.banner(vBanner, "warn", "");
-          vBanner.innerHTML = "<strong>Data from agents is currently not encrypted.</strong> Reports, scans and attached files are plain files on this server's disk.";
+          Agenti.banner(vBanner, "warn", "<strong>Data from agents is currently not encrypted.</strong> Reports, scans and attached files are plain files on this server's disk.", { html: true });
           await Agenti.dismissibleBanner(vBanner, "vault-unencrypted");
         }
       } catch (err) {
@@ -1558,7 +1500,6 @@ document.addEventListener("DOMContentLoaded", async function () {
       vForm.reset(); vFormBanner.className = "banner err";
       vDlg.showModal();
     });
-    document.getElementById("vault-cancel").addEventListener("click", () => vDlg.close());
     vForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       const pass = document.getElementById("vault-pass").value;
@@ -1570,11 +1511,9 @@ document.addEventListener("DOMContentLoaded", async function () {
       vBtn.disabled = true;
       Agenti.banner(vBanner, "ok", "Turning the vault on — this takes a few minutes. Keep this page open.");
       try {
-        const r = await Agenti.requireApproval({
+        const r = await Agenti.approvePost("admin/vault/enable", { size, passphrase: pass }, {
           title: "Turn on the vault",
           description: `Confirm it's you to create a ${size.replace("G", " GB")} encrypted vault and move the data into it.`,
-          submit: (creds) => Agenti.post("admin/vault/enable", { size, passphrase: pass,
-            ...creds }),
         });
         if (!r) { Agenti.banner(vBanner, "warn", "Canceled — nothing was changed."); return; }
         Agenti.banner(vBanner, "ok", "The vault is on. After every restart of the server, someone must unlock it at its terminal: sudo agenti vault unlock");
@@ -1587,7 +1526,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       }
     });
 
-    // API key encryption (operator decision 2026-11-08): the keys are always
+    // API key encryption: the keys are always
     // encrypted; this says how they unlock, and offers the two things the web
     // may do, each behind a fresh re-authentication: unlock them after a
     // restart (passphrase seal), or set the first key passphrase on a box
@@ -1626,8 +1565,7 @@ document.addEventListener("DOMContentLoaded", async function () {
           }
         } else if (k.state === "plain") {
           kState.innerHTML = "";
-          Agenti.banner(kBanner, "warn", "");
-          kBanner.innerHTML = "<strong>The API keys are not encrypted yet.</strong> They were saved before this version, and this server has no TPM security chip and no vault. Set a key passphrase to encrypt them.";
+          Agenti.banner(kBanner, "warn", "<strong>The API keys are not encrypted yet.</strong> They were saved before this version, and this server has no TPM security chip and no vault. Set a key passphrase to encrypt them.", { html: true });
           kMode = "seal"; kRow.hidden = false; kBtn.lastChild.textContent = "Set a key passphrase";
         } else {
           kState.innerHTML = `<p>No key is saved yet. ${k.needs_passphrase
@@ -1656,7 +1594,6 @@ document.addEventListener("DOMContentLoaded", async function () {
       kDlg.showModal();
       document.getElementById("keys-pass").focus();
     });
-    document.getElementById("keys-cancel").addEventListener("click", () => kDlg.close());
     kForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       const seal = kMode === "seal";
@@ -1667,12 +1604,10 @@ document.addEventListener("DOMContentLoaded", async function () {
       kDlg.close();
       kBtn.disabled = true;
       try {
-        const r = await Agenti.requireApproval({
+        const r = await Agenti.approvePost(`admin/keys/${seal ? "seal" : "unlock"}`, { passphrase: pass }, {
           title: seal ? "Encrypt the API keys" : "Unlock the API keys",
           description: seal ? "Confirm it's you to encrypt the API keys with this passphrase."
                             : "Confirm it's you to unlock the API keys so runs can start.",
-          submit: (creds) => Agenti.post(`admin/keys/${seal ? "seal" : "unlock"}`, { passphrase: pass,
-            ...creds }),
         });
         if (!r) { Agenti.banner(kBanner, "warn", "Canceled. Nothing was changed."); return; }
         await paintKeys(true);
@@ -1691,6 +1626,8 @@ document.addEventListener("DOMContentLoaded", async function () {
     // provider, address and key (model_registry.secret_digest); the key goes to
     // the server in the request body and reaches root on stdin. Nothing here
     // ever receives a key back: readiness is a yes/no from GET models?status.
+    // A command to run on the host, with its copy button.
+    const cmdLine = (cmd) => `<div class="copyable"><code class="cmd-block">${esc(cmd)}</code>${Agenti.copyButtonHtml(cmd, "Copy command")}</div>`;
     const pList = document.getElementById("providers-list");
     const relayCmd = (address) => {
       try {
@@ -1745,7 +1682,7 @@ document.addEventListener("DOMContentLoaded", async function () {
         </div>
       </div>`;
     }).join("");
-    if (typeof applyIcons === "function") applyIcons(pList);
+    applyIcons(pList);
 
     async function paintProviders(fresh) {
       // The first key on a box with no TPM and no vault asks for the key
@@ -1783,7 +1720,7 @@ document.addEventListener("DOMContentLoaded", async function () {
         addrEl.addEventListener("input", () => {
           const cmd = relayCmd(addrEl.value.trim());
           relay.hidden = !cmd;
-          if (cmd) relayHost.innerHTML = `<div class="copyable"><code class="cmd-block">${esc(cmd)}</code>${Agenti.copyButtonHtml(cmd, "Copy command")}</div>`;
+          if (cmd) relayHost.innerHTML = cmdLine(cmd);
         });
       }
       form.addEventListener("submit", async (e) => {
@@ -1799,11 +1736,9 @@ document.addEventListener("DOMContentLoaded", async function () {
         if (bad) { Agenti.banner(banner, "err", bad); return; }
         save.disabled = true;
         try {
-          const r = await Agenti.requireApproval({
+          const r = await Agenti.approvePost("admin/api-key", { key, provider: p.id, base_url, passphrase }, {
             title: `Save the ${p.name} settings`,
             description: `Confirm it's you to save the organization's ${p.name} ${p.noun}. Runs started from now on use it.`,
-            submit: (creds) => Agenti.post("admin/api-key", { key, provider: p.id, base_url, passphrase,
-              ...creds }),
           });
           if (!r) { Agenti.banner(banner, "warn", "Canceled — nothing was changed."); return; }
           form.reset();
@@ -1838,7 +1773,6 @@ document.addEventListener("DOMContentLoaded", async function () {
     const upBtn = document.getElementById("updates-check-btn");
     const upOut = document.getElementById("updates-result");
     const upBanner = document.getElementById("updates-banner");
-    const cmdLine = (cmd) => `<div class="copyable"><code class="cmd-block">${esc(cmd)}</code>${Agenti.copyButtonHtml(cmd, "Copy command")}</div>`;
     upBtn.addEventListener("click", async () => {
       upBtn.disabled = true;
       upBanner.innerHTML = "";
@@ -1859,7 +1793,7 @@ document.addEventListener("DOMContentLoaded", async function () {
         } else {
           upOut.innerHTML = `<p>Installed <strong>${inst}</strong>. You are up to date (latest release: ${esc(r.latest)}).</p>`;
         }
-        if (Agenti.wireCopyButtons) Agenti.wireCopyButtons(upOut);
+        Agenti.wireCopyButtons(upOut);
       } catch (err) {
         upOut.innerHTML = "";
         Agenti.banner(upBanner, "err", Agenti.errorText(err));
@@ -1869,7 +1803,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     });
   }
   // ---------- Users (admin) ----------
-  if (showUsers) {
+  if (canReadIam) {
     const panel = document.getElementById("users-panel");
     panel.hidden = false;
     const tbody = document.getElementById("users-tbody");
@@ -1881,9 +1815,8 @@ document.addEventListener("DOMContentLoaded", async function () {
 
     // The table's Role cell is read-only plain text: just the role word(s).
     // Removing access only happens from inside the Grant dialog.
-    function roleText(name, bindings) {
-      const mine = bindings.filter((b) => b.subject_kind === "user" && b.subject === name
-        && WEB_ROLES.includes(b.role));
+    function roleText(name) {
+      const mine = userBindings(name);
       if (!mine.length) return `<span class="muted">none</span>`;
       return esc(mine.map((b) => `${b.effect === "deny" ? "DENY " : ""}${roleLabel(b.role)}`).join(", "));
     }
@@ -1891,6 +1824,10 @@ document.addEventListener("DOMContentLoaded", async function () {
     const usersPager = makePager(document.getElementById("users-pager"), { onChange: renderUsersRows });
     let usersCache = [];
     let bindingsCache = [];
+    // A user's bindings to the web roles (in bindingsCache order), and whether one grants `role`.
+    const userBindings = (name) => bindingsCache.filter((b) => b.subject_kind === "user" && b.subject === name
+      && WEB_ROLES.includes(b.role));
+    const hasRole = (name, role) => userBindings(name).some((b) => b.effect === "allow" && b.role === role);
     // Status is a plain dot, the word rides the title tooltip along with the
     // password/2FA set-up state.
     function statusTitle(r) {
@@ -1904,28 +1841,27 @@ document.addEventListener("DOMContentLoaded", async function () {
     // (iam.dashboard_access) would let this caller open it: an admin opens
     // anyone's but another admin's, never their own (that's the landing
     // page). The server checks again regardless.
-    const roleOf = (name, role) => bindingsCache.some((b) => b.subject_kind === "user"
-      && b.subject === name && b.effect === "allow" && b.role === role);
     function canOpenDashboard(r) {
-      return canManage && r.name !== me.user && !roleOf(r.name, "admin");
+      return canManage && r.name !== me.user && !hasRole(r.name, "admin");
     }
     function renderUsersRows() {
       const rows = usersPager.slice(usersCache);
-      // Slim rows (operator note 2026-11-08): rename is a faint pencil by the
+      // Slim rows: rename is a faint pencil by the
       // name, disable/re-enable a faint glyph by the status dot, and only
       // access and delete stay on the right. No boxes round the icons.
       const glyph = (data, name, title, icon, extra = "") =>
         `<button type="button" class="row-glyph${extra}" data-${data}="${esc(name)}" title="${esc(title)}" aria-label="${esc(title)}">${Agenti.icon(icon, 15)}</button>`;
       tbody.innerHTML = rows.map((r) => {
         const others = canManage && r.name !== me.user;
+        const status = esc(statusTitle(r));
         return `
           <tr>
             <td class="name-cell"><span class="u-name">${esc(r.name)}</span>${others ? glyph("rename", r.name, `Rename ${r.name}…`, "edit", " soft") : ""}</td>
             <td>${esc(r.kind)}</td>
-            <td class="status-cell"><span class="status-dot ${r.active ? "ok" : "err"}" title="${esc(statusTitle(r))}"><span class="sr-only">${esc(statusTitle(r))}</span></span>${others
+            <td class="status-cell"><span class="status-dot ${r.active ? "ok" : "err"}" title="${status}"><span class="sr-only">${status}</span></span>${others
               ? (r.active ? glyph("disable", r.name, `Disable ${r.name}…`, "lock", " soft")
                           : glyph("enable", r.name, `Re-enable ${r.name}…`, "check", " soft")) : ""}</td>
-            <td class="access-cell">${roleText(r.name, bindingsCache)}</td>
+            <td class="access-cell">${roleText(r.name)}</td>
             <td class="dashboard-cell">${canOpenDashboard(r) ? `<button type="button" class="row-glyph dash" data-dashboard="${esc(r.name)}" title="Open ${esc(r.name)}'s dashboard" aria-label="Open ${esc(r.name)}'s dashboard">${Agenti.icon("dashboard", 15)}<span class="lbl-full">View dashboard</span></button>` : ""}</td>
             <td class="actions"><div class="actions-wrap">${canManage && r.active ? `${glyph("grant", r.name, `Access and security for ${r.name}…`, "key", " accent")}${!r.has_password ? glyph("relink", r.name, `New set-up link for ${r.name}`, "link") : ""}` : ""}${others ? glyph("delete", r.name, `Permanently delete ${r.name}…`, "trash", " danger") : ""}</div></td>
           </tr>`;
@@ -1964,7 +1900,6 @@ document.addEventListener("DOMContentLoaded", async function () {
       udFrame.src = `dashboard.html?user=${encodeURIComponent(name)}&embed=1`;
       udDialog.showModal();
     });
-    document.getElementById("ud-close").addEventListener("click", () => udDialog.close());
     // Closing unloads the page, which ends its live streams.
     udDialog.addEventListener("close", () => { udFrame.src = "about:blank"; });
 
@@ -2000,8 +1935,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     // with no re-authentication, since taking authority away is always the
     // safe direction.
     function renderGrantCurrent(name) {
-      const mine = bindingsCache.filter((b) => b.subject_kind === "user" && b.subject === name
-        && WEB_ROLES.includes(b.role));
+      const mine = userBindings(name);
       grantCurrentField.hidden = !mine.length;
       grantCurrentList.innerHTML = mine.map((b) => {
         // Your own admin binding is the one thing this dialog must not let you
@@ -2052,27 +1986,13 @@ document.addEventListener("DOMContentLoaded", async function () {
     const resetMfaBtn = document.getElementById("reset-mfa-btn");
 
     function resetPasswordWithApproval(name, mode, newPassword) {
-      return Agenti.requireApproval({
+      return Agenti.approvePost(userUrl(name, "reset-password"), { mode, new_password: mode === "direct" ? newPassword : undefined }, {
         title: mode === "link" ? "Send password reset link" : "Reset password",
         description: mode === "link"
           ? `Generate a one-time password reset link for '${name}', valid 24h. `
             + `You never see the password they choose.`
           : `Set a new password for '${name}' directly. They are signed out `
             + `everywhere immediately.`,
-        submit: (creds) => Agenti.post(`admin/users/${encodeURIComponent(name)}/reset-password`,
-          { mode, new_password: mode === "direct" ? newPassword : undefined,
-            ...creds }),
-      });
-    }
-
-    function resetMfaWithApproval(name) {
-      return Agenti.requireApproval({
-        title: "Reset two-factor authentication",
-        description: `Clear every authenticator app and passkey for '${name}'. They'll be `
-          + `prompted to set up 2FA again at their next sign-in, if it's required for `
-          + `their account.`,
-        submit: (creds) => Agenti.post(`admin/users/${encodeURIComponent(name)}/reset-mfa`,
-          { ...creds }),
       });
     }
 
@@ -2116,10 +2036,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       try {
         const r = await resetPasswordWithApproval(name, "link");
         if (!r) return; // canceled
-        const url = `${location.origin}/reset-password.html?token=${encodeURIComponent(r.reset_token)}`;
-        resetPasswordLinkValue.textContent = url;
-        resetPasswordLinkValue.parentElement.querySelectorAll("button.copy-btn").forEach((b) => b.remove());
-        resetPasswordLinkValue.parentElement.appendChild(Agenti.copyButton(url, "Copy link"));
+        Agenti.showCopyable(resetPasswordLinkValue, `${location.origin}/reset-password.html?token=${encodeURIComponent(r.reset_token)}`, "Copy link");
         resetPasswordLinkResult.hidden = false;
       } finally {
         resetPasswordLinkBtn.disabled = false;
@@ -2132,7 +2049,12 @@ document.addEventListener("DOMContentLoaded", async function () {
       resetBanner.className = "banner";
       resetMfaBtn.disabled = true;
       try {
-        const r = await resetMfaWithApproval(name);
+        const r = await Agenti.approvePost(userUrl(name, "reset-mfa"), {}, {
+          title: "Reset two-factor authentication",
+          description: `Clear every authenticator app and passkey for '${name}'. They'll be `
+            + `prompted to set up 2FA again at their next sign-in, if it's required for `
+            + `their account.`,
+        });
         if (!r) return; // canceled
         Agenti.banner(resetBanner, "ok", `2FA reset for '${r.user}' (approved by `
           + `${r.approved_by}); ${r.passkeys_removed} passkey(s) removed.`);
@@ -2157,59 +2079,9 @@ document.addEventListener("DOMContentLoaded", async function () {
       resetSection.hidden = !canManage;
       resetSection.open = false;
       renderGrantCurrent(name);
-      const currentRoles = bindingsCache.filter((b) => b.subject_kind === "user"
-        && b.subject === name && b.effect === "allow" && WEB_ROLES.includes(b.role));
-      grantEls.setRole(ROLE_PRIORITY.find((r) => currentRoles.some((b) => b.role === r)) || presetRole || "operator");
+      grantEls.setRole(ROLE_PRIORITY.find((r) => hasRole(name, r)) || presetRole || "operator");
       dlg.showModal();
     }
-    document.getElementById("grant-cancel").addEventListener("click", () => dlg.close());
-    // Runs the actual re-authenticated grant through the ONE universal
-    // approval popup (api.js requireApproval). Returns the API response on
-    // success, or null if the admin canceled the popup.
-    async function grantWithApproval(name, role) {
-      return Agenti.requireApproval({
-        title: "Grant access",
-        description: `Grant ${describeAccess(role)} to '${name}'.`,
-        submit: (creds) => Agenti.post(userUrl(name, "access"),
-          { role, ...creds }),
-      });
-    }
-
-    // Rename/delete both re-point or destroy an identity every audit/run-
-    // history record refers to, so authd always requires the password too.
-    async function renameWithApproval(oldName, newName) {
-      return Agenti.requireApproval({
-        title: "Rename user",
-        description: `Rename '${oldName}' to '${newName}' — every permission, API key `
-          + `and passkey moves with it. Their session ends; they'll need to sign in `
-          + `again as '${newName}'.`,
-        submit: (creds) => Agenti.post(userUrl(oldName, "rename"),
-          { new_name: newName, ...creds }),
-      });
-    }
-
-    async function deleteWithApproval(name) {
-      return Agenti.requireApproval({
-        title: "Delete user",
-        description: `Permanently delete '${name}'. This cannot be undone — every `
-          + `credential, permission and API key is destroyed. Their name stays on `
-          + `past reports, run history and audit logs, marked (deleted).`,
-        confirmText: "DELETE",
-        submit: (creds) => Agenti.post(userUrl(name, "delete"),
-          { ...creds }),
-      });
-    }
-
-    async function enableWithApproval(name) {
-      return Agenti.requireApproval({
-        title: "Re-enable user",
-        description: `Re-enable '${name}'. They can sign in again and get back whatever `
-          + `access the account kept, so this needs your password and a 2FA code (or a passkey).`,
-        submit: (creds) => Agenti.post(userUrl(name, "enable"),
-          { ...creds }),
-      });
-    }
-
     // "Save access": grants the chosen role. Granting is a real,
     // re-authenticated action (the one approval popup, every time); a role
     // already held is simply left alone.
@@ -2218,16 +2090,18 @@ document.addEventListener("DOMContentLoaded", async function () {
       grantBanner.className = "banner";
       const name = grantForm.dataset.name;
       const role = grantEls.getRole();
-      const already = bindingsCache.some((b) => b.subject_kind === "user" && b.subject === name
-        && b.effect === "allow" && b.role === role);
-      if (already) {
+      if (hasRole(name, role)) {
         Agenti.banner(grantBanner, "ok", `${name} already has ${roleLabel(role)} access.`);
         return;
       }
       const btn = document.getElementById("grant-submit");
       btn.disabled = true;
       try {
-        const r = await grantWithApproval(name, role);
+        // The one approval popup, every time (api.js requireApproval).
+        const r = await Agenti.approvePost(userUrl(name, "access"), { role }, {
+          title: "Grant access",
+          description: `Grant ${describeAccess(role)} to '${name}'.`,
+        });
         if (!r) { Agenti.banner(grantBanner, "err", "Canceled — nothing was saved."); return; }
         dlg.close();
         Agenti.banner(usersBanner, "ok", `${name} now has ${describeAccess(role)}.`);
@@ -2250,7 +2124,11 @@ document.addEventListener("DOMContentLoaded", async function () {
       const enableName = target.dataset.enable;
       usersBanner.className = "banner";
       if (enableName) {
-        const r = await enableWithApproval(enableName);
+        const r = await Agenti.approvePost(userUrl(enableName, "enable"), {}, {
+          title: "Re-enable user",
+          description: `Re-enable '${enableName}'. They can sign in again and get back whatever `
+            + `access the account kept, so this needs your password and a 2FA code (or a passkey).`,
+        });
         if (!r) return; // canceled
         Agenti.banner(usersBanner, "ok", `'${r.user}' can sign in again (approved by ${r.approved_by}).`);
         await paintUsers();
@@ -2259,17 +2137,23 @@ document.addEventListener("DOMContentLoaded", async function () {
       } else if (renameName) {
         openRenameUser(renameName);
       } else if (deleteName) {
-        const r = await deleteWithApproval(deleteName);
+        // Rename and delete re-point or destroy an identity every audit and
+        // run-history record refers to, so authd always requires the password too.
+        const r = await Agenti.approvePost(userUrl(deleteName, "delete"), {}, {
+          title: "Delete user",
+          description: `Permanently delete '${deleteName}'. This cannot be undone — every `
+            + `credential, permission and API key is destroyed. Their name stays on `
+            + `past reports, run history and audit logs, marked (deleted).`,
+          confirmText: "DELETE",
+        });
         if (!r) return; // canceled
         Agenti.banner(usersBanner, "ok", `'${r.name}' was permanently deleted (approved by ${r.approved_by}).`);
         await paintUsers();
       } else if (disableName) {
-        const r = await Agenti.requireApproval({
+        const r = await Agenti.approvePost(userUrl(disableName, "disable"), {}, {
           title: "Disable user",
           description: `Disable '${disableName}'. They are signed out at once and cannot sign in `
             + `until an admin re-enables the account (the check mark by their status dot).`,
-          submit: (creds) => Agenti.post(userUrl(disableName, "disable"),
-            { ...creds }),
         });
         if (!r) return; // canceled
         Agenti.banner(usersBanner, "ok", `'${disableName}' is disabled (approved by ${r.approved_by}).`);
@@ -2297,7 +2181,6 @@ document.addEventListener("DOMContentLoaded", async function () {
       renameUserDlg.showModal();
       renameUserInput.select();
     }
-    document.getElementById("user-rename-cancel").addEventListener("click", () => renameUserDlg.close());
     renameUserForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       const oldName = renameUserTarget;
@@ -2308,7 +2191,12 @@ document.addEventListener("DOMContentLoaded", async function () {
         return;
       }
       renameUserDlg.close();
-      const r = await renameWithApproval(oldName, newName);
+      const r = await Agenti.approvePost(userUrl(oldName, "rename"), { new_name: newName }, {
+        title: "Rename user",
+        description: `Rename '${oldName}' to '${newName}' — every permission, API key `
+          + `and passkey moves with it. Their session ends; they'll need to sign in `
+          + `again as '${newName}'.`,
+      });
       if (!r) return; // canceled
       Agenti.banner(usersBanner, "ok", `'${r.old}' is now '${r.new}' (approved by ${r.approved_by}).`);
       await paintUsers();
@@ -2319,9 +2207,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     function showEnrolmentLink(name, token, lead) {
       const url = `${location.origin}/enrol.html?token=${encodeURIComponent(token)}`;
       document.getElementById("new-user-link-lead").textContent = lead;
-      linkCode.textContent = url;
-      linkCode.parentElement.querySelectorAll("button.copy-btn").forEach((b) => b.remove());
-      linkCode.parentElement.appendChild(Agenti.copyButton(url, "Copy link"));
+      Agenti.showCopyable(linkCode, url, "Copy link");
       linkPanel.hidden = false;
       linkPanel.scrollIntoView({ block: "nearest" });
     }
@@ -2343,7 +2229,6 @@ document.addEventListener("DOMContentLoaded", async function () {
         newUserDlg.showModal();
         newUserName.focus();
       });
-      document.getElementById("new-user-cancel").addEventListener("click", () => newUserDlg.close());
 
       newUserForm.addEventListener("submit", async function (e) {
         e.preventDefault();
@@ -2358,14 +2243,11 @@ document.addEventListener("DOMContentLoaded", async function () {
           // Creating an account is an admin action like any other: the wizard
           // ends with the re-authentication popup, every time, and one
           // approval covers the account AND its role. Nothing
-          // is created until it passes (operator decision 2026-10-22).
-          const r = await Agenti.requireApproval({
+          // is created until it passes.
+          const r = await Agenti.approvePost("admin/users", { name, kind, role, no_link: kind === "service" }, {
             title: "Create user",
             description: `Create ${kind === "service" ? "the service account" : "the account"} `
               + `'${name}' with ${describeAccess(role)}. Confirm it's you to finish.`,
-            submit: (creds) => Agenti.post("admin/users", {
-              name, kind, role, no_link: kind === "service",
-              ...creds }),
           });
           if (!r) return;     // canceled: nothing was created; the wizard stays open
           newUserDlg.close();
@@ -2382,7 +2264,7 @@ document.addEventListener("DOMContentLoaded", async function () {
           btn.disabled = false;
         }
       });
-    } else if (newUserOpenBtn) {
+    } else {
       newUserOpenBtn.hidden = true;
     }
   }

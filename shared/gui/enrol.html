@@ -73,7 +73,7 @@
     // whole job is to spend it exactly once, checking first so a stale link
     // says so plainly instead of failing opaquely on submit.
     //
-    // 2FA (CLAUDE.md §4 item 25): GET /enrol/{token} says whether the
+    // 2FA: GET /enrol/{token} says whether the
     // require-2fa policy applies to this account and hands over a CANDIDATE
     // secret (nothing is stored — the same two-step shape as Settings' own
     // enrol/confirm). The server only commits it when the code typed here
@@ -133,9 +133,7 @@
       const required = !!info.totp_required;
       const qr = Agenti.qrCode(info.qr_modules, "QR code for your authenticator app");
       if (qr) document.getElementById("enrol-qr").appendChild(qr);
-      const secretEl = document.getElementById("enrol-secret");
-      secretEl.textContent = info.totp_secret || "";
-      secretEl.parentElement.appendChild(Agenti.copyButton(info.totp_secret || "", "Copy secret"));
+      Agenti.showCopyable(document.getElementById("enrol-secret"), info.totp_secret || "", "Copy secret");
       codeInput.required = required;
       if (!required) {
         skipWrap.hidden = false;
@@ -173,9 +171,7 @@
             three.setAttribute("aria-current", "step");
           }
           if (r.recovery_codes && r.recovery_codes.length) {
-            const pre = document.getElementById("enrol-recovery-codes");
-            pre.textContent = r.recovery_codes.join("\n");
-            pre.parentElement.appendChild(Agenti.copyButton(r.recovery_codes.join("\n"), "Copy recovery codes"));
+            Agenti.showCopyable(document.getElementById("enrol-recovery-codes"), r.recovery_codes.join("\n"), "Copy recovery codes");
             document.getElementById("enrol-recovery").hidden = false;
           }
         } catch (err) {

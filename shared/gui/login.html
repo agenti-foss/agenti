@@ -74,7 +74,6 @@
 
       const passkeyBtn = document.getElementById("passkey-btn");
       const passkeyDivider = document.getElementById("passkey-divider");
-      let passkeyOriginHint = null;
 
       // Arriving here right after logging out deserves a word, not a blank form.
       if (new URLSearchParams(location.search).get("signedout") === "1") {
@@ -101,13 +100,6 @@
         totpInput.focus();
       });
 
-      // Unauthenticated, cheap: is passkey sign-in even configured on this
-      // deployment? Shown only if so — a button that always fails (no
-      // domain configured, or the admin has it off) is worse than no button.
-      // Still shown, not hidden, when this tab is on the wrong host (see
-      // webauthnOriginHint in api.js) — someone mid-setup is exactly who
-      // needs to see the "open the real address" message, not a missing
-      // button with no explanation.
       // A fresh install: nobody can sign in until the first admin exists.
       Agenti.get("auth/setup-status", { noRedirect: true }).then((st) => {
         if (st && st.setup_needed) {
@@ -118,21 +110,14 @@
       }).catch(() => { /* an older server, or authd down: the form explains itself */ });
 
       // Offered only where passkeys can work: on, and this page open at the
-      // passkey domain (operator note 2026-11-06 — by IP it can only fail).
-      Agenti.get("auth/webauthn/config", { noRedirect: true }).then((cfg) => {
-        if (cfg && cfg.enabled && window.PublicKeyCredential) {
-          passkeyOriginHint = Agenti.webauthnOriginHint(cfg.rpId, cfg.origin);
-          passkeyBtn.hidden = !!passkeyOriginHint;
-          passkeyDivider.hidden = !!passkeyOriginHint;
-        }
-      }).catch(() => { /* stay hidden — the password form still works */ });
+      // passkey domain (by IP it can only fail). Otherwise it stays hidden.
+      Agenti.passkeysUsable().then((ok) => {
+        passkeyBtn.hidden = !ok;
+        passkeyDivider.hidden = !ok;
+      });
 
       passkeyBtn.addEventListener("click", async () => {
         bannerEl.className = "banner err";
-        if (passkeyOriginHint) {
-          Agenti.banner(bannerEl, "err", passkeyOriginHint);
-          return;
-        }
         passkeyBtn.disabled = true;
         try {
           const options = await Agenti.post("auth/webauthn/login/start", {}, { noRedirect: true });
@@ -144,8 +129,7 @@
           // A canceled/timed-out ceremony (the person backed out of the
           // OS picker, or has no passkey for this site) is not an error
           // worth alarming over — the password form is right there.
-          const name = err && err.name;
-          if (name === "NotAllowedError" || name === "AbortError") {
+          if (Agenti.passkeyCanceled(err)) {
             Agenti.banner(bannerEl, "err", "Passkey sign-in was canceled — use your password instead.");
           } else {
             Agenti.banner(bannerEl, "err", Agenti.errorText(err));
@@ -180,6 +164,7 @@
 
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
+        stopCount();
         btn.disabled = true;
         bannerEl.className = "banner err";
         try {
@@ -214,7 +199,7 @@
         } catch (err) {
           if (pendingTotp && !recoveryMode && /already been used/i.test(Agenti.errorText(err))) {
             // One-use codes, kept on purpose: say when the next one comes and
-            // sign in by itself once it is typed (operator note 2026-11-06).
+            // sign in by itself once it is typed.
             waitForNextCode();
             return;
           }
@@ -227,23 +212,19 @@
         }
       });
 
-      let waitTimer = null, autoSubmit = false;
+      let stopCount = () => {}, autoSubmit = false;
       function waitForNextCode() {
-        clearInterval(waitTimer);
+        stopCount();
         autoSubmit = true;
         totpInput.value = "";
         totpInput.focus();
         Agenti.banner(bannerEl, "warn", "");
-        bannerEl.innerHTML = Agenti.codeWaitHtml("you're signed in");
-        const count = bannerEl.querySelector(".code-wait-count");
-        const paint = () => { count.textContent = Agenti.codeWaitCount(); };
-        paint();
-        waitTimer = setInterval(paint, 1000);
+        stopCount = Agenti.codeWait(bannerEl, "you're signed in");
       }
       totpInput.addEventListener("input", () => {
         if (autoSubmit && /^[0-9]{6}$/.test(totpInput.value.trim())) {
           autoSubmit = false;
-          clearInterval(waitTimer);
+          stopCount();
           bannerEl.className = "banner err";
           form.requestSubmit();
         }

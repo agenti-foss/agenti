@@ -161,7 +161,7 @@
           </div>
         </section>
 
-        <!-- ===================== Agents (CLAUDE.md "Current plan" phase 4) ===================== -->
+        <!-- ===================== Agents ===================== -->
         <section class="settings-pane" id="pane-agents" role="tabpanel" hidden>
           <h1>Agents</h1>
           <p class="hint">Agent types, their controls, and your own builds.</p>
@@ -387,7 +387,7 @@
   <dialog id="user-dashboard-dialog" aria-labelledby="ud-title">
     <div class="ud-head">
       <h2 id="ud-title"></h2>
-      <button type="button" class="btn btn-sm btn-icon" id="ud-close" title="Close" aria-label="Close" data-icon="close"></button>
+      <button type="button" class="btn btn-sm btn-icon" id="ud-close" data-dialog-close title="Close" aria-label="Close" data-icon="close"></button>
     </div>
     <iframe id="ud-frame" src="about:blank"></iframe>
   </dialog>
@@ -410,7 +410,7 @@
       <div id="new-user-banner" class="banner err"></div>
       <div class="btn-row">
         <button type="submit" class="btn btn-primary" id="new-user-submit" data-icon="plus">Create user</button>
-        <button type="button" class="btn" id="new-user-cancel">Cancel</button>
+        <button type="button" class="btn" id="new-user-cancel" data-dialog-close>Cancel</button>
       </div>
     </form>
   </dialog>
@@ -464,7 +464,7 @@
       <div id="grant-banner" class="banner err"></div>
       <div class="btn-row">
         <button type="submit" class="btn btn-primary" id="grant-submit">Save access</button>
-        <button type="button" class="btn" id="grant-cancel">Cancel</button>
+        <button type="button" class="btn" id="grant-cancel" data-dialog-close>Cancel</button>
       </div>
     </form>
   </dialog>
@@ -490,7 +490,7 @@
       <label class="row" id="keys-ack-row" style="gap:8px; align-items:flex-start;"><input type="checkbox" id="keys-ack"> <span>I have stored the passphrase somewhere safe. Without it, the keys must be entered again.</span></label>
       <div class="btn-row">
         <button type="submit" class="btn btn-primary" id="keys-submit" data-icon="key">Continue</button>
-        <button type="button" class="btn" id="keys-cancel">Cancel</button>
+        <button type="button" class="btn" id="keys-cancel" data-dialog-close>Cancel</button>
       </div>
     </form>
   </dialog>
@@ -523,7 +523,7 @@
       <label class="row" style="gap:8px; align-items:flex-start;"><input type="checkbox" id="vault-ack" required> <span>I have stored the passphrase somewhere safe, and I understand it must be typed at the server after every restart.</span></label>
       <div class="btn-row">
         <button type="submit" class="btn btn-primary" data-icon="lock">Continue</button>
-        <button type="button" class="btn" id="vault-cancel">Cancel</button>
+        <button type="button" class="btn" id="vault-cancel" data-dialog-close>Cancel</button>
       </div>
     </form>
   </dialog>
@@ -539,7 +539,7 @@
       </div>
       <div class="btn-row">
         <button type="submit" class="btn btn-primary" data-icon="edit">Continue</button>
-        <button type="button" class="btn" id="user-rename-cancel">Cancel</button>
+        <button type="button" class="btn" id="user-rename-cancel" data-dialog-close>Cancel</button>
       </div>
     </form>
   </dialog>
@@ -662,7 +662,7 @@
         <button type="button" class="btn" id="engagement-reject-pending" hidden>Reject</button>
         <button type="button" class="btn" id="engagement-withdraw-pending" hidden>Withdraw change</button>
         <button type="button" class="btn" id="engagement-approve" data-icon="shield" hidden>Approve</button>
-        <button type="button" class="btn btn-ghost" id="engagement-cancel">Close</button>
+        <button type="button" class="btn btn-ghost" id="engagement-cancel" data-dialog-close>Close</button>
       </div>
     </form>
   </dialog>

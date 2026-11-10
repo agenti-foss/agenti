@@ -96,20 +96,47 @@ const Agenti = (() => {
   }
 
   // Tiny helpers the pages share.
+  const ESC_MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+  const escChar = (c) => ESC_MAP[c];
   function esc(s) {
-    return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    return String(s ?? "").replace(/[&<>"']/g, escChar);
   }
   function when(ts) {
     if (!ts) return "—";
     const d = new Date(Number(ts) * 1000);
     return isNaN(d) ? "—" : d.toLocaleString();
   }
-  function banner(el, kind, text) {
+  // `html: true` only for markup the page itself wrote (values escaped).
+  function banner(el, kind, text, { html = false } = {}) {
     if (!el) return;
     el.hidden = false;   // a banner given text is meant to be seen, whatever the markup started as
     el.className = `banner ${kind} show`;
+    if (html) el.innerHTML = text; else el.textContent = text;
+  }
+  // A status line under a control: "hint", or "hint warn" for a problem.
+  function hint(el, warn, text) {
+    el.hidden = false;
+    el.className = warn ? "hint warn" : "hint";
     el.textContent = text;
   }
+  // Mark the tab whose data-<key> is `value` as the selected one.
+  function selectTab(buttons, key, value) {
+    buttons.forEach((b) => {
+      const on = b.dataset[key] === value;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+  }
+  // Byte counts as a person reads them; `small` names the unit under 1 KB.
+  function size(n, small = "bytes") {
+    if (n < 1024) return `${n} ${small}`;
+    const units = ["KB", "MB", "GB"];
+    let v = n, u = -1;
+    do { v /= 1024; u++; } while (v >= 1024 && u < units.length - 1);
+    return `${v.toFixed(1).replace(/\.0$/, "")} ${units[u]}`;
+  }
+  const _enc = new TextEncoder();
+  const byteLen = (s) => _enc.encode(s || "").length;
   // A new passphrase (vault, API keys): what is wrong with it, or "".
   // `again` is the retyped copy and `ack` the "I have stored it" box, when
   // the form has them. The server checks the same rules again.
@@ -199,6 +226,12 @@ const Agenti = (() => {
   function copyButtonHtml(text, label) {
     const what = label || "Copy";
     return `<button type="button" class="copy-btn" data-copy="${esc(text)}" title="${esc(what)}" aria-label="${esc(what)}">${COPY_ICON}</button>`;
+  }
+  // A one-time value (2FA secret, recovery codes, a link) with a fresh copy button.
+  function showCopyable(el, text, label) {
+    el.textContent = text;
+    el.parentElement.querySelectorAll("button.copy-btn").forEach((b) => b.remove());
+    el.parentElement.appendChild(copyButton(text, label));
   }
   function wireCopyButtons(root) {
     (root || document).querySelectorAll("button.copy-btn[data-copy]:not([data-wired])").forEach((b) => {
@@ -331,8 +364,8 @@ const Agenti = (() => {
   // `confirmText` (e.g. "DELETE") first opens the separate warning window
   // above; backing out there resolves null without asking for anything.
   //
-  // Every call asks: there is no grace window (operator decision
-  // 2026-10-23); the server checks the credential on every action.
+  // Every call asks: there is no grace window; the server checks the
+  // credential on every action.
   async function requireApproval({ title, description, confirmText, submit }) {
     if (confirmText) {
       const go = await confirmDanger({ title, description, word: confirmText });
@@ -386,19 +419,14 @@ const Agenti = (() => {
       // confirmations inside one 30-second step need two codes. When the
       // server says the code was just used, say when the next one comes,
       // keep the password, and confirm by itself as soon as the new code is
-      // typed (operator note 2026-11-06).
-      let waitTimer = null, autoSubmit = false;
-      function stopWait() { clearInterval(waitTimer); waitTimer = null; autoSubmit = false; }
+      // typed.
+      let stopCount = null, autoSubmit = false;
+      function stopWait() { if (stopCount) stopCount(); stopCount = null; autoSubmit = false; }
       function waitForNextCode() {
         stopWait();
         autoSubmit = true;
-        // Short on screen; the why is behind the (i) (operator note 2026-11-07).
         banner.className = "banner warn approval-banner show";
-        banner.innerHTML = codeWaitHtml("this confirms by itself");
-        const count = banner.querySelector(".code-wait-count");
-        const paint = () => { count.textContent = codeWaitCount(); };
-        paint();
-        waitTimer = setInterval(paint, 1000);
+        stopCount = codeWait(banner, "this confirms by itself");
       }
       function finish(result) { settled = true; stopWait(); dlg.close(); resolve(result === undefined ? true : result); }
       async function run(creds, btn) {
@@ -445,8 +473,7 @@ const Agenti = (() => {
           passkeyBtn.disabled = false;
           await run({ reauth: r.reauth }, passkeyBtn);
         } catch (err) {
-          const name = err && err.name;
-          showErr(name === "NotAllowedError" || name === "AbortError"
+          showErr(passkeyCanceled(err)
             ? "The passkey prompt was canceled. Try again, or use your password and code."
             : err);
         } finally { passkeyBtn.disabled = false; }
@@ -473,6 +500,17 @@ const Agenti = (() => {
       pwInput.focus();
     });
   }
+
+  // The common approval: POST `body` plus the credentials to `path`.
+  function approvePost(path, body, opts) {
+    return requireApproval({ ...opts, submit: (creds) => call("POST", path, { ...body, ...creds }) });
+  }
+  // The popup's credentials as the self-service routes name them.
+  function selfCreds(creds, field = "password") {
+    return { [field]: creds.password || undefined, totp: creds.totp || undefined, reauth: creds.reauth };
+  }
+  // The person dismissed the browser's passkey prompt.
+  const passkeyCanceled = (err) => !!err && (err.name === "NotAllowedError" || err.name === "AbortError");
 
   // A second factor as typed: a 6-digit code, or a recovery code
   // ("xxxxx-xxxxx", accepted with or without the dash, any case). Returns the
@@ -568,8 +606,7 @@ const Agenti = (() => {
   function webauthnOriginHint(rpId, origin) {
     if (!rpId || location.hostname === rpId) return null;
     // The server knows the public address (scheme + host + port as a browser
-    // shows it); building it here from this tab's own port was wrong behind a
-    // proxy or tunnel, where the two differ (§4 item 78).
+    // shows it); this tab's own port is wrong behind a proxy or tunnel.
     const target = `${origin || `${location.protocol}//${rpId}${location.port ? ":" + location.port : ""}`}${location.pathname}`;
     const isIp = /^(\d{1,3}\.){3}\d{1,3}$/.test(location.hostname)
       || location.hostname.includes(":") || location.hostname === "localhost";
@@ -581,10 +618,10 @@ const Agenti = (() => {
   // ---- identity ---------------------------------------------------------
   // /auth/me is what the header needs on EVERY page, and what most pages also
   // fetch for themselves. Memoized per page load, so the nav's fetch and the
-  // page's fetch are one request, not two.
+  // page's fetch are one request, not two. `fresh` asks again.
   const _memo = {};
-  function memoGet(path) {
-    if (!_memo[path]) {
+  function memoGet(path, { fresh = false } = {}) {
+    if (fresh || !_memo[path]) {
       _memo[path] = call("GET", path).catch((e) => { delete _memo[path]; throw e; });
     }
     return _memo[path];
@@ -621,14 +658,25 @@ const Agenti = (() => {
   // which is usually right but could mislabel that reused name with a
   // stale "(now ...)" — a display nicety's cosmetic edge case, not a
   // security or data concern (the underlying record is never altered).
+  // Each name's latest event, built once per (memoized, never modified) rows array.
+  const _latest = new WeakMap();
+  function latestByName(rows) {
+    let m = _latest.get(rows);
+    if (!m) {
+      m = new Map();
+      for (const r of rows.slice().sort((a, b) => b.ts - a.ts)) if (!m.has(r.name)) m.set(r.name, r);
+      _latest.set(rows, m);
+    }
+    return m;
+  }
   function userLabel(name, rows) {
     if (!name || !rows || !rows.length) return name;
-    const sorted = rows.slice().sort((a, b) => b.ts - a.ts);
+    const latest = latestByName(rows);
     let cur = name;
     const seen = new Set();
     while (!seen.has(cur)) {
       seen.add(cur);
-      const hit = sorted.find((r) => r.name === cur);
+      const hit = latest.get(cur);
       if (!hit) break;
       if (hit.event === "deleted") return `${name} (deleted)`;
       if (hit.event === "renamed" && hit.new_name) { cur = hit.new_name; continue; }
@@ -694,11 +742,11 @@ const Agenti = (() => {
 
   // ---- passkeys: usable from this address? -------------------------------
   // Off, no domain configured, or this tab open at another host (the bare IP,
-  // an old name): then no passkey button or section is offered at all
-  // (operator note 2026-11-06) — a control that can only fail is clutter.
+  // an old name): then no passkey button or section is offered at all — a
+  // control that can only fail is clutter. Unauthenticated (the login page asks too).
   let _webauthnCfg = null;
   function webauthnConfig() {
-    _webauthnCfg = _webauthnCfg || call("GET", "auth/webauthn/config").catch(() => null);
+    _webauthnCfg = _webauthnCfg || call("GET", "auth/webauthn/config", undefined, { noRedirect: true }).catch(() => null);
     return _webauthnCfg;
   }
   async function passkeysUsable() {
@@ -709,8 +757,7 @@ const Agenti = (() => {
   // ---- "Don't show again" ------------------------------------------------
   // A standing advisory banner (data not encrypted, no AI provider, …) is
   // laid out as a small card: an icon, its bold first line as the title, the
-  // rest as the body, a faint ✕ in the corner and "Don't show again" under it
-  // (operator note 2026-11-07).
+  // rest as the body, a faint ✕ in the corner and "Don't show again" under it.
   //  * ✕ closes it until the next sign-in (login.html clears the list).
   //  * "Don't show again" hides it for good — per account, in this browser.
   //    Settings → Appearance lists how many are hidden and brings them back.
@@ -782,6 +829,17 @@ const Agenti = (() => {
     }
     return true;
   }
+  // No model provider at any level (dashboard, launch page): every start
+  // would be refused, so say so, with the fix for whoever may make it.
+  async function noProviderBanner(el) {
+    const me = await memoGet("auth/me").catch(() => ({}));
+    const admin = (me.permissions || []).includes("iam:manage");
+    el.innerHTML = `<strong>No model provider is configured yet.</strong> `
+      + (admin ? `Connect one in <a href="settings.html#providers">Settings → AI providers</a>.`
+               : `Ask an admin to connect one (Settings → AI providers).`);
+    el.classList.add("show");
+    await dismissibleBanner(el, "no-provider");
+  }
   async function hiddenBannerCount() { return (await _hiddenBanners()).ids.size; }
   async function showHiddenBanners() {
     const { key } = await _hiddenBanners();
@@ -790,15 +848,15 @@ const Agenti = (() => {
 
   // ---- fold-outs ---------------------------------------------------------
   // Every <details> opens and closes with one quick, fluid motion (height and
-  // a soft fade, ~220 ms, interruptible) instead of snapping — operator note
-  // 2026-11-06. Delegated, so fold-outs added later get it too. Instant when
+  // a soft fade, ~220 ms, interruptible) instead of snapping. Delegated, so
+  // fold-outs added later get it too. Instant when
   // the person asked for reduced motion, and inside the live console and the
   // team chat, where a step list should simply appear.
   // A soft start and a long settle: smoother than a front-loaded ease-out,
   // which spent most of the motion in its first few frames.
   const FOLD_EASE = "cubic-bezier(0.4, 0, 0.2, 1)";
-  // The scroll position moves WITH the fold, every frame (operator note
-  // 2026-11-08). Opening: the view glides down so the section's end comes
+  const REDUCE_MQ = window.matchMedia ? matchMedia("(prefers-reduced-motion: reduce)") : null;
+  // The scroll position moves WITH the fold, every frame. Opening: the view glides down so the section's end comes
   // into sight as it grows, but never far enough to push its own title off
   // the top. Closing: as the content above the view's bottom shrinks, the
   // scroll position is clamped each frame here, instead of iOS Safari doing
@@ -848,8 +906,8 @@ const Agenti = (() => {
     // Measuring the closed height means closing the section for an instant,
     // and that instant is enough for Safari to clamp the scroll position to
     // the shorter page: closing a fold low in a scrolled box jumped to the
-    // top in one frame and the motion ran out of sight (operator video
-    // 2026-11-08). Put the scroll position back once it is open again.
+    // top in one frame and the motion ran out of sight. Put the scroll
+    // position back once it is open again.
     const sc = scrollParent(det);
     const keepTop = sc.scrollTop;
     det.style.height = "";
@@ -868,7 +926,7 @@ const Agenti = (() => {
     det._closing = !going;
     // overflow:hidden lets a flex column (most forms here are .stack) squeeze
     // the fold to its padding for the whole motion, then it snapped open at
-    // the end (operator note 2026-11-07: "glitches and flashes"). Never shrink.
+    // the end, a visible glitch. Never shrink.
     det.style.overflow = "hidden";
     det.style.flexShrink = "0";
     // Unhurried, and a closing fold only a little quicker than an opening one.
@@ -901,7 +959,7 @@ const Agenti = (() => {
     const det = summary.parentElement;
     if (!det || det.tagName !== "DETAILS" || det.firstElementChild !== summary) return;
     if (det.closest(".console, .chat, [data-no-animate]")) return;
-    if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (REDUCE_MQ && REDUCE_MQ.matches) return;
     if (!det.animate) return;
     e.preventDefault();
     animateDetails(det);
@@ -916,10 +974,20 @@ const Agenti = (() => {
     const left = 30 - (Math.floor(Date.now() / 1000) % 30);
     return left > 1 ? `· new code in ${left} s` : "· type the new code";
   }
+  // Show the wait in `el` (its banner class is the caller's) with a live
+  // countdown; returns the function that stops the countdown.
+  function codeWait(el, then) {
+    el.innerHTML = codeWaitHtml(then);
+    const count = el.querySelector(".code-wait-count");
+    const paint = () => { count.textContent = codeWaitCount(); };
+    paint();
+    const timer = setInterval(paint, 1000);
+    return () => clearInterval(timer);
+  }
 
   // ---- (i) flyouts ---------------------------------------------------------
   // The side note behind a small (i), instead of a line of gray text under
-  // every field — operator note 2026-11-07: keep what is on screen short.
+  // every field: what is on screen stays short.
   //   <button type="button" class="info-tip" data-tip="Why…" aria-label="More information"></button>
   // or Agenti.tip("Why…") in markup a script builds. Text only (textContent).
   //  * A mouse: hovering shows it; leaving hides it. A click does nothing
@@ -929,7 +997,8 @@ const Agenti = (() => {
   // One bubble for the page, in the top layer (popover) so it shows over an
   // open dialog too; without popover support it goes inside the dialog.
   let tipBubble = null, tipOwner = null, tipHideTimer = null;
-  const hoverable = () => !!(window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matches);
+  const HOVER_MQ = window.matchMedia ? matchMedia("(hover: hover) and (pointer: fine)") : null;
+  const hoverable = () => !!(HOVER_MQ && HOVER_MQ.matches);
   function tip(text, label) {
     return `<button type="button" class="info-tip" data-tip="${esc(text)}" aria-label="${esc(label || "More information")}"></button>`;
   }
@@ -1056,19 +1125,30 @@ const Agenti = (() => {
       }
       return ["incomplete", "Idle", st.state || "idle"];
     },
-    target(t) { return !t ? "" : String(t); },
+    // A fresh run label ("run-" + 8 hex), the server's slot naming.
+    newLabel: () => "run-" + Array.from(crypto.getRandomValues(new Uint8Array(4)),
+      (b) => b.toString(16).padStart(2, "0")).join(""),
+    isAutoLabel: (copy) => /^run-[0-9a-f]{8}$/.test(copy),
   };
+  // Agents whose runs take a target (the rest analyse attached files).
+  const takesTarget = (kind) => kind === "cidr" || kind === "domain";
+  // The run limits a form filled in, appended to `body` in this order.
+  function capsInto(body, turns, budget, timeout) {
+    if (turns) body.turns = parseInt(turns, 10);
+    if (budget) body.budget = parseFloat(budget);
+    if (timeout) body.timeout = parseInt(timeout, 10);
+    return body;
+  }
 
   // ---- icons ------------------------------------------------------------
   // One inline-SVG set for every page: 20×20 viewBox, 1.7px round stroke,
   // currentColor — so an icon inherits the color and size of whatever it
   // sits in. Inline on purpose: an icon font or a sprite sheet would be the
-  // first third-party asset anywhere in this GUI (§4 item 21 declined one
-  // once already). icon(name, size) returns markup; iconEl(name) an element.
+  // first third-party asset anywhere in this GUI. icon(name, size) returns markup.
   const ICON_PATHS = {
     dashboard: '<rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="11" y="3" width="6" height="6" rx="1.5"/><rect x="3" y="11" width="6" height="6" rx="1.5"/><rect x="11" y="11" width="6" height="6" rx="1.5"/>',
     outputs: '<path d="M2.5 6.5A1.5 1.5 0 0 1 4 5h3.6l1.6 1.9H16a1.5 1.5 0 0 1 1.5 1.5v6.6a1.5 1.5 0 0 1-1.5 1.5H4a1.5 1.5 0 0 1-1.5-1.5z"/>',
-    // A cog with eight teeth (the old rays read as a sun — operator note 2026-11-07).
+    // A cog with eight teeth (rays would read as a sun).
     settings: '<path d="M8.58 3.86 8.91 1.87h2.18l.33 1.99 1.91.79 1.64-1.17 1.55 1.55-1.17 1.64.79 1.91 1.99.33v2.18l-1.99.33-.79 1.91 1.17 1.64-1.55 1.55-1.64-1.17-1.91.79-.33 1.99H8.91l-.33-1.99-1.91-.79-1.64 1.17-1.55-1.55 1.17-1.64-.79-1.91-1.99-.33V8.91l1.99-.33.79-1.91-1.17-1.64 1.55-1.55 1.64 1.17Z"/><circle cx="10" cy="10" r="2.4"/>',
     logout: '<path d="M8 3.5H4.5A1.5 1.5 0 0 0 3 5v10a1.5 1.5 0 0 0 1.5 1.5H8M12.5 6.5 16 10l-3.5 3.5M16 10H7.5"/>',
     user: '<circle cx="10" cy="6.8" r="3.2"/><path d="M3.8 17c.6-3.4 3.1-5 6.2-5s5.6 1.6 6.2 5"/>',
@@ -1153,15 +1233,9 @@ const Agenti = (() => {
   // picker's look). Returns markup; `title`/`sub` are escaped here.
   function ti(title, sub, opts) {
     const o = opts || {};
-    const e = (x) => String(x == null ? "" : x).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     const ic = o.icon ? `<span class="ti-icon">${icon(o.icon, 16)}</span>` : "";
-    const t = o.mono ? `<code>${e(title)}</code>` : e(title);
-    return `<div class="ti${o.cls ? " " + o.cls : ""}">${ic}<div class="ti-body"><div class="ti-title">${t}${o.badge || ""}</div>${sub ? `<div class="ti-sub">${e(sub)}</div>` : ""}</div>${o.after || ""}</div>`;
-  }
-  function iconEl(name, size) {
-    const t = document.createElement("template");
-    t.innerHTML = icon(name, size);
-    return t.content.firstElementChild;
+    const t = o.mono ? `<code>${esc(title)}</code>` : esc(title);
+    return `<div class="ti${o.cls ? " " + o.cls : ""}">${ic}<div class="ti-body"><div class="ti-title">${t}${o.badge || ""}</div>${sub ? `<div class="ti-sub">${esc(sub)}</div>` : ""}</div>${o.after || ""}</div>`;
   }
 
   // ---- avatars ----------------------------------------------------------
@@ -1295,8 +1369,11 @@ const Agenti = (() => {
     return h >>> 0;
   }
   function avatarHue(name) { return nameHash(String(name || "")) % 360; }
+  const _sprites = new Map();   // name|hue -> markup: the same face is drawn again and again
   function spriteSvg(name, hue) {
     const h = hue === undefined || hue === null ? avatarHue(name) : Number(hue);
+    const key = `${String(name || "")}|${h}`;
+    if (_sprites.has(key)) return _sprites.get(key);
     const rows = SPRITES[(nameHash(String(name || "")) >>> 8) % SPRITES.length];
     const fill = {
       "#": `hsl(${h} 78% 62%)`,
@@ -1316,7 +1393,9 @@ const Agenti = (() => {
         x += w;
       }
     });
-    return `<svg class="av-sprite" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true">${rects}</svg>`;
+    const svg = `<svg class="av-sprite" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true">${rects}</svg>`;
+    _sprites.set(key, svg);
+    return svg;
   }
   // The inner markup for a .avatar / .chat-avatar element.
   function avatarInner(name, opts) {
@@ -1334,11 +1413,13 @@ const Agenti = (() => {
   // The one place a raw role slug becomes what a person reads. The system
   // spelling never changes — every CLI verb, API value and stored binding
   // still says exactly that — this only decides how it's WRITTEN on screen.
-  const ROLE_LABEL = { admin: "admin" };
-  function roleLabel(role) {
-    if (!role) return role;
-    return ROLE_LABEL[role] || role.replace(/-/g, " ");
-  }
+  const roleLabel = (role) => (role ? role.replace(/-/g, " ") : role);
+
+  // A Cancel or Close button marked data-dialog-close closes its own popup.
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest("[data-dialog-close]");
+    if (b) b.closest("dialog").close();
+  });
 
   // ---- the one popup frame ---------------------------------------------------
   // Every popup gets the same three parts, so a long one (Engagement) never
@@ -1398,13 +1479,14 @@ const Agenti = (() => {
     get: (p, opts) => call("GET", p, undefined, opts),
     post: (p, b, opts) => call("POST", p, b === undefined ? {} : b, opts),
     del: (p, opts) => call("DELETE", p, undefined, opts),
-    stream, setCsrf, csrf, clearAuth, ApiError, esc, when, ago, banner, passphraseProblem, flash, showFlash, errorText, normaliseSecondFactor,
-    me: () => memoGet("auth/me"), run,
-    copyText, copyButton, copyButtonHtml, wireCopyButtons, qrCode,
-    webauthnCreate, webauthnGet, webauthnOriginHint, passkeysUsable,
-    requireApproval, confirmDanger, frameDialog,
-    cardBanner, dismissibleBanner, hiddenBannerCount, showHiddenBanners, forgetClosedBanners, tip, codeWaitHtml, codeWaitCount,
-    icon, iconEl, ti, avatarInner, avatarHue, spriteSvg, roleAtLeast, roleLabel,
+    stream, setCsrf, csrf, clearAuth, toLogin, esc, when, ago, banner, hint, selectTab, size, byteLen,
+    passphraseProblem, flash, showFlash, errorText, normaliseSecondFactor,
+    me: () => memoGet("auth/me"), memo: memoGet, run, takesTarget, capsInto,
+    copyButton, copyButtonHtml, wireCopyButtons, showCopyable, qrCode,
+    webauthnCreate, webauthnGet, webauthnOriginHint, passkeysUsable, passkeyCanceled,
+    requireApproval, approvePost, selfCreds, confirmDanger,
+    cardBanner, dismissibleBanner, noProviderBanner, hiddenBannerCount, showHiddenBanners, forgetClosedBanners, tip, codeWait,
+    icon, ti, avatarInner, roleAtLeast, roleLabel,
     userHistory, userLabel,
   };
 })();

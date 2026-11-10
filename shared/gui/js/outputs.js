@@ -1,6 +1,6 @@
 // outputs.js — the Outputs sub-view of the dashboard's Task History tab: the
 // files one user has kept (decision 8's permanent store) and the two-level
-// quota. Kept files are private like runs (CLAUDE.md §4 item 71): this shows
+// quota. Kept files are private like runs: this shows
 // the dashboard's own user — you, or the user an admin is looking at.
 //
 //   GET    /outputs[?user=]                    list + quota

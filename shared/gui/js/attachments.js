@@ -6,15 +6,8 @@
 // here only saves waiting for an upload it would refuse.
 const AgentiFiles = (() => {
   const MAX = 100 * 1024 * 1024;
-  const esc = (s) => Agenti.esc(s);
-
-  function size(n) {
-    if (n < 1024) return `${n} bytes`;
-    const units = ["KB", "MB", "GB"];
-    let v = n, u = -1;
-    do { v /= 1024; u++; } while (v >= 1024 && u < units.length - 1);
-    return `${v.toFixed(1).replace(/\.0$/, "")} ${units[u]}`;
-  }
+  const esc = Agenti.esc;
+  const size = Agenti.size;
 
   function problem(file) {
     if (!file.size) return `${file.name} is empty.`;
@@ -36,9 +29,7 @@ const AgentiFiles = (() => {
         let data = null;
         try { data = JSON.parse(xhr.responseText); } catch (e) { /* not JSON */ }
         if (xhr.status >= 200 && xhr.status < 300) return resolve(data);
-        if (xhr.status === 401) {
-          location.href = "login.html?next=" + encodeURIComponent(location.pathname.split("/").pop() + location.search);
-        }
+        if (xhr.status === 401) Agenti.toLogin();
         const d = data && (data.detail !== undefined ? data.detail : data.error);
         reject(new Error(typeof d === "string" ? d
           : xhr.status === 413 ? "that file is larger than the 100 MB limit."
@@ -176,5 +167,5 @@ const AgentiFiles = (() => {
     });
   }
 
-  return { MAX, size, upload, uploadAll, picker, merge, render, wireAttachButton };
+  return { uploadAll, picker, merge, render, wireAttachButton };
 })();

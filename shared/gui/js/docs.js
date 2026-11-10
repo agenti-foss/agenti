@@ -295,7 +295,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // While the docked field is in use it stays, even if the page moves.
     const on = gone || document.activeElement === dockInput;
     // Only when it changes: writing attributes on every scroll frame made the
-    // browser restyle the bar each frame (operator note: scrolling felt slow).
+    // browser restyle the bar each frame, and scrolling felt slow.
     if (on === docked) return;
     docked = on;
     bar.classList.toggle("has-search", on);

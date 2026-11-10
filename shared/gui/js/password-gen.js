@@ -1,15 +1,15 @@
 // password-gen.js — a password box that comes filled with a strong,
-// generated password (operator note 2026-11-06), used wherever someone sets
+// generated password, used wherever someone sets
 // a password: sign-up, the reset link, Settings → Security, and an admin
 // resetting someone else's.
 //
-//   const pw = AgentiPassword.attach(inputEl, { username: "alice" });
+//   const pw = AgentiPassword.attach(inputEl);
 //   pw.check()          -> "" when it may be submitted, else what to fix
 //   pw.value            -> the password
 //   pw.saved(username)  -> after a successful save: ask the browser to store it
 //
 // Shown, the password wraps onto as many lines as it needs, so all 64
-// characters are visible at once (operator note 2026-11-08): a textarea
+// characters are visible at once: a textarea
 // mirrors the input while shown; the input stays the form's real field, so
 // password managers keep seeing an ordinary new-password box.
 //
@@ -73,7 +73,7 @@ window.AgentiPassword = (() => {
   }
 
   let seq = 0;
-  function attach(input, opts = {}) {
+  function attach(input) {
     const id = `pwgen-${++seq}`;
     let length = savedLength();
     let generated = "";
@@ -167,7 +167,6 @@ window.AgentiPassword = (() => {
       wrap.value = generated;
       fit();
       paint();
-      if (opts.onChange) opts.onChange();
     }
     function setShown(on) {
       const hadFocus = document.activeElement === input || document.activeElement === wrap;

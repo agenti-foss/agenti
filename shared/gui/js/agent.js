@@ -4,12 +4,12 @@
 // This is the page the dashboard cards open. It reads ?agent=, and
 // optionally ?copy= (a second concurrent run of the agent), ?run= (a history
 // row to show the report for) and ?user= (another user's run, opened from
-// their dashboard by an admin — CLAUDE.md §4 item 71; ?embed=1 when inside
+// their dashboard by an admin; ?embed=1 when inside
 // the Settings pop-up).
 //
 // THE CONSOLE reads the run's ledger (findings.jsonl via GET /agents/{a}/findings
-// or, for a live run, the SSE stream at /agents/{a}/stream). Since §4 item 25
-// that ledger carries four kinds of row, and they are rendered differently:
+// or, for a live run, the SSE stream at /agents/{a}/stream). That ledger
+// carries four kinds of row, and they are rendered differently:
 //   agent:says / text     what the model wrote between tool calls — prose;
 //   <tool> / call         a tool call as it is issued, with its arguments —
 //                         the "what is it doing right now" line, marked as
@@ -27,31 +27,20 @@
 // this only decides what to draw.
 
 document.addEventListener("DOMContentLoaded", async function () {
-  const params = new URLSearchParams(location.search);
+  const { params, user: viewUser, qs: viewQS, dashboardHref } = runPageView();
   const agent = params.get("agent") || "";
   const wantRun = params.get("run") || "";
   const copy = params.get("copy") || "";
-  const viewUser = params.get("user") || "";
-  const embed = params.get("embed") === "1";
-  if (embed) document.body.classList.add("embedded");
-  else renderNav("dashboard");
   const base = `agents/${encodeURIComponent(agent)}`;
   // Per-RUN routes say which run (copy) and whose (user); per-agent-TYPE ones
   // (tools, permissions, engagement) describe the agent, not a run.
   const runQS = [copy && `copy=${encodeURIComponent(copy)}`, viewUser && `user=${encodeURIComponent(viewUser)}`]
     .filter(Boolean).join("&");
   const u = (path) => (runQS ? `${path}${path.includes("?") ? "&" : "?"}${runQS}` : path);
-  const viewQS = viewUser ? `&user=${encodeURIComponent(viewUser)}${embed ? "&embed=1" : ""}` : "";
-  const dashboardHref = viewUser ? `dashboard.html?${viewQS.slice(1)}` : "dashboard.html";
   const esc = Agenti.esc;
   const R = Agenti.run;
 
-  if (!agent) {
-    document.querySelector("main").innerHTML =
-      `<div class="empty-state"><p>No agent named in the URL.</p>
-       <a class="btn btn-primary" href="${dashboardHref}">Back to the dashboard</a></div>`;
-    return;
-  }
+  if (!agent) { pageEmpty("No agent named in the URL.", dashboardHref); return; }
 
   // Fetched once, used wherever a recorded name (launched_by, hidden_by,
   // acknowledged_by) is rendered, so a renamed/deleted account still reads
@@ -153,7 +142,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     }
   });
 
-  // ---------- tools & permissions (§4 item 26) ----------
+  // ---------- tools & permissions ----------
   // What this agent is actually able to do, from the same declarations that
   // enforce it. Loaded once; reaching this page already required agent:read.
   (async function loadTools() {
@@ -182,18 +171,14 @@ document.addEventListener("DOMContentLoaded", async function () {
         ${denied.length ? `<h3 class="ih" data-icon="lock">Always refused</h3>
         <p class="denied-patterns">${denied.map((p) => `<code>${esc(p)}</code>`).join(" ")}</p>` : ""}
         <p class="hint ih" data-icon="shield">No raw shell. Scope is enforced outside the conversation.</p>`;
-      if (window.applyIcons) applyIcons(els.toolsBody);
+      applyIcons(els.toolsBody);
     } catch (err) {
       els.toolsSummary.textContent = "";
       els.toolsBody.innerHTML = `<p class="hint warn">${esc(Agenti.errorText(err))}</p>`;
     }
   })();
 
-  function say(kind, el, text) {
-    el.hidden = false;
-    el.className = kind === "err" ? "hint warn" : "hint";
-    el.textContent = text;
-  }
+  const say = (kind, el, text) => Agenti.hint(el, kind === "err", text);
 
   // ---------- the console ----------
   // What the agent said, every step it took, and what you or a teammate said
@@ -204,8 +189,10 @@ document.addEventListener("DOMContentLoaded", async function () {
     you: viewUser || "You", session: true,
     onModel: (m) => { currentModel = m; paintModel(); },
   });
-  const latestReportHref = () => `report.html?agent=${encodeURIComponent(agent)}`
-    + (copy ? `&copy=${encodeURIComponent(copy)}` : "") + viewQS;
+  // A run's report page: `r` a history row (its file), or none for the latest.
+  const reportHref = (r, extra) => `report.html?agent=${encodeURIComponent(agent)}`
+    + (copy ? `&copy=${encodeURIComponent(copy)}` : "") + (r && r.report ? `&file=${encodeURIComponent(r.report)}` : "")
+    + viewQS + (extra || "");
 
   // ---------- permissions ----------
   let perms = [];
@@ -213,9 +200,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     const p = await Agenti.me();
     perms = p.permissions || [];
   } catch (err) {
-    document.querySelector("main").innerHTML =
-      `<div class="empty-state"><p>${esc(Agenti.errorText(err))}</p>
-       <a class="btn btn-primary" href="${dashboardHref}">Back to the dashboard</a></div>`;
+    pageEmpty(Agenti.errorText(err), dashboardHref);
     return;
   }
   // On someone else's run an admin may only end it or mark it reviewed.
@@ -226,11 +211,9 @@ document.addEventListener("DOMContentLoaded", async function () {
   // "Send output to another agent" (send-output.js): your own run only, and only
   // if you may start agents — it ends in an attached file for your next run.
   const sendBtn = document.getElementById("ag-send");
-  if (sendBtn) {
-    sendBtn.dataset.sendAgent = agent;
-    sendBtn.dataset.sendCopy = copy || "";
-    sendBtn.hidden = !!viewUser || !perms.includes("agent:start");
-  }
+  sendBtn.dataset.sendAgent = agent;
+  sendBtn.dataset.sendCopy = copy || "";
+  sendBtn.hidden = !!viewUser || !perms.includes("agent:start");
 
   // ---------- exploit approvals: per-action, CLAUDE.md safety invariant 3 ----
   // Unlike the tool-allowlist offers below, approving one of these FIRES a
@@ -275,25 +258,25 @@ document.addEventListener("DOMContentLoaded", async function () {
       reason = (prompt("Why are you rejecting this? The agent will be told.") || "").trim();
       if (!reason) return;
     }
-    row.querySelectorAll("button").forEach((x) => (x.disabled = true));
+    const busy = (on) => row.querySelectorAll("button").forEach((x) => (x.disabled = on));
+    busy(true);
     try {
-      const res = await Agenti.requireApproval({
-        title: decision === "approve" ? "Approve this exploit action?" : "Reject this exploit action?",
-        description: decision === "approve"
-          ? "This fires a real Metasploit module against a real target the moment you confirm."
-          : "The agent will be told why and asked to wait for guidance.",
-        submit: (creds) => Agenti.post(`${base}/action-pending/${encodeURIComponent(requestId)}`,
-          { decision, reason: reason || undefined, ...creds }),
-      });
-      if (!res) { row.querySelectorAll("button").forEach((x) => (x.disabled = false)); return; }
+      const res = await Agenti.approvePost(`${base}/action-pending/${encodeURIComponent(requestId)}`,
+        { decision, reason: reason || undefined }, {
+          title: decision === "approve" ? "Approve this exploit action?" : "Reject this exploit action?",
+          description: decision === "approve"
+            ? "This fires a real Metasploit module against a real target the moment you confirm."
+            : "The agent will be told why and asked to wait for guidance.",
+        });
+      if (!res) { busy(false); return; }
       exploitKey = null; await refreshExploitApprovals(`force-${Date.now()}`);
     } catch (err) {
-      row.querySelectorAll("button").forEach((x) => (x.disabled = false));
+      busy(false);
       alert(Agenti.errorText(err));
     }
   });
 
-  // ---------- tool approvals (phase 7) ----------
+  // ---------- tool approvals ----------
   const approvalBox = document.getElementById("ag-tool-approvals");
   let approvalKey = null;
   async function refreshToolApprovals(question) {
@@ -381,16 +364,12 @@ document.addEventListener("DOMContentLoaded", async function () {
           ? "View only — preferences belong to their owner."
           : "Read at the start of each of your runs. Style only — never scope or tools.",
       });
-      if (window.applyIcons) applyIcons(document.getElementById("ag-memory-editor"));
     });
   }
 
-  // ---------- engagement (CLAUDE.md "Current plan", phase 1: engagement is
-  // the organization's, shared by every agent — read-only
-  // here, always. Authoring and approving it lives in Settings.) Own /tools fetch rather than sharing loadTools()'s (that
-  // IIFE isn't awaited, so its result isn't reliably ready by the time
-  // perms is) — the descriptor is small and cheap, and this keeps the two
-  // independent.
+  // ---------- engagement ----------
+  // The organization's, shared by every agent: read-only here, always.
+  // Authoring and approving it lives in Settings.
   async function paintEngagement() {
     let data;
     try {
@@ -419,11 +398,11 @@ document.addEventListener("DOMContentLoaded", async function () {
     }
     els.engSummary.textContent = `${esc(record.engagement_id || "?")} · ${lineCount} scope ${lineCount === 1 ? "entry" : "entries"}`;
     let statusLine;
-    if (st.current) statusLine = `<span style="color:var(--ok);">approved by ${esc(st.approved_by || "?")} — current</span>`;
-    else if (st.approved) statusLine = `<span style="color:var(--warn);">stale — ${esc(st.reason || "edited since approval")}</span>`;
-    else statusLine = `<span style="color:var(--warn);">not approved — ${esc(st.reason || "no approval on record")}</span>`;
+    if (st.current) statusLine = `<span class="ok-text">approved by ${esc(st.approved_by || "?")} — current</span>`;
+    else if (st.approved) statusLine = `<span class="warn-text">stale — ${esc(st.reason || "edited since approval")}</span>`;
+    else statusLine = `<span class="warn-text">not approved — ${esc(st.reason || "no approval on record")}</span>`;
     // A change waiting for a second admin narrows what runs may touch now.
-    if (data.pending) statusLine += `<br><span style="color:var(--warn);">a change by ${esc(data.pending.author)} is waiting for approval: until then, runs must fit both versions (the scope below is what both allow)</span>`;
+    if (data.pending) statusLine += `<br><span class="warn-text">a change by ${esc(data.pending.author)} is waiting for approval: until then, runs must fit both versions (the scope below is what both allow)</span>`;
     const pol = data.effective_policy || {};
     const models = (pol.allowed_models || []).join(", ") || "(none)";
     const policyLine = `caps up to ${esc(String(pol.max_turns_ceiling))} turns / `
@@ -435,7 +414,7 @@ document.addEventListener("DOMContentLoaded", async function () {
         <dt>Authorized by</dt><dd>${esc(record.authorizing_party || "—")}${record.authorizing_title ? ` (${esc(record.authorizing_title)})` : ""}</dd>
         <dt>Valid</dt><dd>${esc(record.valid_from || "?")} to ${esc(record.valid_until || "?")}</dd>
         <dt>This agent's scope (${esc(view.scope_kind || "?")})</dt>
-        <dd>${(view.in_scope || []).map((s) => esc(s)).join("<br>") || '<span style="color:var(--warn);">none — this agent cannot start</span>'}</dd>
+        <dd>${(view.in_scope || []).map((s) => esc(s)).join("<br>") || '<span class="warn-text">none — this agent cannot start</span>'}</dd>
         <dt>Out of scope</dt><dd>${(view.out_of_scope || []).map((s) => esc(s)).join("<br>") || "(none)"}</dd>
         <dt>Emergency contact</dt><dd>${esc(record.emergency_contact || "—")}</dd>
         <dt>Approval</dt><dd>${statusLine}</dd>
@@ -451,7 +430,8 @@ document.addEventListener("DOMContentLoaded", async function () {
 
   (async function loadEngagement() {
     // A file-analysis agent runs without an engagement (it touches no network
-    // or client asset), so there is nothing to show for it.
+    // or client asset), so there is nothing to show for it. Its own /tools
+    // fetch: loadTools() above is not awaited, so its answer may not be in yet.
     try {
       const t = await Agenti.get(`${base}/tools`);
       if (t.scope_kind === "FilesScope") return;
@@ -602,7 +582,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     return (await loadModelNames()).map((b) => ({ value: b, hint: isCurrent(b) ? "current" : "" }));
   }
   // The chip opens the browser's own dropdown (on a phone, the OS picker):
-  // a native <select> laid invisibly over it (operator note 2026-11-06).
+  // a native <select> laid invisibly over it.
   // "Other model…" types /model in the message box for a name not listed.
   function paintChipOptions(names) {
     if (!chipSelect) return;
@@ -765,7 +745,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       if (fx && fx.length) {
         feed.clear();
         fx.forEach((f) => feed.add(f));
-        feed.finish(latestReportHref());
+        feed.finish(reportHref());
         els.feed.scrollTop = els.feed.scrollHeight;
       } else {
         feed.empty("No activity recorded for the last run.");
@@ -782,9 +762,6 @@ document.addEventListener("DOMContentLoaded", async function () {
   // its outcome and report link, and whether it still awaits "Mark complete".
   let history = [];
   let reviewTarget = null;
-  const reportHref = (r, extra) => `report.html?agent=${encodeURIComponent(agent)}`
-    + (copy ? `&copy=${encodeURIComponent(copy)}` : "") + (r && r.report ? `&file=${encodeURIComponent(r.report)}` : "")
-    + viewQS + (extra || "");
 
   async function loadHistory() {
     try {

@@ -90,8 +90,9 @@
     const m = storedMode();
     if (m === "system") root.removeAttribute("data-theme");
     else root.setAttribute("data-theme", m);
-    root.setAttribute("data-mode", resolvedMode());
-    root.style.colorScheme = resolvedMode();
+    const r = resolvedMode();
+    root.setAttribute("data-mode", r);
+    root.style.colorScheme = r;
   }
   function setMode(mode) {
     write(MODE_KEY, mode === "light" || mode === "dark" ? mode : "");
@@ -138,7 +139,6 @@
     SKINS,
     skin: storedSkin, setSkin,
     mode: storedMode, setMode, resolvedMode,
-    isDark: () => resolvedMode() === "dark",
     onChange: (fn) => { listeners.push(fn); },
   };
 
@@ -161,14 +161,12 @@
   // Settings page's own controls): one silently showing the wrong icon after
   // another was used is exactly the kind of small wrongness that reads as
   // "this app is not quite finished".
-  window.agentiWireThemeToggle = function (btn, opts) {
+  window.agentiWireThemeToggle = function (btn) {
     if (!btn) return;
-    const text = opts && opts.text;
     const updateLabel = () => {
       const dark = resolvedMode() === "dark";
-      const icon = dark ? SUN : MOON;
       const label = `Switch to ${dark ? "light" : "dark"}`;
-      btn.innerHTML = text ? `${icon}<span>${label}</span>` : icon;
+      btn.innerHTML = dark ? SUN : MOON;
       btn.setAttribute("aria-label", `${label} appearance`);
       btn.setAttribute("title", `${label} appearance`);
     };

@@ -96,8 +96,7 @@ window.AgentiModels = (() => {
           <p class="hint" aria-live="polite"></p>
         </div>
       </fieldset>`;
-    // The browser's own dropdown (operator note 2026-11-06: on a phone it is
-    // the OS picker), listing the allowed models live; its last entry, "Other
+    // The browser's own dropdown (on a phone, the OS picker), listing the allowed models live; its last entry, "Other
     // model…", opens a text box for a name not listed — any model name the
     // provider accepts still works (the launch checks it against the policy).
     const OTHER = "__other__";
