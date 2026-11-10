@@ -63,9 +63,10 @@ MASTER_DIR = paths.master_dir(AGENT_NAME, AGENTI_ROOT)
 SCANS_DIR = DATA_ROOT / "scans"
 SHARED_DIR = AGENTI_ROOT / "shared"
 
-# Key lookup mirrors the harness exactly: the agent's own key wins, else shared.
-# Checking a different file than the agent uses would make this gate a lie.
-SECRETS_CANDIDATES = [DATA_ROOT / "secrets.env", SHARED_DIR / "secrets.env"]
+# A key file from before 0.1.4 (plain text, before the keys were encrypted):
+# if one is still there, its permissions are checked. Keys reach a run only
+# through systemd (EnvironmentFile), never by reading this file.
+PLAIN_SHARED_KEYS = SHARED_DIR / "secrets.env"
 
 results: list[tuple[bool, str, str]] = []
 
@@ -131,16 +132,12 @@ def check_secrets() -> None:
     except (OSError, ValueError) as e:
         add(False, "secrets", f"cannot resolve this run's provider: {e}; start again with --model <provider>:<model>")
         return
-    if provider.base_url_env and not os.environ.get(provider.base_url_env):
-        add(False, "secrets", f"no self-hosted address; set one with: sudo /usr/lib/agenti/set-secret.sh "
-                             "--provider local --base-url http://<host>:<port>/v1")
+    import model_registry
+    problems = model_registry.setup_problems(provider, os.environ)   # the one readiness rule
+    if problems:
+        add(False, "secrets", "; ".join(problems))
         return
-    if provider.key_required and not os.environ.get(provider.key_env):
-        add(False, "secrets",
-            f"no {provider.label} API key reached this run; set one with: "
-            f"sudo /usr/lib/agenti/set-secret.sh --provider {provider.name}")
-        return
-    found = next((p for p in SECRETS_CANDIDATES if p.exists()), None)
+    found = PLAIN_SHARED_KEYS if PLAIN_SHARED_KEYS.exists() else None
     if found is None:
         add(True, "secrets", "provider credentials present" if provider.key_required else "self-hosted address present (key optional)")
         return

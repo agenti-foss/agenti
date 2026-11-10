@@ -105,6 +105,28 @@ try:
     check("an unknown scope class -> None (no engagement kind)", preflight.agent_scope_kind(), None)
     (master_dir / "capabilities.json").write_text(json.dumps({"scope_kind": "CIDRScope"}))
 
+    section("check_secrets(): the one readiness rule (model_registry.setup_problems)")
+    _saved_env = {k: os.environ.pop(k, None) for k in ("ANTHROPIC_API_KEY", "LOCAL_LLM_BASE_URL", "OPENAI_API_KEY")}
+    (agent_dir / "run-config.json").write_text(json.dumps({"model": "sonnet"}))
+    ok, _, detail = run_check(preflight.check_secrets)
+    check("a Claude run with no key reaching it FAILS, naming the fix", (ok, "set-secret.sh" in detail), (False, True))
+    os.environ["ANTHROPIC_API_KEY"] = "sk-ant-test"
+    ok, _, _ = run_check(preflight.check_secrets)
+    check("...with the key in its environment it passes", ok, True)
+    import model_registry as _mr
+    _local = _mr.PROVIDERS.get("local")
+    if _local is not None and _local.base_url_env:
+        (agent_dir / "run-config.json").write_text(json.dumps({"model": "local:tiny"}))
+        os.environ[_local.base_url_env] = "not a url"
+        ok, _, detail = run_check(preflight.check_secrets)
+        check("a self-hosted run with an address that is not valid FAILS (it used to check only presence)",
+              (ok, "address" in detail), (False, True))
+        os.environ.pop(_local.base_url_env, None)
+    for _k, _v in _saved_env.items():
+        os.environ.pop(_k, None)
+        if _v is not None:
+            os.environ[_k] = _v
+
     section("check_scope_fence(): no fence, no run (an IP-scoped run needs its scope.conf)")
     os.environ.pop("AGENTI_SCOPE_FENCE", None)
     ok, _, detail = run_check(preflight.check_scope_fence)
