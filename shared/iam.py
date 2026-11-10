@@ -340,8 +340,8 @@ def _connect(path: Path, *, readonly: bool, wal: bool) -> sqlite3.Connection:
         except sqlite3.OperationalError as e:
             raise IAMError(
                 f"cannot open the identity store at {path} ({e}).\n"
-                f"If this is a fresh install, initialize it:\n"
-                f"  sudo agenti admin bootstrap --user <your-name>")
+                f"If this is a fresh install, set it up:\n"
+                f"  sudo agenti setup")
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
     # WAL only where the SAME account both reads and writes (runtime.db).
@@ -1773,8 +1773,8 @@ def _runtime_best_effort(runtime, statements: list[tuple[str, tuple]]) -> None:
 
 def rename_principal(conn, runtime, old: str, new: str, actor: str) -> dict:
     """Renames a principal's real login name — the identifier itself, not a
-    cosmetic label — everywhere it IS the identity: every binding,
-    membership, API key, recovery code and passkey record, plus the three
+    cosmetic label — everywhere it IS the identity: their role, API keys,
+    recovery codes and passkey records, plus the
     per-principal settings rows (require-2fa:<n>,
     limit:outputs-bytes-per-operator:<n>),
     all in one iam.db transaction. `created_by`/`authz_log` actor columns
@@ -1849,8 +1849,8 @@ def rename_principal(conn, runtime, old: str, new: str, actor: str) -> dict:
 
 
 def delete_principal(conn, runtime, name: str, actor: str) -> dict:
-    """Permanently removes a principal — every credential, binding,
-    membership and per-principal settings override, genuinely gone — per
+    """Permanently removes a principal — every credential, their role and
+    every per-principal settings override, genuinely gone — per
     the operator's own explicit choice (a disable-only convention was
     offered and declined in favor of "a genuine hard delete"). Deliberately
     NOT touched: audit logs, run history, team chat, reports and outputs —
@@ -1871,7 +1871,7 @@ def delete_principal(conn, runtime, name: str, actor: str) -> dict:
         raise IAMError(
             f"{name!r} is the only active admin — deleting them would leave nobody able "
             f"to administer the platform. Give someone else admin first: "
-            f"sudo agenti admin bind user <name> --role admin --resource {ORG_RESOURCE}")
+            f"sudo agenti admin bind user <name> --role admin")
     cred_ids = [r["credential_id"] for r in conn.execute(
         "SELECT credential_id FROM passkeys WHERE principal=?", (name,))]
     conn.execute("DELETE FROM api_keys WHERE principal=?", (name,))
@@ -3183,10 +3183,9 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
 
     ap = _JsonAwareArgumentParser(allow_abbrev=False, 
         prog="agenti admin",
-        description="Identity and access management for Agenti (CLAUDE.md §3g).\n\n"
-                    "Users are WHO acts. Roles are WHAT may be done. Bindings\n"
-                    "attach a role (operator or admin) to a user or group on the\n"
-                    "organization (resource 'org'). Explicit deny always beats allow.",
+        description="Identity and access management for Agenti.\n\n"
+                    "Users are WHO acts. Each user has one of two roles, operator\n"
+                    "or admin (bind sets it). Nothing else grants access.",
         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     ap.add_argument("--actor", default=os.environ.get("SUDO_USER", "root"),
@@ -3376,7 +3375,7 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
     q.add_argument("--grant", required=True, help="the approval grant id from agenti-authd")
 
     q = add("delete-user", "PERMANENTLY delete a user — every "
-            "credential, binding and membership, genuinely gone. Audit "
+            "credential, key and setting of theirs, genuinely gone. Audit "
             "logs, run history, team chat and reports keep the name they "
             "recorded; a tombstone is left so it can never be reissued. "
             "Same grant requirement as rename-user above.")
@@ -3624,9 +3623,7 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
             if a.sub == "add":
                 add_principal(conn, a.name, a.kind, a.actor)
                 return emit({"principal": a.name, "kind": a.kind, "created": True},
-                            [f"  ✓ created {a.kind} user '{a.name}'",
-                             f"    next: sudo agenti admin bind user {a.name} "
-                             f"--role operator"])
+                            [f"  ✓ created {a.kind} user '{a.name}' (role: operator)"])
             if a.sub in ("disable", "enable"):
                 set_principal_active(conn, a.name, a.sub == "enable", getattr(a, "by", None))
                 return emit({"principal": a.name, "active": a.sub == "enable"},
@@ -4188,7 +4185,7 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
             lines = [f"  {'ALLOW' if d.allowed else 'DENY '}  {a.principal} "
                      f"{a.permission} on {ORG_RESOURCE}", f"  reason: {d.reason}"]
             if d.matched:
-                lines.append("  bindings considered:")
+                lines.append("  matched:")
                 lines += [f"    {m}" for m in d.matched]
             return emit(d.as_dict(), lines)
 

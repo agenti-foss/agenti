@@ -615,13 +615,6 @@ def _browser_session(request: Request, caller: Caller, detail: str) -> str:
     return sid
 
 
-def _admin_session(request: Request, caller: Caller, what: str, cli: str) -> str:
-    """_browser_session for the Users tab's admin actions."""
-    return _browser_session(request, caller, f"{what} needs a signed-in browser session: the approving "
-                            "admin re-enters their password and a fresh 2FA code. An API key cannot "
-                            f"do this — use the CLI: {cli}")
-
-
 def _session_id(request: Request, caller: Caller) -> str:
     return _browser_session(request, caller, "confirming with a passkey needs a signed-in browser session")
 
@@ -867,13 +860,12 @@ def get_update_check(caller: Caller = Depends(require("iam:read"))) -> dict:
 #
 # Every route below shells to one of the narrow verbs deliberately absent
 # from shared/agenti's IAM_WRITE_VERBS refusal list (see that file's own
-# comment) — never to "principal"/"group"/"revoke-key" in general, which
-# stay fully refused to the API. Each one was picked because it can only
-# REMOVE authority or grant NONE at all: creating a principal that holds no
-# permissions, disabling one, revoking a key, shrinking a group. Restoring
-# authority — enabling a disabled principal, any `bind`, resetting someone
-# ELSE's password or 2FA — has no route here and stays a root CLI action,
-# on purpose; the GUI shows the exact command instead of a button for those.
+# comment); "user", "bind" and "issue-key" stay fully refused to the API.
+# Removing authority (demoting, listing) needs no grant. Everything that
+# creates an account or grants or restores authority (create, enable, bind
+# via web-bind, rename, delete, resetting someone else's password or 2FA)
+# runs only on a fresh, single-use approval grant from agenti-authd
+# (invariant 9).
 # ---------------------------------------------------------------------------
 @app.get("/admin/users")
 def list_principals(caller: Caller = Depends(require("iam:read"))) -> list:
@@ -970,7 +962,7 @@ class GrantAccessRequest(BaseModel):
 @app.post("/admin/users/{name}/access")
 def grant_access(name: PrincipalName, body: GrantAccessRequest, request: Request,
                  caller: Caller = Depends(require("iam:manage"))) -> dict:
-    sid = _admin_session(request, caller, "granting access",
+    sid = _session_for_approval(request, caller, "Granting access",
                          f"sudo agenti admin bind user {name} --role {body.role}")
     action = {"op": "bind", "principal": name, "role": body.role}
     g = _approve(sid, body, action, request)
@@ -1019,7 +1011,7 @@ class RenamePrincipalRequest(BaseModel):
 @app.post("/admin/users/{name}/rename")
 def rename_principal_route(name: PrincipalName, body: RenamePrincipalRequest, request: Request,
                            caller: Caller = Depends(require("iam:manage"))) -> dict:
-    sid = _admin_session(request, caller, "renaming a user",
+    sid = _session_for_approval(request, caller, "Renaming a user",
                          f"sudo agenti admin rename-user {name} {body.new_name} --grant <id>")
     action = {"op": "rename-principal", "principal": name, "new_name": body.new_name}
     g = _approve(sid, body, action, request)
@@ -1030,7 +1022,7 @@ def rename_principal_route(name: PrincipalName, body: RenamePrincipalRequest, re
 @app.post("/admin/users/{name}/delete")
 def delete_principal_route(name: PrincipalName, body: ReauthRequest, request: Request,
                            caller: Caller = Depends(require("iam:manage"))) -> dict:
-    sid = _admin_session(request, caller, "deleting a user",
+    sid = _session_for_approval(request, caller, "Deleting a user",
                          f"sudo agenti admin delete-user {name} --grant <id>")
     action = {"op": "delete-principal", "principal": name}
     g = _approve(sid, body, action, request)
@@ -1043,7 +1035,7 @@ def enable_principal_route(name: PrincipalName, body: ReauthRequest, request: Re
     """Re-enable a disabled user. Enabling restores whatever access the account
     kept, so it needs the same re-authenticated single-use grant as rename and
     delete."""
-    sid = _admin_session(request, caller, "re-enabling a user", f"sudo agenti admin user enable {name}")
+    sid = _session_for_approval(request, caller, "Re-enabling a user", f"sudo agenti admin user enable {name}")
     action = {"op": "enable-principal", "principal": name}
     g = _approve(sid, body, action, request)
     return _call("admin", "enable-user", name, f"--grant={g['grant']}")
@@ -1080,8 +1072,8 @@ class ResetPasswordRequest(BaseModel):
 @app.post("/admin/users/{name}/reset-password")
 def reset_principal_password_route(name: PrincipalName, body: ResetPasswordRequest, request: Request,
                                    caller: Caller = Depends(require("iam:manage"))) -> dict:
-    sid = _admin_session(request, caller, "resetting a user's password",
-                         f"sudo agenti admin reset-user-password {name} --grant <id> [--new <password>|--link]")
+    sid = _session_for_approval(request, caller, "Resetting a user's password",
+                         f"sudo agenti admin user set-password {name}")
     action = {"op": "reset-password", "principal": name,
              "mode": body.mode}
     if body.mode == "direct":
@@ -1097,8 +1089,8 @@ def reset_principal_password_route(name: PrincipalName, body: ResetPasswordReque
 @app.post("/admin/users/{name}/reset-mfa")
 def reset_principal_mfa_route(name: PrincipalName, body: ReauthRequest, request: Request,
                               caller: Caller = Depends(require("iam:manage"))) -> dict:
-    sid = _admin_session(request, caller, "resetting a user's 2FA",
-                         f"sudo agenti admin reset-user-mfa {name} --grant <id>")
+    sid = _session_for_approval(request, caller, "Resetting a user's 2FA",
+                         f"sudo agenti admin user reset-2fa {name}")
     action = {"op": "reset-mfa", "principal": name}
     g = _approve(sid, body, action, request)
     return _call("admin", "reset-user-mfa", name, f"--grant={g['grant']}")
