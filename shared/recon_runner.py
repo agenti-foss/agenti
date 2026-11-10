@@ -46,7 +46,7 @@ from pathlib import Path
 
 # The engagement module itself is chosen by the run profile and imported in
 # configure(); only the helpers that consume it are imported statically here.
-from engagement_context import (build_system_prompt, assert_in_window,
+from engagement_context import (build_system_prompt, outside_window,
                                 load_engagement, EngagementError)
 import agent_runtime
 import paths
@@ -179,7 +179,10 @@ def setup(manifest_path: Path) -> None:
     import tool_catalog as tc
     import tool_settings_store as tss
 
-    manifest = _load_manifest(manifest_path)
+    try:
+        manifest = _load_manifest(manifest_path)
+    except ManifestError as e:
+        sys.exit(f"REFUSING: {e}")
     AGENT_NAME = manifest["name"]
     AGENT_TITLE = str(manifest.get("title") or AGENT_NAME)
     AGENT_DESCRIPTION = str(manifest.get("description") or "")
@@ -275,7 +278,9 @@ def configure(profile: Profile) -> Profile:
     ALLOWED_NETWORKS = SCOPE.ceiling_from_engagement(ENGAGEMENT)
 
     # -- 3. time-bounded authorization ---------------------------------------
-    assert_in_window(ENGAGEMENT)
+    why = outside_window(ENGAGEMENT)      # a REFUSING line, never a traceback
+    if why:
+        sys.exit(f"REFUSING: {why}")
 
     # -- paths: scans + audit log live under the profile's data root ----------
     if not profile.data_root.exists():

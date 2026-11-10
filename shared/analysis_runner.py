@@ -152,7 +152,10 @@ def setup(manifest_path: Path) -> None:
     global SCOPE, AGENT_NAME, AGENT_TITLE, AGENT_DESCRIPTION, AGENT_DIR, PROFILES, PROGRAMS
     global CONTRACT, MCP_SERVER, TOOL_ALLOWLIST_HOOK
 
-    manifest = _load_manifest(manifest_path)
+    try:
+        manifest = _load_manifest(manifest_path)
+    except ManifestError as e:
+        sys.exit(f"REFUSING: {e}")
     AGENT_NAME = manifest["name"]
     AGENT_TITLE = str(manifest.get("title") or AGENT_NAME)
     AGENT_DESCRIPTION = str(manifest.get("description") or "")

@@ -332,6 +332,16 @@ check("an unknown request id says so (no silent exit)", (_rc != 0, "No pending r
 _rc, _o = _decide("approve", "../x")
 check("a request id that is not an id is refused before any lookup", (_rc != 0, "No pending request" in _o), (True, True))
 
+print("\n=== trafficmon: zeek's logs found, the window inside the run, no flag past the ceiling ===")
+import ast as _ast  # noqa: E402
+_tm = (HERE.parent / "trafficmon-agent" / "trafficmon-agent.py").read_text()
+_tmt = _ast.parse(_tm)
+_fn = {n.name: _ast.get_source_segment(_tm, n) for n in _ast.walk(_tmt) if isinstance(n, _ast.FunctionDef)}
+check("zeek runs in its log folder (it writes its logs into the folder it runs in)",
+      "cwd=workdir" in _fn["run_zeek"], True)
+check("the capture window is capped to half the run's timeout", "profile.timeout_s // 2" in _fn["configure"], True)
+check("main takes no --window (a dev-only way past the window ceiling)", "--window" in _fn["main"], False)
+
 print("\n=== the operator inbox: concurrent say/note never share an id ===")
 _ib = Path(tempfile.mkdtemp())
 _ibs = (f'set -euo pipefail\nJSON=1; DRY_RUN=0\nagent_dir() {{ printf %s "{_ib}"; }}\n'

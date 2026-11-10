@@ -66,7 +66,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlencode, urljoin, urlsplit
 
-from engagement_context import (build_system_prompt, assert_in_window,
+from engagement_context import (build_system_prompt, outside_window,
                                 load_engagement, EngagementError)
 import agent_runtime
 import paths
@@ -411,7 +411,9 @@ def configure(profile: Profile) -> Profile:
     ALLOWED_DOMAINS = SCOPE.ceiling_from_engagement(ENGAGEMENT)
 
     # -- 3. time-bounded authorization ---------------------------------------
-    assert_in_window(ENGAGEMENT)
+    why = outside_window(ENGAGEMENT)      # a REFUSING line, never a traceback
+    if why:
+        sys.exit(f"REFUSING: {why}")
 
     # -- paths: pages + audit log live under the profile's data root ----------
     if not profile.data_root.exists():

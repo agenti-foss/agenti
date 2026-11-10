@@ -47,7 +47,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from engagement_context import (build_system_prompt, assert_in_window,
+from engagement_context import (build_system_prompt, outside_window,
                                 load_engagement, EngagementError)
 import agent_runtime
 import paths
@@ -239,7 +239,7 @@ def _snaplen() -> int:
 # ---------------------------------------------------------------------------
 # 3. COLLECTION  (runs BEFORE the model — no agent involvement)
 # ---------------------------------------------------------------------------
-def _run_split(cmd: list[str], timeout: int) -> tuple[int, str, str]:
+def _run_split(cmd: list[str], timeout: int, cwd: Path | None = None) -> tuple[int, str, str]:
     """Run a command, keeping stdout and stderr SEPARATE.
 
     The separation is not cosmetic. Evidence files are built from stdout, and
@@ -250,7 +250,7 @@ def _run_split(cmd: list[str], timeout: int) -> tuple[int, str, str]:
     budget, and shipped in a client deliverable.
     """
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=cwd)
         return p.returncode, p.stdout or "", p.stderr or ""
     except subprocess.TimeoutExpired:
         return 124, "", "timed out"
@@ -258,9 +258,9 @@ def _run_split(cmd: list[str], timeout: int) -> tuple[int, str, str]:
         return 127, "", "not installed"
 
 
-def _run(cmd: list[str], timeout: int) -> tuple[int, str]:
+def _run(cmd: list[str], timeout: int, cwd: Path | None = None) -> tuple[int, str]:
     """Combined output, for callers that only want a diagnostic string."""
-    rc, out, err = _run_split(cmd, timeout)
+    rc, out, err = _run_split(cmd, timeout, cwd)
     return rc, out + err
 
 
@@ -324,7 +324,8 @@ def run_zeek(pcap: Path, workdir: Path) -> list[Path]:
     if shutil.which("zeek") is None:
         return []
     workdir.mkdir(parents=True, exist_ok=True)
-    rc, out = _run(["zeek", "-C", "-r", str(pcap), "LogAscii::use_json=F"], timeout=600)
+    # zeek writes its logs into the folder it runs in: run it in workdir.
+    rc, out = _run(["zeek", "-C", "-r", str(pcap), "LogAscii::use_json=F"], timeout=600, cwd=workdir)
     logs = sorted(workdir.glob("*.log"))
     LOG.info("ZEEK | rc=%s | %d log(s)", rc, len(logs))
     return logs
@@ -637,12 +638,21 @@ def _load_run_target(ceiling: list) -> list:
 def configure(profile: Profile) -> Profile:
     global ALLOWED_NETWORKS, ENGAGEMENT, PROFILE, SYSTEM_PROMPT, EVIDENCE_DIR, RUN_CTX
 
+    # The same bring-up refusals as every other runner (recon_runner).
+    if not profile.data_root.exists():
+        sys.exit(f"REFUSING: {profile.data_root} does not exist. This agent's instance was "
+                 f"not provisioned — run:\n  sudo agenti {AGENT_NAME} provision")
     EVIDENCE_DIR = profile.data_root / "scans"
     TOOL_CTX.workdir = EVIDENCE_DIR
-    EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
-    (profile.data_root / "reports").mkdir(parents=True, exist_ok=True)
-    agent_runtime.configure_audit_log(LOG, profile.data_root / "audit.log",
-                                      also_stdout=True)
+    try:
+        EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
+        (profile.data_root / "reports").mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        sys.exit(f"REFUSING: cannot create {EVIDENCE_DIR}: {e}")
+    try:
+        agent_runtime.configure_audit_log(LOG, profile.data_root / "audit.log", also_stdout=True)
+    except OSError as e:
+        sys.exit(f"REFUSING: cannot open the audit log under {profile.data_root}: {e}")
 
     # 1. the engagement must load. ONE master
     #    scope, the engagement record, viewed through this
@@ -663,12 +673,19 @@ def configure(profile: Profile) -> Profile:
     ceiling = SCOPE.ceiling_from_engagement(ENGAGEMENT)
 
     # 3. today must be inside the authorized window
-    assert_in_window(ENGAGEMENT)
+    why = outside_window(ENGAGEMENT)      # a REFUSING line, never a traceback
+    if why:
+        sys.exit(f"REFUSING: {why}")
 
     ALLOWED_NETWORKS = _load_run_target(ceiling)
     TOOL_CTX.scope = SCOPE
     TOOL_CTX.scope_ceiling = ALLOWED_NETWORKS
     profile = agent_runtime.load_run_config(profile, AGENT_DIR, org_dir=ORG_DIR, logger=LOG)
+    # The capture is part of the run's time: at most half of it, so the
+    # analysis gets the rest (a 60 s run used to capture for 300 s, then stop).
+    if profile.timeout_s and profile.window_s > profile.timeout_s // 2:
+        LOG.info("WINDOW | capped to %ds, half of this run's %ds", max(5, profile.timeout_s // 2), profile.timeout_s)
+        profile = replace(profile, window_s=max(5, profile.timeout_s // 2))
     PROFILE = profile
 
     agent_runtime.load_secrets(
@@ -881,14 +898,9 @@ def main() -> int:
         description="Windowed passive traffic assessment agent. Model and caps "
                     "are set at launch (agenti ... start --model ...), not by a "
                     "flag here.")
-    ap.add_argument("--window", type=int, default=None,
-                    help="override the capture window, in seconds")
-    args = ap.parse_args()
+    ap.parse_args()       # no options: the window comes from run-config.json, under its ceiling
 
-    profile = PROFILES["run"]
-    profile = configure(profile)
-    if args.window:
-        profile = replace(profile, window_s=max(5, args.window))
+    profile = configure(PROFILES["run"])
 
     return agent_runtime.run_agent(run(profile))
 

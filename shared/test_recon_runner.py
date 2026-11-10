@@ -140,6 +140,14 @@ for bad, why in (("bash", "block list"), ("sqlmap", "never"), ("python3", "block
     check(f"{bad!r} refused", msg is not None and "REFUSING" in msg, True)
 msg = refuses(lambda: rr.setup(write_manifest("evil", [])))
 check("an empty program list refused", msg is not None, True)
+try:
+    rr.setup(root / "agents" / "no-such-agent" / "manifest.json")
+    _how = "ran"
+except SystemExit as e:
+    _how = "refusing" if str(e).startswith("REFUSING:") else str(e)
+except Exception as e:      # noqa: BLE001 — the point: no traceback-class exception escapes
+    _how = f"raised {type(e).__name__}"
+check("an unreadable manifest is a REFUSING line, not a traceback", _how, "refusing")
 msg = refuses(lambda: rr.setup(write_manifest("evil", [{"name": "nmap", "purpose": "x"}], scope_kind="domain")))
 check("a non-network scope kind refused", msg is not None and "cidr" in msg, True)
 msg = refuses(lambda: rr.setup(write_manifest("Bad Name", [{"name": "nmap", "purpose": "x"}], folder="bad-name")))
