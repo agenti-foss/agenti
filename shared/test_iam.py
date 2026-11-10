@@ -17,9 +17,14 @@ here is a rule someone could plausibly get wrong: segment-boundary matching
 agent-scoped binding not reaching its sibling, and every credential failure
 path returning an identical message so prefixes cannot be enumerated.
 """
-import base64, json, re, sys, tempfile, time
+import base64, json, os, re, sys, tempfile, time
 from pathlib import Path
 
+# The key store (rename/delete move or shred a user's own key) and anything
+# else under the state folder: temporary folders, never the real box's.
+_STATE = Path(tempfile.mkdtemp(prefix="iam-state-"))
+os.environ.update(AGENTI_STATE=str(_STATE / "state"), AGENTI_KEYS_RUN=str(_STATE / "keys-run"),
+                  AGENTI_KEYS_TPM="0")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import iam
 
@@ -2028,6 +2033,43 @@ check("nothing is left under the old name",
 iam.delete_principal(conn, None, "f36-new", "alice")
 check("deleting the account removes its own API key",
       (iam.org_dir() / "users" / "f36-new" / "secrets.env").exists(), False)
+
+
+section("a rename re-encrypts the user's own key for the new name; locked keys refuse the rename")
+import keystore  # noqa: E402
+keystore.SCRYPT = {"n": 2 ** 12, "r": 8, "p": 1}        # fast for the test
+os.environ["AGENTI_ROOT"] = str(iam.ORG_ROOT)
+_K = "ANTHROPIC_API_KEY=sk-ant-test-0123456789\n"
+keystore.put("org", "ANTHROPIC_API_KEY=sk-ant-org-0123456789\n", passphrase="correct horse battery")
+iam.add_principal(conn, "ks-old", "user", "test")
+keystore.put("org/users/ks-old", _K)
+_out = iam.rename_principal(conn, None, "ks-old", "ks-new", "alice")
+check("the rename says the key moved", _out["user_key"], "moved")
+check("...it reads back under the new name", keystore.get("org/users/ks-new"), _K)
+check("...nothing is left under the old name (encrypted file, unlocked copy, folder)",
+      ((iam.org_dir() / "users" / "ks-old").exists(),
+       (keystore.run_dir() / "org" / "users" / "ks-old" / "secrets.env").exists()), (False, False))
+keystore.lock()
+_un = keystore.unlock("correct horse battery")
+check("after a lock, every tier unlocks again (the moved key and the org key)",
+      (_un["state"], _un["unlocked"]), ("unlocked", 2))
+iam.add_principal(conn, "ks2-old", "user", "test")
+keystore.put("org/users/ks2-old", _K)
+keystore.lock()
+try:
+    iam.rename_principal(conn, None, "ks2-old", "ks2-new", "alice")
+    _msg = "renamed"
+except iam.IAMError as e:
+    _msg = str(e)
+check("with the keys locked, the rename is refused and says how to unlock",
+      ("needs the keys unlocked" in _msg and "keys unlock" in _msg), True)
+check("...and nothing changed", bool(conn.execute(
+    "SELECT 1 FROM principals WHERE name='ks2-old'").fetchone()), True)
+keystore.unlock("correct horse battery")
+iam.delete_principal(conn, None, "ks-new", "alice")
+check("deleting the account shreds its encrypted key and the unlocked copy",
+      ((iam.org_dir() / "users" / "ks-new" / "secrets.enc").exists(),
+       (keystore.run_dir() / "org" / "users" / "ks-new" / "secrets.env").exists()), (False, False))
 
 
 section("CodeQL triage: a password in a grant is bound slowly, and a spent grant keeps no binding")

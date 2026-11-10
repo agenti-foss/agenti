@@ -1642,6 +1642,48 @@ def _move_if_free(src: Path, dst: Path) -> None:
             pass
 
 
+def _user_tier(name: str) -> str:
+    return f"org/users/{name}"
+
+
+def _keystore_cli(*argv: str) -> dict:
+    """keystore.py as a child process with the bundled runtime's Python: its
+    crypto needs the cryptography package, which the system python3 running
+    this CLI may lack."""
+    py = paths.runtime() / "authd" / "bin" / "python3"
+    exe = str(py) if os.access(py, os.X_OK) else sys.executable
+    r = subprocess.run([exe, str(Path(__file__).resolve().with_name("keystore.py")), *argv],
+                       capture_output=True, text=True, check=False,
+                       env={**os.environ, "AGENTI_ROOT": str(ORG_ROOT)})
+    try:
+        out = json.loads(r.stdout or "{}")
+    except ValueError:
+        out = {}
+    if r.returncode != 0 or not out.get("ok"):
+        raise IAMError(out.get("error") or r.stderr.strip() or "keystore.py failed")
+    return out
+
+
+def _move_user_key(old: str, new: str) -> str:
+    """Re-encrypt the user's own API key for the new name (each key file is
+    bound to its tier). Returns what happened, for the rename's answer; if it
+    cannot be moved it is removed rather than left for a reissued old name."""
+    try:
+        moved = _keystore_cli("rename-tier", "--from", _user_tier(old), "--to", _user_tier(new))
+        return "moved" if moved.get("moved") else "none"
+    except IAMError as e:
+        _forget_user_key(old)
+        return f"removed (it could not be moved: {e}); set it again"
+
+
+def _forget_user_key(name: str) -> None:
+    """Best effort: the user's own key (encrypted, its unlocked copy, a
+    pre-0.1.4 plain file), shredded under the key store's lock."""
+    import keystore
+    with contextlib.suppress(keystore.KeystoreError, OSError):
+        keystore.forget(_user_tier(name), root=ORG_ROOT)
+
+
 def _rename_user_files(old: str, new: str) -> None:
     """Move what is keyed by the user's name outside iam.db: their memory for
     each agent (with its edit history and suggestion decisions) and their own
@@ -1660,7 +1702,10 @@ def _rename_user_files(old: str, new: str) -> None:
         for agent_dir in dec.iterdir():
             if agent_dir.is_dir() and not agent_dir.is_symlink():
                 move(agent_dir / f"{old}.json", agent_dir / f"{new}.json")
-    move(org_dir() / "users" / old, org_dir() / "users" / new)
+    src, dst = org_dir() / "users" / old, org_dir() / "users" / new
+    move(src, dst)
+    with contextlib.suppress(OSError):
+        src.rmdir()             # emptied by _move_user_key; anything else stays put
 
 
 def _rename_runs(old: str, new: str) -> int:
@@ -1762,6 +1807,11 @@ def rename_principal(conn, runtime, old: str, new: str, actor: str) -> dict:
     if busy:
         raise IAMError(f"{old!r} has a run in progress ({', '.join(busy)}) — their runs move "
                        f"with the rename, so stop them first, then try again.")
+    import keystore
+    locked = keystore.move_problem(_user_tier(old), root=ORG_ROOT)
+    if locked:
+        raise IAMError(f"{old!r} has their own API key, encrypted for their name, and a rename "
+                       f"re-encrypts it, which needs the keys unlocked — {locked}, then try again.")
     conn.execute("UPDATE principals SET name=? WHERE name=?", (new, old))
     conn.execute("UPDATE api_keys SET principal=? WHERE principal=?", (new, old))
     conn.execute("UPDATE recovery_codes SET principal=? WHERE principal=?", (new, old))
@@ -1782,10 +1832,12 @@ def rename_principal(conn, runtime, old: str, new: str, actor: str) -> dict:
     if old_dir.is_dir():
         _move_if_free(old_dir, old_dir.parent / new)
     runs_moved = _rename_runs(old, new)
+    user_key = _move_user_key(old, new)
     _rename_user_files(old, new)
     _append_principal_history({"ts": time.time(), "event": "renamed",
                                "name": old, "new_name": new, "by": actor})
-    return {"old": old, "new": new, "renamed": True, "run_slots_moved": runs_moved}
+    return {"old": old, "new": new, "renamed": True, "run_slots_moved": runs_moved,
+            "user_key": user_key}
 
 
 def delete_principal(conn, runtime, name: str, actor: str) -> dict:
@@ -1828,14 +1880,7 @@ def delete_principal(conn, runtime, name: str, actor: str) -> dict:
     _revoke_sessions(runtime, name)
     # Their own API key is a credential: it goes with the account. (Memory is
     # kept, like reports: the name is tombstoned, so nobody inherits it.)
-    # Encrypted (secrets.enc), its unlocked copy, and any pre-0.1.4 plain file.
-    users = org_dir() / "users" / name
-    for p in (users / "secrets.env", users / "secrets.enc",
-              paths.keys_run() / "org" / "users" / name / "secrets.env"):
-        try:
-            p.unlink()
-        except OSError:
-            pass
+    _forget_user_key(name)
     _append_principal_history({"ts": time.time(), "event": "deleted",
                                "name": name, "by": actor})
     return {"name": name, "deleted": True}
@@ -3877,8 +3922,10 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
         if a.cmd == "rename-user":
             with runtime_store() as rt:
                 out = web_rename_principal(conn, rt, a.old_name, a.new_name, ORG_RESOURCE, a.grant)
-            return emit(out, [f"  ✓ renamed '{out['old']}' to '{out['new']}' "
-                              f"(approved by {out['approved_by']})"])
+            lines = [f"  ✓ renamed '{out['old']}' to '{out['new']}' (approved by {out['approved_by']})"]
+            if out["user_key"].startswith("removed"):
+                lines.append(f"  ! their own API key was {out['user_key']}")
+            return emit(out, lines)
 
         if a.cmd == "delete-user":
             with runtime_store() as rt:

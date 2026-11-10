@@ -2200,7 +2200,9 @@ document.addEventListener("DOMContentLoaded", async function () {
           + `again as '${newName}'.`,
       });
       if (!r) return; // canceled
-      Agenti.banner(usersBanner, "ok", `'${r.old}' is now '${r.new}' (approved by ${r.approved_by}).`);
+      // Their own API key moves with them; if it could not, it was removed.
+      const keyNote = (r.user_key || "").startsWith("removed") ? ` Their own API key was ${r.user_key}.` : "";
+      Agenti.banner(usersBanner, keyNote ? "warn" : "ok", `'${r.old}' is now '${r.new}' (approved by ${r.approved_by}).${keyNote}`);
       await paintUsers();
     });
 

@@ -630,6 +630,39 @@ def forget(rel: str, root=None) -> dict:
     return {"ok": True}
 
 
+def move_problem(rel: str, root=None) -> str:
+    """Why this tier's key cannot be moved right now ("" = it can): an
+    encrypted file is re-encrypted for its new tier, which needs the keys
+    unlocked. Needs no crypto (iam asks before a rename commits)."""
+    root = Path(root or paths.data_root())
+    check_tier(rel)
+    return _locked_message() if (root / rel / ENC).is_file() and not unlocked() else ""
+
+
+def rename_tier(old: str, new: str, root=None) -> dict:
+    """Move one tier's key to another tier (a user rename). An encrypted file
+    is bound to its tier (_aad), so it is decrypted and stored again under the
+    new name; a plain pre-0.1.4 file is copied. Never overwrites a key."""
+    root = Path(root or paths.data_root())
+    check_tier(old)
+    check_tier(new)
+    with _lock():
+        enc, plain = root / old / ENC, root / old / PLAIN
+        if not (enc.is_file() or plain.is_file()):
+            return {"ok": True, "moved": False}
+        if (root / new / ENC).exists() or (root / new / PLAIN).exists():
+            raise KeystoreError(f"{new} already holds a key; nothing was moved")
+        if enc.is_file():
+            kmk = _kmk_now()
+            _store_tier(kmk, root, new, decrypt_tier(kmk, old, enc.read_bytes()))
+        else:
+            owner, mode = _plain_owner(new)
+            _write(root / new / PLAIN, plain.read_bytes(), mode=mode, owner=owner)
+        for p in (enc, plain, run_dir() / old / PLAIN):
+            _shred(p)
+    return {"ok": True, "moved": True}
+
+
 def reset(root=None) -> dict:
     """Forgotten passphrase or a TPM that no longer unseals: drop the seal and
     every encrypted key. The keys must be entered again."""
@@ -713,6 +746,10 @@ def main(argv: list[str]) -> int:
     p.add_argument("--passphrase-first", action="store_true",
                    help="stdin's first line is a key passphrase to seal with first")
     p.add_argument("names", nargs="+")
+    p = sub.add_parser("rename-tier", allow_abbrev=False,
+                       help="move a tier's key to another tier (a user rename)")
+    p.add_argument("--from", dest="old", required=True)
+    p.add_argument("--to", dest="new", required=True)
     p = sub.add_parser("reset", allow_abbrev=False)
     p.add_argument("--yes", action="store_true", required=True)
     sub.add_parser("vault-enabled", allow_abbrev=False)
@@ -743,6 +780,8 @@ def main(argv: list[str]) -> int:
             out = set_vars(a.tier, {n: _read_passphrase(True) or "" for n in a.names}, passphrase=pp)
         elif a.cmd == "forget":
             out = forget(a.tier)
+        elif a.cmd == "rename-tier":
+            out = rename_tier(a.old, a.new)
         elif a.cmd == "reset":
             out = reset()
         elif a.cmd == "vault-enabled":
