@@ -1507,16 +1507,18 @@ def _append_principal_history(row: dict) -> None:
 
 
 def _principal_history() -> list[dict]:
-    """Every record in the principal history, skipping unreadable lines.
-    Raises OSError when the file cannot be read."""
+    """Every record in the principal history, skipping lines that are not
+    JSON objects. Raises OSError when the file cannot be read."""
     rows = []
     if PRINCIPAL_HISTORY_PATH.is_file():
         with open(PRINCIPAL_HISTORY_PATH, encoding="utf-8") as f:
             for line in f:
                 try:
-                    rows.append(json.loads(line))
+                    row = json.loads(line)
                 except ValueError:
                     continue
+                if isinstance(row, dict):
+                    rows.append(row)
     return rows
 
 
@@ -1528,8 +1530,11 @@ def _is_tombstoned(name: str) -> bool:
     try:
         return any(row.get("event") == "deleted" and row.get("name") == name
                    for row in _principal_history())
-    except OSError:
-        return False
+    except OSError as e:
+        # Fails closed: unreadable, it cannot say the name is safe to reuse.
+        raise IAMError(f"the account history ({PRINCIPAL_HISTORY_PATH}) cannot be read ({e}), so "
+                       f"whether {name!r} was deleted before is unknown — fix the file's "
+                       f"permissions, then try again") from e
 
 
 def _require_principal(conn, name: str) -> None:

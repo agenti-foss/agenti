@@ -1224,6 +1224,22 @@ try:
     check("RENAMING into a tombstoned name is refused", False, True)
 except iam.IAMError as e:
     check("RENAMING into a tombstoned name is refused", "permanently deleted" in str(e), True)
+_hist_text = iam.PRINCIPAL_HISTORY_PATH.read_text()
+iam.PRINCIPAL_HISTORY_PATH.write_text(_hist_text + "1\n[]\n")   # JSON lines that are not records
+check("history lines that are not records are skipped", iam._is_tombstoned("dp-victim"), True)
+iam.PRINCIPAL_HISTORY_PATH.write_text(_hist_text)
+_real_hist = iam._principal_history
+def _unreadable():
+    raise PermissionError(13, "Permission denied")
+iam._principal_history = _unreadable
+try:
+    iam.add_principal(conn, "dp-unknown", "user", "test")
+    _got = "created"
+except iam.IAMError as e:
+    _got = "refused" if "cannot be read" in str(e) else str(e)
+iam._principal_history = _real_hist
+check("an unreadable history refuses a new name (it cannot prove the name was never deleted)",
+      _got, "refused")
 
 section("delete_principal — self-delete and last-global-admin refusals")
 try:
