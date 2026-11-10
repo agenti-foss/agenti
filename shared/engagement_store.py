@@ -448,6 +448,12 @@ def _merged_record(base: dict | None, invalid: str | None, args) -> dict:
         ops.append((args.exploitation_enabled, "exploit"))
     ops += [(True, c) for c in getattr(args, "enable_capability", None) or []]
     ops += [(False, c) for c in getattr(args, "disable_capability", None) or []]
+    # The stored `exploitation_enabled` is derived from the list: drop it here
+    # (an old record's true folds into the list first), or normalize_record
+    # would re-add "exploit" after --disable-capability exploit.
+    if new.pop("exploitation_enabled", False) is True:
+        caps = list(new.get("enabled_capabilities") or [])
+        new["enabled_capabilities"] = caps + ["exploit"] * ("exploit" not in caps)
     if ops:
         caps = list(new.get("enabled_capabilities", []))
         for on, c in ops:

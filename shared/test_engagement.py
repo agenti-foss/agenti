@@ -411,6 +411,19 @@ try:
     check("a free-text exclusion is refused at save (it would refuse every run)",
           "does not start with an IP or CIDR" in out.get("error", ""), True)
 
+    section("the exploit capability (Carve-out B gate) can be switched off again")
+    out = run("set", "--by", "alice", "--enable-capability", "exploit")
+    on_disk = json.loads(rec_path.read_text())
+    check("enabled: in the list and the derived flag",
+          (on_disk["enabled_capabilities"], on_disk["exploitation_enabled"]), (["exploit"], True))
+    out = run("set", "--by", "alice", "--disable-capability", "exploit")
+    on_disk = json.loads(rec_path.read_text())
+    check("disabled: gone from the list, the derived flag follows, the save names the change",
+          (on_disk["enabled_capabilities"], on_disk["exploitation_enabled"], out["changed"]),
+          ([], False, ["enabled_capabilities"]))
+    kind = next(k for k, v in on_disk["scope"].items() if v.get("in_scope"))
+    check("...and a run sees it off", ec.load_engagement(kind, org_dir=tdir).enabled_capabilities, [])
+
     section("engagement_store.py: operational policy flags, the real CLI "
             "(CLAUDE.md \"Current plan\" — replaces the retired --dev/commercial split)")
     out = run("show")
