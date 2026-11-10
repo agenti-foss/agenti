@@ -187,12 +187,13 @@ def setup_problems(p: Provider, values: dict) -> list[str]:
     out = []
     fix = f"sudo /usr/lib/agenti/set-secret.sh --provider {p.name}"
     if p.key_required and not values.get(p.key_env):
-        out.append(f"no {p.label} API key for this run; set one with: {fix}")
+        out.append(f"no {p.label} API key ({p.key_env}) for this run; set one with: {fix}")
     if p.base_url_env:
         try:
             validate_base_url(values.get(p.base_url_env, ""))
         except ValueError:
-            out.append(f"no valid {p.label} address; set one with: {fix} --base-url http://<host>:<port>/v1")
+            out.append(f"no valid {p.label} address ({p.base_url_env}); set one with: "
+                       f"{fix} --base-url http://<host>:<port>/v1")
     return out
 
 

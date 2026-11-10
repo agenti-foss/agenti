@@ -177,27 +177,20 @@ def read_secrets(paths: list[Path | None], inherited=None) -> dict[str, str]:
 
 
 def require_api_key(agent_name: str, model: str | None = None) -> None:
-    """Fail EARLY if the run's provider has no key (or a self-hosted model no
-    address), rather than dying mid-flight on an auth error after the agent
-    has already spun up. With no model: Claude, as before the provider seam."""
+    """Fail EARLY if the run's provider is not ready (model_registry.setup_problems:
+    no key, or no valid address for a self-hosted model), rather than dying
+    mid-flight on an auth error after the agent has already spun up. With no
+    model: Claude, as before the provider seam."""
     import model_registry
     try:
         p = model_registry.provider_of(model) if model else model_registry.PROVIDERS["anthropic"]
     except model_registry.ModelNameError as e:
         sys.exit(f"REFUSING: {e}")
-    flag = "" if p.name == "anthropic" else f" --provider {p.name}"
-    if p.base_url_env and not os.environ.get(p.base_url_env):
-        sys.exit(f"REFUSING: no address for the {p.label} ({p.base_url_env}).\n"
-                 f"  set it:  sudo /usr/lib/agenti/set-secret.sh{flag} --base-url http://<host>:<port>/v1")
-    if p.key_required and not os.environ.get(p.key_env):
-        sys.exit(
-            f"REFUSING: no {p.key_env} ({p.label}).\n"
-            f"  shared key:    sudo /usr/lib/agenti/set-secret.sh{flag}\n"
-            f"  org-wide:      sudo /usr/lib/agenti/set-secret.sh{flag} --org\n"
-            f"  per-agent:     sudo /usr/lib/agenti/set-secret.sh{flag} --agent {agent_name}\n"
-            f"  per-user:      sudo /usr/lib/agenti/set-secret.sh{flag} --user <username>\n"
-            f"  dev:           read -rs {p.key_env} && export {p.key_env}"
-        )
+    problems = model_registry.setup_problems(p, os.environ)   # the one readiness rule
+    if problems:
+        tiers = (f"\n  (a key can also be org-wide: --org, for this agent: --agent {agent_name}, "
+                 f"or for one user: --user <name>)" if p.key_required and not os.environ.get(p.key_env) else "")
+        sys.exit("REFUSING: " + "; ".join(problems) + tiers)
 
 
 # ---------------------------------------------------------------------------
@@ -1438,11 +1431,11 @@ def install_sigterm_handler() -> None:
 # once the subprocess returns. `interrupt` aborts the in-flight tool call
 # NOW, then ends the run through the exact same partial-report path.
 #
-# Why a plain signal.signal handler and not loop.add_signal_handler: agent
-# tools call subprocess.run() synchronously from inside an async tool
-# handler (see enum's run_scan), which blocks the entire event loop for the
-# duration of the scan. An asyncio-level signal callback would not run until
-# the scan finished — no faster than stop. A plain handler runs the moment
+# Why a plain signal.signal handler and not loop.add_signal_handler: a tool
+# may be blocked in a program or a worker thread (sandboxed analysis and
+# captures run in asyncio.to_thread; a hand-written agent may still call
+# subprocess.run). An asyncio-level signal callback would wait for that to
+# finish — no faster than stop. A plain handler runs the moment
 # the signal lands (PEP 475: the blocking wait returns EINTR, the handler
 # runs, the wait is retried), which is exactly how the SIGTERM handler above
 # already reaches a mid-scan process.
@@ -1730,7 +1723,7 @@ def load_run_config(profile: Profile, agent_dir: Path, *,
         if field in cfg:
             try:
                 value = caster(cfg[field])
-                if value <= 0:
+                if not value > 0:      # (not "<= 0": NaN fails every comparison)
                     raise ValueError("must be positive")
             except (TypeError, ValueError):
                 if strict:
@@ -1751,7 +1744,7 @@ def load_run_config(profile: Profile, agent_dir: Path, *,
             continue
         try:
             value = caster(cfg[key])
-            if value <= 0:
+            if not value > 0:          # (not "<= 0": NaN fails every comparison)
                 raise ValueError("must be positive")
         except (TypeError, ValueError):
             if strict:

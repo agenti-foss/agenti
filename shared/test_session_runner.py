@@ -255,6 +255,12 @@ except SystemExit as e:
     check("window_s above the timeout ceiling is refused", "exceeds" in str(e.code) and "window_s" in str(e.code), True)
 (_wd / "run-config.json").write_text(json.dumps({"model": "sonnet", "window_s": 60}))
 check("...and one within it is used", agent_runtime.load_run_config(_wp, _wd, org_dir=_wd, strict=True).window_s, 60)
+(_wd / "run-config.json").write_text('{"model": "sonnet", "max_budget_usd": NaN}')   # json reads NaN
+try:
+    agent_runtime.load_run_config(_wp, _wd, org_dir=_wd, strict=True)
+    check("a NaN cap is refused (it passed both '<= 0' and '> ceiling')", "accepted", "refused")
+except SystemExit as e:
+    check("a NaN cap is refused (it passed both '<= 0' and '> ceiling')", "not a positive number" in str(e.code), True)
 
 section("audit run 2: the journal gets one line per step, never the content")
 _secret = "r2test:password Administrator:500:aad3b435"

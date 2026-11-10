@@ -853,7 +853,7 @@ _register(ToolSpec(
 _register(ToolSpec(
     name="web_search", category="research",
     purpose="Search the public web (optionally constrained to the target domain).",
-    schema={"query": str}, scope_kind="domain", network=True,
+    schema={"query": str, "target_only": bool}, scope_kind="domain", network=True,
     build=_build_web_search))
 
 

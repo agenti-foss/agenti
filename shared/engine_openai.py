@@ -204,15 +204,11 @@ class OpenAISession:
         self.provider = provider
         self._post = post
         env = {**os.environ, **(spec.env or {})}
+        problems = model_registry.setup_problems(provider, env)    # the one readiness rule
+        if problems:
+            raise EngineError("; ".join(problems))
         self.base_url = (provider.base_url or env.get(provider.base_url_env, "")).rstrip("/")
-        if not self.base_url:
-            raise EngineError(f"{provider.label}: no address is set ({provider.base_url_env}). Set it: "
-                              f"sudo /usr/lib/agenti/set-secret.sh --provider {provider.name} "
-                              f"--base-url http://<host>:<port>/v1")
         self.api_key = env.get(provider.key_env, "")
-        if provider.key_required and not self.api_key:
-            raise EngineError(f"no {provider.label} API key reached this run ({provider.key_env}). "
-                              f"Set it: sudo /usr/lib/agenti/set-secret.sh --provider {provider.name}")
         self.relay = env.get("AGENTI_RELAY", "")
         self.model = model_registry.split(spec.model)[1]
         self.price = model_registry.price_for(spec.model, spec.model_prices)

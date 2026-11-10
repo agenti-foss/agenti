@@ -24,12 +24,11 @@ TOOLS
                      offered as something to fetch).
   read_page(file,..) Retrieve part of a previously saved page, by grep
                      pattern or line range — same shape as enum's read_scan.
-  web_search(query)  Search the web, scope-constrained twice over: the query
-                     itself is built with `site:` filters for every
-                     authorized domain, AND the results are filtered again
-                     in Python before being returned — belt and suspenders,
-                     the same pattern the tool allow-list uses (allowed_tools
-                     + a hard PreToolUse hook). Requires an operator-supplied
+  web_search(query, target_only)  Search the public web. By default
+                     unconstrained (background research); with
+                     target_only=true the query gets `site:` filters for every
+                     authorized domain AND the results are filtered again in
+                     Python before being returned. Requires an operator-supplied
                      BRAVE_SEARCH_API_KEY (loaded the same way
                      ANTHROPIC_API_KEY is — see agent_runtime.load_secrets);
                      without one it explains that plainly and stops, rather
