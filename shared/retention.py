@@ -1,11 +1,9 @@
 """
 retention.py — the 30-day working-data sweep.
 
-CLAUDE.md "Current plan", decision 7 of the generic-launcher arc: "task
-history and run working data auto-delete after 30 days ... regardless of
-agent." One rule, deliberately simple — the operator explicitly rejected a
-more elaborate "30 days or 50 runs" version of this in favor of just the
-date.
+Task history and run working data auto-delete after 30 days, regardless of
+agent. One rule, deliberately simple: the date (the operator chose it over
+"30 days or 50 runs").
 
 WHAT COUNTS AS "WORKING DATA", AND WHAT DOES NOT
 --------------------------------------------------
@@ -20,10 +18,8 @@ files by mtime" is the correct unit here, not "delete run N's directory."
 Task HISTORY (state/history.jsonl, shared/state.py) ages out by its own
 `ended` timestamp, which is exact — no mtime guessing needed.
 
-`reports/` is NEVER touched by this module. CLAUDE.md's own plan calls a
-report an OUTPUT, kept indefinitely under a completely different rule
-(decision 8) — the same thing a client engagement report already was before
-this phase existed. Promoting a report into the permanent Outputs store
+`reports/` is NEVER touched by this module: a report is an OUTPUT, kept
+indefinitely under a different rule. Promoting a report into the permanent Outputs store
 (shared/outputs.py's promote_output, gated by shared/iam.py's
 outputs_check) is how an operator opts a specific file into that indefinite
 lifecycle; nothing here does it automatically, and nothing here can delete
@@ -226,9 +222,7 @@ def sweep_history(state_dir: Path, *, now: float | None = None,
 def sweep_agent(agent_dir: Path, *, now: float | None = None,
                 retention_days: int = DEFAULT_RETENTION_DAYS,
                 dry_run: bool = False) -> dict[str, Any]:
-    """Run both sweeps for one agent directory. Used to walk both a --dev
-    and a commercial state/ directory separately (CLAUDE.md "Current
-    plan"); there is one profile now, so one state/ directory."""
+    """Run both sweeps for one agent directory (its one state/ folder)."""
     result: dict[str, Any] = {
         "working_data": sweep_working_data(agent_dir, now=now,
                                            retention_days=retention_days, dry_run=dry_run),

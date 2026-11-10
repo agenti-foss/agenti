@@ -12,12 +12,12 @@ every precondition for safely running an unattended drop box is met:
   4. scans/ directory is writable
   5. Outbound TLS to the Claude API works   (no egress -> brain-dead agent)
   6. The organization's engagement — the ONE master scope, read by every run
-     (CLAUDE.md "Current plan") — loads for this agent's scope kind, is
+     — loads for this agent's scope kind, is
      in its authorized window and has a non-empty scope for that kind
      (one engagement for the whole organization, not per agent)
   7. Admin approval, always: an admin has approved the engagement AS IT
      STANDS — the approval is bound to the record's content digest, so an
-     edit after approval fails this check until it is re-approved (§3g).
+     edit after approval fails this check until it is re-approved.
      While a change waits for a second admin, the run must fit both
      versions (engagement_context.stricter_of).
 
@@ -30,7 +30,6 @@ import os
 import secrets
 import socket
 import ssl
-import shutil
 import stat
 import subprocess
 import sys
@@ -46,6 +45,9 @@ from pathlib import Path
 import paths  # noqa: E402  (where Agenti's files live; beside this file)
 
 AGENTI_ROOT = paths.data_root()
+# The organization's engagement record and its approval live in org/: one
+# record every agent reads through its own scope kind, root-owned 0640,
+# readable by this service account, writable by nobody but root.
 ORG_DIR = AGENTI_ROOT / "org"
 _INSTANCE_HINT = os.environ.get("AGENTI_INSTANCE")
 AGENT_NAME = os.environ.get("AGENT_NAME") or (
@@ -60,16 +62,10 @@ DATA_ROOT = Path(_INSTANCE_HINT) if _INSTANCE_HINT else ORG_DIR / AGENT_NAME
 MASTER_DIR = paths.master_dir(AGENT_NAME, AGENTI_ROOT)
 SCANS_DIR = DATA_ROOT / "scans"
 SHARED_DIR = AGENTI_ROOT / "shared"
-# The organization's engagement record and its approval live in org/:
-# one record every agent reads through its own scope kind. Both are
-# root-owned 0640, readable by this service account, writable by nobody but
-# root — the same shape as run-target.
-ORG_DIR = ORG_DIR
 
 # Key lookup mirrors the harness exactly: the agent's own key wins, else shared.
 # Checking a different file than the agent uses would make this gate a lie.
 SECRETS_CANDIDATES = [DATA_ROOT / "secrets.env", SHARED_DIR / "secrets.env"]
-API_HOST = "api.anthropic.com"
 
 results: list[tuple[bool, str, str]] = []
 
@@ -116,7 +112,7 @@ def check_encrypted() -> None:
 
 
 def check_secrets() -> None:
-    """Two legitimately different secure shapes now (CLAUDE.md §3g), not one:
+    """Two legitimately different secure shapes now, not one:
 
     - agent-specific / organization-shared tiers: owned outright by this process's
       own account, strictly owner-only (0600) — unchanged from before
@@ -148,17 +144,16 @@ def check_secrets() -> None:
     if found is None:
         add(True, "secrets", "provider credentials present" if provider.key_required else "self-hosted address present (key optional)")
         return
-    SECRETS_FILE = found
-    st = SECRETS_FILE.stat()
+    st = found.stat()
     mode = stat.S_IMODE(st.st_mode)
 
     if st.st_uid == os.getuid():
         tight = (mode & 0o077) == 0          # no group/other bits at all
         if tight:
-            add(True, "secrets", f"{SECRETS_FILE} {oct(mode)} owner-only")
+            add(True, "secrets", f"{found} {oct(mode)} owner-only")
         else:
             add(False, "secrets",
-                f"{SECRETS_FILE} mode {oct(mode)} uid {st.st_uid} — need owner-only 0600")
+                f"{found} mode {oct(mode)} uid {st.st_uid} — need owner-only 0600")
         return
 
     other_denied = (mode & 0o007) == 0
@@ -166,10 +161,10 @@ def check_secrets() -> None:
     root_owned = st.st_uid == 0
     in_group = st.st_gid in (*os.getgroups(), os.getgid())
     if root_owned and other_denied and group_read_only and in_group:
-        add(True, "secrets", f"API key present; {SECRETS_FILE} {oct(mode)} root-owned, group-readable")
+        add(True, "secrets", f"API key present; {found} {oct(mode)} root-owned, group-readable")
     else:
         add(False, "secrets",
-            f"{SECRETS_FILE} mode {oct(mode)} uid {st.st_uid} gid {st.st_gid} — "
+            f"{found} mode {oct(mode)} uid {st.st_uid} gid {st.st_gid} — "
             f"expected root-owned 0640 and this process a member of the owning group")
 
 
@@ -213,9 +208,9 @@ def check_scans() -> None:
         add(False, "scans-writable", f"{target}: {e}")
 
 
-def _connect_api(relay: str, api_host: str = API_HOST, api_port: int = 443) -> socket.socket:
-    """A TCP connection to API_HOST:443 — direct, or through the run's relay
-    (an IP-scoped run can reach nothing else; audit run 1, fix 1b)."""
+def _connect_api(relay: str, api_host: str, api_port: int) -> socket.socket:
+    """A TCP connection to the provider's host — direct, or through the run's
+    relay (an IP-scoped run can reach nothing else; audit run 1, fix 1b)."""
     if not relay:
         return socket.create_connection((api_host, api_port), timeout=8)
     hostport = relay.split("://", 1)[-1].rstrip("/")
@@ -265,7 +260,7 @@ def check_code_immutable() -> None:
     into a suggestion. Tested by attempting access, not by reading mode bits,
     so ACLs and group changes are caught too.
 
-    MASTER_DIR (CLAUDE.md "Current plan" phase 2) is the agent's own code —
+    MASTER_DIR is the agent's own code —
     ONE copy, shared by every user, root:agenti-shared and unwritable by
     any of them. Checking it here means code immutability is now proven
     once per agent — the same MASTER_DIR
@@ -416,8 +411,7 @@ _SCOPE_KIND_LABELS = {"CIDRScope": "cidr", "DomainScope": "domain", "FilesScope"
 
 def agent_scope_kind() -> str | None:
     """This agent's scope kind, from the root-owned capabilities.json
-    deploy.sh writes beside its MASTER copy (§4 item 26; phase 2: 
-    independent, like the code it describes) — the same descriptor the
+    deploy.sh writes beside its MASTER copy — the same descriptor the
     CLI's `tools` verb and `engagement-set` already read, never re-derived
     a second way. None when it cannot be determined; the engagement check
     then validates the whole record rather than one kind's view, and says
@@ -429,23 +423,14 @@ def agent_scope_kind() -> str | None:
         return None
 
 
-def _engagement_module():
-    """engagement_context lives in the shared harness now (CLAUDE.md
-    "Current plan" phase 2 — the code folder, installed ONCE), the same
-    directory this very file is deployed into, so it is importable without
-    any sys.path change: Python already puts a script's own directory at
-    sys.path[0]. Imported lazily so a missing/broken copy is a reported
-    check failure, not a crash before any check runs."""
-    import engagement_context
-    return engagement_context
-
-
 def check_engagement() -> None:
     if agent_scope_kind() == "files":
         add(True, "engagement", "not applicable: a file-analysis agent touches no network or client asset")
         return
     try:
-        ec = _engagement_module()
+        # Imported here (it sits beside this file) so a missing or broken copy
+        # is a reported check failure, not a crash before any check runs.
+        import engagement_context as ec
     except Exception as e:
         add(False, "engagement", f"cannot import engagement_context: {e}")
         return
@@ -458,16 +443,12 @@ def check_engagement() -> None:
             # Scope kind unknown (no capabilities.json yet): validate the record
             # as a whole and check the window on whichever kind has entries.
             # The harness will still refuse if ITS kind turns out empty.
-            path = ec.engagement_path(org_dir=ORG_DIR)
-            record = ec.read_record(path)
+            record = ec.read_record(ORG_DIR / ec.ORG_ENGAGEMENT_FILENAME)
             populated = [k for k in ec.SCOPE_KINDS if record["scope"][k]["in_scope"]]
             eng = ec.engagement_from_record(record, populated[0])
             note = (f"scope kind of this agent unknown (no capabilities.json) — record valid, "
                     f"entries for: {', '.join(populated)}")
         ec.assert_in_window(eng)
-    except ec.EngagementError as e:
-        add(False, "engagement", str(e))
-        return
     except Exception as e:
         add(False, "engagement", str(e))
         return
@@ -476,15 +457,13 @@ def check_engagement() -> None:
 
 
 def check_approval() -> None:
-    """Admin approval gate (CLAUDE.md §3g), bound to CONTENT since phase 1
-    of the cybersecurity refocus: `org/approval.json` records the
+    """Admin approval gate, bound to CONTENT: `org/approval.json` records the
     digest of the engagement an admin approved, and this check passes only
     while the engagement still has that digest. Editing a scope entry,
     a date or the notes after approval therefore fails the next start until
     an admin approves again — the property that makes approval mean
-    something. Always required (the per-record switch was retired
-    2026-11-06: a save records its own approval, or a second admin approves
-    it). Root-enforced like every other check here: approval.json is written
+    something. Always required: a save records its own approval, or a second
+    admin approves it. Root-enforced like every other check here: approval.json is written
     only by the root-gated engagement verbs, so the agent cannot approve
     itself.
 
@@ -497,7 +476,7 @@ def check_approval() -> None:
         add(True, "approval", "not applicable: no engagement scope to approve")
         return
     try:
-        ec = _engagement_module()
+        import engagement_context as ec
         record = ec.read_record(ORG_DIR / ec.ORG_ENGAGEMENT_FILENAME)
     except Exception:
         add(True, "approval", "engagement failed to load — reported by the engagement check instead")

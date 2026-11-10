@@ -1,9 +1,7 @@
 """
-network_policy.py — resolved-IP egress control (CLAUDE.md "Current plan",
-phase 3 of the generic-launcher arc, decisions 5 and 6).
+network_policy.py — resolved-IP egress control.
 
-WHAT THIS CLOSES: research-agent.py's own documented limitation (CLAUDE.md
-§2's "Third agent" note) — its scope check is textual, on the URL's
+WHAT THIS CLOSES: a domain scope check is textual, on the URL's
 hostname, not the IP it actually resolves to. A domain that is textually in
 scope but resolves (compromised DNS, a deliberate DNS-rebind, or just
 infrastructure sitting behind that name) to loopback, a private range,
@@ -11,13 +9,13 @@ link-local/cloud-metadata, or the box's own LAN is not caught by a hostname
 check alone. This module adds the second check: resolve, then classify
 every resolved address, then decide.
 
-THE DEFAULT (decision 5): the public internet only. Loopback, link-local
+THE DEFAULT: the public internet only. Loopback, link-local
 (which is where cloud metadata endpoints like 169.254.169.254 live),
 private ranges (RFC 1918 / ULA), multicast and other reserved ranges are
 blocked UNLESS the resolved address is explicitly covered by a LAN
-allow-list the operator opted into (decision 6) — which grants REACHABILITY
+allow-list the operator opted into — which grants REACHABILITY
 for a tool that already exists, never new scanning capability. A
-DOMAIN allow-list (decision 5, optional) narrows further: when given, only
+DOMAIN allow-list (optional) narrows further: when given, only
 hostnames covered by it are permitted at all, checked with the exact same
 label-boundary rule scope_domain.py already implements and exports as
 `domain_in` — imported, not reimplemented, so "is X a subdomain of Y" means

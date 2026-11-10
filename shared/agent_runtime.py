@@ -42,13 +42,6 @@ from typing import Callable, Sequence
 import engagement_context
 import run_files
 
-# Kept as a module attribute for anything that imported it from here before
-# the model catalog moved — the real definition (and canonical_model()/
-# model_allowed()/resolve_policy()) now lives in engagement_context.py,
-# since that module is stdlib-only and reachable from preflight.py and
-# engagement_store.py (system python3), while this one is venv-only.
-MODEL_ALIASES = engagement_context.MODEL_ALIASES
-
 
 # ---------------------------------------------------------------------------
 # Profile — a run's actual caps and model, resolved fresh every launch.

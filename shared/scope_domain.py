@@ -2,12 +2,9 @@
 scope_domain.py — the domain scope boundary.
 
 A second implementation of the `ScopeBoundary` interface (shared/agent_contract.py),
-alongside shared/scope_cidr.py — built for `research`, the non-network agent
-CLAUDE.md §3f calls the sharp test for whether the scope interface is really
-pluggable or just "CIDR with extra steps." `trafficmon` doesn't actually test
-this: it uses CIDRScope too, same as enum. This module is what proves (or
-would have disproved) the abstraction, by implementing it against domain
-names instead of IP networks — a genuinely different containment rule
+alongside shared/scope_cidr.py — built for `research`, the non-network agent.
+It implements the interface against domain names instead of IP networks — a
+genuinely different containment rule
 (hostname suffix matching on label boundaries, not subnet arithmetic) behind
 the exact same four methods.
 
@@ -61,8 +58,7 @@ def _domain_in(host: str, parent: str) -> bool:
 
 def domain_in(host: str, parent: str) -> bool:
     """Public wrapper around the label-boundary containment rule above, for
-    reuse by other modules (network_policy.py, phase 3 of the
-    generic-launcher arc) that need the exact same "is X a subdomain of Y"
+    reuse by other modules (network_policy.py) that need the exact same "is X a subdomain of Y"
     rule without reimplementing — and possibly getting subtly wrong a
     second time — the label-boundary distinction this module exists for.
     Normalizes both sides first, unlike the private `_domain_in` this wraps,
@@ -173,18 +169,6 @@ class DomainScope:
                     f"config."
                 )
         return DomainCeiling(requested, getattr(ceiling, "excluded", ()))
-
-    # -- the dev-mode fence -----------------------------------------------
-    def enforce_lab_fence(self, scope: list[str], lab_domains: list[str]) -> None:
-        for d in scope:
-            if not any(_domain_in(d, lab) for lab in lab_domains):
-                labs = ", ".join(lab_domains)
-                sys.exit(
-                    f"REFUSING: {d} is outside LAB_DOMAINS ({labs}).\n"
-                    f"Dev mode cannot act on non-lab targets. Use the commercial "
-                    f"profile for client work, or widen LAB_DOMAINS if this "
-                    f"really is your lab."
-                )
 
     # -- per-call validation ------------------------------------------------
     def _extract_host(self, target: str) -> str | None:

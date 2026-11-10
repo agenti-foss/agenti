@@ -27,12 +27,6 @@
   },
   {
    "rule": "py/clear-text-logging-sensitive-data",
-   "path": "shared/engagement_context.py",
-   "line": "print(build_system_prompt(engagement_from_record(demo, kind)))",
-   "reason": "The module's __main__ demo prints a sample record's digest; it handles no real secret."
-  },
-  {
-   "rule": "py/clear-text-logging-sensitive-data",
    "path": "shared/iam.py",
    "line": "print(_json.dumps(public_json(obj)))",
    "reason": "Not a log: the CLI's own answer to the person who asked for it on their terminal (or, with --json, the API's reply to that person). A new API key or 2FA secret is shown exactly once, at creation, by design; nothing writes it to a log file or the journal."

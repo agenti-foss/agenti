@@ -1,11 +1,11 @@
 """
-state.py — durable live status + per-turn findings (CLAUDE.md §3d).
+state.py — durable live status + per-turn findings.
 
 What this is NOT: a reimplementation of Claude Agent SDK session persistence.
 The SDK already saves the full conversation transcript to disk and supports
 resuming it by session ID (see the SDK's sessions docs) — duplicating that
-here would be exactly the kind of speculative, unproven-need code CLAUDE.md
-warns against. This module exists for what the SDK does NOT give you:
+here would be speculative, unproven-need code. This module exists for what
+the SDK does NOT give you:
 
   1. A place `status --json` can read "where is this run right now, what has
      it found so far" WITHOUT the process needing to still be alive, and
@@ -17,8 +17,7 @@ warns against. This module exists for what the SDK does NOT give you:
      resume and crash recovery have something better than "freeze the OS
      process and hope" to fall back to — a future resume can summarize
      prior findings into the next prompt even when true SDK session
-     continuity isn't available or appropriate (e.g. --dev iterating with a
-     fresh session each time).
+     continuity isn't available.
 
 Two files per run directory (mirrors the existing scans/ + reports/ split —
 this is neither raw tool output nor the final write-up, it's the live
@@ -36,18 +35,13 @@ record of what happened as it happened):
     history.jsonl    append-only, one JSON object per FINISHED run (written by
                      finished()). state.json only ever describes the current
                      or most recent run — start() overwrites it and truncates
-                     findings.jsonl — so before this file existed there was no
-                     structured record of any run but the latest one; only
-                     reports/ accumulated, as unstructured text. The GUI's
-                     Task History (CLAUDE.md §4 step 6) needs "every run this
-                     agent has done, with its status and count", which is
-                     exactly this file. A run that is stopped and resumed
+                     findings.jsonl — so this is the structured record of
+                     every run the agent has done, with its status and count
+                     (the GUI's Task History). A run that is stopped and resumed
                      produces more than one line with the same run_id;
                      read_history() folds them, last line wins.
 
-Written to `profile.data_root / "state"` — same profile-relative split
-scans/ and reports/ already use, so --dev and commercial runs never share a
-state directory either.
+Written to `profile.data_root / "state"`, beside scans/ and reports/.
 
 Terminal `status` vocabulary (what finished() is given, and what every
 reader should expect): "completed", "incomplete", "failed", and trafficmon's
@@ -57,7 +51,7 @@ the status alone can't: "stopped" (operator stop), "interrupted" (operator
 interrupt — abort the in-flight tool call, then end), "timeout" (wall-clock
 backstop), "max_turns"/"max_budget" (the engagement's own configured turn
 or budget ceiling was reached with no operator or exception involved —
-agent_runtime.resource_cap_reason(), CLAUDE.md §4 item 47; status is
+agent_runtime.resource_cap_reason(); status is
 "incomplete" here, same bucket as "interrupted", never "failed" — a cap
 doing its job is not a crash), "error" (an unexpected exception), or None
 for a natural end. "canceled" vs "paused" in a task-history view are
@@ -118,7 +112,7 @@ class StateStore:
               launched_by: str = "unknown", launched_via: str = "cli") -> None:
         """Call once, before the SDK client connects. There is no session_id
         yet — session_started() fills it in once the SDK's own init message
-        arrives. `launched_by` is attribution (CLAUDE.md §3g) — the human
+        arrives. `launched_by` is attribution — the human
         identity the CLI captured (from $SUDO_USER) when it wrote
         run-launched-by, which the caller reads and passes through here;
         state.py has no notion of "who" beyond the string it's given.
@@ -433,21 +427,27 @@ def read_history(state_dir: Path) -> list[dict[str, Any]]:
 
 def read_acks(agent_dir: Path) -> list[dict[str, Any]]:
     """acks.jsonl is written by the CLI as root — the agent can read it and
-    cannot forge one, the same shape as inbox.jsonl (CLAUDE.md §3h). One
+    cannot forge one, the same shape as inbox.jsonl. One
     line per acknowledgment: {"run_id", "by", "via", "ts"}."""
     return _read_jsonl(agent_dir / ACKS_FILENAME)
+
+
+def _first_by_run(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """The FIRST row for each run_id: "who did it" names whoever actually did,
+    not whoever clicked last."""
+    first: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        rid = r.get("run_id")
+        if rid and rid not in first:
+            first[rid] = r
+    return first
 
 
 def merge_acks(history: list[dict[str, Any]],
                acks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Annotate each history entry with acknowledged / acknowledged_by /
-    acknowledged_at. The FIRST ack for a run_id wins: "who reviewed this"
-    should name the person who actually did, not whoever clicked last."""
-    first: dict[str, dict[str, Any]] = {}
-    for a in acks:
-        rid = a.get("run_id")
-        if rid and rid not in first:
-            first[rid] = a
+    acknowledged_at. The FIRST ack for a run_id wins (_first_by_run)."""
+    first = _first_by_run(acks)
     out = []
     for e in history:
         e = dict(e)
@@ -461,8 +461,8 @@ def merge_acks(history: list[dict[str, Any]],
 
 def read_hidden(agent_dir: Path) -> list[dict[str, Any]]:
     """hidden.jsonl is written by the CLI as root — the agent can read it and
-    cannot forge one, the identical shape to acks.jsonl (CLAUDE.md "Current
-    plan" decision 5: a soft delete for Task History). One line per hide
+    cannot forge one, the identical shape to acks.jsonl (a soft delete for
+    Task History). One line per hide
     event: {"run_id", "by", "ts"}. This is a DISPLAY filter, never a record:
     history.jsonl, the findings ledger, reports and the audit log are never
     touched by hiding a row — see apply_hidden()."""
@@ -477,37 +477,17 @@ def apply_hidden(history: list[dict[str, Any]], hidden: list[dict[str, Any]], *,
     include_hidden=True (`history --all`): every row is kept, and a hidden
     one gains hidden / hidden_by / hidden_at fields, so an admin auditing
     what was hidden can see who did it and when. The FIRST hide for a
-    run_id wins, the same "who actually did it" precedent merge_acks already
-    set — a run can be hidden only once in any way that matters."""
-    first: dict[str, dict[str, Any]] = {}
-    for h in hidden:
-        rid = h.get("run_id")
-        if rid and rid not in first:
-            first[rid] = h
+    run_id wins (_first_by_run). Rows are copied, never changed in place, and
+    with include_hidden every row carries the three fields (one shape for
+    the GUI)."""
+    first = _first_by_run(hidden)
     out = []
     for e in history:
         h = first.get(e.get("run_id") or "")
-        if h is None:
-            if include_hidden:
-                # Never copy the caller's own dict in place — a row that
-                # was never hidden still needs the three fields present
-                # (False/None) so the GUI can render one uniform shape
-                # without checking for key existence on every row, and
-                # mutating history's own entries would be a surprising
-                # side effect on the list the caller passed in.
-                e = dict(e)
-                e["hidden"] = False
-                e["hidden_by"] = None
-                e["hidden_at"] = None
-                out.append(e)
-            else:
-                out.append(e)
+        if h is not None and not include_hidden:
             continue
-        if not include_hidden:
-            continue
-        e = dict(e)
-        e["hidden"] = True
-        e["hidden_by"] = h.get("by")
-        e["hidden_at"] = h.get("ts")
+        if include_hidden:
+            e = {**e, "hidden": h is not None, "hidden_by": h.get("by") if h else None,
+                 "hidden_at": h.get("ts") if h else None}
         out.append(e)
     return out

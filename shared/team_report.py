@@ -20,11 +20,12 @@ each agent's own report, one click away from the agent's page.
 from __future__ import annotations
 
 import argparse
-import json
 import re
 import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # agent_runtime, run_files: beside this file
 
 # Sections of an agent report that follow its Findings.
 _AFTER_FINDINGS = ("Commands executed", "Actions taken", "Raw scan files",
@@ -38,7 +39,6 @@ def read_channel(path: Path) -> list[dict]:
     """The whole channel: the operator's file and every member's, merged in
     time order, a member line's author taken from its file (audit run 1, N02).
     One reader for the agents, the CLI and this report: agent_runtime's."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
     import agent_runtime as ar
     return [{k: v for k, v in e.items() if not k.startswith("_")} for e in ar.read_team_channel(Path(path))]
 
@@ -131,7 +131,6 @@ def build(team: str, entries: list[dict], members: list[tuple[str, str]], *,
         text = ""
         if report_path:
             # Never follow a link the member's run planted in reports/ (F16).
-            sys.path.insert(0, str(Path(__file__).resolve().parent))
             import run_files
             rp = Path(report_path)
             try:

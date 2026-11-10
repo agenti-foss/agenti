@@ -78,7 +78,6 @@ def _allow_endpoint(endpoint: str, path: str) -> tuple[str, ...]:
     allowed = tuple(dict.fromkeys((*(_conf_allow(path) or DEFAULT_ALLOW), endpoint)))
     lines = [line for line in original.splitlines() if not line.startswith("ALLOW=")]
     lines.append("ALLOW=" + " ".join(allowed))
-    conf.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=".relay-", dir=conf.parent)
     try:
         with os.fdopen(fd, "w") as stream:

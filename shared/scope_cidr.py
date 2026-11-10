@@ -2,7 +2,7 @@
 scope_cidr.py — the CIDR scope boundary.
 
 One implementation of the pluggable scope interface `agent_runtime.py`
-expects (see CLAUDE.md §3f: "scope is pluggable, but never optional"). Every
+expects. Every
 network-facing agent (enum, trafficmon, ...) has authorization expressed as a
 set of IP/CIDR ranges, so that logic lives here rather than in the generic
 harness — a future research agent's scope might be a domain allow-list, a log
@@ -166,24 +166,6 @@ class CIDRScope:
                     f"authorized (and not excluded) in the engagement."
                 )
         return requested
-
-    # -- the dev-mode fence -----------------------------------------------
-    def enforce_lab_fence(self, scope: list[IPNetwork], lab_networks: list[IPNetwork]) -> None:
-        """Dev mode's structural fence: every network in `scope` must sit
-        inside `lab_networks`, whatever the loaded engagement config claims.
-        Two independent things must agree before dev mode runs anything: it
-        loads a SEPARATE lab engagement file, AND every network in that file
-        must be a subset of `lab_networks` — so a client engagement config
-        cannot be scanned in dev mode even if pointed at deliberately."""
-        for net in scope:
-            if not any(_within(net, lab) for lab in lab_networks):
-                labs = ", ".join(str(n) for n in lab_networks)
-                sys.exit(
-                    f"REFUSING: {net} is outside LAB_NETWORKS ({labs}).\n"
-                    f"Dev mode cannot act on non-lab targets. Use the commercial "
-                    f"profile for client work, or widen LAB_NETWORKS if this "
-                    f"really is your lab."
-                )
 
     # -- per-call validation (used by a tool's own validator, not just at
     #    startup) -----------------------------------------------------------

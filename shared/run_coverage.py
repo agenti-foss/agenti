@@ -97,10 +97,9 @@ def _why_uncovered(org_dir: Path, agent: str, kind: str, target_text: str,
         # A start shows the whole message: its last line is the command that fixes it.
         text = " ".join(ln.strip() for ln in str(e).splitlines() if ln.strip()) if starting else str(e).splitlines()[0]
         return f"the engagement {'does not authorize' if starting else 'no longer authorizes'} it: {text}"
-    try:
-        ec.assert_in_window(eng)
-    except RuntimeError as e:
-        return str(e).replace(" Refusing to run.", "")
+    why = ec.outside_window(eng)
+    if why:
+        return why
     cap = CAPABILITY_GATED.get(agent)
     if cap and cap not in eng.enabled_capabilities:
         return f"the engagement {'does not enable' if starting else 'no longer enables'} '{cap}'"
@@ -180,26 +179,24 @@ def why_refused(org_dir: Path, agent: str, kind: str, target_text: str, model: s
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(allow_abbrev=False, prog="run_coverage.py")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    c = sub.add_parser("check", allow_abbrev=False, help="does the engagement still cover this run?")
-    c.add_argument("--org-dir", required=True)
-    c.add_argument("--agent", required=True)
-    c.add_argument("--kind", required=True)
+
+    def verb(name: str, help: str, *, kind: bool = True) -> argparse.ArgumentParser:
+        p = sub.add_parser(name, allow_abbrev=False, help=help)
+        p.add_argument("--org-dir", required=True)
+        p.add_argument("--agent", required=True)
+        if kind:
+            p.add_argument("--kind", required=True)
+        return p
+
+    c = verb("check", "does the engagement still cover this run?")
     c.add_argument("--target-file", default="")
     c.add_argument("--excluded-file", default="",
                    help="root's run-excluded marker: the exclusions in force when the run started")
     c.add_argument("--payloads-file", default="",
                    help="root's run-payloads marker: whether payload capture was permitted at start")
-    x = sub.add_parser("exclusions", allow_abbrev=False, help="a domain agent's effective exclusions now, one per line")
-    x.add_argument("--org-dir", required=True)
-    x.add_argument("--agent", required=True)
-    pl = sub.add_parser("payloads", allow_abbrev=False, help="may a run starting now capture payloads? on/off")
-    pl.add_argument("--org-dir", required=True)
-    pl.add_argument("--agent", required=True)
-    pl.add_argument("--kind", required=True)
-    pc = sub.add_parser("precheck", allow_abbrev=False, help="would a start with this target and model be accepted?")
-    pc.add_argument("--org-dir", required=True)
-    pc.add_argument("--agent", required=True)
-    pc.add_argument("--kind", required=True)
+    verb("exclusions", "a domain agent's effective exclusions now, one per line", kind=False)
+    verb("payloads", "may a run starting now capture payloads? on/off")
+    pc = verb("precheck", "would a start with this target and model be accepted?")
     pc.add_argument("--target", default="")
     pc.add_argument("--model", default="")
     pc.add_argument("--owner", required=True, help="run owner whose provider keys take priority")

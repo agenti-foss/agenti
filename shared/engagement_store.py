@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-engagement_store.py — the root-side reader/writer for a organization's engagement
-record (CLAUDE.md "Current plan", phase 1 of the cybersecurity refocus).
+engagement_store.py — the root-side reader/writer for the organization's
+engagement record.
 
 Invoked by `shared/agenti` (as root) for `agenti engagement
 show|set|approve|approve-pending|reject-pending|withdraw-pending|history`,
@@ -148,11 +148,8 @@ def _remove(path: Path) -> None:
 
 def _log(path: Path, gid: int | None, args, action: str, ts: float | None = None, **fields) -> None:
     """One history row: when, who, how, what, then the action's own fields."""
-    _append_history(path, {"ts": time.time() if ts is None else ts, "by": args.by,
-                           "via": args.via, "action": action, **fields}, gid)
-
-
-def _append_history(path: Path, row: dict, gid: int | None) -> None:
+    row = {"ts": time.time() if ts is None else ts, "by": args.by, "via": args.via,
+           "action": action, **fields}
     try:
         existed = path.exists()
         with open(path, "a", encoding="utf-8") as f:
@@ -182,8 +179,8 @@ def _read_history(path: Path, n: int | None) -> list[dict]:
 
 @contextlib.contextmanager
 def _locked(org_dir: Path):
-    """One writer at a time: two saves used to race their read-modify-write
-    (found 2026-11-06). root-only 0600; the unit tests get their own."""
+    """One writer at a time, so two saves cannot race their read-modify-write.
+    root-only 0600; the unit tests get their own."""
     path = org_dir / LOCK_FILENAME
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
     try:
@@ -196,12 +193,12 @@ def _locked(org_dir: Path):
 # ---------------------------------------------------------------------------
 # the verbs
 # ---------------------------------------------------------------------------
-def _paths(args) -> tuple[Path, Path, Path, Path, Path]:
+def _paths(args) -> tuple[Path, Path, Path, Path]:
+    """The organization folder, the record, its approval and its history."""
     org_dir = Path(args.org_dir)
     if not org_dir.is_dir():
         raise StoreError(f"organization directory {org_dir} does not exist (vault unlocked? provisioned?)")
-    shared_dir = Path(args.shared_dir) if args.shared_dir else org_dir.parent / "shared"
-    return (org_dir, shared_dir,
+    return (org_dir,
             org_dir / ec.ORG_ENGAGEMENT_FILENAME,
             org_dir / ec.APPROVAL_FILENAME,
             org_dir / ec.ENGAGEMENT_HISTORY_FILENAME)
@@ -305,7 +302,7 @@ def _pending_view(pending: dict, live: dict | None, approvers: list[str],
 
 
 def cmd_show(args) -> dict:
-    org_dir, shared_dir, rec_path, appr_path, hist_path = _paths(args)
+    org_dir, rec_path, appr_path, hist_path = _paths(args)
     out: dict = {"ok": True, "path": str(rec_path),
                  "exists": rec_path.exists(), "record": None, "digest": None,
                  "approval": None, "view": None}
@@ -387,18 +384,13 @@ def _merge_policy(existing: dict, args) -> dict:
     has to be a separate way to say "revert this to the platform default"
     once a ceiling has actually been set."""
     policy = {k: v for k, v in existing.items() if k not in ec.RETIRED_POLICY_KEYS}
-    if args.clear_max_turns_ceiling:
-        policy.pop("max_turns_ceiling", None)
-    elif args.max_turns_ceiling is not None:
-        policy["max_turns_ceiling"] = args.max_turns_ceiling
-    if args.clear_max_budget_ceiling:
-        policy.pop("max_budget_usd_ceiling", None)
-    elif args.max_budget_usd_ceiling is not None:
-        policy["max_budget_usd_ceiling"] = args.max_budget_usd_ceiling
-    if args.clear_timeout_ceiling:
-        policy.pop("timeout_s_ceiling", None)
-    elif args.timeout_s_ceiling is not None:
-        policy["timeout_s_ceiling"] = args.timeout_s_ceiling
+    for key, clear in (("max_turns_ceiling", "clear_max_turns_ceiling"),
+                       ("max_budget_usd_ceiling", "clear_max_budget_ceiling"),
+                       ("timeout_s_ceiling", "clear_timeout_ceiling")):
+        if getattr(args, clear):
+            policy.pop(key, None)
+        elif getattr(args, key) is not None:
+            policy[key] = getattr(args, key)
     if args.clear_allowed_models:
         policy.pop("allowed_models", None)
     elif args.allowed_models:
@@ -449,25 +441,19 @@ def _merged_record(base: dict | None, invalid: str | None, args) -> dict:
             new[field] = value
     if args.capture_payloads is not None:
         new["capture_payloads"] = args.capture_payloads
-    # --exploitation-enabled/--no-exploitation-enabled: legacy alias
+    # Capability edits, in order: the legacy --[no-]exploitation-enabled alias,
+    # then --enable-capability, then --disable-capability.
+    ops = []
     if getattr(args, "exploitation_enabled", None) is not None:
+        ops.append((args.exploitation_enabled, "exploit"))
+    ops += [(True, c) for c in getattr(args, "enable_capability", None) or []]
+    ops += [(False, c) for c in getattr(args, "disable_capability", None) or []]
+    if ops:
         caps = list(new.get("enabled_capabilities", []))
-        if args.exploitation_enabled and "exploit" not in caps:
-            caps.append("exploit")
-        elif not args.exploitation_enabled and "exploit" in caps:
-            caps.remove("exploit")
-        new["enabled_capabilities"] = caps
-    # --enable-capability/--disable-capability
-    if getattr(args, "enable_capability", None):
-        caps = list(new.get("enabled_capabilities", []))
-        for c in args.enable_capability:
-            if c not in caps:
+        for on, c in ops:
+            if on and c not in caps:
                 caps.append(c)
-        new["enabled_capabilities"] = caps
-    if getattr(args, "disable_capability", None):
-        caps = list(new.get("enabled_capabilities", []))
-        for c in args.disable_capability:
-            if c in caps:
+            elif not on and c in caps:
                 caps.remove(c)
         new["enabled_capabilities"] = caps
     if args.retention_days is not None:
@@ -511,7 +497,7 @@ def _check_set_preconditions(args, live: dict | None, pending: dict | None) -> N
 
 
 def cmd_set(args) -> dict:
-    org_dir, shared_dir, rec_path, appr_path, hist_path = _paths(args)
+    org_dir, rec_path, appr_path, hist_path = _paths(args)
     gid = _gid(args.group)
     with _locked(org_dir):
         live, invalid = _load_existing(rec_path)
@@ -550,12 +536,9 @@ def _set_direct(args, org_dir, rec_path, appr_path, hist_path, gid, live, invali
     if changed or policy_changed:
         _write_record(rec_path, normalized, by=args.by, via=args.via, gid=gid)
         wrote = True
-        row = {"ts": now, "by": args.by, "via": args.via, "action": "set",
-               "engagement_id": normalized["engagement_id"], "digest": ec.record_digest(normalized),
-               "created": created, "changed": changed or ["policy"]}
-        if invalid:
-            row["replaced_invalid"] = invalid
-        _append_history(hist_path, row, gid)
+        _log(hist_path, gid, args, "set", ts=now, engagement_id=normalized["engagement_id"],
+             digest=ec.record_digest(normalized), created=created, changed=changed or ["policy"],
+             **({"replaced_invalid": invalid} if invalid else {}))
     if approved:
         _log(hist_path, gid, args, "approve", ts=now, kind="save",
              engagement_id=normalized["engagement_id"], digest=ec.record_digest(normalized),
@@ -615,14 +598,11 @@ def _set_pending(args, org_dir, rec_path, appr_path, hist_path, gid,
            "opened_at": (pending or {}).get("opened_at", now), "via": args.via}
     _atomic_write(pend_path, json.dumps(doc, indent=2, ensure_ascii=False) + "\n", gid)
     changed = _changed(live, normalized)
-    row = {"ts": now, "by": args.by, "via": args.via, "action": "propose",
-           "engagement_id": normalized["engagement_id"], "digest": digest,
-           "base_digest": doc["base_digest"], "changed": changed, "record": normalized}
-    if pending is not None:
-        row.update({"replaces": pending["digest"], "replaces_author": pending.get("author")})
-    if pending_invalid:
-        row["replaced_invalid_pending"] = pending_invalid
-    _append_history(hist_path, row, gid)
+    replaces = ({"replaces": pending["digest"], "replaces_author": pending.get("author")}
+                if pending is not None else {})
+    _log(hist_path, gid, args, "propose", ts=now, engagement_id=normalized["engagement_id"],
+         digest=digest, base_digest=doc["base_digest"], changed=changed, record=normalized,
+         **replaces, **({"replaced_invalid_pending": pending_invalid} if pending_invalid else {}))
     res = (_result(rec_path, appr_path, live) if live is not None
            else {"ok": True, "path": str(rec_path), "engagement_id": normalized["engagement_id"]})
     res.update({"created": live is None, "changed": changed, "second_approver": "on",
@@ -659,7 +639,7 @@ def _agent_scope_view(org_dir: Path, rec_path: Path, agent: str, kind: str) -> d
 
 
 def cmd_agent_scope_show(args) -> dict:
-    org_dir, _s, rec_path, _a, _h = _paths(args)
+    org_dir, rec_path, _a, _h = _paths(args)
     out = {"ok": True, }
     out.update(_agent_scope_view(org_dir, rec_path, args.agent, args.scope_kind))
     return out
@@ -668,7 +648,7 @@ def cmd_agent_scope_show(args) -> dict:
 def cmd_agent_scope_set(args) -> dict:
     """Replace the agent's own scope (both lists; empty in_scope = inherit the
     organization's). Refused if any in_scope entry is wider than the organization's."""
-    org_dir, _s, rec_path, _a, hist_path = _paths(args)
+    org_dir, rec_path, _a, hist_path = _paths(args)
     gid = _gid(args.group)
     with _locked(org_dir):
         record, invalid = _load_existing(rec_path)
@@ -703,7 +683,7 @@ def cmd_approve(args) -> dict:
     """Approve the record IN FORCE as it stands (an upgraded install's old,
     unapproved record; an import). With the second-approver policy on, its
     last saver may not."""
-    org_dir, shared_dir, rec_path, appr_path, hist_path = _paths(args)
+    org_dir, rec_path, appr_path, hist_path = _paths(args)
     gid = _gid(args.group)
     with _locked(org_dir):
         record, invalid = _load_existing(rec_path)
@@ -755,7 +735,7 @@ def _need_pending(org_dir: Path, expect: str | None, *, allow_invalid: bool = Fa
 
 
 def cmd_approve_pending(args) -> dict:
-    org_dir, shared_dir, rec_path, appr_path, hist_path = _paths(args)
+    org_dir, rec_path, appr_path, hist_path = _paths(args)
     gid = _gid(args.group)
     with _locked(org_dir):
         pending, _why = _need_pending(org_dir, args.expect_digest)
@@ -791,7 +771,7 @@ def cmd_approve_pending(args) -> dict:
 
 
 def cmd_reject_pending(args) -> dict:
-    org_dir, shared_dir, rec_path, appr_path, hist_path = _paths(args)
+    org_dir, rec_path, appr_path, hist_path = _paths(args)
     gid = _gid(args.group)
     with _locked(org_dir):
         pending, why = _need_pending(org_dir, args.expect_digest, allow_invalid=True)
@@ -801,19 +781,15 @@ def cmd_reject_pending(args) -> dict:
                 f"you made this change, so withdraw it instead of rejecting it:\n"
                 f"  sudo agenti engagement withdraw-pending")
         _remove(_pending_path(org_dir))
-        row = {"ts": time.time(), "by": args.by, "via": args.via, "action": "reject-pending",
-               "author": author or None, "digest": (pending or {}).get("digest")}
-        if args.reason:
-            row["reason"] = args.reason
-        if why:
-            row["invalid"] = why
-        _append_history(hist_path, row, gid)
+        _log(hist_path, gid, args, "reject-pending", author=author or None,
+             digest=(pending or {}).get("digest"), **({"reason": args.reason} if args.reason else {}),
+             **({"invalid": why} if why else {}))
     return {"ok": True, "rejected": True, "author": author or None,
             "digest": (pending or {}).get("digest")}
 
 
 def cmd_withdraw_pending(args) -> dict:
-    org_dir, shared_dir, rec_path, appr_path, hist_path = _paths(args)
+    org_dir, rec_path, appr_path, hist_path = _paths(args)
     gid = _gid(args.group)
     with _locked(org_dir):
         pending, _why = _need_pending(org_dir, args.expect_digest)
@@ -828,7 +804,7 @@ def cmd_withdraw_pending(args) -> dict:
 
 
 def cmd_history(args) -> dict:
-    org_dir, _, _, _, hist_path = _paths(args)
+    org_dir, _, _, hist_path = _paths(args)
     return {"ok": True, "history": _read_history(hist_path, args.n)}
 
 
@@ -841,7 +817,7 @@ def cmd_import(args) -> dict:
     Goes through the SAME normalize_record()/atomic-write/history-append
     path as `set` — a migration must be held to the identical validation a
     hand-typed edit is, not a separate, looser one."""
-    org_dir, shared_dir, rec_path, appr_path, hist_path = _paths(args)
+    org_dir, rec_path, appr_path, hist_path = _paths(args)
     gid = _gid(args.group)
     with _locked(org_dir):
         existing, _invalid = _load_existing(rec_path)
@@ -865,10 +841,8 @@ def cmd_import(args) -> dict:
         digest = ec.record_digest(normalized)
         now = time.time()
         _write_record(rec_path, normalized, by=args.by, via=args.via, gid=gid)
-        _append_history(hist_path, {
-            "ts": now, "by": args.by, "via": args.via, "action": "import",
-            "engagement_id": normalized["engagement_id"], "digest": digest,
-            "source": args.source or "import", "replaced": existing is not None}, gid)
+        _log(hist_path, gid, args, "import", ts=now, engagement_id=normalized["engagement_id"],
+             digest=digest, source=args.source or "import", replaced=existing is not None)
         pending, _pinv = _load_pending(org_dir)
         if pending is not None or _pinv:
             _remove(_pending_path(org_dir))
@@ -881,7 +855,7 @@ def cmd_import(args) -> dict:
 
 
 def cmd_digest(args) -> dict:
-    org_dir, _, rec_path, _, _ = _paths(args)
+    org_dir, rec_path, _, _ = _paths(args)
     record, invalid = _load_existing(rec_path)
     if invalid:
         raise StoreError(f"the organization's engagement file cannot be read: {invalid}")
@@ -1046,12 +1020,19 @@ def _build_parser() -> argparse.ArgumentParser:
     ap = _JsonAwareArgumentParser(allow_abbrev=False, prog="engagement_store.py",
                                   description="read/write the organization's engagement record (root)")
     ap.add_argument("--org-dir", required=True, help="the organization directory, e.g. /var/lib/agenti/data/org")
-    ap.add_argument("--shared-dir", default=None, help="the platform shared dir (default: <root>/shared)")
     ap.add_argument("--group", default=None, help="the service group for file ownership")
     ap.add_argument("--format", choices=("json", "text"), default="json")
     sub = ap.add_subparsers(dest="verb", required=True)
     policy_help = ("the platform's engagement-second-approver policy, as root read it from "
                    "iam.db (the CLI passes it; nobody else may)")
+
+    def _actor(s, *, policy: bool = False) -> None:
+        """Who acts (--by), from where (--via) and, for a verb that needs it,
+        the second-approver policy root read."""
+        s.add_argument("--by", required=True)
+        s.add_argument("--via", choices=("cli", "api"), default="cli")
+        if policy:
+            s.add_argument("--second-approver", choices=("on", "off"), required=True, help=policy_help)
 
     s = sub.add_parser("show", allow_abbrev=False, help="the record, its digest, approval status and history")
     s.add_argument("--scope-kind", choices=ec.SCOPE_KINDS, default=None,
@@ -1064,9 +1045,7 @@ def _build_parser() -> argparse.ArgumentParser:
                    help="an account that may approve (repeatable; only counts come out)")
 
     s = sub.add_parser("set", allow_abbrev=False, help="create or update the record (metadata merged, scope per kind)")
-    s.add_argument("--by", required=True)
-    s.add_argument("--via", choices=("cli", "api"), default="cli")
-    s.add_argument("--second-approver", choices=("on", "off"), required=True, help=policy_help)
+    _actor(s, policy=True)
     s.add_argument("--expect-second-approver", choices=("on", "off"), default=None,
                    help="refuse unless the policy is still what the saver saw")
     s.add_argument("--base-digest", default=None, metavar="HEX|none",
@@ -1142,39 +1121,32 @@ def _build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("agent-scope-set", allow_abbrev=False, help="replace one agent's own (narrower) scope here")
     s.add_argument("--agent", required=True)
     s.add_argument("--scope-kind", choices=ec.SCOPE_KINDS, required=True)
-    s.add_argument("--by", required=True)
-    s.add_argument("--via", choices=("cli", "api"), default="cli")
+    _actor(s)
     s.add_argument("--in", dest="in_scope", action="append", default=[], metavar="ENTRY",
                    help="an entry the agent may touch (repeatable; none = inherit the organization's)")
     s.add_argument("--out", dest="out_of_scope", action="append", default=[], metavar="ENTRY",
                    help="an extra exclusion (repeatable)")
 
     s = sub.add_parser("approve", allow_abbrev=False, help="record an admin's approval of the record in force, as it stands")
-    s.add_argument("--by", required=True)
-    s.add_argument("--via", choices=("cli", "api"), default="cli")
-    s.add_argument("--second-approver", choices=("on", "off"), required=True, help=policy_help)
+    _actor(s, policy=True)
     s.add_argument("--engagement-id", default=None, help="refuse unless the record has this id")
     s.add_argument("--expect-digest", default=None,
                    help="refuse unless the record's digest is this one (what the approver reviewed)")
 
     s = sub.add_parser("approve-pending", allow_abbrev=False,
                        help="approve the change waiting for a second admin: it becomes the record, approved")
-    s.add_argument("--by", required=True)
-    s.add_argument("--via", choices=("cli", "api"), default="cli")
-    s.add_argument("--second-approver", choices=("on", "off"), required=True, help=policy_help)
+    _actor(s, policy=True)
     s.add_argument("--engagement-id", default=None)
     s.add_argument("--expect-digest", default=None,
                    help="refuse unless the pending change's digest is this one (what the approver reviewed)")
 
     s = sub.add_parser("reject-pending", allow_abbrev=False, help="reject the change waiting for approval")
-    s.add_argument("--by", required=True)
-    s.add_argument("--via", choices=("cli", "api"), default="cli")
+    _actor(s)
     s.add_argument("--expect-digest", default=None)
     s.add_argument("--reason", default=None, help="a short note for the history")
 
     s = sub.add_parser("withdraw-pending", allow_abbrev=False, help="withdraw your own change waiting for approval")
-    s.add_argument("--by", required=True)
-    s.add_argument("--via", choices=("cli", "api"), default="cli")
+    _actor(s)
     s.add_argument("--expect-digest", default=None)
 
     s = sub.add_parser("history", allow_abbrev=False, help="who changed or approved what, when")
@@ -1183,8 +1155,7 @@ def _build_parser() -> argparse.ArgumentParser:
     sub.add_parser("digest", allow_abbrev=False, help="the record's content digest")
 
     s = sub.add_parser("import", allow_abbrev=False, help="replace the record from a JSON file/stdin (migration/restore)")
-    s.add_argument("--by", required=True)
-    s.add_argument("--via", choices=("cli", "api"), default="cli")
+    _actor(s)
     s.add_argument("--file", default=None, help="read the record from this file instead of stdin")
     s.add_argument("--force", action="store_true", help="overwrite an existing record")
     s.add_argument("--source", default=None, help="a short label for the history row")
@@ -1208,11 +1179,7 @@ def main(argv: list[str]) -> int:
         # JSON-emitting verb in this project keeps (shared/agenti's own
         # die()). --format text only shapes a SUCCESS; the caller is
         # shared/agenti's own wrapper, which parses this exact field to
-        # build its own die() message, not a human reading raw output
-        # directly. Text mode used to print "ERROR: ..." to stderr and
-        # leave stdout EMPTY, which broke that parse and produced a
-        # doubled "error: ERROR: ..." message — found by actually running
-        # a text-mode failure, not by reading the code.
+        # build its own die() message.
         print(json.dumps({"ok": False, "error": str(e)}))
         return 2
     if args.format == "text":

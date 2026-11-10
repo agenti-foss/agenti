@@ -13,24 +13,21 @@ Why a builder and not a static string:
     so what the agent is TOLD and what the tools ENFORCE never drift apart. The
     prompt explains the engagement; the validator remains the hard boundary.
 
-Since 2026-09-25 (CLAUDE.md "Current plan", phase 1 of the cybersecurity
-refocus) the engagement is a property of the ORGANIZATION, not of each agent:
+The engagement is a property of the ORGANIZATION, not of each agent:
 one JSON record, `org/engagement.json`, written by root through
 `agenti engagement set` (or the GUI), holding the client, the
 authorizing party, the validity window, data-handling rules and a scope
 CEILING PER SCOPE KIND — a CIDR list for the network agents and a domain
 list for the research agents. An agent asks for the view matching its own
-scope kind and gets an ordinary `Engagement` back, so
-ceiling_from_engagement(), build_system_prompt() and assert_in_window()
-are unchanged. Per-agent variation is achieved by narrowing at launch
-(-t), never by a second, wider record — §1 invariant 2 holds as before.
+scope kind and gets an ordinary `Engagement` back. Per-agent variation is
+narrowing at launch (-t) or an agent's own narrower scope, never a second,
+wider record (safety invariant 2).
 
 Approval binds to CONTENT: `org/approval.json` records the digest of
 the record an admin approved, so editing the scope afterwards requires a
 fresh approval — preflight compares (see approval_status()). A run always
-needs it (the old per-record "require approval" switch was retired
-2026-11-06: a save now records its own approval unless the platform's
-second-approver policy asks another admin to approve it).
+needs it: a save records its own approval unless the platform's
+second-approver policy asks another admin to approve it.
 
 With that policy on, a saved change waits in `org/engagement-pending.json`
 while the approved record stays in force, and load_engagement() holds runs
@@ -41,11 +38,7 @@ The SAME record also carries an operational `policy` sub-object — caps
 (turns/budget/timeout ceilings), the admin-curated allowed-model list and
 model prices — resolved via resolve_policy().
 Deliberately excluded from the approval digest above (see record_digest()):
-nudging a cap is not a re-authorization of the engagement. This is what
-replaced the two-profile (--dev/commercial) split (CLAUDE.md "Current
-plan"): there is one profile now, and what used to be "dev" vs.
-"commercial" is just a cheaper vs. costlier choice of model/caps within
-whatever the organization's policy allows.
+nudging a cap is not a re-authorization of the engagement.
 
 Usage from an agent's configure():
     from engagement_context import load_engagement, EngagementError
@@ -63,7 +56,7 @@ import hashlib
 import ipaddress
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -116,12 +109,8 @@ class Engagement:
 _RUN_ENGAGEMENT: "Engagement | None" = None
 
 
-def run_window_closed() -> str:
-    """Why this run may no longer act ("" while it may): today is outside the
-    window of the engagement it loaded at start."""
-    eng = _RUN_ENGAGEMENT
-    if eng is None:
-        return ""
+def outside_window(eng) -> str:
+    """Why `eng` does not authorize acting today ("" while it does)."""
     today = datetime.now(timezone.utc).date().isoformat()
     if eng.valid_from <= today <= eng.valid_until:
         return ""
@@ -129,15 +118,18 @@ def run_window_closed() -> str:
             f"({eng.valid_from} to {eng.valid_until}); today is {today}.")
 
 
+def run_window_closed() -> str:
+    """Why this run may no longer act ("" while it may): today is outside the
+    window of the engagement it loaded at start."""
+    return "" if _RUN_ENGAGEMENT is None else outside_window(_RUN_ENGAGEMENT)
+
+
 def assert_in_window(eng: Engagement) -> None:
     """Hard stop: don't let the harness run outside the authorized dates.
     Authorization is time-bounded, so the tooling should be too."""
-    today = datetime.now(timezone.utc).date().isoformat()
-    if not (eng.valid_from <= today <= eng.valid_until):
-        raise RuntimeError(
-            f"Engagement {eng.engagement_id} is outside its authorized window "
-            f"({eng.valid_from} to {eng.valid_until}); today is {today}. Refusing to run."
-        )
+    why = outside_window(eng)
+    if why:
+        raise RuntimeError(why + " Refusing to run.")
 
 
 def _bullets(items: list[str], empty: str) -> str:
@@ -223,7 +215,7 @@ IMPORTANT
 
 
 # ---------------------------------------------------------------------------
-# The ORGANIZATION engagement record  (CLAUDE.md "Current plan", phase 1)
+# The ORGANIZATION engagement record
 #
 # One JSON document per organization. The shape, with every field:
 #
@@ -268,12 +260,9 @@ AGENT_SCOPE_FILENAME = "agent-scope.json"           # <agent>/ — per-agent nar
 AUDIT_FIELDS: tuple[str, ...] = ("updated_at", "updated_by", "updated_via")
 
 # Model names (any provider) are model_registry's: <provider>:<model>, plus
-# Claude's old aliases, which stay here under their old name for callers.
 # Stdlib-only, like this module (preflight/engagement_store run it on the
 # system python3).
 import model_registry  # noqa: E402
-
-MODEL_ALIASES: dict[str, str] = model_registry.CLAUDE_ALIASES
 
 _RECORD_FIELDS: tuple[str, ...] = (
     "engagement_id", "client", "authorizing_party", "authorizing_title",
@@ -291,8 +280,8 @@ _REQUIRED_TEXT: tuple[str, ...] = (
 LEGACY_RECORD_FIELDS: tuple[str, ...] = ("authorization_ref",)
 
 # Operational policy — caps, model allow-list, model prices — living in the
-# SAME organization record the operator edits scope in (CLAUDE.md "Current
-# plan": one master record, not a second rulebook). Deliberately excluded
+# SAME organization record the operator edits scope in (one master record,
+# not a second rulebook). Deliberately excluded
 # from the approval digest (see record_digest()): nudging a turn cap is a
 # cost/ops decision, not a re-authorization of the engagement, and must not
 # silently invalidate an existing approval.
@@ -302,14 +291,12 @@ _POLICY_KEYS: tuple[str, ...] = (
 )
 # Retired keys: still ACCEPTED in a stored record (and dropped), so a record
 # written before they were retired keeps loading — refusing it would stop
-# every run on the next start. `require_approval` went 2026-11-06.
+# every run on the next start.
 RETIRED_POLICY_KEYS: tuple[str, ...] = ("require_approval",)
 
 # Platform-wide fallback, used whenever an organization's own record leaves a
 # policy field null/empty — the same "platform default, per-agent
-# override, narrowing only" shape require-2fa already uses. These are
-# today's former "commercial" numbers: no regression for anyone who never
-# touches this new field.
+# override, narrowing only" shape require-2fa already uses.
 PLATFORM_DEFAULT_POLICY: dict[str, Any] = {
     "max_turns_ceiling": 40,
     "max_budget_usd_ceiling": 10.00,
@@ -382,9 +369,8 @@ def valid_scope_entry(entry: Any, scope_kind: str) -> str:
 def check_exclusions(record: dict) -> None:
     """Save-time rule: every out_of_scope entry starts with a CIDR (cidr kind)
     or a domain (domain kind), as the scope modules parse them at run time.
-    A free-text exclusion used to be accepted here and then refuse every run
-    of its kind (found 2026-11-06). Reading stays tolerant of old records;
-    only a write is held to this."""
+    (A free-text exclusion would refuse every run of its kind.) Reading stays
+    tolerant of old records; only a write is held to this."""
     for kind in SCOPE_KINDS:
         for entry in ((record.get("scope") or {}).get(kind) or {}).get("out_of_scope") or []:
             try:
@@ -449,7 +435,7 @@ def _validate_policy(data: Any) -> dict:
                 f"policy.allowed_models contains unrecognized model name(s) {', '.join(bad)}. "
                 f"Use <provider>:<model> (e.g. openai:gpt-5.1, local:qwen3:32b), "
                 f"<provider>:* for all of a provider's models, or a Claude name "
-                f"({', '.join(MODEL_ALIASES)} or claude-…)")
+                f"({', '.join(model_registry.CLAUDE_ALIASES)} or claude-…)")
         out["allowed_models"] = sorted(set(models))
 
     prices = data.get("model_prices")
@@ -680,11 +666,6 @@ def read_record(path: Path) -> dict:
         raise EngagementError(f"the engagement record at {path} is invalid: {e}")
 
 
-def engagement_path(*, org_dir: Path) -> Path:
-    """Where the engagement lives: the organization's one record."""
-    return Path(org_dir) / ORG_ENGAGEMENT_FILENAME
-
-
 # A change waiting for a second admin (the platform's engagement-second-
 # approver policy): written by engagement_store.py only, root:<service group>
 # 0640 like the record, bound read-only into every run unit.
@@ -733,6 +714,11 @@ def read_pending(path: Path) -> dict | None:
     return out
 
 
+def _union(a, b) -> list:
+    """`a`, then whatever of `b` is not already in `a`, in order."""
+    return list(a) + [x for x in b if x not in a]
+
+
 def stricter_of(live: Engagement, pending: Engagement, scope_kind: str) -> Engagement:
     """What a run is held to while a change waits for a second admin: only
     what BOTH versions allow. Scope is the overlap, exclusions and redactions
@@ -743,7 +729,6 @@ def stricter_of(live: Engagement, pending: Engagement, scope_kind: str) -> Engag
 
     An empty overlap comes back empty (unlike intersect_scope's agent rule,
     where an empty list means "no narrowing"): the caller refuses it."""
-    from dataclasses import replace
     if live.in_scope and pending.in_scope:
         in_scope = intersect_scope(scope_kind, live.in_scope, pending.in_scope)
     else:
@@ -751,13 +736,12 @@ def stricter_of(live: Engagement, pending: Engagement, scope_kind: str) -> Engag
     return replace(
         live,
         in_scope=in_scope,
-        out_of_scope=list(live.out_of_scope) + [e for e in pending.out_of_scope
-                                                if e not in live.out_of_scope],
+        out_of_scope=_union(live.out_of_scope, pending.out_of_scope),
         valid_from=max(live.valid_from, pending.valid_from),
         valid_until=min(live.valid_until, pending.valid_until),
         capture_payloads=live.capture_payloads and pending.capture_payloads,
         retention_days=min(live.retention_days, pending.retention_days),
-        redact=list(live.redact) + [r for r in pending.redact if r not in live.redact],
+        redact=_union(live.redact, pending.redact),
         enabled_capabilities=[c for c in live.enabled_capabilities
                               if c in pending.enabled_capabilities],
     )
@@ -798,7 +782,7 @@ def load_engagement(scope_kind: str, *, org_dir: Path, agent: str = "",
     while a change waits for a second admin, the view is the STRICTER of the
     approved record and the change (stricter_of()). Off only where a caller
     wants to say which of the two refused something."""
-    path = engagement_path(org_dir=org_dir)
+    path = Path(org_dir) / ORG_ENGAGEMENT_FILENAME
     pending = read_pending(Path(org_dir) / PENDING_FILENAME) if with_pending else None
     if not path.exists():
         if pending is not None:
@@ -953,10 +937,7 @@ def apply_agent_scope(eng: "Engagement", agent_scope: dict | None,
             f"this agent's own {scope_kind} scope ({', '.join(agent_scope['in_scope'])}) no longer "
             f"overlaps the organization's authorized scope ({', '.join(eng.in_scope)}), so nothing is "
             f"authorized for it. An admin fixes it in Settings → Agents, or widens the engagement.")
-    out_of_scope = list(eng.out_of_scope) + [e for e in agent_scope["out_of_scope"]
-                                             if e not in eng.out_of_scope]
-    from dataclasses import replace
-    return replace(eng, in_scope=in_scope, out_of_scope=out_of_scope)
+    return replace(eng, in_scope=in_scope, out_of_scope=_union(eng.out_of_scope, agent_scope["out_of_scope"]))
 
 
 def read_approval(path: Path) -> dict | None:
@@ -993,43 +974,15 @@ def approval_status(record: dict | None, approval: dict | None) -> dict:
     when = ""
     if isinstance(at, (int, float)):
         when = datetime.fromtimestamp(at, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+    def status(current: bool, reason: str) -> dict:
+        return {"approved": True, "current": current, "digest": digest,
+                "approved_by": by, "approved_at": at, "reason": reason}
+
     if approval.get("engagement_id") != record["engagement_id"]:
-        return {"approved": True, "current": False, "digest": digest,
-                "approved_by": by, "approved_at": at,
-                "reason": (f"the approval on record is for '{approval.get('engagement_id')}', "
-                           f"but the engagement is now '{record['engagement_id']}'")}
+        return status(False, f"the approval on record is for '{approval.get('engagement_id')}', "
+                             f"but the engagement is now '{record['engagement_id']}'")
     if approval.get("digest") != digest:
-        return {"approved": True, "current": False, "digest": digest,
-                "approved_by": by, "approved_at": at,
-                "reason": (f"the engagement was changed after {by} approved it"
-                           + (f" ({when})" if when else "") + " — it needs a fresh approval")}
-    return {"approved": True, "current": True, "digest": digest,
-            "approved_by": by, "approved_at": at,
-            "reason": f"approved by {by}" + (f" ({when})" if when else "")}
-
-
-# ---------------------------------------------------------------------------
-# Example — a fictional organization record, printed as the prompt an agent of
-# each kind would receive from it.
-# ---------------------------------------------------------------------------
-if __name__ == "__main__":
-    demo = {
-        "engagement_id": "ENG-2026-0142",
-        "client": "EIS Ltd.",
-        "authorizing_party": "Jane Okafor",
-        "authorizing_title": "CISO, authorized signatory on the SOW",
-        "valid_from": "2026-06-15",
-        "valid_until": "2026-06-22",
-        "emergency_contact": "soc@eis.example +44 20 7946 0000",
-        "notes": "Testing window 18:00-06:00 UTC only. DC at 10.0.0.10 is fragile — enumerate, do not stress.",
-        "scope": {
-            "cidr": {"in_scope": ["10.0.0.0/24 (internal server VLAN)"],
-                     "out_of_scope": ["10.0.5.0/24 (production payroll)"]},
-            "domain": {"in_scope": ["eis.example (corporate web presence)"],
-                       "out_of_scope": ["any domain not under eis.example"]},
-        },
-    }
-    print("digest:", record_digest(demo))
-    for kind in SCOPE_KINDS:
-        print(f"\n===== as a {kind}-scoped agent sees it =====")
-        print(build_system_prompt(engagement_from_record(demo, kind)))
+        return status(False, f"the engagement was changed after {by} approved it"
+                             + (f" ({when})" if when else "") + " — it needs a fresh approval")
+    return status(True, f"approved by {by}" + (f" ({when})" if when else ""))

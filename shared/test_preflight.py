@@ -90,8 +90,8 @@ try:
         argv = list(argv)
         if argv[0] in ("set", "approve"):          # the CLI always passes the platform policy
             argv[1:1] = ["--second-approver", "off"]
-        p = subprocess.run([sys.executable, str(STORE), "--org-dir", str(org_dir),
-                            "--shared-dir", str(shared_dir), *argv], capture_output=True, text=True)
+        p = subprocess.run([sys.executable, str(STORE), "--org-dir", str(org_dir), *argv],
+                           capture_output=True, text=True)
         assert p.returncode == 0, p.stdout + p.stderr
         return json.loads(p.stdout)
 

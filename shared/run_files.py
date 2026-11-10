@@ -187,9 +187,13 @@ def _write_marker(slot, name: str, gid: int | None) -> None:
     os.replace(tmp, marker)
 
 
+def _run_name() -> str:
+    """A run's files folder: its UTC start time and a random suffix."""
+    return time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + secrets.token_hex(3)
+
+
 def _new_run_dir(slot, gid: int | None) -> Path:
-    name = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + secrets.token_hex(3)
-    return _mkdir(files_root(slot) / name, gid)
+    return _mkdir(files_root(slot) / _run_name(), gid)
 
 
 def _target_dir(slot, mode: str, gid: int | None) -> Path:
@@ -314,8 +318,7 @@ def begin_run(slot, group: str | None = None) -> dict:
     if not files:
         (Path(slot) / MARKER).unlink(missing_ok=True)
         return {"run_dir": None, "files": [], "text": "no files for this run."}
-    d = files_root(slot) / (time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-                            + "-" + secrets.token_hex(3))
+    d = files_root(slot) / _run_name()
     os.rename(pending_dir(slot), d)
     _mkdir(pending_dir(slot), gid)
     _write_marker(slot, d.name, gid)
@@ -346,14 +349,9 @@ def unbegin(slot, group: str | None = None) -> dict:
     return {"returned": back, "text": f"{len(back)} file(s) are waiting for the next run again."}
 
 
-def adopt_pending(slot, group: str | None = None) -> dict:
-    """At a RESUME: files attached while the run was stopped join it. One that
-    no longer fits stays pending for the next run."""
-    files = pending_files(slot)
-    if not files:
-        return {"moved": [], "left": [], "text": ""}
-    gid = _gid(group)
-    d = _target_dir(slot, "run", gid)
+def _move_waiting(slot, files: list[dict], d: Path, gid: int | None) -> tuple[list[str], list[str]]:
+    """Move `slot`'s waiting files into folder `d`; one that no longer fits
+    stays where it was. Returns (moved, left)."""
     moved, left = [], []
     for e in files:
         try:
@@ -366,6 +364,17 @@ def adopt_pending(slot, group: str | None = None) -> dict:
         src.unlink()
         _append_index(d, {**e, "name": stored}, gid)
         moved.append(stored)
+    return moved, left
+
+
+def adopt_pending(slot, group: str | None = None) -> dict:
+    """At a RESUME: files attached while the run was stopped join it. One that
+    no longer fits stays pending for the next run."""
+    files = pending_files(slot)
+    if not files:
+        return {"moved": [], "left": [], "text": ""}
+    gid = _gid(group)
+    moved, left = _move_waiting(slot, files, _target_dir(slot, "run", gid), gid)
     return {"moved": moved, "left": left,
             "agent_message": agent_message(moved) if moved else "",
             "text": (f"{len(moved)} waiting file(s) joined the resumed run." if moved else "")
@@ -384,19 +393,7 @@ def transfer_pending(src, dst, group: str | None = None) -> dict:
     if not files:
         return {"moved": [], "left": [], "text": ""}
     gid = _gid(group)
-    d = _target_dir(dst, "pending", gid)
-    moved, left = [], []
-    for e in files:
-        try:
-            _check_room(d, e["bytes"])
-        except FilesError:
-            left.append(e["name"])
-            continue
-        s = pending_dir(src) / e["name"]
-        stored = _link_unique(s, d, e["name"])
-        s.unlink()
-        _append_index(d, {**e, "name": stored}, gid)
-        moved.append(stored)
+    moved, left = _move_waiting(src, files, _target_dir(dst, "pending", gid), gid)
     return {"moved": moved, "left": left,
             "text": (f"{len(moved)} waiting file(s) moved to the new run." if moved else "")
                     + (f" Too large for it, left waiting: {', '.join(left)}." if left else "")}
@@ -536,11 +533,12 @@ def _open_dir(parent_fd: int | None, name: str | Path) -> int:
     return os.open(name, flags) if parent_fd is None else os.open(name, flags, dir_fd=parent_fd)
 
 
-def _regular_files(slot: Path, folder: str) -> list[dict]:
-    """The plain files directly inside slot/<folder>, newest first. Never
-    follows a link; skips anything that is not a regular file."""
+def _plain_files(slot, folder: str, wanted) -> list[tuple[str, os.stat_result]]:
+    """(name, stat) of the regular files directly in slot/<folder> whose name
+    `wanted` accepts. Never follows a link; skips anything that is not a
+    regular file; [] when the folder cannot be opened."""
     try:
-        root = _open_dir(None, slot)
+        root = _open_dir(None, Path(slot))
     except OSError:
         return []
     try:
@@ -551,17 +549,24 @@ def _regular_files(slot: Path, folder: str) -> list[dict]:
     out = []
     try:
         for name in os.listdir(d):
-            if not _SENDABLE_RE.match(name):
+            if not wanted(name):
                 continue
             try:
                 st = os.stat(name, dir_fd=d, follow_symlinks=False)
             except OSError:
                 continue
             if stat.S_ISREG(st.st_mode):
-                out.append({"name": name, "bytes": st.st_size, "folder": folder, "at": st.st_mtime})
+                out.append((name, st))
     finally:
         os.close(d)
         os.close(root)
+    return out
+
+
+def _regular_files(slot: Path, folder: str) -> list[dict]:
+    """The sendable plain files directly inside slot/<folder>, newest first."""
+    out = [{"name": name, "bytes": st.st_size, "folder": folder, "at": st.st_mtime}
+           for name, st in _plain_files(slot, folder, _SENDABLE_RE.match)]
     out.sort(key=lambda e: -e["at"])
     return out
 
@@ -583,9 +588,6 @@ def sources(slot) -> dict:
     # The source run's own target (enum's CIDR, research's domain, …) — read
     # so "Send output" can hand it straight to Launch's target field instead
     # of asking the operator to retype a target the system already knows.
-    # Found live 2026-10-08: sending enum's output to the exploit agent
-    # always said "needs a target", even though enum's own target was sitting
-    # right here in run-target the whole time.
     try:
         target = (slot / "run-target").read_text(encoding="utf-8").strip()
     except OSError:
@@ -683,31 +685,11 @@ def open_in_slot(slot, relpath):
 
 def list_regular(slot, folder: str, suffix: str = "") -> list[dict]:
     """The plain files directly in slot/<folder> (optionally ending in
-    `suffix`), newest first: {name, bytes, mtime}. Links and anything that is
-    not a regular file are skipped, never followed."""
-    rows = []
-    try:
-        root = _open_dir(None, Path(slot))
-    except OSError:
-        return []
-    try:
-        d = _open_dir(root, folder)
-    except OSError:
-        os.close(root)
-        return []
-    try:
-        for name in os.listdir(d):
-            if suffix and not name.endswith(suffix):
-                continue
-            try:
-                st = os.stat(name, dir_fd=d, follow_symlinks=False)
-            except OSError:
-                continue
-            if stat.S_ISREG(st.st_mode) and st.st_nlink == 1:
-                rows.append({"name": name, "bytes": st.st_size, "mtime": st.st_mtime})
-    finally:
-        os.close(d)
-        os.close(root)
+    `suffix`), newest first: {name, bytes, mtime}. Links, hard-linked files
+    and anything that is not a regular file are skipped, never followed."""
+    rows = [{"name": name, "bytes": st.st_size, "mtime": st.st_mtime}
+            for name, st in _plain_files(slot, folder, lambda n: not suffix or n.endswith(suffix))
+            if st.st_nlink == 1]
     rows.sort(key=lambda r: (-r["mtime"], r["name"]))
     return rows
 

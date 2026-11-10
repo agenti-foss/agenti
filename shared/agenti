@@ -1436,7 +1436,6 @@ _run_engagement_store() {
     local out rc=0
     out=$(python3 "$store" \
         --org-dir "$(org_dir)" \
-        --shared-dir "$AGENTI_ROOT/shared" \
         --group "$SVC_USER" \
         --format "$fmt" "$@" 2>&1) || rc=$?
     if [[ $rc -ne 0 ]]; then
@@ -3411,8 +3410,7 @@ cmd_approval() {
     local agent="$1"
     local store; store=$(code_file engagement_store.py) || missing_code engagement_store.py
     local out rc=0
-    out=$(python3 "$store" --org-dir "$(org_dir)" \
-        --shared-dir "$AGENTI_ROOT/shared" --format json show 2>&1) || rc=$?
+    out=$(python3 "$store" --org-dir "$(org_dir)" --format json show 2>&1) || rc=$?
     [[ $rc -eq 0 ]] || _die_json "$out" "invalid input"
     if [[ $JSON -eq 1 ]]; then
         printf '%s\n' "$out" | python3 -c '

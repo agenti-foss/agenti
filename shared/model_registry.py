@@ -53,8 +53,7 @@ PROVIDERS: dict[str, Provider] = {
                       "", base_url_env="LOCAL_LLM_BASE_URL"),
 }
 
-# The old curated names, still accepted everywhere. Moved here from
-# engagement_context.MODEL_ALIASES (which now points at this).
+# The old curated names, still accepted everywhere.
 CLAUDE_ALIASES: dict[str, str] = {
     "haiku": "claude-haiku-4-5-20251001",
     "sonnet": "claude-sonnet-5",
