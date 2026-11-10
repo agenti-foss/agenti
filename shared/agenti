@@ -397,7 +397,7 @@ clear_team_dropins() {
     if [[ -n "${2:-}" ]]; then agents=("$2"); else mapfile -t agents < <(list_agents); fi
     for a in "${agents[@]}"; do
         u="agenti-$a-instance@$OWNER.team-$team.service"
-        [[ -d "/etc/systemd/system/$u.d" ]] || continue
+        _unit_lib has_slot_dropins "$u" || continue
         _unit_lib remove_dropin "$u" team
     done
 }
@@ -3064,7 +3064,7 @@ list them:  sudo agenti $agent copies"
         return 0
     fi
     rm -rf "$dir"
-    _unit_lib remove_dropin "$u" team
+    _unit_lib remove_slot_dropins "$u"      # its team, scope and API-key drop-ins with it
     systemctl reset-failed "$u" 2>/dev/null || true
     if [[ $JSON -eq 1 ]]; then
         printf '{"agent":%s,"copy":%s,"removed":true}\n' \

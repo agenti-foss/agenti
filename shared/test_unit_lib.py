@@ -158,6 +158,15 @@ with tempfile.TemporaryDirectory() as td:
     check("remove deletes the file and the now-empty folder", not f.exists() and not f.parent.exists())
     r = sh(sd, f'remove_dropin {u} team')
     check("removing again is a harmless no-op", r.returncode == 0)
+    sh(sd, f'write_dropin {u} team x; write_dropin {u} scope y; write_dropin {u} userkey z')
+    tmpl = sd / "agenti-enum-instance@.service.d"
+    tmpl.mkdir(exist_ok=True)
+    (tmpl / "capabilities.conf").write_text("keep\n")
+    r = sh(sd, f'remove_slot_dropins {u} agenti-enum-instance@.service "../etc"')
+    check("remove_slot_dropins removes a removed run's whole folder (team, scope, userkey)",
+          r.returncode == 0 and not (sd / f"{u}.d").exists(), r.stdout + r.stderr)
+    check("...and never an agent's template folder or anything that is not a slot unit",
+          (tmpl / "capabilities.conf").is_file())
 
     print("render_capability_dropin")
     cap = Path(td) / "research.capabilities"

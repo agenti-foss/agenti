@@ -27,6 +27,7 @@
 #   all_unit_paths                                   -> every agent unit file/drop-in dir
 #   write_dropin <unit> <name> <content>             idempotent; reloads on change
 #   remove_dropin <unit> <name>                      idempotent; reloads on change
+#   remove_slot_dropins <unit>...                    a removed run's whole .d folder
 #   render_capability_dropin <agent> [<capfile>]
 #   team_dropin <agent> <slot>                       -> content, or empty for a solo slot
 #   userkey_dropin <owner>, scope_dropin <networks…> -> a run's own drop-in content
@@ -148,6 +149,23 @@ remove_dropin() {
     rm -f "$file"
     rmdir "$dir" 2>/dev/null || true
     _reload_systemd
+}
+
+# has_slot_dropins <unit>: true when a run slot unit has a drop-in folder.
+has_slot_dropins() { [[ -d "$SYSTEMD_DIR/$1.d" ]]; }
+
+# remove_slot_dropins <unit>...: removes each run slot unit's whole drop-in
+# folder (team, scope, userkey). Per-slot instance units only, never an
+# agent's template; one daemon-reload at the end, if anything went.
+remove_slot_dropins() {
+    local u gone=0
+    for u in "$@"; do
+        [[ "$u" =~ ^agenti-[a-z0-9][a-z0-9_-]*-instance@[^/@]+\.service$ ]] || continue
+        [[ -d "$SYSTEMD_DIR/$u.d" ]] || continue
+        rm -rf -- "${SYSTEMD_DIR:?}/$u.d"
+        gone=1
+    done
+    (( gone == 0 )) || _reload_systemd
 }
 
 # Prints one capability per line: strips comments/blanks, trims whitespace.
