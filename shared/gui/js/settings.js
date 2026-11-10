@@ -376,10 +376,22 @@ document.addEventListener("DOMContentLoaded", async function () {
     mfaRecoveryPanel.hidden = true;
   });
 
+  // The candidate secret, its QR code and the single-use grant leave the page
+  // as soon as they are no longer needed (cancelled or confirmed).
+  function forgetMfaCandidate() {
+    delete mfaConfirmPanel.dataset.secret;
+    delete mfaConfirmPanel.dataset.grant;
+    const secretEl = document.getElementById("mfa-secret");
+    secretEl.replaceChildren();
+    secretEl.parentElement.querySelectorAll("button.copy-btn").forEach((b) => b.remove());   // holds the text
+    document.getElementById("mfa-qr").replaceChildren();
+    document.getElementById("mfa-code").value = "";
+  }
+
   document.getElementById("mfa-cancel-btn").addEventListener("click", () => {
     mfaConfirmPanel.hidden = true;
     mfaStartPanel.hidden = false;
-    document.getElementById("mfa-code").value = "";
+    forgetMfaCandidate();
   });
 
   document.getElementById("mfa-confirm-btn").addEventListener("click", async () => {
@@ -392,6 +404,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     try {
       const r = await Agenti.post("auth/mfa/enrol/confirm", body);
       mfaConfirmPanel.hidden = true;
+      forgetMfaCandidate();
       mfaRecoveryPanel.hidden = false;
       const codes = (r.recovery_codes || []).join("\n");
       Agenti.showCopyable(document.getElementById("mfa-recovery-codes"), codes, "Copy recovery codes");
