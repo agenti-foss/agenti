@@ -2855,10 +2855,8 @@ PY
     printf '%s' "$results" | python3 -c '
 import json, sys
 for r in json.load(sys.stdin):
-    if r["hidden"]:
-        print(f"  ✓ hidden {r[\"run_id\"]}")
-    else:
-        print(f"  ✗ {r[\"run_id\"]}: {r.get(\"error\", \"unknown error\")}")
+    rid, err = r["run_id"], r.get("error", "unknown error")
+    print(f"  ✓ hidden {rid}" if r["hidden"] else f"  ✗ {rid}: {err}")
 '
 }
 
@@ -5065,17 +5063,18 @@ cmd_team_show() {
         cat "$tf"
     else
         python3 -c '
-# Nested double quotes inside an f-string expression need a backslash before
-# Python 3.12, so the dict keys below are single-quoted.
+# This script sits in bash single quotes, so it uses only double quotes, and
+# f-string expressions are plain names (a backslash or a nested double quote
+# there is a SyntaxError before Python 3.12).
 import json, sys
 d = json.load(open(sys.argv[1]))
-name = d["name"]; created_by = d["created_by"]
+name = d["name"]; created_by = d["created_by"]; acked_by = d.get("acknowledged_by")
 fixed_word = "yes" if d["fixed"] else "no"
 print(f"  team: {name}")
 print(f"  fixed membership: {fixed_word}")
 print(f"  created by {created_by}")
 if d.get("acknowledged"):
-    print(f"  status: COMPLETE — marked by {d.get('acknowledged_by')}")
+    print(f"  status: COMPLETE — marked by {acked_by}")
 print("  members:")
 for m in d["members"]:
     agent = m["agent"]; scope_mode = m["scope_mode"]

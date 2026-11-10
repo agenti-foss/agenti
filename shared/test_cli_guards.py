@@ -178,6 +178,38 @@ check("addresses render as systemd reads them; names and bad addresses are refus
        "beef=REFUSED", "999.1.1.1=REFUSED", "0.0.0.0=0.0.0.0:8420", "fe80::1=[fe80::1]:8420"])
 check("the socket unit is rendered through listen_addr", 'ListenStream=$(listen_addr "$BIND_HOST" "$BIND_PORT")' in CONF, True)
 
+print("\n=== every Python snippet embedded in the bash scripts compiles (3.11 grammar) ===")
+import ast  # noqa: E402
+
+
+def _single_quoted(text, i):
+    """The value of the bash single-quoted string at text[i] (joins '"'"' and
+    '\\'' the way bash does), and the index after it."""
+    out = []
+    while True:
+        j = text.index("'", i + 1)
+        out.append(text[i + 1:j])
+        if text.startswith("'\"'\"'", j):
+            out.append("'"); i = j + 4; continue
+        if text.startswith("'\\''", j):
+            out.append("'"); i = j + 3; continue
+        return "".join(out), j + 1
+
+
+_bad, _n = [], 0
+for _f in [HERE / "agenti", *sorted(HERE.glob("*.sh"))]:
+    _txt = _f.read_text()
+    _snips = [(m.start(), _single_quoted(_txt, m.end() - 1)[0])
+              for m in re.finditer(r"python3 (?:-I )?-c '", _txt)]
+    _snips += [(m.start(), m.group(1)) for m in re.finditer(r"<<'PY'\n(.*?)\nPY\n", _txt, re.S)]
+    for _at, _code in _snips:
+        _n += 1
+        try:
+            ast.parse(_code, feature_version=(3, 11))
+        except SyntaxError as e:
+            _bad.append(f"{_f.name}:{_txt.count(chr(10), 0, _at) + 1}: {e.msg}")
+check(f"all {_n} embedded snippets parse (a quote or f-string slip crashes the verb at run time)", _bad, [])
+
 print("\n=== the operator inbox: concurrent say/note never share an id ===")
 _ib = Path(tempfile.mkdtemp())
 _ibs = (f'set -euo pipefail\nJSON=1; DRY_RUN=0\nagent_dir() {{ printf %s "{_ib}"; }}\n'
