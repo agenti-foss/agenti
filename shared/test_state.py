@@ -252,6 +252,22 @@ ev.record_event(turn=2, tool="agent:says", verdict="text", summary="Done.")
 rows = state.read_findings(tmp / "events")
 check("four ledger rows, in order", [r["tool"] for r in rows], ["agent:says", "run_scan", "run_scan", "agent:says"])
 check("...with their verdicts", [r["verdict"] for r in rows], ["text", "call", "ok", "text"])
+with open(tmp / "events" / state.FINDINGS_FILENAME, "a") as _f:
+    _f.write("1\n[2]\n")                     # a run writes this file: valid JSON, not rows
+check("lines that are JSON but not rows are skipped (no AttributeError downstream)",
+      [r["tool"] for r in state.read_findings(tmp / "events")][-1], "agent:says")
+check("...and the dashboard's activity view still builds", isinstance(state.read_recent_activity(tmp / "events"), list), True)
+import run_files as _rf  # noqa: E402
+_cap = _rf.MAX_READ_BYTES
+_rf.MAX_READ_BYTES = 1000                      # a ledger bigger than the read cap
+_big = state.StateStore(tmp / "bigledger")
+_big.start(engagement_id="E", target="T", profile_name="dev", launched_by="t")
+for _i in range(30):
+    _big.record_event(turn=_i, tool="agent:says", verdict="text", summary=f"row {_i}")
+_tail = state.read_findings(tmp / "bigledger", limit=2)
+_rf.MAX_READ_BYTES = _cap
+check("past the read cap, a ledger reads from its END (the latest rows), whole lines only",
+      [r["summary"] for r in _tail], ["row 28", "row 29"])
 live = state.read_live_status(tmp / "events")
 check("findings_count counts only the result", live["findings_count"], 1)
 check("turn advances on an event too", live["turn"], 2)

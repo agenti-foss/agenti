@@ -315,23 +315,31 @@ class StateStore:
             return {}
 
 
-def _slot_text(base: Path, rel: str) -> str | None:
+def _slot_text(base: Path, rel: str, tail: bool = False) -> str | None:
     """A run writes these files, and root reads them (status, dashboard,
     history, acknowledge, resume): read through run_files.open_in_slot, a
     descriptor walk from `base` that never follows a link and opens only a
     plain, singly-linked file without blocking (audit run 2; run 1 F16). Any
-    refusal reads as "no data"."""
+    refusal reads as "no data". At most run_files.MAX_READ_BYTES: the start
+    of the file, or with `tail` (an append-only ledger) its end, from the
+    first whole line."""
     import run_files
     try:
-        fh, _size = run_files.open_in_slot(base, rel)
+        fh, size = run_files.open_in_slot(base, rel)
     except run_files.FilesError:
         return None
     with fh:
-        return fh.read(run_files.MAX_READ_BYTES).decode("utf-8", errors="replace")
+        cut = tail and size > run_files.MAX_READ_BYTES
+        if cut:
+            fh.seek(size - run_files.MAX_READ_BYTES)
+        data = fh.read(run_files.MAX_READ_BYTES)
+    if cut:
+        data = data.split(b"\n", 1)[-1]
+    return data.decode("utf-8", errors="replace")
 
 
-def _state_text(state_dir: Path, name: str) -> str | None:
-    return _slot_text(state_dir.parent, f"{state_dir.name}/{name}")
+def _state_text(state_dir: Path, name: str, tail: bool = False) -> str | None:
+    return _slot_text(state_dir.parent, f"{state_dir.name}/{name}", tail)
 
 
 def read_live_status(state_dir: Path) -> dict[str, Any] | None:
@@ -349,16 +357,18 @@ def read_live_status(state_dir: Path) -> dict[str, Any] | None:
 def read_findings(state_dir: Path, limit: int | None = None) -> list[dict[str, Any]]:
     """Read-only. `limit` returns only the most recent N entries — a status
     view wants "what just happened," not the full history of a long run."""
-    lines = (_state_text(state_dir, FINDINGS_FILENAME) or "").splitlines()
+    lines = (_state_text(state_dir, FINDINGS_FILENAME, tail=True) or "").splitlines()
     if limit:
         lines = lines[-limit:]
     out: list[dict[str, Any]] = []
     for line in lines:
         try:
-            out.append(json.loads(line))
+            row = json.loads(line)
         except json.JSONDecodeError:
             continue  # one corrupt line (e.g. a torn write from a crash
                       # mid-append) must not lose every entry before it
+        if isinstance(row, dict):   # a run writes this file: `1` is valid JSON too
+            out.append(row)
     return out
 
 

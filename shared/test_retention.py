@@ -214,6 +214,12 @@ try:
     (_t / "state" / "history.jsonl").symlink_to(_victim)
     check("a history file that is a link is not read or rewritten",
           (retention.sweep_history(_t / "state", now=_now)["kept"], _victim.read_text()), (0, "untouched\n"))
+    (_t / "state" / "history.jsonl").unlink()
+    _victim.write_text(json.dumps({"ended": _now - 90 * 86400}) + "\n")
+    os.link(_victim, _t / "state" / "history.jsonl")
+    _r = retention.sweep_history(_t / "state", now=_now)
+    check("a history file hard-linked to another file is not read or rewritten",
+          (_r["kept"], _r["pruned"], _victim.read_text().count("ended")), (0, 0, 1))
 
     print(f"\n{PASS} passed, {FAIL} failed")
     sys.exit(1 if FAIL else 0)

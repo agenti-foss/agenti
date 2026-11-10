@@ -97,13 +97,16 @@ def _atomic_write(path: Path, text: str) -> None:
 
 def _read_plain(path: Path) -> str | None:
     """The text of a plain file the run wrote, never following a link (None
-    for a link or anything that is not a regular file)."""
+    for a link, a hard link to another file, or anything that is not a
+    regular file: the singly-linked rule of run_files.open_in_slot). Never
+    capped: the caller rewrites the file from what it read."""
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError:
         return None
     with os.fdopen(fd, "rb") as fh:
-        if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+        st = os.fstat(fh.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
             return None
         return fh.read().decode("utf-8", errors="replace")
 
