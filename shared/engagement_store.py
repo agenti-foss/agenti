@@ -95,6 +95,17 @@ class StoreError(Exception):
     pass
 
 
+def _count(value: str) -> int:
+    """-n: how many history rows, 1 or more (a negative one sliced from the start)."""
+    try:
+        n = int(value)
+    except ValueError:
+        n = 0
+    if n < 1:
+        raise argparse.ArgumentTypeError(f"-n must be a whole number of rows, 1 or more, not {value!r}")
+    return n
+
+
 class _JsonAwareArgumentParser(argparse.ArgumentParser):
     """A parse error is raised by argparse before any of this file's own
     handling runs, so it would otherwise print usage to stderr and exit 2
@@ -404,10 +415,10 @@ def _merge_policy(existing: dict, args) -> dict:
         try:
             inp, out = (float(x) for x in pair.split(","))
         except ValueError:
-            sys.exit(f"--model-price '{spec}': write <model>=<input>,<output> in US dollars per "
-                     f"million tokens, e.g. --model-price openai:gpt-5.1=1.25,10")
+            raise StoreError(f"--model-price '{spec}': write <model>=<input>,<output> in US dollars "
+                             f"per million tokens, e.g. --model-price openai:gpt-5.1=1.25,10") from None
         if not sep or not name:
-            sys.exit(f"--model-price '{spec}': write <model>=<input>,<output>")
+            raise StoreError(f"--model-price '{spec}': write <model>=<input>,<output>")
         prices[name] = [inp, out]
     if prices:
         policy["model_prices"] = prices
@@ -554,8 +565,11 @@ def _set_direct(args, org_dir, rec_path, appr_path, hist_path, gid, live, invali
         _log(hist_path, gid, args, "pending-cleared", ts=now, reason="superseded by a direct save",
              author=pending.get("author"), digest=pending["digest"])
     if not wrote and not approved:
+        # Nothing saved; a change that was waiting may have been cleared (said
+        # so, as the history row does).
+        cleared = {"cleared": True} if pending is not None else {"unchanged": True}
         return _result(rec_path, appr_path, normalized, created=False, changed=[],
-                       unchanged=True, pending=None, second_approver="off")
+                       pending=None, second_approver="off", **cleared)
     out = _result(rec_path, appr_path, normalized, created=created,
                   changed=changed or (["policy"] if policy_changed else []),
                   approved=approved, pending=None, second_approver="off")
@@ -593,7 +607,7 @@ def _set_pending(args, org_dir, rec_path, appr_path, hist_path, gid,
             _atomic_write(pend_path, json.dumps({**pending, "record": normalized}, indent=2,
                                                 ensure_ascii=False) + "\n", gid)
         res = (_result(rec_path, appr_path, live) if live is not None
-               else {"ok": True, "engagement_id": normalized["engagement_id"]})
+               else {"ok": True, "path": str(rec_path), "engagement_id": normalized["engagement_id"]})
         res.update({"created": False, "changed": [], "unchanged": True, "second_approver": "on",
                     "pending": {"digest": digest, "author": pending.get("author")}})
         return res
@@ -1045,7 +1059,7 @@ def _build_parser() -> argparse.ArgumentParser:
                    help="also include the view one agent of this kind would get")
     s.add_argument("--agent", default=None,
                    help="with --scope-kind: the view that agent is held to (organization scope narrowed by its own)")
-    s.add_argument("-n", type=int, default=20)
+    s.add_argument("-n", type=_count, default=20)
     s.add_argument("--second-approver", choices=("on", "off"), default=None, help=policy_help)
     s.add_argument("--approver", action="append", default=None, metavar="NAME",
                    help="an account that may approve (repeatable; only counts come out)")
@@ -1156,7 +1170,7 @@ def _build_parser() -> argparse.ArgumentParser:
     s.add_argument("--expect-digest", default=None)
 
     s = sub.add_parser("history", allow_abbrev=False, help="who changed or approved what, when")
-    s.add_argument("-n", type=int, default=50)
+    s.add_argument("-n", type=_count, default=50)
 
     sub.add_parser("digest", allow_abbrev=False, help="the record's content digest")
 

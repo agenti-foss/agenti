@@ -780,6 +780,32 @@ try:
         check(f"history records '{a}'", a in acts, True)
     check("a propose row carries the full proposed record (every approved version can be rebuilt)",
           all("record" in r for r in hist if r["action"] == "propose"), True)
+
+    section("the store's answers keep one shape, and bad input is a JSON error")
+    pst("set", "--by", "gina", "--notes", "waits again")
+    pst("set", "--by", "hal", "--notes", "direct", policy="off")
+    pst("set", "--by", "gina", "--notes", "waits again")
+    out3 = pst("set", "--by", "ivy", "--notes", "direct", policy="off")
+    check("a direct save that only clears a waiting change says it cleared it (not 'unchanged')",
+          (out3.get("cleared"), out3.get("unchanged")), (True, None))
+    p_bad = subprocess.run([sys.executable, str(_store), "--org-dir", str(pdir), "set", "--second-approver", "off",
+                            "--by", "ivy", "--model-price", "nonsense"], capture_output=True, text=True)
+    check("a bad --model-price is {ok: false} on stdout with exit 2 (the store's own contract)",
+          (p_bad.returncode, json.loads(p_bad.stdout or "{}").get("ok")), (2, False))
+    p_n = subprocess.run([sys.executable, str(_store), "--org-dir", str(pdir), "history", "-n", "-5"],
+                         capture_output=True, text=True)
+    check("history -n -5 is refused (it returned all rows but the first five)",
+          (p_n.returncode, json.loads(p_n.stdout or "{}").get("ok")), (2, False))
+    fresh_org = ptmp / "fresh-org"; fresh_org.mkdir()
+
+    def fst(*argv):
+        return json.loads(subprocess.run([sys.executable, str(_store), "--org-dir", str(fresh_org), argv[0],
+                                          "--second-approver", "on", *argv[1:]], capture_output=True, text=True).stdout)
+    _first = ["--engagement-id", "F-01", "--client", "Fresh", "--authorizing-party", "Sam", "--authorizing-title", "CISO",
+              "--valid-from", "2026-01-01", "--valid-until", "2026-12-31", "--cidr-in", "10.9.0.0/24", "--replace-scope", "cidr"]
+    a1, a2 = fst("set", "--by", "joe", *_first), fst("set", "--by", "joe", *_first)
+    check("a first pending engagement answers with its path, saved and saved again unchanged",
+          ("path" in a1, "path" in a2, a2.get("unchanged")), (True, True, True))
 finally:
     import shutil
     shutil.rmtree(ptmp, ignore_errors=True)
