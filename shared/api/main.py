@@ -984,7 +984,7 @@ class RemoveAccessRequest(BaseModel):
 @app.post("/admin/users/{name}/access/remove")
 def remove_access(name: PrincipalName, body: RemoveAccessRequest,
                   caller: Caller = Depends(require("iam:manage"))) -> dict:
-    return _call("admin", "web-unbind", name, "--role", body.role)
+    return _call("admin", "web-unbind", name, "--role", body.role, "--by", caller.principal)
 
 
 @app.get("/admin/bindings")

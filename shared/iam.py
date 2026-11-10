@@ -1584,7 +1584,9 @@ def set_principal_role(conn, name: str, role: str, actor: str) -> None:
 
 def set_principal_active(conn, name: str, active: bool, actor: str | None = None) -> None:
     """Disabling refuses two lockouts, as delete_principal does: the account
-    you are acting as (when `actor` is given) and the last active admin."""
+    you are acting as (when `actor` is given) and the last active admin. At a
+    root terminal there is no acting account (actor None): that is the break-
+    glass path, which may disable anyone but the last admin."""
     if not active:
         if actor and actor == name:
             raise IAMError("you cannot disable the account you are currently using — "
@@ -1598,6 +1600,9 @@ def set_principal_active(conn, name: str, active: bool, actor: str | None = None
                     (1 if active else 0, name)).rowcount == 0:
         raise IAMError(f"no user named {name!r}")
     conn.commit()
+    # Recorded like every other account change (role, reset, rename, delete).
+    _append_principal_history({"ts": time.time(), "event": "enabled" if active else "disabled",
+                               "name": name, "by": actor or "console"})
 
 
 def _active_admins(conn) -> list[str]:
@@ -2776,7 +2781,7 @@ def web_bind(conn, runtime, principal: str, role: str, resource: str, grant_id: 
             "effect": "allow", "approved_by": approver}
 
 
-def web_unbind(conn, principal: str, role: str, resource: str) -> dict:
+def web_unbind(conn, principal: str, role: str, resource: str, by: str = "web") -> dict:
     """Demote a user to operator. Removing authority is fail-safe so no
     re-auth grant is needed — but the same bounds apply."""
     if role not in WEB_GRANTABLE_ROLES:
@@ -2792,7 +2797,7 @@ def web_unbind(conn, principal: str, role: str, resource: str) -> dict:
     if cur_role == "operator":
         return {"principal": principal, "role": role, "resource": resource,
                 "effect": "allow", "removed": False}
-    set_principal_role(conn, principal, "operator", "web")
+    set_principal_role(conn, principal, "operator", by)
     return {"principal": principal, "role": role, "resource": resource,
             "effect": "allow", "removed": True}
 
@@ -3224,6 +3229,7 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
             "removing authority is fail-safe.")
     q.add_argument("principal", metavar="user")
     q.add_argument("--role", required=True, choices=WEB_GRANTABLE_ROLES)
+    q.add_argument("--by", help="the signed-in admin who asked (for the account history)")
 
     # ---- WebAuthn / passkeys: authd verifies, root commits. passkey-commit's
     # grant comes from authd's op_webauthn_register_finish (after real
@@ -3831,9 +3837,11 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
         if a.cmd == "create-user":
             role = a.role
             creator = a.actor
-            if a.actor == API_ACCOUNT:
+            if a.actor == API_ACCOUNT or a.grant:
                 # From the web, an account is created only on a fresh,
-                # single-use approval for exactly this name, kind and role.
+                # single-use approval for exactly this name, kind and role;
+                # a grant given at the console is checked and spent the same
+                # way (as disable-user does), never silently ignored.
                 if not a.grant:
                     raise IAMError("REFUSING: creating an account from the web needs a fresh "
                                    "re-authentication (an approval grant). Nothing was created.")
@@ -4100,7 +4108,7 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
                               f"(approved by {out['approved_by']})"])
 
         if a.cmd == "web-unbind":
-            out = web_unbind(conn, a.principal, a.role, ORG_RESOURCE)
+            out = web_unbind(conn, a.principal, a.role, ORG_RESOURCE, by=a.by or "web")
             return emit(out, [f"  ✓ '{a.principal}' demoted to operator"
                               if out["removed"] else
                               f"  '{a.principal}' was already operator — nothing changed"])

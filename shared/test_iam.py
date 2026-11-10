@@ -82,6 +82,10 @@ iam.set_principal_active(conn, "alice", False)
 check("disabled principal denied",        allowed("alice", "agent:read"), False)
 iam.set_principal_active(conn, "alice", True)
 check("re-enabled principal allowed",     allowed("alice", "agent:read"), True)
+_h = [json.loads(l) for l in iam.PRINCIPAL_HISTORY_PATH.read_text().splitlines() if l.strip()]
+check("disable and enable each write an account-history row",
+      [(r["event"], r["by"]) for r in _h if r.get("name") == "alice" and r["event"] in ("disabled", "enabled")][-2:],
+      [("disabled", "console"), ("enabled", "console")])
 
 section("lockout guards (§4 item 78)")
 def refused(fn):
@@ -855,7 +859,11 @@ except iam.IAMError as e:
 
 # Demote wg-target back to operator via web_unbind
 check("web_unbind demotes admin to operator",
-      iam.web_unbind(conn, "wg-target", "admin", ORG)["removed"], True)
+      iam.web_unbind(conn, "wg-target", "admin", ORG, by="alice")["removed"], True)
+_h = [json.loads(l) for l in iam.PRINCIPAL_HISTORY_PATH.read_text().splitlines() if l.strip()]
+check("...and the account history names the admin who did it (not 'web')",
+      [(r["event"], r.get("role"), r.get("by")) for r in _h if r.get("name") == "wg-target"][-1],
+      ("role", "operator", "alice"))
 check("...now operator", has_role("wg-target", "operator"), True)
 check("web_unbind of already-operator is a no-op",
       iam.web_unbind(conn, "wg-target", "operator", ORG)["removed"], False)
