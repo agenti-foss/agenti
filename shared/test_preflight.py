@@ -105,6 +105,20 @@ try:
     check("an unknown scope class -> None (no engagement kind)", preflight.agent_scope_kind(), None)
     (master_dir / "capabilities.json").write_text(json.dumps({"scope_kind": "CIDRScope"}))
 
+    section("check_scope_fence(): no fence, no run (an IP-scoped run needs its scope.conf)")
+    os.environ.pop("AGENTI_SCOPE_FENCE", None)
+    ok, _, detail = run_check(preflight.check_scope_fence)
+    check("an IP-scoped run without the fence marker FAILS, saying the drop-in is missing",
+          (ok, "scope.conf" in detail), (False, True))
+    os.environ["AGENTI_SCOPE_FENCE"] = "1"
+    ok, _, _ = run_check(preflight.check_scope_fence)
+    check("...with scope.conf's marker it passes", ok, True)
+    os.environ.pop("AGENTI_SCOPE_FENCE", None)
+    (master_dir / "capabilities.json").write_text(json.dumps({"scope_kind": "DomainScope"}))
+    preflight.results.clear(); preflight.check_scope_fence()
+    check("a domain-scoped run is not asked for an IP fence", preflight.results, [])
+    (master_dir / "capabilities.json").write_text(json.dumps({"scope_kind": "CIDRScope"}))
+
     section("check_engagement(): a run against the organization record")
     ok, _, detail = run_check(preflight.check_engagement)
     check("no engagement record: FAILS", ok, False)

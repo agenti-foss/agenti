@@ -221,6 +221,70 @@ try:
     check("a history file hard-linked to another file is not read or rewritten",
           (_r["kept"], _r["pruned"], _victim.read_text().count("ended")), (0, 0, 1))
 
+    print("\n== emptied runs: archived, then removed; finished runs' drop-ins removed")
+    import fcntl
+    import tarfile
+    _org = tmp / "prune" / "enum" / "instances"
+    _sd = tmp / "prune-systemd"
+    _old = _now - 40 * 86400
+
+    def _run_slot(name, report=False, recent=False):
+        s = _org / name
+        for d in ("reports", "state", ".claude", "scans"):
+            (s / d).mkdir(parents=True, exist_ok=True)
+        (s / "audit.log").write_text("REFUSING: 8.8.8.8 is out of scope\n")
+        (s / "state" / "findings.jsonl").write_text('{"tool": "run_scan"}\n')
+        (s / "state" / "history.jsonl").write_text("")
+        (s / "run-target").write_text("10.0.0.5\n")
+        (s / ".claude" / "transcript.jsonl").write_text("{}\n")
+        if report:
+            (s / "reports" / "r.md").write_text("# report\n")
+        (_sd / f"agenti-enum-instance@{name}.service.d").mkdir(parents=True, exist_ok=True)
+        for root, dirs, files in os.walk(s):
+            for n in dirs + files + [""]:
+                os.utime(os.path.join(root, n), (_now if recent else _old,) * 2)
+        return s
+
+    def _prune(slot, state="inactive", **kw):
+        return retention.prune_slot("enum", slot, now=_now, state_of=lambda u: state, systemd_dir=_sd, **kw)
+
+    _s = _run_slot("alice.run-0123abcd")
+    _r = _prune(_s, dry_run=True)
+    check("a dry run reports the prune and changes nothing",
+          (_r["pruned"], _s.is_dir(), (_sd / "agenti-enum-instance@alice.run-0123abcd.service.d").is_dir()),
+          (True, True, True))
+    _r = _prune(_s)
+    _arc = Path(_r["archive"] or "/nonexistent")
+    check("an emptied run is archived, then its folder and drop-ins removed",
+          (_r["pruned"], _arc.is_file(), _s.exists(), (_sd / "agenti-enum-instance@alice.run-0123abcd.service.d").exists()),
+          (True, True, False, False))
+    with tarfile.open(_arc) as _tar:
+        _names = sorted(_tar.getnames())
+        _audit = _tar.extractfile("alice.run-0123abcd/audit.log").read().decode()
+    check("the archive keeps the audit record (audit.log, ledger, start record), not the SDK transcripts",
+          (_names, "REFUSING" in _audit),
+          (["alice.run-0123abcd/audit.log", "alice.run-0123abcd/run-target",
+            "alice.run-0123abcd/state/findings.jsonl", "alice.run-0123abcd/state/history.jsonl"], True))
+    check("...readable by root alone", oct(_arc.stat().st_mode & 0o777), "0o600")
+    _k = _prune(_run_slot("alice.run-11111111", report=True))
+    check("a run with a report keeps its folder, but loses its finished-run drop-ins",
+          (_k["pruned"], _k.get("kept"), _k["dropins_removed"]), (False, "has a report", True))
+    _k = _prune(_run_slot("alice.run-22222222", recent=True))
+    check("a run used within the retention period is kept", _k.get("kept"), "used recently")
+    _k = _prune(_run_slot("alice.team-proj"))
+    check("a team's slot is never pruned (it is reused)", _k.get("kept"), "not a solo run")
+    _busy = _run_slot("alice.run-33333333")
+    _k = _prune(_busy, state="active")
+    check("a running run keeps its folder and its drop-ins",
+          (_k.get("kept"), _k["dropins_removed"]), ("running", False))
+    _fd = os.open(_busy / ".start.lock", os.O_WRONLY | os.O_CREAT, 0o644)
+    fcntl.flock(_fd, fcntl.LOCK_EX)
+    _k = _prune(_busy)
+    os.close(_fd)
+    check("a run being started right now (its start lock held) is left alone, drop-ins too",
+          (_k.get("kept"), _k["dropins_removed"], (_sd / "agenti-enum-instance@alice.run-33333333.service.d").is_dir()),
+          ("starting now", False, True))
+
     print(f"\n{PASS} passed, {FAIL} failed")
     sys.exit(1 if FAIL else 0)
 finally:

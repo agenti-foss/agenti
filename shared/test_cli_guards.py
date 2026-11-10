@@ -236,6 +236,14 @@ _ts = func("cmd_team_start")
 check("team start --dry-run is a dry run for the team itself (no kickoff, roles or provisioning)",
       ("--dry-run) DRY_RUN=1" in _ts, "|| ensure_slot_provisioned" in _ts), (True, False))
 
+print("\n=== the start lock: no sweep can remove a fence between writing it and starting ===")
+for _fn in ("cmd_start", "cmd_resume"):
+    _b = func(_fn)
+    check(f"{_fn} takes the slot's start lock before it writes the fences",
+          "_hold_start_lock" in _b and _b.index("_hold_start_lock") < _b.index("prepare_run_fences"), True)
+check("the scope drop-in carries the marker preflight requires (no fence, no run)",
+      "Environment=AGENTI_SCOPE_FENCE=1" in (HERE / "capability-dropin.sh").read_text(), True)
+
 print("\n=== start: caps are checked, run-config.json is real JSON ===")
 for _flag, _val in (("--turns", "abc"), ("--turns", "0"), ("--budget", "0"), ("--budget", "1e9"),
                     ("--timeout", "-5"), ("--linger", "1;2")):

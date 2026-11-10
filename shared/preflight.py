@@ -251,6 +251,20 @@ def check_egress() -> None:
         add(False, "api-egress", f"cannot reach this run's model provider{via} ({e}){hint}")
 
 
+def check_scope_fence() -> None:
+    """No fence, no run: an IP-scoped run starts only inside its kernel fence
+    (the slot's scope.conf drop-in, IPAddressDeny=any plus its networks),
+    which also sets AGENTI_SCOPE_FENCE=1. Without it the network is open."""
+    if agent_scope_kind() != "cidr":
+        return
+    if os.environ.get("AGENTI_SCOPE_FENCE") == "1":
+        add(True, "scope-fence", "the kernel network fence (scope.conf) is in place")
+    else:
+        add(False, "scope-fence", "this IP-scoped run has no kernel network fence: its scope.conf "
+                                  "drop-in is missing, so it does not start. Start or resume it "
+                                  "again with agenti, which writes the fence first.")
+
+
 def check_code_immutable() -> None:
     """The agent must not be able to modify its own code, its engagement or
     its approval.
@@ -494,7 +508,7 @@ def check_approval() -> None:
 def main() -> int:
     for fn in (check_clock, check_encrypted, check_code_immutable,
                check_secrets, check_claude_code, check_scans, check_sandbox, check_tools, check_tool_settings,
-               check_egress, check_engagement, check_approval):
+               check_scope_fence, check_egress, check_engagement, check_approval):
         try:
             fn()
         except Exception as e:                       # a check itself blowing up = fail

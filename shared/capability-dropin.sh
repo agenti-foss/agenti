@@ -310,6 +310,8 @@ After=agenti-relay.socket
 IPAddressDeny=any
 IPAddressAllow=localhost $*
 Environment=AGENTI_RELAY=http://$relay
+# preflight refuses an IP-scoped run without this line: no fence, no run.
+Environment=AGENTI_SCOPE_FENCE=1
 SystemCallFilter=~bpf
 EOF2
 }

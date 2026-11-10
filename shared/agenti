@@ -299,6 +299,16 @@ It was probably deleted. Create it again with:
 
 # The per-slot fences, rewritten before every start and resume (a resume is a
 # new launch against today's engagement, audit run 2). <agent> <scope kind>
+# _hold_start_lock <slot dir>: an exclusive lock on the slot, held until this
+# command exits. The daily sweep takes the same lock before it removes a
+# finished run's drop-ins, so it can never remove a network fence between a
+# start writing it and systemd starting the run (retention.py, slot_start_lock).
+_hold_start_lock() {
+    [[ $DRY_RUN -eq 1 ]] && return 0
+    exec {_START_LOCK_FD}>>"$1/.start.lock"
+    flock -x "$_START_LOCK_FD"
+}
+
 prepare_run_fences() {
     ensure_slot_team_dropin "$1"
     ensure_slot_scope_dropin "$1" "$2"
@@ -995,6 +1005,7 @@ $(printf '%s\n' "$pre" | sed 's/^/  - /')"
         note '  %s$ provision the run folder %s%s\n' "$c_d" "$(agent_dir "$agent")" "$c_0"
     else
         ensure_slot_provisioned "$agent"
+        _hold_start_lock "$(agent_dir "$agent")"
         # Files attached with no --copy are waiting in the owner's plain slot
         # (there was no run to attach them to yet): they go with this run.
         if [[ $auto_copy -eq 1 && -d "$stage_dir" ]]; then
@@ -1259,6 +1270,7 @@ Start a new run instead:
         local _msg; _msg=$(_rf_field agent_message)
         [[ -z "$_msg" ]] || ( JSON=1 _inbox_append "$agent" message "$_msg" "$OWNER" "$(_via)" ) >/dev/null 2>&1 || true
     fi
+    _hold_start_lock "$dir"
     prepare_run_fences "$agent" "$(_agent_scope_kind "$agent")"
     run systemctl start "$u" || die "failed to resume — check: sudo agenti $agent status"
 
@@ -4339,7 +4351,7 @@ days, dry_run, as_json = int(sys.argv[1]), sys.argv[2] == "1", sys.argv[3] == "1
 libdir = sys.argv[4]
 entries = sys.argv[5:]
 results = []
-totals = {"files_removed": 0, "bytes_freed": 0, "history_pruned": 0}
+totals = {"files_removed": 0, "bytes_freed": 0, "history_pruned": 0, "runs_archived": 0, "dropins_removed": 0}
 sys.path.insert(0, libdir)
 try:
     import retention
@@ -4358,11 +4370,22 @@ for entry in entries:
     files_removed = len(r["working_data"]["removed_files"])
     bytes_freed = r["working_data"]["bytes_freed"]
     history_pruned = sum(p.get("pruned", 0) for p in r["history"].values())
+    try:      # a finished run's drop-ins; an emptied run archived, then removed
+        pr = retention.prune_slot(agent.split("/", 1)[0], agent_dir, retention_days=days, dry_run=dry_run)
+    except Exception as e:
+        pr = {"pruned": False, "dropins_removed": False, "kept": f"not pruned: {e}"}
     totals["files_removed"] += files_removed
     totals["bytes_freed"] += bytes_freed
     totals["history_pruned"] += history_pruned
+    totals["runs_archived"] += pr["pruned"]
+    totals["dropins_removed"] += pr["dropins_removed"]
     results.append({"agent": agent, "files_removed": files_removed,
-                    "bytes_freed": bytes_freed, "history_pruned": history_pruned})
+                    "bytes_freed": bytes_freed, "history_pruned": history_pruned,
+                    "archived": pr.get("archive") if pr["pruned"] else None,
+                    "dropins_removed": pr["dropins_removed"]})
+if not dry_run and (totals["runs_archived"] or totals["dropins_removed"]):
+    import subprocess
+    subprocess.run(["systemctl", "daemon-reload"], check=False, capture_output=True)
 out = {"dry_run": dry_run, "retention_days": days, "totals": totals, "agents": results}
 if as_json:
     print(json.dumps(out))
@@ -4379,6 +4402,8 @@ else:
     print(f"total: {label} {totals['files_removed']} file(s) "
           f"({totals['bytes_freed']:,} bytes), pruned {totals['history_pruned']} "
           f"history entry/entries")
+    print(f"emptied runs {'WOULD BE ' if dry_run else ''}archived and removed: {totals['runs_archived']}; "
+          f"finished runs' systemd drop-ins removed: {totals['dropins_removed']}")
 PY
 }
 

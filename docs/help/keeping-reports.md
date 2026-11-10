@@ -2,9 +2,16 @@
 
 ## Keep a report
 
-Reports from finished runs are cleared after 30 days. To keep one, open it and
-press **Keep this report**. A copy goes into your **Outputs** (Dashboard → Task
-History → Outputs), where it stays until you delete it.
+After 30 days a finished run's working data is cleared: its scan output, the
+files attached to it and its Task History row. Its report stays with the run.
+To keep a copy you manage yourself, open the report and press **Keep this
+report**. A copy goes into your **Outputs** (Dashboard → Task History →
+Outputs), where it stays until you delete it.
+
+A run that left no report is archived once its working data is cleared: its
+audit log, step ledger and start record go into one file only an administrator
+can read on the server (the agent's `archive/` folder in the data folder), and
+the run's folder is removed.
 
 - You can only keep reports from **your own** runs. An admin looking at someone
   else's dashboard does not see the button.

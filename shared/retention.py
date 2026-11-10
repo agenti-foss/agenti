@@ -43,9 +43,16 @@ verified directly against a real deployment, not assumed from outside.
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
+import io
 import json
 import os
+import re
+import shutil
 import stat
+import subprocess
+import tarfile
 import time
 from pathlib import Path
 from typing import Any
@@ -53,7 +60,7 @@ from typing import Any
 import state as state_mod
 
 __all__ = ["DEFAULT_RETENTION_DAYS", "WORKING_DATA_SUBDIRS",
-          "sweep_working_data", "sweep_history", "sweep_agent"]
+          "sweep_working_data", "sweep_history", "sweep_agent", "prune_slot"]
 
 DEFAULT_RETENTION_DAYS = 30
 
@@ -236,3 +243,122 @@ def sweep_agent(agent_dir: Path, *, now: float | None = None,
         result["history"]["run"] = sweep_history(
             sdir, now=now, retention_days=retention_days, dry_run=dry_run)
     return result
+
+
+# ---------------------------------------------------------------------------
+# Emptied runs: archive the audit record, then remove the folder (user
+# decision 2026-11-10). Once the sweep above has aged a solo run out (no
+# report, no history row, nothing written for the retention period), its
+# folder still holds what invariant 6 keeps: audit.log, the step ledger, its
+# start record and instruction snapshot. Those go into one compressed,
+# root-only file per run under <agent>/archive/, kept forever; the SDK's own
+# transcripts (.claude/) do not. Then the folder and its systemd drop-ins go.
+# A finished run's drop-ins (team, scope, API key) are removed too: start and
+# resume write them again, under the same slot lock this takes.
+# ---------------------------------------------------------------------------
+RUN_SLOT_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}\.run-[0-9a-f]{8}")
+UNIT_RE = re.compile(r"agenti-[a-z0-9][a-z0-9_-]*-instance@[^/@]+\.service")
+START_LOCK = ".start.lock"
+
+
+@contextlib.contextmanager
+def slot_start_lock(slot: Path):
+    """The slot's start lock (the CLI's _hold_start_lock), without waiting:
+    yields False when a start or resume holds it right now."""
+    fd = os.open(slot / START_LOCK, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o644)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        yield True
+    finally:
+        os.close(fd)
+
+
+def unit_state(unit: str) -> str:
+    """systemd's ActiveState for a unit ('' when systemctl cannot say)."""
+    try:
+        r = subprocess.run(["systemctl", "show", unit, "-p", "ActiveState", "--value"],
+                           capture_output=True, text=True, check=False, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def _newest_mtime(slot: Path) -> float:
+    """The newest change under the slot (never following a link), leaving out
+    the start lock this sweep itself touches."""
+    newest = 0.0
+    for root, dirs, files in os.walk(slot, followlinks=False):
+        for name in dirs + files:
+            if name == START_LOCK and root == str(slot):
+                continue
+            with contextlib.suppress(OSError):
+                newest = max(newest, os.lstat(os.path.join(root, name)).st_mtime)
+    return newest
+
+
+def _archive(slot: Path, dest: Path) -> int:
+    """Every plain file of the slot but the SDK transcripts, read link-safe
+    (run_files: a run wrote them), into dest (a new .tar.gz, root 0600)."""
+    import run_files
+    rows = [r for r in run_files.walk_regular(slot, ".")
+            if not r["name"].startswith((".claude/", START_LOCK))]
+    dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tmp = dest.with_name(f".{dest.name}.{os.getpid()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as raw, tarfile.open(fileobj=raw, mode="w:gz") as tar:
+        for r in rows:
+            try:
+                fh, size = run_files.open_in_slot(slot, r["name"])
+            except run_files.FilesError:
+                continue
+            with fh:
+                data = fh.read(run_files.MAX_READ_BYTES)
+            info = tarfile.TarInfo(f"{slot.name}/{r['name']}")
+            info.size, info.mtime, info.mode = len(data), int(r["mtime"]), 0o600
+            tar.addfile(info, io.BytesIO(data))
+    os.replace(tmp, dest)
+    return len(rows)
+
+
+def prune_slot(agent: str, slot: Path, *, now: float | None = None,
+               retention_days: int = DEFAULT_RETENTION_DAYS, dry_run: bool = False,
+               state_of=unit_state, systemd_dir: Path | None = None) -> dict[str, Any]:
+    """After sweep_agent: remove a finished run's systemd drop-ins, and archive
+    then remove the run's folder once it is emptied. Everything under the
+    slot's start lock, and only while its unit is inactive."""
+    now = time.time() if now is None else now
+    unit = f"agenti-{agent}-instance@{slot.name}.service"
+    sd = Path(systemd_dir or os.environ.get("SYSTEMD_DIR", "/etc/systemd/system"))
+    out: dict[str, Any] = {"pruned": False, "dropins_removed": False, "archive": None}
+    if not UNIT_RE.fullmatch(unit):
+        return {**out, "kept": "not a run slot"}
+    with slot_start_lock(slot) as locked:
+        if not locked:
+            return {**out, "kept": "starting now"}
+        if state_of(unit) not in ("inactive", "failed"):
+            return {**out, "kept": "running"}
+        dropins = sd / f"{unit}.d"
+        if dropins.is_dir() and not dropins.is_symlink():
+            if not dry_run:
+                shutil.rmtree(dropins)
+            out["dropins_removed"] = True
+        import run_files
+        reasons = [why for why, hit in (
+            ("not a solo run", not RUN_SLOT_RE.fullmatch(slot.name)),
+            ("has a report", bool(run_files.walk_regular(slot, "reports"))),
+            ("has task history", bool((state_mod._slot_text(slot, "state/history.jsonl") or "").strip())),
+            ("used recently", now - _newest_mtime(slot) < retention_days * 86400)) if hit]
+        if reasons:
+            return {**out, "kept": reasons[0]}
+        dest = slot.parent.parent / "archive" / f"{slot.name}.tar.gz"
+        if dest.exists():
+            return {**out, "kept": f"{dest} already exists"}
+        if not dry_run:
+            _archive(slot, dest)
+            shutil.rmtree(slot)
+        out.update(pruned=True, archive=str(dest))
+    return out
