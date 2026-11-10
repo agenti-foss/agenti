@@ -2075,15 +2075,13 @@ async def pump_channels(*, agent_dir: Path, state, profile: Profile, result,
                           f"{OPERATOR_WAIT_CAP_S // 3600}-hour waiting limit; ending the run.")
                     return None
                 await asyncio.sleep(2)
-                pending = pending_inbox(agent_dir, state_dir)
-                reply_msgs = [e for e in pending if e.get("kind") == "message"]
-                if reply_msgs:
-                    for e in pending:
-                        _tracked(state, "record_inbox", turn=turn, entry=e)
-                    write_consumed_id(state_dir, max(int(e["id"]) for e in pending))
+                if any(e.get("kind") == "message" for e in pending_inbox(agent_dir, state_dir)):
+                    # The reply and whatever came with it are taken below by
+                    # the same drain as any turn boundary: the ledger, the
+                    # OPERATOR_* audit lines (invariant 6), a set-model applied.
                     state.clear_awaiting_operator()
                     print("\n[AWAITING OPERATOR] reply received; continuing.")
-                    return format_messages(reply_msgs)
+                    break
                 # A note (never delivered) or nothing at all: keep waiting. The
                 # waiting limit above is the backstop here; the run's working
                 # clock is paused for the duration (see _pause_run_deadline).

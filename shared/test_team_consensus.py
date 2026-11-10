@@ -354,6 +354,39 @@ async def _pump_tests():
     check("ask_operator: the flag is cleared after the reply", st.read_awaiting_operator(), None)
     check("ask_operator: it actually polled (didn't just return instantly)", calls["n"], 2)
 
+    # ---- ask_operator: the reply is audited like any input; a queued
+    # set-model is applied, never consumed and lost ----
+    aud = pc_tmp / "audited"; aud.mkdir()
+    st_au = state.StateStore(aud / "state")
+    st_au.start(engagement_id="E", target="T", profile_name="dev")
+    st_au.set_awaiting_operator("which host?")
+    switched, logged = [], []
+
+    class _Client:
+        async def set_model(self, m):
+            switched.append(m)
+
+    class _Log:
+        def info(self, fmt, *args):
+            logged.append(fmt % args)
+
+    async def sleep_then_switch_and_reply(_):
+        if not (aud / "inbox.jsonl").exists():
+            (aud / "inbox.jsonl").write_text("".join(json.dumps(e) + "\n" for e in (
+                {"id": 1, "ts": time.time(), "author": "alice", "via": "cli", "kind": "set_model", "body": "sonnet"},
+                {"id": 2, "ts": time.time(), "author": "alice", "via": "cli", "kind": "message", "body": "try .5"})))
+
+    with patch("agent_runtime.asyncio.sleep", sleep_then_switch_and_reply), \
+         patch("agent_runtime.org_policy", lambda _d: {"allowed_models": ["sonnet"]}):
+        result_au = await ar.pump_channels(agent_dir=aud, state=st_au, profile=_FakeProfile(aud),
+                                           result=None, turn=1, used={"turns": 0, "cost": 0.0},
+                                           client=_Client(), logger=_Log())
+    check("ask_operator: the reply is delivered", result_au is not None and "try .5" in result_au, True)
+    check("...each entry taken writes its OPERATOR_* audit line (invariant 6)",
+          [line.split(" |")[0] for line in logged], ["OPERATOR_SET_MODEL", "OPERATOR_MESSAGE"])
+    check("...and the set-model waiting with it is applied (as its canonical id), not lost",
+          (len(switched), "sonnet" in "".join(switched)), (1, True))
+
     # ---- ask_operator: caps already exhausted -> ends immediately, no wait ----
     solo2 = pc_tmp / "solo2"; solo2.mkdir()
     st2 = state.StateStore(solo2 / "state")
