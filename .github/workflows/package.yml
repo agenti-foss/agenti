@@ -52,6 +52,8 @@ jobs:
       sha256: ${{ steps.digest.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # no token left in .git/config
       # Every download is pinned by SHA-256 (runtime/python.pin, runtime/*.lock).
       - run: packaging/build-runtime.sh dist/
       - id: digest
@@ -72,6 +74,8 @@ jobs:
       sha256: ${{ steps.digest.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # no token left in .git/config
       - run: packaging/build-runtime.sh dist/
       - id: digest
         run: packaging/deb-digest.sh dist/ >> "$GITHUB_OUTPUT"
@@ -91,6 +95,8 @@ jobs:
       sha256: ${{ steps.digest.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # no token left in .git/config
       # A tag is vX.Y.Z; the package version is X.Y.Z.
       - env:
           VERSION: ${{ inputs.version || 'dev' }}
@@ -138,6 +144,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # no token left in .git/config
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist/

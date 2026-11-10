@@ -10,3 +10,10 @@ updates:
       # init and analyze must be the same version or CodeQL refuses to run.
       codeql:
         patterns: ["github/codeql-action*"]
+  # The GUI views job's one dependency (playwright-core, tests/gui). The
+  # runtime's pip locks are uv-compiled .lock files Dependabot cannot read;
+  # security.yml pip-audits them on every push instead.
+  - package-ecosystem: npm
+    directory: /tests/gui
+    schedule:
+      interval: weekly
