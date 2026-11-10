@@ -303,6 +303,17 @@ check("...and its contents cannot be sent",
       refused(rf.send, src_slot, ["output:secret.txt"], [("analyzer", "pending", dst_slot)], by="a") is not None, True)
 os.unlink(src_slot / "analysis")
 os.rename(src_slot / "analysis.real", src_slot / "analysis")
+# a FIFO planted in reports/ must not hang root's send; a hard link is not sent
+os.mkfifo(src_slot / "reports" / "pipe.md")
+os.link(elsewhere / "secret.txt", src_slot / "reports" / "hard.md")
+check("a FIFO and a hard link in the report folder are not listed",
+      {"pipe.md", "hard.md"} & {e["name"] for e in rf.sources(src_slot)["reports"]}, set())
+check("...a FIFO cannot be sent (refused, not a hang)",
+      refused(rf.send, src_slot, ["report:pipe.md"], [("analyzer", "pending", dst_slot)], by="a") is not None, True)
+check("...nor a hard-linked file",
+      refused(rf.send, src_slot, ["report:hard.md"], [("analyzer", "pending", dst_slot)], by="a") is not None, True)
+os.unlink(src_slot / "reports" / "pipe.md")
+os.unlink(src_slot / "reports" / "hard.md")
 
 # a run going now: the file joins it
 live = tmp / "org" / "analyzer" / "instances" / "bob"

@@ -564,9 +564,10 @@ def _plain_files(slot, folder: str, wanted) -> list[tuple[str, os.stat_result]]:
 
 
 def _regular_files(slot: Path, folder: str) -> list[dict]:
-    """The sendable plain files directly inside slot/<folder>, newest first."""
+    """The sendable plain, singly-linked files directly inside slot/<folder>,
+    newest first (the run writes these folders: see open_in_slot)."""
     out = [{"name": name, "bytes": st.st_size, "folder": folder, "at": st.st_mtime}
-           for name, st in _plain_files(slot, folder, _SENDABLE_RE.match)]
+           for name, st in _plain_files(slot, folder, _SENDABLE_RE.match) if st.st_nlink == 1]
     out.sort(key=lambda e: -e["at"])
     return out
 
@@ -607,40 +608,22 @@ def _split_item(item: str) -> tuple[str, str]:
 
 def _open_item(slot: Path, kind: str, name: str):
     """(open binary file, size) for one item, or a FilesError saying which item
-    is not there. Every step refuses a symlink."""
-    root = _open_dir(None, slot)
-    try:
-        if kind == "file":
-            d = run_dir(slot)
-            if d is None or name not in {e["name"] for e in run_files(slot)}:
-                raise FilesError(f"'{name}' is not one of this run's attached files.")
-            folders = [Path(FILES_DIR) / d.name]
-        else:
-            folders = [Path(f) for f in SEND_KINDS[kind]]
-        for folder in folders:
-            dfd = root
-            opened = []
-            try:
-                for part in folder.parts:
-                    dfd = _open_dir(dfd, part)
-                    opened.append(dfd)
-                try:
-                    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dfd)
-                except OSError:
-                    continue
-                st = os.fstat(fd)
-                if not stat.S_ISREG(st.st_mode):
-                    os.close(fd)
-                    continue
-                return os.fdopen(fd, "rb"), st.st_size
-            except OSError:
-                continue
-            finally:
-                for o in opened:
-                    os.close(o)
-        raise FilesError(f"{kind} '{name}' was not found in this run.")
-    finally:
-        os.close(root)
+    is not there. Reads go through open_in_slot: no link is followed and a
+    FIFO cannot hang root. Reports and outputs are run-written, so they must
+    be singly linked; an attached file may be hard-linked (team copies)."""
+    if kind == "file":
+        d = run_dir(slot)
+        if d is None or name not in {e["name"] for e in run_files(slot)}:
+            raise FilesError(f"'{name}' is not one of this run's attached files.")
+        paths, single = [f"{FILES_DIR}/{d.name}/{name}"], False
+    else:
+        paths, single = [f"{folder}/{name}" for folder in SEND_KINDS[kind]], True
+    for rel in paths:
+        try:
+            return open_in_slot(slot, rel, single_link=single)
+        except FilesError:
+            continue
+    raise FilesError(f"{kind} '{name}' was not found in this run.")
 
 
 # --- root reading what a run wrote (audit run 1, F16) ---------------------
@@ -652,9 +635,10 @@ def _open_item(slot: Path, kind: str, name: str):
 MAX_READ_BYTES = 64 * 1024 * 1024
 
 
-def open_in_slot(slot, relpath):
+def open_in_slot(slot, relpath, single_link=True):
     """(open binary file, size) for slot/<relpath>, or a FilesError. Never
-    follows a link; regular, singly-linked files only."""
+    follows a link; regular, singly-linked files only (single_link=False only
+    for root-written attached files, which team copies hard-link)."""
     parts = Path(relpath).parts
     if not parts or any(p in ("", ".", "..") or "/" in p for p in parts):
         raise FilesError(f"'{relpath}' is not a path inside this run.")
@@ -670,7 +654,7 @@ def open_in_slot(slot, relpath):
         except OSError:
             raise FilesError(f"'{relpath}' is not in this run.")
         st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+        if not stat.S_ISREG(st.st_mode) or (single_link and st.st_nlink != 1):
             os.close(fd)
             raise FilesError(f"'{relpath}' is not a plain file of this run, so it is not read.")
         return os.fdopen(fd, "rb"), st.st_size
