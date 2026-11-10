@@ -135,8 +135,8 @@ def build(team: str, entries: list[dict], members: list[tuple[str, str]], *,
             rp = Path(report_path)
             try:
                 fh, _ = run_files.open_in_slot(rp.parent.parent, Path(rp.parent.name) / rp.name)
-                with fh:
-                    text = fh.read().decode("utf-8", errors="replace")
+                with fh:   # a run writes this file: never more than the slot-read cap
+                    text = fh.read(run_files.MAX_READ_BYTES).decode("utf-8", errors="replace")
             except (run_files.FilesError, OSError):
                 text = ""
         d = details.get(agent) if isinstance(details.get(agent), dict) else {}

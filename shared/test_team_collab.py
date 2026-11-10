@@ -342,6 +342,16 @@ quiet = tr.build("q", [e for e in entries if e.get("kind") not in ("message", "v
                  [("enum", str(rep_enum))])
 check("a silent project is called out", "did not exchange any messages" in quiet, True)
 
+import run_files as _rf  # noqa: E402
+_cap = _rf.MAX_READ_BYTES
+_rf.MAX_READ_BYTES = 40              # a run writes these reports: root reads no more than the cap
+big = tmp / "reports" / "big.md"
+big.parent.mkdir(exist_ok=True)
+big.write_text("x" * 60 + "\n**Status:** completed\n")
+check("a member's report is read only up to the slot-read cap",
+      "no report yet" in tr.build("cap", [], [("enum", str(big))]), True)
+_rf.MAX_READ_BYTES = _cap
+
 section("the CLI entry point works as the root CLI calls it")
 import subprocess  # noqa: E402
 cli = subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "team_report.py"),
