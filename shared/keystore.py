@@ -152,11 +152,24 @@ def all_tiers(root=None) -> list[str]:
 # State
 # --------------------------------------------------------------------------
 def _seal_info() -> dict:
+    """The seal record, or {} when there is none yet. A record that exists
+    but cannot be read raises instead: read as "no seal", the next key save
+    would seal again under a new master key and orphan every stored key."""
+    path = seal_dir() / "seal.json"
     try:
-        info = json.loads((seal_dir() / "seal.json").read_text())
-        return info if info.get("kind") in ("tpm2", "vault", "passphrase") else {}
-    except (OSError, ValueError):
+        info = json.loads(path.read_text())
+    except FileNotFoundError:
         return {}
+    except (OSError, ValueError) as e:
+        why = str(e)
+    else:
+        if isinstance(info, dict) and info.get("kind") in ("tpm2", "vault", "passphrase"):
+            return info
+        why = "not a seal record this version knows"
+    raise KeystoreError(
+        f"the key seal record {path} cannot be read ({why}). Nothing was changed: a new "
+        "seal would lose every key stored under the old one. Restore that file from a "
+        "backup, or start over and enter every key again: sudo agenti keys reset")
 
 
 def _vault_on() -> bool:
@@ -193,7 +206,10 @@ def unlocked() -> bool:
 def locked_reason() -> str:
     """Empty when the keys can be read; else why not and how to fix it.
     Cheap: no TPM probe, no decryption (launch prechecks call it)."""
-    return _locked_message() if _seal_info() and not unlocked() else ""
+    try:
+        return _locked_message() if _seal_info() and not unlocked() else ""
+    except KeystoreError as e:
+        return str(e)
 
 
 def _tiers_with(root: Path, name: str) -> list[str]:

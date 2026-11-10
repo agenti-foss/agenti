@@ -133,6 +133,21 @@ keystore.lock()
 check("after a change, the old passphrase fails", raises(lambda: keystore.unlock("a long key passphrase"), "not the key"))
 check("…and the new one works", keystore.unlock("another long passphrase")["unlocked"] == 2)
 
+print("== a damaged seal record refuses instead of reading as no seal")
+_seal = state / "keys" / "seal.json"
+_good = _seal.read_bytes()
+_seal.write_text("{not json")
+_before = enc.read_bytes()
+check("a key save is refused, naming the record and the reset",
+      raises(lambda: keystore.put("org", KEY), "cannot be read") and raises(lambda: keystore.put("org", KEY), "keys reset"))
+check("…the stored keys are untouched (no new seal, no orphaned tiers)",
+      enc.read_bytes() == _before and not any((state / "keys").glob("kmk.pass.*")))
+check("…and the launch precheck says why the keys cannot be read", "cannot be read" in keystore.locked_reason())
+_seal.write_text('{"kind": "floppy"}')
+check("an unknown seal kind is refused the same way", raises(lambda: keystore.status(), "this version knows"))
+_seal.write_bytes(_good)
+check("restored, it works again", keystore.status()["state"] == "unlocked")
+
 print("== forget and reset")
 keystore.forget("org/users/alice")
 check("forget removes the encrypted file and its copy",
