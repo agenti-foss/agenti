@@ -2280,11 +2280,12 @@ class StartRequest(BaseModel):
     # Mandatory: a 422 here if omitted; cmd_start and the harness re-check it
     # regardless (they are the enforcement point).
     model: ArgValue
-    budget: Optional[float] = None
-    turns: Optional[int] = None
-    timeout: Optional[int] = None
-    window: Optional[int] = None
-    linger: Optional[int] = None
+    # The CLI's own shapes (cmd_start), so a bad value is a 422 here.
+    budget: Optional[Annotated[float, Field(gt=0, lt=1_000_000)]] = None
+    turns: Optional[Annotated[int, Field(gt=0, lt=1_000_000)]] = None
+    timeout: Optional[Annotated[int, Field(gt=0, lt=10_000_000)]] = None
+    window: Optional[Annotated[int, Field(gt=0, lt=10_000_000)]] = None
+    linger: Optional[Annotated[int, Field(ge=0, lt=10_000_000)]] = None
     dry_run: bool = False
     # Every start is its own isolated run (its own target, state, reports and
     # unit). None = the CLI generates a label and returns it as "copy"; a form
@@ -2817,10 +2818,10 @@ class TeamStartRequest(BaseModel):
     # A common default or a model per member (mixed providers are allowed).
     model: Optional[ArgValue] = None
     models: dict[AgentName, ArgValue] = {}
-    budget: Optional[float] = None
-    turns: Optional[int] = None
-    timeout: Optional[int] = None
-    window: Optional[int] = None
+    budget: Optional[Annotated[float, Field(gt=0, lt=1_000_000)]] = None
+    turns: Optional[Annotated[int, Field(gt=0, lt=1_000_000)]] = None
+    timeout: Optional[Annotated[int, Field(gt=0, lt=10_000_000)]] = None
+    window: Optional[Annotated[int, Field(gt=0, lt=10_000_000)]] = None
     dry_run: bool = False
 
 

@@ -929,6 +929,14 @@ cmd_start() {
             *) die "unknown option for start: $1" ;;
         esac
     done
+    # The caps' shapes, checked here (the harness re-checks them against the
+    # engagement's ceilings): run-config.json is built from them.
+    [[ -z "$turns"   || "$turns"   =~ ^[1-9][0-9]{0,5}$ ]] || die "--turns must be a whole number above 0, e.g. --turns 20"
+    [[ -z "$timeout" || "$timeout" =~ ^[1-9][0-9]{0,6}$ ]] || die "--timeout must be a whole number of seconds above 0, e.g. --timeout 1800"
+    [[ -z "$window"  || "$window"  =~ ^[1-9][0-9]{0,6}$ ]] || die "--window must be a whole number of seconds above 0, e.g. --window 300"
+    [[ -z "$linger"  || "$linger"  =~ ^[0-9]{1,7}$ ]]      || die "--linger must be a whole number of seconds, e.g. --linger 300"
+    [[ -z "$budget"  || ( "$budget" =~ ^[0-9]{1,6}(\.[0-9]{1,6})?$ && ! "$budget" =~ ^0*(\.0*)?$ ) ]] \
+        || die "--budget must be an amount in US dollars above 0, e.g. --budget 5 or --budget 2.50"
 
     # A file-analysis agent works on attached files and has no network target;
     # every other agent must be given one.
@@ -961,7 +969,9 @@ Allowed models: $(allowed_models)"
         die "REFUSING to start '$agent'${target:+ against '$target'}; nothing was created or run:
 $(printf '%s\n' "$pre" | sed 's/^/  - /')"
     elif [[ $prc -ne 0 ]]; then
-        warn "could not check the target and model before starting ($pre); the run's own checks still apply"
+        # Fails closed: a check that cannot run is not a pass.
+        die "could not check the target and model before starting, so nothing was created or run:
+  $pre"
     fi
 
     # A team's members run in the owner's "team-<team>" copies, started only
@@ -1052,14 +1062,19 @@ Attach one first (or use the paperclip on Launch):
     # Written fresh every start: anything not given falls back to the
     # engagement's ceiling (agent_runtime.load_run_config), so per-run
     # settings never leak into the next run.
-    local json="{\"model\":\"$model\""
-    [[ -n "$turns"   ]] && json+=",\"max_turns\":$turns"
-    [[ -n "$budget"  ]] && json+=",\"max_budget_usd\":$budget"
-    [[ -n "$timeout" ]] && json+=",\"timeout_s\":$timeout"
-    # Passive agents capture for a window before reasoning; active ones ignore this.
-    [[ -n "$window"  ]] && json+=",\"window_s\":$window"
-    [[ -n "$linger"  ]] && json+=",\"linger_s\":$linger"
-    json+="}"
+    # Built as JSON, never spliced: the model name is escaped, and a value can
+    # neither break the document nor add a key. Passive agents capture for a
+    # window before reasoning; active ones ignore window_s.
+    local json
+    json=$(python3 -c '
+import json, sys
+model, *rest = sys.argv[1:]
+out = {"model": model}
+for key, v in zip(("max_turns", "max_budget_usd", "timeout_s", "window_s", "linger_s"), rest):
+    if v:
+        out[key] = float(v) if "." in v else int(v)
+print(json.dumps(out, separators=(",", ":")))' "$model" "$turns" "$budget" "$timeout" "$window" "$linger") \
+        || die "could not build run-config.json"
     _write_run_marker "$dir/run-config.json" "$json"
 
     if [[ $DRY_RUN -eq 1 ]]; then

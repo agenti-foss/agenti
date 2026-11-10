@@ -236,6 +236,17 @@ _ts = func("cmd_team_start")
 check("team start --dry-run is a dry run for the team itself (no kickoff, roles or provisioning)",
       ("--dry-run) DRY_RUN=1" in _ts, "|| ensure_slot_provisioned" in _ts), (True, False))
 
+print("\n=== start: caps are checked, run-config.json is real JSON ===")
+for _flag, _val in (("--turns", "abc"), ("--turns", "0"), ("--budget", "0"), ("--budget", "1e9"),
+                    ("--timeout", "-5"), ("--linger", "1;2")):
+    _r = subprocess.run(["bash", "-c", PRELUDE + "DRY_RUN=0\n" + func("cmd_start") + f'\ncmd_start enum -t 10.0.0.5 {_flag} "$1"', "t", _val],
+                        capture_output=True, text=True)
+    check(f"start {_flag} {_val!r} is refused, naming the flag", (_r.returncode, _flag in _r.stdout), (3, True))
+_rcj = re.search(r"json=\$\(python3 -c '(.*?)' \"\$model\"", func("cmd_start"), re.S).group(1)
+_j = subprocess.run([sys.executable, "-c", _rcj, 'son"net', "20", "2.50", "", "", "0"], capture_output=True, text=True).stdout
+check("run-config.json: the model escaped, numbers as numbers, empty caps left out",
+      json.loads(_j), {"model": 'son"net', "max_turns": 20, "max_budget_usd": 2.5, "linger_s": 0})
+
 print("\n=== exploit action decisions: one per request, never a silent exit ===")
 _ad = Path(tempfile.mkdtemp())
 _slot = _ad / "alice.run-0001"
