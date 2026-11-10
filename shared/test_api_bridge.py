@@ -274,6 +274,17 @@ try:   # the real thing, where FastAPI is installed (the Pi; CI has no FastAPI)
 except ImportError:
     print("  [skip] FastAPI is not installed here: the source checks above stand in")
 
+section("grant ids may start with '-' (base64url): their own type, always --grant=<id>")
+import re as _re  # noqa: E402
+_gid = _re.search(r'GrantId = Annotated\[str, Field\(pattern=r"([^"]+)"\)\]', _src)
+check("a GrantId type exists", bool(_gid), True)
+if _gid:
+    check("...it accepts an id that starts with '-'", bool(_re.fullmatch(_gid.group(1), "-" + "A" * 31)), True)
+    check("...and refuses anything else", bool(_re.fullmatch(_gid.group(1), "--grant x")), False)
+check("no request model types a grant as ArgValue (a leading '-' would be a 422)",
+      _re.search(r"^\s+grant: (Optional\[)?ArgValue", _src, _re.M), None)
+check("the grant is never passed as two arguments", '"--grant", ' in _src, False)
+
 section("first-run setup: the setup page answers any direct browser, never a proxy")
 _snip = _src[_src.index("_FORWARDING_HEADERS = ("):_src.index("class SetupAdminRequest")]
 

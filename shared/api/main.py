@@ -123,6 +123,10 @@ def _no_leading_dash(v: str) -> str:
 
 
 ArgValue = Annotated[str, AfterValidator(_no_leading_dash)]
+# A grant id from authd (secrets.token_urlsafe: base64url, so about 1 in 64
+# starts with '-'). Checked by its alphabet, never by the leading-dash rule,
+# and always passed to the CLI as --grant=<id>.
+GrantId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{16,128}$")]
 # A run's display name (the CLI's valid_run_name re-checks it: trimmed, no
 # control characters). Never an address — only what people read.
 RunName = Annotated[str, Field(min_length=1, max_length=60), AfterValidator(_no_leading_dash)]
@@ -472,7 +476,7 @@ class ChangePasswordRequest(BaseModel):
     reauth: Optional[ReauthToken] = None
     # From /auth/password/start: the page re-authenticates first, then shows
     # the new-password box (operator note 2026-11-08, like 2FA set-up).
-    grant: Optional[ArgValue] = None
+    grant: Optional[GrantId] = None
 
 
 @app.post("/auth/password/start")
@@ -514,7 +518,7 @@ class MfaConfirmRequest(BaseModel):
     # here would be both redundant and actively broken (the same OLD 2FA
     # code sent twice trips its own replay defense) — the identical class of
     # bug already found and fixed once for WebAuthn register/finish, below.
-    grant: ArgValue
+    grant: GrantId
     secret: ArgValue
     code: ArgValue
 
@@ -529,7 +533,7 @@ def mfa_enrol_confirm(body: MfaConfirmRequest, request: Request,
     at /start; `grant` is what proves that here without asking again.
     Returns fresh recovery codes, shown once."""
     return _call("admin", "self", "mfa-confirm", caller.principal,
-               "--grant", body.grant, "--secret", body.secret, "--code", body.code)
+               f"--grant={body.grant}", "--secret", body.secret, "--code", body.code)
 
 
 # ---------------------------------------------------------------------------
