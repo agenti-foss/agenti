@@ -859,7 +859,10 @@ configure_main() {
     [[ $EUID -eq 0 ]] || die "must run as root (sudo)."
     case "$cmd" in
         install)
-            local first=0; [[ "${1:-}" == "--first" ]] && first=1
+            # First = --first, or no GUI unit yet: a new box, or a reinstall
+            # after `configure.sh remove` (apt remove deletes the units). Both
+            # start the GUI and enable it on boot; an upgrade only restarts.
+            local first=0; [[ "${1:-}" == "--first" || ! -f "$API_UNIT" ]] && first=1
             configure_accounts
             configure_state
             [[ -f "$AGENTI_API_CONF" ]] || write_first_api_conf

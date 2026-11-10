@@ -75,9 +75,8 @@ cp -a "$stage/usr/share/doc/agenti/." /usr/share/doc/agenti/
 chown -R root:root "$AGENTI_LIBDIR" /usr/share/doc/agenti "$AGENTI_BIN"
 ok "$AGENTI_LIBDIR and $AGENTI_BIN from the working tree"
 
-first=""
-[[ -f /etc/systemd/system/agenti-api.service ]] || first="--first"
-"$AGENTI_LIBDIR/configure.sh" install $first
+# A box with no GUI unit yet counts as a first install (configure.sh decides).
+"$AGENTI_LIBDIR/configure.sh" install
 
 echo
 "$AGENTI_LIBDIR/verify.sh" || die "deployed, but verify FAILED — see the FAIL lines above"

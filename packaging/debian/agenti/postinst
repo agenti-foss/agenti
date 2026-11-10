@@ -23,7 +23,8 @@ MSG
         else
             # An upgrade: the same steps (all idempotent), then a restart of
             # what was already running. Runs in progress keep going; the next
-            # run uses the new code.
+            # run uses the new code. (A reinstall after `apt remove` finds no
+            # units, so configure.sh starts and enables the GUI again.)
             /usr/lib/agenti/configure.sh install
             # Upgraded before anyone finished setup: say how, again.
             /usr/bin/agenti setup-code --if-needed || true

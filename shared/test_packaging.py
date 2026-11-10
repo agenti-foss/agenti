@@ -239,6 +239,8 @@ else:
     post = (ctl / "postinst").read_text()
     check("postinst runs configure.sh, with --first only on a first install",
           ("configure.sh install --first" in post, 'if [ -z "$2" ]' in post), (True, True))
+    check("a reinstall after apt remove (no GUI unit) starts the GUI like a first install",
+          '[[ "${1:-}" == "--first" || ! -f "$API_UNIT" ]] && first=1' in (HERE / "configure.sh").read_text(), True)
     check("prerm stops everything on remove, nothing on upgrade",
           bool(re.search(r"remove\|deconfigure\)\n\s+/usr/lib/agenti/configure.sh remove", (ctl / "prerm").read_text())), True)
     content = run("dpkg-deb", "-c", debs["agenti"]).stdout
