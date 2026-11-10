@@ -201,6 +201,10 @@ try:
     check("default is False", ec.normalize_record(base())["exploitation_enabled"], False)
     check("explicit true survives normalize_record()", ec.normalize_record(base(exploitation_enabled=True))["exploitation_enabled"], True)
     refuses("non-bool refused", lambda: ec.normalize_record(base(exploitation_enabled="yes")), "exploitation_enabled")
+    for bad in ("exploit", None, ["Exploit!"], ["x" * 40], ["exploit"] * 17):
+        refuses(f"enabled_capabilities {str(bad)[:24]!r} refused (checked before it is iterated)",
+                lambda bad=bad: ec.normalize_record(base(enabled_capabilities=bad)), "capability names")
+    check("a list of capability names is kept", ec.normalize_record(base(enabled_capabilities=["exploit"]))["enabled_capabilities"], ["exploit"])
     on_eng = ec.engagement_from_record(base(exploitation_enabled=True), "cidr")
     off_eng = ec.engagement_from_record(base(), "cidr")
     check("Engagement.exploitation_enabled True carried through", on_eng.exploitation_enabled, True)

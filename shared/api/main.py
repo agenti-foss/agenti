@@ -127,6 +127,8 @@ ArgValue = Annotated[str, AfterValidator(_no_leading_dash)]
 # starts with '-'). Checked by its alphabet, never by the leading-dash rule,
 # and always passed to the CLI as --grant=<id>.
 GrantId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{16,128}$")]
+# An engagement capability name (engagement_context.CAPABILITY_RE).
+CapabilityName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,31}$")]
 # A run's display name (the CLI's valid_run_name re-checks it: trimmed, no
 # control characters). Never an address — only what people read.
 RunName = Annotated[str, Field(min_length=1, max_length=60), AfterValidator(_no_leading_dash)]
@@ -1946,8 +1948,9 @@ class EngagementSetRequest(BaseModel):
     emergency_contact: ArgValue = ""
     notes: ArgValue = ""
     capture_payloads: bool = False
-    enabled_capabilities: list = []
-    exploitation_enabled: bool = False  # alias: adds "exploit" to enabled_capabilities
+    # Capability names only (engagement_context.CAPABILITY_RE): checked here so
+    # a bad value is a 422 before an approval code is spent on it.
+    enabled_capabilities: list[CapabilityName] = Field(default_factory=list, max_length=16)
     retention_days: int = 0
     redact: list[ArgValue] = []
     # Operational policy: full-replace like the scope fields above — the
@@ -2026,8 +2029,6 @@ def set_engagement(body: EngagementSetRequest, request: Request,
              "--capture-payloads" if body.capture_payloads else "--no-capture-payloads",
              "--retention-days", str(body.retention_days)]
     caps = list(body.enabled_capabilities)
-    if body.exploitation_enabled and "exploit" not in caps:
-        caps.append("exploit")
     for c in ENGAGEMENT_FORM_CAPABILITIES:
         args += ["--enable-capability" if c in caps else "--disable-capability", c]
     for c in caps:

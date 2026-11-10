@@ -979,7 +979,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       for (const [k, id] of Object.entries(FIELD_IDS)) $id(id).value = rec[k] || "";
       for (const [k, id] of Object.entries(LIST_IDS)) $id(id).value = (pick(rec, k) || []).join("\n");
       $id("eng2-capture").checked = !!rec.capture_payloads;
-      $id("eng2-exploitation-enabled").checked = !!(rec.exploitation_enabled || (rec.enabled_capabilities || []).includes("exploit"));
+      $id("eng2-exploitation-enabled").checked = (rec.enabled_capabilities || []).includes("exploit");
       $id("eng2-retention").value = rec.retention_days || 0;
       // Exceptions fold away unless there are some: then they are shown.
       $id("eng-exceptions").open = !!($id("eng2-cidr-out").value || $id("eng2-domain-out").value);
@@ -1201,7 +1201,6 @@ document.addEventListener("DOMContentLoaded", async function () {
         notes: $id("eng2-notes").value.trim(),
         capture_payloads: $id("eng2-capture").checked,
         enabled_capabilities: $id("eng2-exploitation-enabled").checked ? ["exploit"] : [],
-        exploitation_enabled: false,
         retention_days: parseInt($id("eng2-retention").value, 10) || 0,
         redact: linesOf("eng2-redact"),
         allowed_models: linesOf("eng2-models"),

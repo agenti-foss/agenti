@@ -308,6 +308,14 @@ for _a in ("a1", "a2", "a3", "a4"):
 check("the table stays bounded, forgetting the least recent address (not every window)",
       (len(_lg["_link_hits"]), "10.0.0.9" in _lg["_link_hits"], "a4" in _lg["_link_hits"]), (3, False, True))
 
+section("engagement capabilities: names only, checked before an approval is spent")
+import re as _re  # noqa: E402
+import engagement_context as _ecx  # noqa: E402
+_cap = _re.search(r'CapabilityName = Annotated\[str, Field\(pattern=r"\^([^"]+)\$"\)\]', _src)
+check("the API's capability pattern is the record's own rule", _cap and _cap.group(1), _ecx.CAPABILITY_RE.pattern)
+check("the engagement form takes list[CapabilityName], with no exploitation_enabled alias",
+      ("enabled_capabilities: list[CapabilityName]" in _src, "exploitation_enabled: bool" in _src), (True, False))
+
 section("grant ids may start with '-' (base64url): their own type, always --grant=<id>")
 import re as _re  # noqa: E402
 _gid = _re.search(r'GrantId = Annotated\[str, Field\(pattern=r"([^"]+)"\)\]', _src)

@@ -514,6 +514,12 @@ def _string_list(value: Any, name: str) -> list[str]:
     return out
 
 
+# An engagement capability (the exploit agent's gate, plugin capabilities):
+# a short name, never free text.
+CAPABILITY_RE = re.compile(r"[a-z][a-z0-9_-]{0,31}")
+MAX_CAPABILITIES = 16
+
+
 def normalize_record(data: Any) -> dict:
     """Validate a raw record (parsed JSON, or a dict the writer assembled)
     and return a clean copy with every field present. Refuses, with a
@@ -552,9 +558,14 @@ def normalize_record(data: Any) -> dict:
         raise EngagementError("capture_payloads must be true or false")
     out["capture_payloads"] = cp
 
-    caps = list(data.get("enabled_capabilities", []))
-    if not isinstance(caps, list) or not all(isinstance(c, str) for c in caps):
-        raise EngagementError("enabled_capabilities must be a list of strings")
+    caps = data.get("enabled_capabilities", [])
+    # Checked before anything iterates it: list("exploit") would be seven
+    # one-letter capabilities, and null a traceback.
+    if (not isinstance(caps, list) or len(caps) > MAX_CAPABILITIES
+            or not all(isinstance(c, str) and CAPABILITY_RE.fullmatch(c) for c in caps)):
+        raise EngagementError(f"enabled_capabilities must be a list of at most {MAX_CAPABILITIES} "
+                              f"capability names (lowercase letters, digits, '-' or '_'), like [\"exploit\"]")
+    caps = list(caps)
     # Backward compat: old records used exploitation_enabled:true instead.
     ee_legacy = data.get("exploitation_enabled", False)
     if not isinstance(ee_legacy, bool):
