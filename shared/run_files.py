@@ -164,7 +164,11 @@ def _gid(group: str | None) -> int | None:
     normal user and skip the ownership step)."""
     if not group or os.geteuid() != 0:
         return None
-    return grp.getgrnam(group).gr_gid
+    try:
+        return grp.getgrnam(group).gr_gid
+    except KeyError:
+        raise FilesError(f"there is no group named {group!r} on this machine "
+                         f"(reinstall: sudo apt install --reinstall agenti)") from None
 
 
 def _own(path: Path, gid: int | None, mode: int) -> None:
@@ -938,7 +942,8 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"error": str(e)}))
         return 1
     except OSError as e:
-        print(json.dumps({"error": f"could not store the file: {e.strerror or e}"}))
+        what = "read" if args.cmd in ("cat", "list-files", "find", "list", "sources") else "store"
+        print(json.dumps({"error": f"could not {what} the file: {e.strerror or e}"}))
         return 1
     print(json.dumps(result))
     return 0

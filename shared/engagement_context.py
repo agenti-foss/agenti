@@ -309,10 +309,12 @@ PLATFORM_DEFAULT_POLICY: dict[str, Any] = {
 # ends up in report filenames and audit lines, not just displayed.
 ENGAGEMENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 
-# A conservative hostname check, the same rule shared/scope_domain.py's own
-# _valid_domain() applies (label-boundary aware, no leading/trailing hyphen
-# per label). Kept here rather than imported so this file stays
-# standard-library-only and free of the scope modules' own imports.
+# A conservative hostname check for what an engagement may name: labels with
+# no leading or trailing hyphen, and an alphabetic top-level label, so an IP
+# address is never saved as a domain. Deliberately STRICTER than
+# scope_domain._valid_domain (the run-time parser, which accepts a numeric
+# last label): a run's target must still fall under an entry saved here.
+# Kept here rather than imported so this file stays standard-library-only.
 DOMAIN_RE = re.compile(
     r"^(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+"
     r"[A-Za-z]{2,63}$"
@@ -347,7 +349,9 @@ def valid_scope_entry(entry: Any, scope_kind: str) -> str:
     """An in_scope entry is "<CIDR-or-domain> (optional label)" — only the
     leading token is validated, exactly how ceiling_from_engagement()
     parses it (entry.split()[0]). Returns the entry stripped."""
-    if not isinstance(entry, str) or not entry.strip():
+    if not isinstance(entry, str):
+        raise EngagementError(f"a scope entry must be text, not {type(entry).__name__}")
+    if not entry.strip():
         raise EngagementError("a scope entry cannot be blank")
     entry = entry.strip()
     if len(entry) > MAX_TEXT_LEN:
