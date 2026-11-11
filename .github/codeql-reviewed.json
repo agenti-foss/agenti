@@ -3,25 +3,25 @@
  "reviewed": [
   {
    "rule": "js/xss",
-   "path": "shared/gui/login.html",
+   "path": "shared/gui/js/login.js",
    "line": "setTimeout(() => { location.href = dest; }, 2500);",
-   "reason": "dest is the ?next= value only if it matches ^[a-z]+\\.html(\\?.*)?$ (login.html line 73): a page of this same site, never a scheme, host or javascript: URL; anything else becomes dashboard.html."
+   "reason": "dest is the ?next= value only if it matches ^[a-z]+\\.html(\\?.*)?$ (js/login.js): a page of this same site, never a scheme, host or javascript: URL; anything else becomes dashboard.html."
   },
   {
    "rule": "js/xss",
-   "path": "shared/gui/login.html",
+   "path": "shared/gui/js/login.js",
    "line": "location.href = dest;",
-   "reason": "dest is the ?next= value only if it matches ^[a-z]+\\.html(\\?.*)?$ (login.html line 73): a page of this same site, never a scheme, host or javascript: URL; anything else becomes dashboard.html."
+   "reason": "dest is the ?next= value only if it matches ^[a-z]+\\.html(\\?.*)?$ (js/login.js): a page of this same site, never a scheme, host or javascript: URL; anything else becomes dashboard.html."
   },
   {
    "rule": "js/client-side-unvalidated-url-redirection",
-   "path": "shared/gui/login.html",
+   "path": "shared/gui/js/login.js",
    "line": "setTimeout(() => { location.href = dest; }, 2500);",
    "reason": "Same restriction as the xss entry: the redirect target is a same-origin page name matched by ^[a-z]+\\.html(\\?.*)?$, else dashboard.html."
   },
   {
    "rule": "js/client-side-unvalidated-url-redirection",
-   "path": "shared/gui/login.html",
+   "path": "shared/gui/js/login.js",
    "line": "location.href = dest;",
    "reason": "Same restriction as the xss entry: the redirect target is a same-origin page name matched by ^[a-z]+\\.html(\\?.*)?$, else dashboard.html."
   },
