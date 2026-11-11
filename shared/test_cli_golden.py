@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""test_cli_golden.py — what the CLI's verbs print and write, pinned.
+
+    python3 shared/test_cli_golden.py            compare with tests/cli/golden.json
+    python3 shared/test_cli_golden.py --update   write it (after an INTENDED change)
+
+Runs shared/agenti for real, as "root" inside a user namespace (`unshare -rm`: no
+real privilege), against a fresh copy of tests/cli/fixture.tar.gz (a small
+install's data: two agents, three runs, a team, an engagement, two users; made
+by tests/cli/make_fixture.py). For each read verb it pins the exit code and output;
+for each write verb, run on a fresh copy, also every file it created, changed
+or removed. Temp paths and clock-made values (timestamps, run ages) are
+normalized, so the file is the same on every run and machine.
+
+This is the net for moving the CLI's inline Python into modules (step 2, B1): a
+move must leave this identical, byte for byte.
+
+Where user namespaces are not allowed (`unshare -r` fails), it is SKIPPED loudly
+on a laptop and FAILS on CI.
+"""
+import filecmp
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+FIXTURE = REPO / "tests" / "cli" / "fixture.tar.gz"
+GOLDEN = REPO / "tests" / "cli" / "golden.json"
+
+if not shutil.which("unshare") or subprocess.run(["unshare", "-rm", "true"], capture_output=True).returncode:
+    if os.environ.get("CI") == "true":
+        print("FAIL: user namespaces are not allowed here (unshare -r); the CLI golden test needs them")
+        sys.exit(1)
+    print("SKIP: user namespaces are not allowed here (unshare -r)")
+    sys.exit(0)
+
+A = ("--owner", "alice")
+DONE = (*A, "--copy", "run-0d5e55a1")
+LIVE = (*A, "--copy", "run-5c1a7e20")
+J = "--json"
+
+# Read verbs: one fixture copy serves them all (each is checked to change nothing).
+READS = [
+    ("agents", J), ("agents",),
+    ("dashboard", *A, J), ("dashboard", "--owner", "bob", J),
+    ("enum", "status", *DONE, J), ("enum", "status", *LIVE, J), ("enum", "status", *DONE),
+    ("enum", "findings", *DONE, J), ("enum", "findings", "-n", "2", *DONE, J), ("enum", "findings", *DONE),
+    ("enum", "history", *DONE, J), ("enum", "history", *DONE), ("enum", "history", "-n", "1", *A, J),
+    ("enum", "copies", *A, J), ("enum", "copies", *A),
+    ("enum", "reports", *DONE, J), ("enum", "reports", *DONE), ("enum", "scans", *DONE, J),
+    ("enum", "report", "--last", *DONE), ("enum", "report", "report-1.md", *DONE, J),
+    ("enum", "inbox", *DONE, J), ("enum", "inbox", *LIVE),
+    ("enum", "files", *DONE, J), ("enum", "files", *DONE),
+    ("enum", "send-list", *DONE, J),
+    ("enum", "engagement", J), ("enum", "show", *DONE, J), ("enum", "tools", J),
+    ("enum", "controls", J), ("enum", "approval", J), ("enum", "audit", *DONE, J),
+    ("enum", "evidence", "nmap-top10.txt", *DONE, J),
+    ("enum", "agent-scope", "show", J), ("enum", "tool-settings", "show", J),
+    ("enum", "action-pending", "--user", "alice", J),
+    ("research", "status", *A, "--copy", "team-alpha", J),
+    ("team", "list", *A, J), ("team", "list", *A),
+    ("team", "alpha", "show", *A, J), ("team", "alpha", "status", *A, J),
+    ("team", "alpha", "inbox", *A, J), ("team", "alpha", "inbox", *A),
+    ("team", "alpha", "consensus", *A, J), ("team", "alpha", "report", *A, J),
+    ("team", "alpha", "files", *A, J),
+    ("engagement", "show", J), ("engagement", "history", J), ("engagement", "digest", J),
+    ("admin", "list-users", J), ("admin", "outputs-list", "--user", "alice", J),
+    ("admin", "outputs-usage", "--user", "alice", J),
+    ("admin", "retention-sweep", "--dry-run", J),
+]
+# Write verbs: each on a fresh copy; the files it touched are pinned too.
+WRITES = [
+    ("enum", "history", "hide", "<done-run-id>", *DONE, J),
+    ("enum", "acknowledge", "--last", *A, J),
+    ("enum", "note", "A note for the record.", *LIVE, J),
+    ("enum", "say", "Skip UDP for now.", *LIVE, J),
+    ("enum", "rename", "Edge sweep", *LIVE, J),
+    ("enum", "promote-output", "report-1.md", *DONE, J),
+    ("team", "alpha", "say", "Wrap up today.", *A, J),
+    ("team", "alpha", "note", "Client asked for a summary.", *A, J),
+    ("team", "alpha", "acknowledge", *A, J),
+    ("team", "alpha", "report", "--promote", *A, J),
+]
+
+# Clock-made values: epoch seconds (with or without a fraction), ISO times, and
+# "N seconds/minutes ago" style ages, wherever they appear.
+_TIME_PATTERNS = [
+    (re.compile(r'(?<![\d.])1[789]\d{8}(?:\.\d+)?(?![\d.])'), "<epoch>"),
+    (re.compile(r'\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?'), "<time>"),
+    (re.compile(r'\b\d+(?:\.\d+)?\s?(?:s|sec|seconds?|m|min|minutes?|h|hours?|d|days?) ago\b'), "<ago>"),
+    (re.compile(r'\b20\d{6}-\d{6}\b'), "<stamp>"),          # TEAM-alpha-20261111-024850.md
+    (re.compile(r'\b20\d\d-\d\d-\d\d \d\d:\d\d\b'), "<time>"),   # "prepared 2026-11-11 02:49 UTC"
+    (re.compile(r'\b20\d\d-\d\d-\d\d\b'), "<date>"),
+]
+
+
+def normalize(text: str, root: Path) -> str:
+    text = text.replace(str(root), "<ROOT>")
+    for pat, rep in _TIME_PATTERNS:
+        text = pat.sub(rep, text)
+    return text
+
+
+# Inside the namespace only "root" (your own uid) exists, so the verbs that
+# hand files to Agenti's accounts (install -o agenti-run, chown root:agenti-run)
+# would fail. A private mount namespace sees copies of /etc/passwd and /etc/group
+# that add those accounts, mapped onto the namespace's root.
+ACCOUNTS = Path(tempfile.mkdtemp(prefix="agenti-cli-accounts-"))
+(ACCOUNTS / "passwd").write_text(Path("/etc/passwd").read_text() + "".join(
+    f"{u}:x:0:0::/nonexistent:/usr/sbin/nologin\n" for u in ("agenti-run", "agenti-api", "agenti-authd")))
+(ACCOUNTS / "group").write_text(Path("/etc/group").read_text() + "".join(
+    f"{g}:x:0:\n" for g in ("agenti-run", "agenti-api", "agenti-authd", "agenti-sock")))
+ACCOUNTS_SH = 'mount --bind "$1" /etc/passwd && mount --bind "$2" /etc/group && shift 2 && exec "$@"'
+
+
+def fresh() -> Path:
+    import tarfile
+    root = Path(tempfile.mkdtemp(prefix="agenti-cli-golden-"))
+    with tarfile.open(FIXTURE) as tar:
+        tar.extractall(root / "f", filter="data")
+    # Stored under another name: the pre-commit hook refuses any org/engagement.json.
+    org = root / "f" / "data" / "org"
+    (org / "engagement.json.fixture").rename(org / "engagement.json")
+    return root / "f"
+
+
+def done_run_id(root: Path) -> str:
+    hist = root / "data/org/enum/instances/alice.run-0d5e55a1/state/history.jsonl"
+    return json.loads(hist.read_text().splitlines()[-1])["run_id"]
+
+
+def run(root: Path, argv: tuple) -> dict:
+    argv = tuple(done_run_id(root) if a == "<done-run-id>" else a for a in argv)
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(root), "LANG": "C.UTF-8",
+           "AGENTI_LIBDIR": str(HERE), "AGENTI_STATE": str(root / "state"), "AGENTI_ROOT": str(root / "data"),
+           "AGENTI_ETC": str(root / "etc"), "AGENTI_RUNTIME": "/nonexistent/agenti-golden",
+           "AGENTI_KEYS_RUN": str(root / "keys-run"), "SUDO_USER": "alice", "TZ": "UTC"}
+    r = subprocess.run(["unshare", "-rm", "sh", "-c", ACCOUNTS_SH, "sh", str(ACCOUNTS / "passwd"),
+                        str(ACCOUNTS / "group"), "bash", str(HERE / "agenti"), *argv], env=env,
+                       capture_output=True, text=True, timeout=120)
+    return {"rc": r.returncode, "stdout": normalize(r.stdout, root), "stderr": normalize(r.stderr, root)}
+
+
+def snapshot(root: Path) -> dict:
+    out = {}
+    for p in sorted(root.rglob("*")):
+        if p.is_file() and not p.is_symlink():
+            try:
+                out[str(p.relative_to(root))] = p.read_bytes()
+            except OSError:
+                out[str(p.relative_to(root))] = b"<unreadable>"
+    return out
+
+
+def changes(before: dict, after: dict, root: Path) -> dict:
+    ch = {}
+    for k in sorted(set(before) | set(after)):
+        if k.endswith((".lock", "iam.db", "iam.db-journal")) or "__pycache__" in k:
+            continue
+        a, b = before.get(k), after.get(k)
+        if a == b:
+            continue
+        key = normalize(k, root)
+        ch[key] = "<removed>" if b is None else normalize(b.decode("utf-8", "replace"), root)
+    return ch
+
+
+def record() -> dict:
+    got = {"reads": {}, "writes": {}}
+    root = fresh()
+    base = snapshot(root)
+    for argv in READS:
+        got["reads"][" ".join(argv)] = run(root, argv)
+    touched = changes(base, snapshot(root), root)
+    got["reads_changed_files"] = touched           # must stay {}: a read verb writes nothing
+    shutil.rmtree(root.parent, ignore_errors=True)
+    for argv in WRITES:
+        root = fresh()
+        before = snapshot(root)
+        res = run(root, argv)
+        res["files"] = changes(before, snapshot(root), root)
+        got["writes"][" ".join(argv)] = res
+        shutil.rmtree(root.parent, ignore_errors=True)
+    return got
+
+
+def main() -> int:
+    got = json.loads(json.dumps(record(), sort_keys=True))
+    if "--update" in sys.argv:
+        GOLDEN.write_text(json.dumps(got, indent=1, sort_keys=True, ensure_ascii=False) + "\n")
+        print(f"wrote {GOLDEN} ({len(got['reads'])} reads, {len(got['writes'])} writes)")
+        return 0
+    if not GOLDEN.exists():
+        print(f"FAIL: no {GOLDEN}; run with --update once")
+        return 1
+    want = json.loads(GOLDEN.read_text())
+    bad = 0
+    for part in ("reads", "writes"):
+        for key in sorted(set(want[part]) | set(got[part])):
+            a, b = want[part].get(key), got[part].get(key)
+            if a != b:
+                bad += 1
+                print(f"FAIL: agenti {key}")
+                for f in ("rc", "stdout", "stderr", "files"):
+                    if (a or {}).get(f) != (b or {}).get(f):
+                        print(f"   {f}: was {json.dumps((a or {}).get(f), ensure_ascii=False)[:600]}")
+                        print(f"   {' ' * len(f)}  now {json.dumps((b or {}).get(f), ensure_ascii=False)[:600]}")
+    if got["reads_changed_files"] != want.get("reads_changed_files"):
+        bad += 1
+        print(f"FAIL: read verbs changed files: {sorted(got['reads_changed_files'])}")
+    n = len(got["reads"]) + len(got["writes"])
+    print(f"{n} verbs checked, {bad} differ" if bad else f"ok   all {n} verb runs match {GOLDEN.name}")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

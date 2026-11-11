@@ -57,6 +57,11 @@ jobs:
       - run: |
           python -m venv "$RUNNER_TEMP/api-venv"
           "$RUNNER_TEMP/api-venv/bin/pip" install --require-hashes --no-deps -r packaging/runtime/api.lock
+      # The CLI golden test and test_set_secret run the real scripts as "root"
+      # in a user namespace (unshare -r: no real privilege). Ubuntu 24.04
+      # blocks unprivileged user namespaces through AppArmor by default; this
+      # throwaway runner allows them.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: AGENTI_API_PYTHON="$RUNNER_TEMP/api-venv/bin/python" shared/ci.sh test
 
   gui:
