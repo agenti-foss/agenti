@@ -246,6 +246,25 @@ async function runEndsChecks(ctx) {
   await p.close();
 }
 
+// A refusal's stable code (the server's X-Agenti-Code header) is on the error, so a page reacts
+// to the code and never to the words.
+async function errorCodeChecks(p) {
+  const got = await p.evaluate(async () => {
+    const real = window.fetch;
+    const reply = (status, headers) => () => Promise.resolve(new Response(JSON.stringify({ detail: "some words" }), { status, headers }));
+    const out = {};
+    try {
+      window.fetch = reply(400, { "Content-Type": "application/json", "X-Agenti-Code": "grant-invalid" });
+      try { await Agenti.post("anything", {}); } catch (e) { out.withCode = [e.status, e.code, e.message]; }
+      window.fetch = reply(400, { "Content-Type": "application/json" });
+      try { await Agenti.post("anything", {}); } catch (e) { out.without = [e.status, e.code]; }
+    } finally { window.fetch = real; }
+    return out;
+  });
+  check("an error carries the server's code, status and words", JSON.stringify(got.withCode) === JSON.stringify([400, "grant-invalid", "some words"]), got.withCode);
+  check("an error with no code has an empty one", JSON.stringify(got.without) === JSON.stringify([400, ""]), got.without);
+}
+
 (async () => {
   if (!CHROME) { console.error("no Chrome or Chromium found: set CHROME=<path>"); process.exit(2); }
   const srv = await startServer();
@@ -256,6 +275,7 @@ async function runEndsChecks(ctx) {
     await p.waitForSelector("#topnav");
     await askChecks(p);
     await sharedPieceChecks(p);
+    await errorCodeChecks(p);
     await hiddenTabChecks(p);       // last on this page: it replaces EventSource
     check("dashboard: no script errors", errors.length === 0, errors);
     await p.close();

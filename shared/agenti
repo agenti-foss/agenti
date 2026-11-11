@@ -84,7 +84,7 @@ warn() { printf '  %s!%s %s\n' "$c_y" "$c_0" "$*"; }
 # stream a caller has to also watch) — the exit code is what signals failure.
 die()  {
     if [[ $JSON -eq 1 ]]; then
-        printf '{"error":%s}\n' "$(json_str "$*")"
+        printf '{"error":%s%s}\n' "$(json_str "$*")" "${DIE_CODE:+,\"code\":$(json_str "$DIE_CODE")}"
     else
         printf '\n%serror:%s %s\n' "$c_r" "$c_0" "$*" >&2
     fi
@@ -127,7 +127,10 @@ reinstall it:  $REINSTALL"; }
 
 # _die_json <output> [fallback]: die with the "error" field of a helper's JSON
 # output; without one, with the fallback (default: the output itself).
-_die_json() { local e; e=$(printf '%s' "$1" | agenti_json_field error); die "${e:-${2-$1}}"; }
+_die_json() { local e; e=$(printf '%s' "$1" | agenti_json_field error); DIE_CODE=$(printf '%s' "$1" | agenti_json_field code); die "${e:-${2-$1}}"; }
+# die_code <code> <message>: die with a stable code beside the message (--json: "code"), for the few
+# refusals a page reacts to by name (the API relays it as X-Agenti-Code).
+die_code() { DIE_CODE="$1"; shift; die "$@"; }
 # api_conf_value <KEY> [file]: KEY's first value in api.conf (or the file
 # given), or nothing, also when the file is missing (never a silent exit
 # under set -e/pipefail, which `sed | head -n1` was).
@@ -4636,7 +4639,7 @@ must match ^[a-z0-9][a-z0-9_-]{0,57}\$ — no '/', '.', or other path characters
     # Team names are unique across the organization. Someone else's team is not yours to
     # know about, so that case names no owner.
     if [[ -f "$tf" ]]; then
-        [[ "$(_team_owner "$name")" == "$OWNER" ]] && die "team '$name' already exists — it's yours.
+        [[ "$(_team_owner "$name")" == "$OWNER" ]] && die_code exists "team '$name' already exists — it's yours.
 see it:    sudo agenti team $name show
 start it:  sudo agenti team $name start ..."
         die "the team name '$name' is taken — pick another."

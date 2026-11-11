@@ -195,7 +195,7 @@ def _login_refusal(result) -> AuthError:
     """A failed sign-in step: 429 when throttled, so a client can tell "wrong
     password" from "stop trying"; the message stays generic either way."""
     return AuthError(429 if result.retry_after else 401, result.reason,
-                     retry_after=result.retry_after)
+                     retry_after=result.retry_after, **({"code": result.code} if result.code else {}))
 
 
 def _refuse_locked_address(runtime: sqlite3.Connection, addr: str) -> None:

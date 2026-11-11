@@ -32,7 +32,9 @@ HISTORY_FILENAME = "tool-settings-history.jsonl"
 
 
 class StoreError(Exception):
-    pass
+    def __init__(self, message: str = "", code: str = ""):
+        super().__init__(message)
+        self.code = code        # a stable name for a refusal a page reacts to ("no-allowlist")
 
 
 def _gid(group: str | None) -> int | None:
@@ -134,7 +136,8 @@ def baseline(shared_dir: Path, agent: str) -> tuple[set[str], dict[str, str]]:
         raise StoreError(
             f"'{agent}' has no enforced shell allow-list an admin can change here — a file-analysis "
             f"agent's programs change through Settings → Agents → Edit, and a hand-written agent "
-            f"calls a fixed set of programs. There is nothing here to add to or remove from.")
+            f"calls a fixed set of programs. There is nothing here to add to or remove from.",
+            code="no-allowlist")
     items = cli.get("items") or []
     names = {i["name"] for i in items if i.get("name")}
     purposes = {i["name"]: i.get("purpose", "") for i in items if i.get("name")}
@@ -245,7 +248,8 @@ def main(argv: list[str]) -> int:
     try:
         out = (cmd_show if args.verb == "show" else cmd_set)(args)
     except (StoreError, tc.CatalogError) as e:
-        print(json.dumps({"ok": False, "error": str(e)}))
+        code = getattr(e, "code", "")
+        print(json.dumps({"ok": False, "error": str(e), **({"code": code} if code else {})}))
         return 2
     print(json.dumps(out, ensure_ascii=False))
     return 0

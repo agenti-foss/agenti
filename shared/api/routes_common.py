@@ -178,27 +178,35 @@ CLIENT_IP_HEADER = (os.environ.get("AGENTI_CLIENT_IP_HEADER", "")
                     or proxytrust.DEFAULT_CLIENT_IP_HEADER).lower()
 
 
+def _http_error(e: "AgentiError") -> HTTPException:
+    """The HTTP error for a refused CLI call: its status and message, and its
+    stable code (if it has one) as X-Agenti-Code, so a page reacts to the code
+    instead of matching the words."""
+    return HTTPException(status_code=e.status_code, detail=e.message,
+                         headers={"X-Agenti-Code": e.code} if e.code else None)
+
+
 def _call(*args: str, **kw) -> dict | list:
     """One CLI verb (cli_bridge.run_agenti; kw: stdin_text, stdin_file,
     timeout). A refusal becomes an HTTP error with its own status and message."""
     try:
         return run_agenti(*args, **kw)
     except AgentiError as e:
-        raise HTTPException(status_code=e.status_code, detail=e.message)
+        raise _http_error(e)
 
 
 def _call_text(*args: str) -> str:
     try:
         return run_agenti_text(*args)
     except AgentiError as e:
-        raise HTTPException(status_code=e.status_code, detail=e.message)
+        raise _http_error(e)
 
 
 def _call_bytes(*args: str) -> bytes:
     try:
         return run_agenti_bytes(*args)
     except AgentiError as e:
-        raise HTTPException(status_code=e.status_code, detail=e.message)
+        raise _http_error(e)
 
 
 def _owner(caller: "Caller", user: "str | None") -> str:

@@ -245,6 +245,8 @@ check("valid code accepted", iam.verify_second_factor(conn, rt, "logintest", cod
 check("SAME code refused (replay)",
       iam.verify_second_factor(conn, rt, "logintest", code_now).reason,
       "that code has already been used")
+check("...with the code a page reacts to instead of the words",
+      iam.verify_second_factor(conn, rt, "logintest", code_now).code, "totp-reused")
 iam.clear_failures(rt, "logintest")
 check("wrong code refused", iam.verify_second_factor(conn, rt, "logintest", "000000").ok, False)
 iam.clear_failures(rt, "logintest")
@@ -814,6 +816,7 @@ try:
     iam.consume_action_grant(rt, g, act); check("a grant is single-use", False, True)
 except iam.IAMError as e:
     check("a grant is single-use", "already used" in str(e), True)
+    check("...and says so with a code, not only words", e.code, "grant-invalid")
 g2 = iam.mint_action_grant(rt, "wg-admin", act)
 rt.execute("UPDATE action_grants SET expires_at=? WHERE id=?", (time.time() - 1, g2)); rt.commit()
 try:

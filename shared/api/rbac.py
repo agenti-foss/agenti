@@ -70,8 +70,10 @@ def _authd(op: str, **fields) -> dict:
         return authd_call(op, **fields)
     except AuthdError as e:
         # A lockout says when to try again, as the standard header.
-        headers = {"Retry-After": str(math.ceil(e.retry_after))} if e.retry_after else None
-        raise HTTPException(status_code=e.status, detail=e.message, headers=headers)
+        headers = {"Retry-After": str(math.ceil(e.retry_after))} if e.retry_after else {}
+        if e.code:
+            headers["X-Agenti-Code"] = e.code
+        raise HTTPException(status_code=e.status, detail=e.message, headers=headers or None)
 
 
 def _authenticate(request: Request) -> Caller:

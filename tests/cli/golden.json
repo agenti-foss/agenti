@@ -420,6 +420,11 @@
    "stderr": "",
    "stdout": "{\"team\": \"alpha\", \"verb\": \"status\", \"ok\": [\"enum\", \"research\"], \"results\": [{\"agent\": \"enum\", \"owner\": \"alice\", \"copy\": \"team-alpha\", \"name\": \"\", \"vault\": \"off\", \"state\": \"inactive\", \"freezer\": \"n/a\", \"target\": \"\", \"team\": null, \"model\": \"\", \"last_report\": \"\", \"live\": {}}, {\"agent\": \"research\", \"owner\": \"alice\", \"copy\": \"team-alpha\", \"name\": \"\", \"vault\": \"off\", \"state\": \"inactive\", \"freezer\": \"n/a\", \"target\": \"example.com\", \"team\": null, \"model\": \"anthropic:claude-haiku-4-5\", \"last_report\": \"\", \"live\": {\"phase\": \"finished\", \"run_id\": \"b7a4de7c0000\", \"session_id\": \"sess-am-alpha\", \"engagement_id\": \"TEST-01\", \"target\": \"example.com\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 1, \"findings_count\": 1, \"started\": <epoch>, \"updated\": <epoch>, \"status\": \"completed\", \"reason\": null, \"ended\": <epoch>}}], \"failed\": []}\n"
   },
+  "team create alpha --agents enum --owner alice --json": {
+   "rc": 1,
+   "stderr": "",
+   "stdout": "{\"error\":\"team 'alpha' already exists \\u2014 it's yours.\\nsee it:    sudo agenti team alpha show\\nstart it:  sudo agenti team alpha start ...\",\"code\":\"exists\"}\n"
+  },
   "team list --owner alice": {
    "rc": 0,
    "stderr": "",

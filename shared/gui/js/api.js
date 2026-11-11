@@ -19,7 +19,9 @@ const Agenti = (() => {
   const CSRF_KEY = "agenti-csrf";
 
   class ApiError extends Error {
-    constructor(status, message) { super(message); this.status = status; }
+    // `code`: a stable name the server gives the few refusals a page reacts to
+    // (X-Agenti-Code, e.g. "grant-invalid"); "" for the rest. Never match the words.
+    constructor(status, message, code = "") { super(message); this.status = status; this.code = code; }
   }
 
   function csrf() {
@@ -78,7 +80,10 @@ const Agenti = (() => {
       }
       throw new ApiError(403, data.detail.message || "two-factor authentication must be set up first");
     }
-    if (!res.ok) throw new ApiError(res.status, messageOf(data, res.statusText || `HTTP ${res.status}`));
+    if (!res.ok) {
+      throw new ApiError(res.status, messageOf(data, res.statusText || `HTTP ${res.status}`),
+                         res.headers.get("X-Agenti-Code") || "");
+    }
     return data;
   }
 
@@ -513,7 +518,7 @@ const Agenti = (() => {
         try { finish(await submit(creds)); }
         catch (err) {
           codeInput.value = "";
-          if (hasCode && !recoveryMode && creds.totp && /already been used/i.test(errorText(err))) {
+          if (hasCode && !recoveryMode && creds.totp && err && err.code === "totp-reused") {
             waitForNextCode();
             codeInput.focus();
           } else {

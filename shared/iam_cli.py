@@ -1312,7 +1312,7 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
 
     except IAMError as e:
         if a.json:
-            print(_json.dumps({"error": str(e)}))
+            print(_json.dumps({"error": str(e), **({"code": e.code} if e.code else {})}))
         else:
             print(f"\nerror: {e}", file=sys.stderr)
         return 1

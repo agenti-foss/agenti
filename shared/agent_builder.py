@@ -118,7 +118,9 @@ DEFAULT_KIND = "recon"
 
 
 class BuildError(Exception):
-    pass
+    def __init__(self, message: str = "", code: str = ""):
+        super().__init__(message)
+        self.code = code    # "builder-programs" / "builder-instructions": which step of the wizard it belongs to
 
 
 # ---------------------------------------------------------------------------
@@ -250,39 +252,39 @@ def normalize(raw, root: Path, *, for_create: bool = True) -> dict:
 
     programs = raw.get("programs")
     if not isinstance(programs, list) or not programs or not all(isinstance(t, str) for t in programs):
-        raise BuildError("pick at least one program.")
+        raise BuildError("pick at least one program.", code="builder-programs")
     offered = {p["name"]: p for p in programs_for(root, kind)}
     for t in programs:
         if t not in offered:
             reviewed = _lib_module("analysis_programs").PROGRAMS.get(t)
             if reviewed is not None and reviewed.profile == "cracker":
                 raise BuildError(f"'{t}' is offered only by the cracker agent: offline hash cracking "
-                                 f"stays with that one reviewed agent (Carve-out A), never a built one.")
+                                 f"stays with that one reviewed agent (Carve-out A), never a built one.", code="builder-programs")
             if kind == "analysis":
                 raise BuildError(f"'{t}' is not a program a file-analysis agent may run. The reviewed "
                                  f"ones are: {', '.join(sorted(offered))}. A developer adds a program "
-                                 f"with its option rules to shared/analysis_programs.py.")
+                                 f"with its option rules to shared/analysis_programs.py.", code="builder-programs")
             raise BuildError(f"'{t}' is not a program a built agent may run. Only the baseline recon "
                              f"programs and the reviewed catalog are offered (an admin can add one in "
-                             f"Settings -> Agents -> Program catalog).")
+                             f"Settings -> Agents -> Program catalog).", code="builder-programs")
         if not offered[t]["installed"]:
             pkg = offered[t].get("package") or t              # capinfos ships in the tshark package
             raise BuildError(f"'{t}' is not installed on this server (sudo apt install {pkg}), "
-                             f"so an agent built with it could not run it.")
+                             f"so an agent built with it could not run it.", code="builder-programs")
     # Offered order, no duplicates: the same choice always hashes the same.
     order = [n for n in offered if n in set(programs)]
 
     prompt = raw.get("system_prompt")
     if not isinstance(prompt, str):
-        raise BuildError("the instructions (system prompt) are required.")
+        raise BuildError("the instructions (system prompt) are required.", code="builder-instructions")
     prompt = prompt.replace("\r\n", "\n").strip() + "\n"
     if len(prompt.strip()) < MIN_PROMPT_CHARS:
         raise BuildError(f"the instructions are too short — say what the agent is for, what it "
-                         f"should produce, and anything it must not do (at least {MIN_PROMPT_CHARS} characters).")
+                         f"should produce, and anything it must not do (at least {MIN_PROMPT_CHARS} characters).", code="builder-instructions")
     if len(prompt.encode("utf-8")) > MAX_PROMPT_BYTES:
-        raise BuildError(f"the instructions are too long (limit {MAX_PROMPT_BYTES:,} bytes).")
+        raise BuildError(f"the instructions are too long (limit {MAX_PROMPT_BYTES:,} bytes).", code="builder-instructions")
     if "\x00" in prompt:
-        raise BuildError("the instructions contain a NUL character.")
+        raise BuildError("the instructions contain a NUL character.", code="builder-instructions")
 
     return {"kind": kind, "name": name, "title": title, "description": description,
             "programs": order, "system_prompt": prompt}
@@ -402,7 +404,7 @@ def normalize_update(raw, root: Path) -> dict:
     if not isinstance(raw, dict):
         raise BuildError("the spec must be a JSON object.")
     if "system_prompt" in raw:
-        raise BuildError("instructions are edited in the control center, not here.")
+        raise BuildError("instructions are edited in the control center, not here.", code="builder-instructions")
     # The kind is fixed when an agent is built: a recon agent cannot become a
     # file-analysis one (different runner, tools and unit privileges). So the
     # kind is read from the agent itself, and a spec that names another is refused.
@@ -595,7 +597,7 @@ def main(argv=None) -> int:
         else:
             out = delete_files(root, a.name)
     except BuildError as e:
-        print(json.dumps({"ok": False, "error": str(e)}))
+        print(json.dumps({"ok": False, "error": str(e), **({"code": e.code} if e.code else {})}))
         return 1
     print(json.dumps(out, ensure_ascii=False))
     return 0

@@ -28,13 +28,15 @@ MAX_RESPONSE_BYTES = 1024 * 1024
 
 class AuthdError(Exception):
     """`status` is the HTTP status to return, `message` the detail,
-    `retry_after` the seconds a lockout has left (0 = none)."""
+    `retry_after` the seconds a lockout has left (0 = none), `code` a stable
+    name for a refusal a page reacts to ("" = none)."""
 
-    def __init__(self, status: int, message: str, retry_after: float = 0.0):
+    def __init__(self, status: int, message: str, retry_after: float = 0.0, code: str = ""):
         super().__init__(message)
         self.status = status
         self.message = message
         self.retry_after = retry_after
+        self.code = code
 
 
 def _connect(path: str, timeout: float) -> socket.socket:
@@ -102,5 +104,6 @@ def call(op: str, *, socket_path: str | None = None, timeout: float = TIMEOUT_S,
         wait = resp.get("retry_after")
         raise AuthdError(int(resp.get("status", 500)),
                          str(resp.get("error", "authentication service error")),
-                         float(wait) if isinstance(wait, (int, float)) and wait > 0 else 0.0)
+                         float(wait) if isinstance(wait, (int, float)) and wait > 0 else 0.0,
+                         code=str(resp["code"]) if isinstance(resp.get("code"), str) else "")
     return resp

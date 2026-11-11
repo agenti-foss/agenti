@@ -114,10 +114,11 @@ class AgentiError(Exception):
     this module doesn't import FastAPI, so it can't raise an HTTPException
     itself, but it hands back enough to construct one without guessing."""
 
-    def __init__(self, message: str, status_code: int = 400):
+    def __init__(self, message: str, status_code: int = 400, code: str = ""):
         super().__init__(message)
         self.message = message
         self.status_code = status_code
+        self.code = code            # a stable name for a refusal a page reacts to ("" = none)
 
 
 def _bridge(args: tuple, *, timeout: float, text: bool, stdin_text: str | None = None,
@@ -198,7 +199,8 @@ def _fail_text(returncode: int, stdout: str, stderr: str) -> None:
     except json.JSONDecodeError:
         raise _unexpected(f"agenti failed with an unexpected reply (rc={returncode})", stdout, 400)
     if isinstance(data, dict) and isinstance(data.get("error"), str):
-        raise AgentiError(data["error"], 400)
+        code = data.get("code")
+        raise AgentiError(data["error"], 400, code if isinstance(code, str) else "")
     raise _unexpected(f"agenti failed with an unexpected reply (rc={returncode})", stdout, 400)
 
 

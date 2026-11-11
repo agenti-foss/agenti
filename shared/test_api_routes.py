@@ -365,6 +365,63 @@ def stream_checks() -> int:
     return bad
 
 
+def code_checks() -> int:
+    """A refusal's stable code (the CLI's "code", authd's "code") reaches the browser as
+    X-Agenti-Code, so a page reacts to the code and never to the words."""
+    bad = 0
+    real_bridge, real_authd = cli_bridge._bridge, rbac.authd_call
+
+    def refusing(out):
+        return lambda args, **kw: subprocess.CompletedProcess(["agenti"], 1, json.dumps(out), "")
+
+    async def headers_of(method, path, body):
+        sent = {}
+
+        async def send(msg):
+            if msg["type"] == "http.response.start":
+                sent["status"], sent["headers"] = msg["status"], {k.decode(): v.decode() for k, v in msg["headers"]}
+        raw = json.dumps(body).encode() if body is not None else b""
+        hdrs = [(b"host", b"127.0.0.1:8420"), (b"cookie", b"agenti_session=" + b"s" * 43),
+                (b"x-agenti-csrf", CSRF.encode()), (b"content-type", b"application/json"),
+                (b"content-length", str(len(raw)).encode())]
+        scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": method, "scheme": "http",
+                 "path": path, "raw_path": path.encode(), "query_string": b"", "root_path": "", "headers": hdrs,
+                 "client": ("127.0.0.1", 50000), "server": ("127.0.0.1", 8420)}
+        msgs = [{"type": "http.request", "body": raw, "more_body": False}]
+
+        async def receive():
+            return msgs.pop(0) if msgs else {"type": "http.disconnect"}
+        await main.app(scope, receive, send)
+        return sent
+    try:
+        cli_bridge._bridge = refusing({"error": "team 'alpha' already exists — it's yours.", "code": "exists"})
+        got = asyncio.run(headers_of("POST", "/teams", {"name": "alpha", "agents": ["enum"]}))
+        if (got.get("status"), got["headers"].get("x-agenti-code")) != (400, "exists"):
+            bad += 1
+            print(f"FAIL: a CLI refusal's code did not reach X-Agenti-Code: {got}")
+        cli_bridge._bridge = refusing({"error": "nothing special"})
+        got = asyncio.run(headers_of("POST", "/teams", {"name": "alpha", "agents": ["enum"]}))
+        if "x-agenti-code" in got["headers"]:
+            bad += 1
+            print(f"FAIL: a refusal with no code carried an X-Agenti-Code header: {got}")
+
+        def spent(op, **fields):
+            if op == "authenticate":
+                return fake_authd(op, **fields)
+            raise rbac.AuthdError(401, "that code has already been used", code="totp-reused")
+        patch_everywhere("authd_call", spent)
+        rbac.authd_call = spent
+        got = asyncio.run(headers_of("POST", "/auth/login", {"user": ME, "password": "correct horse battery"}))
+        if got.get("headers", {}).get("x-agenti-code") != "totp-reused":
+            bad += 1
+            print(f"FAIL: authd's code did not reach X-Agenti-Code: {got}")
+    finally:
+        cli_bridge._bridge = real_bridge
+        rbac.authd_call = real_authd
+        patch_everywhere("authd_call", fake_authd)
+    return bad
+
+
 def main_() -> int:
     got = json.loads(json.dumps(record(), sort_keys=True, default=str))
     if "--update" in sys.argv:
@@ -394,7 +451,7 @@ def main_() -> int:
                 if (a or {}).get(part) != (b or {}).get(part):
                     print(f"   {part}: was {json.dumps((a or {}).get(part))[:400]}")
                     print(f"   {' ' * len(part)}  now {json.dumps((b or {}).get(part))[:400]}")
-    bad += help_checks() + stream_checks()
+    bad += help_checks() + stream_checks() + code_checks()
     n = len(got["routes"])
     print(f"{n} route calls checked, {bad} differ" if bad else f"ok   all {n} route calls and the route table match {GOLDEN.name}")
     return 1 if bad else 0

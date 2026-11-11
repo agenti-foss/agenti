@@ -97,6 +97,21 @@ check("an invented program is refused", refused(bad(programs=["totally-made-up"]
 check("a listed program that is not installed is refused, with the apt command",
       refused(bad(programs=["sslscan"]), "sudo apt install sslscan"), True)
 check("a tiny prompt is refused", refused(bad(system_prompt="hi"), "too short"), True)
+
+
+def code_of(fn):
+    try:
+        fn()
+    except ab.BuildError as e:
+        return e.code
+    return None
+
+
+check("a program problem carries the wizard's programs-step code",
+      (code_of(bad(programs=[])), code_of(bad(programs=["bash"]))), ("builder-programs", "builder-programs"))
+check("an instructions problem carries the instructions-step code",
+      (code_of(bad(system_prompt="hi")), code_of(bad(system_prompt="x" * 25000))), ("builder-instructions", "builder-instructions"))
+check("a name problem carries no code (the wizard stays on the first step)", code_of(bad(name="admin")), "")
 check("a huge prompt is refused", refused(bad(system_prompt="x" * 25000), "too long"), True)
 check("an unknown field is refused", refused(lambda: ab.normalize({**GOOD, "code": "import os"}, root), "unknown field"), True)
 check("the old 'tools' and 'agent_kit' fields are gone",

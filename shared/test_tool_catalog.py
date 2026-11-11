@@ -229,6 +229,7 @@ try:
     out = json.loads(r.stdout)
     check("an agent with no enforced allow-list gets a clear, specific refusal",
           "no enforced shell allow-list" in out.get("error", ""), True)
+    check("...with the code the GUI hides the section on, not the words", out.get("code"), "no-allowlist")
 
     # A corrupt settings file stops runs; the admin must still be able to see
     # that and replace it by saving.

@@ -624,7 +624,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       } catch (err) {
         // A team is a persistent, reusable grouping — relaunching one you
         // already created is the normal case, not an error.
-        if (!/already exists/i.test(Agenti.errorText(err))) throw err;
+        if (!(err && err.code === "exists")) throw err;
       }
       // Every member gets each file (written once, shared on disk).
       if (filePicker.files().length) {

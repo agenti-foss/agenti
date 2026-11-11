@@ -56,6 +56,7 @@ READS = [
     ("enum", "findings", "--since=0", *DONE, J), ("enum", "findings", "--since=99999999999", *DONE, J),
     ("enum", "findings", "--since=abc", *DONE, J), ("enum", "snapshot", "--since=99999999999", *LIVE, J),
     ("admin", "bogus"), ("admin", "relay", "allow"), ("admin", "set-policy", "model-price"),
+    ("team", "create", "alpha", "--agents", "enum", *A, J),
     ("enum", "frobnicate", *A), ("ghost", "status", *A), ("ghost", "stop", *A), ("ghost", "provision", *A),
     ("enum", "stop", "--x", *A), ("enum", "provision", "--x", *A), ("enum", "tools", "--x", *A),
     ("enum", "controls", *A, J), ("enum", "tools", *A, J), ("enum", "approval", *A, J),

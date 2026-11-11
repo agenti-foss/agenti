@@ -322,7 +322,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     } catch (err) {
       const msg = String((err && err.message) || err);
       // A spent or expired grant can't be retried: back to the button.
-      if (/approval grant/i.test(msg)) {
+      if (err && err.code === "grant-invalid") {
         closePasswordForm();
         Agenti.banner(pwBanner, "err", "That confirmation has expired. Press Change password to confirm it's you again.");
       } else {
@@ -750,7 +750,7 @@ document.addEventListener("DOMContentLoaded", async function () {
         // An agent with no shell allow-list at all (research, trafficmon) answers a plain, expected refusal here — hide the
         // section rather than show it as an error. Anything else (a real
         // failure) still shows, same as every other panel on this page.
-        if (!/no enforced shell allow-list/i.test(Agenti.errorText(err))) Agenti.banner(toolsBanner, "err", Agenti.errorText(err));
+        if (!(err && err.code === "no-allowlist")) Agenti.banner(toolsBanner, "err", Agenti.errorText(err));
         return;
       }
       toolsEditor.hidden = false;

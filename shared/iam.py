@@ -67,7 +67,13 @@ SCHEMA_VERSION = 2
 class IAMError(Exception):
     """Every way an IAM operation can legitimately fail. Carries a message
     written to the same bar as the rest of this project: what went wrong, and
-    what to do about it."""
+    what to do about it. `code` (optional) is a short stable name for the few
+    failures a page reacts to without reading the words ("grant-invalid"); it
+    travels with the message through the CLI and the API (X-Agenti-Code)."""
+
+    def __init__(self, message: str = "", code: str = ""):
+        super().__init__(message)
+        self.code = code
 
 
 # ---------------------------------------------------------------------------
@@ -1187,6 +1193,7 @@ class LoginResult:
     must_change_password: bool = False
     reason: str = ""
     retry_after: float = 0.0
+    code: str = ""           # a stable name for a refusal a page reacts to ("totp-reused")
 
     @property
     def ok(self) -> bool:
@@ -1296,7 +1303,7 @@ def verify_second_factor(conn, runtime, principal: str, code: str,
                             (principal, counter, time.time()))
         except sqlite3.IntegrityError:
             runtime.rollback()
-            return LoginResult(None, reason="that code has already been used")
+            return LoginResult(None, reason="that code has already been used", code="totp-reused")
         # Old counters can never match again (the window has moved on), so
         # pruning keeps the table from growing without bound.
         runtime.execute("DELETE FROM totp_used WHERE used_at < ?", (time.time() - 3600,))
@@ -2752,13 +2759,13 @@ def consume_action_grant(runtime, grant_id: str, action: dict) -> str:
     if row is None:
         raise IAMError("no such approval grant — the re-authentication step did not complete, "
                        "or the grant was already used. Re-enter your password and 2FA code "
-                       "and try the action again.")
+                       "and try the action again.", code="grant-invalid")
     if row["used_at"] is not None:
         raise IAMError("this approval grant was already used. Each re-authentication approves "
-                       "exactly one action; re-enter your password and 2FA code to do another.")
+                       "exactly one action; re-enter your password and 2FA code to do another.", code="grant-invalid")
     if row["expires_at"] < time.time():
         raise IAMError(f"this approval grant has expired (they last {ACTION_GRANT_TTL_S}s). "
-                       f"Re-enter your password and 2FA code and try again.")
+                       f"Re-enter your password and 2FA code and try again.", code="grant-invalid")
     if not secrets.compare_digest(row["action_hash"], action_hash(action)):
         raise IAMError("the approved action does not match the action requested — REFUSING, "
                        "and nothing was changed. What was shown for approval and what was "
@@ -2773,7 +2780,7 @@ def consume_action_grant(runtime, grant_id: str, action: dict) -> str:
     runtime.commit()
     if cur.rowcount != 1:
         raise IAMError("this approval grant was already used. Each re-authentication approves "
-                       "exactly one action; re-enter your password and 2FA code to do another.")
+                       "exactly one action; re-enter your password and 2FA code to do another.", code="grant-invalid")
     return row["principal"]
 
 
@@ -3009,7 +3016,7 @@ def passkey_commit(conn, runtime, principal: str, credential_id: str, alg: str, 
         # principal that just re-authenticated as themselves) — checked
         # anyway, the same "don't trust the relay" posture as everywhere else
         # in this function.
-        raise IAMError("this approval grant was not issued for this account — refusing")
+        raise IAMError("this approval grant was not issued for this account — refusing", code="grant-invalid")
     try:
         conn.execute(
             "INSERT INTO passkeys(credential_id, principal, alg, pubkey_x, pubkey_y,"

@@ -342,9 +342,9 @@
   }
 
   // Which step a server-side error belongs to, so the person lands on the field.
-  function stepForError(msg) {
-    if (/program/i.test(msg)) return 1;
-    if (/instructions|system prompt/i.test(msg)) return 2;
+  function stepForError(e) {
+    if (e && e.code === "builder-programs") return 1;
+    if (e && e.code === "builder-instructions") return 2;
     return 0;
   }
 
@@ -357,7 +357,7 @@
       try {
         checked = await A.post(state.edit ? "admin/agent-builder/check-update" : "admin/agent-builder/check", spec);
       } catch (e) {
-        const msg = A.errorText(e); go(stepForError(msg)); err(msg); return;
+        const msg = A.errorText(e); go(stepForError(e)); err(msg); return;
       }
       paintReview(checked);
       const result = await A.approvePost(state.edit ? "admin/agent-builder/update" : "admin/agent-builder/create", { spec }, {
