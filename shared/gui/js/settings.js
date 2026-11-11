@@ -183,7 +183,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   function paintThemes() {
     const current = T.skin();
     cards.innerHTML = Object.entries(T.SKINS).map(([id, s]) => `
-      <button type="button" class="theme-card${id === current ? " active" : ""}" role="radio" aria-checked="${id === current}" data-skin="${esc(id)}">
+      <button type="button" class="theme-card${id === current ? " active" : ""}" role="radio" aria-checked="${id === current}" data-skin-choice="${esc(id)}">
         <div class="theme-previews">${preview(s.swatch.light, s.display, id !== "original")}${preview(s.swatch.dark, s.display, id !== "original")}</div>
         <div class="theme-card-body">
           <span class="check">${Agenti.icon("check", 13)}</span>
@@ -202,8 +202,10 @@ document.addEventListener("DOMContentLoaded", async function () {
       : `Always ${T.mode()}, whatever your system is set to.`;
   }
   cards.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-skin]");
-    if (b) T.setSkin(b.dataset.skin);
+    // Not [data-skin]: in Arcade, <html> has it, and a click between the
+    // cards would match it.
+    const b = e.target.closest("[data-skin-choice]");
+    if (b) T.setSkin(b.dataset.skinChoice);
   });
   modeSeg.addEventListener("click", (e) => {
     const b = e.target.closest("[data-mode]");

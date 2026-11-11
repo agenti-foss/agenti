@@ -318,7 +318,7 @@
             <p class="hint">Passkeys need a real domain name, not an IP address.</p>
             <div id="ds-banner" class="banner"></div>
 
-            <ol class="setup-steps" style="padding-left:1.2em; margin:0;">
+            <ol class="setup-steps" style="margin:0;">
               <li style="margin-bottom:16px;">
                 <div class="ti-title">1. Point a domain at this server</div>
                 <p class="hint">Add a DNS <strong>A record</strong> pointing at <code id="ds-current-host">—</code>. It only needs to resolve on your network.</p>
@@ -487,7 +487,7 @@
         <label for="keys-pass2">The same passphrase again</label>
         <input type="password" id="keys-pass2" minlength="12" maxlength="512" autocomplete="off">
       </div>
-      <label class="row" id="keys-ack-row" style="gap:8px; align-items:flex-start;"><input type="checkbox" id="keys-ack"> <span>I have stored the passphrase somewhere safe. Without it, the keys must be entered again.</span></label>
+      <label class="check-row" id="keys-ack-row"><input type="checkbox" id="keys-ack"> <span>I have stored the passphrase somewhere safe. Without it, the keys must be entered again.</span></label>
       <div class="btn-row">
         <button type="submit" class="btn btn-primary" id="keys-submit" data-icon="key">Continue</button>
         <button type="button" class="btn" id="keys-cancel" data-dialog-close>Cancel</button>
@@ -520,7 +520,7 @@
         <label for="vault-pass2">The same passphrase again</label>
         <input type="password" id="vault-pass2" minlength="12" maxlength="512" autocomplete="new-password" required>
       </div>
-      <label class="row" style="gap:8px; align-items:flex-start;"><input type="checkbox" id="vault-ack" required> <span>I have stored the passphrase somewhere safe, and I understand it must be typed at the server after every restart.</span></label>
+      <label class="check-row"><input type="checkbox" id="vault-ack" required> <span>I have stored the passphrase somewhere safe, and I understand it must be typed at the server after every restart.</span></label>
       <div class="btn-row">
         <button type="submit" class="btn btn-primary" data-icon="lock">Continue</button>
         <button type="button" class="btn" id="vault-cancel" data-dialog-close>Cancel</button>

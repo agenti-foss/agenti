@@ -7,10 +7,9 @@
 // width, so nothing can scroll off a phone screen. Launch is not in the
 // menu: it is the primary button on the dashboard.
 //
-// The bar stays at the top as the page scrolls (the mount is the sticky
-// element: a sticky bar inside a wrapper its own height has nowhere to
-// stick), and compacts once the page has moved, to give a phone its screen
-// back. --nav-h tracks its height so other sticky things sit under it.
+// The bar is fixed at the top (theme.css .topnav) and compacts once the page
+// has moved, to give a phone its screen back. --nav-h tracks its height, so
+// the page starts below it and other sticky things sit under it.
 //
 // renderNav(active) draws the bar synchronously so the page has its chrome
 // at once, then fills the identity from /auth/me (memoized, so

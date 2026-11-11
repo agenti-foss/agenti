@@ -360,7 +360,7 @@ p { margin: 0 0 var(--space-2); line-height: 1.55; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: color 150ms var(--ease), border-color 150ms var(--ease), background 150ms var(--ease);
+  /* transition: the shared bar rule above (size and colour, both buttons) */
 }
 .topnav .nav-icon-btn:hover, #theme-toggle:hover { color: var(--text); border-color: var(--border-strong); }
 .topnav .nav-icon-btn[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
@@ -664,11 +664,21 @@ td .run-kind { font-size: 0.76rem; }
  * sends out a slow ring, like a live broadcast light. Completed trades its dot
  * for a check, so the two read apart even in grayscale. */
 .badge.running   { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
-.badge.running::before { animation: badge-live 1.8s var(--ease) infinite; }
+/* The ring: a disc over the dot that grows to 6px past it and fades. Only
+ * transform and opacity move, so the compositor runs it without repainting
+ * (it used to animate box-shadow: a repaint every frame, per running badge).
+ * left = the badge's side padding, so it sits on the dot. */
+.badge.running { position: relative; }
+.badge.running::after {
+  content: ""; position: absolute; left: 10px; top: 50%;
+  width: 7px; height: 7px; margin-top: -3.5px; border-radius: 50%;
+  background: currentColor; opacity: 0; pointer-events: none;
+  animation: badge-live 1.8s var(--ease) infinite;
+}
 @keyframes badge-live {
-  0%   { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 55%, transparent); }
-  70%  { box-shadow: 0 0 0 6px color-mix(in srgb, currentColor 0%, transparent); }
-  100% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 0%, transparent); }
+  0%   { transform: scale(1); opacity: 0.55; }
+  70%  { transform: scale(2.7); opacity: 0; }
+  100% { transform: scale(1); opacity: 0; }
 }
 .badge.completed::before {
   width: 7px; height: 4px; border-radius: 0; background: none;
@@ -678,16 +688,19 @@ td .run-kind { font-size: 0.76rem; }
 /* A running card carries the same signal at its edge: a thin accent line
  * along the top that breathes, readable from across the room. */
 .agent-card.is-running { position: relative; overflow: hidden; }
+/* A half-width line slid across by transform (it used to slide a gradient by
+ * background-position: a repaint every frame). -50%..150% of its own width is
+ * the old -50%..150% background-position of a half-width image. */
 .agent-card.is-running::before {
-  content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px;
+  content: ""; position: absolute; left: 0; top: 0; width: 50%; height: 2px;
   background: linear-gradient(90deg, transparent, var(--accent), transparent);
-  background-size: 50% 100%; background-repeat: no-repeat;
   animation: card-live 2.4s linear infinite;
 }
-@keyframes card-live { from { background-position: -50% 0; } to { background-position: 150% 0; } }
+@keyframes card-live { from { transform: translateX(-50%); } to { transform: translateX(150%); } }
 @media (prefers-reduced-motion: reduce) {
-  .badge.running::before { animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 25%, transparent); }
-  .agent-card.is-running::before { animation: none; background: var(--accent); background-size: auto; }
+  .badge.running::after { display: none; }
+  .badge.running::before { box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 25%, transparent); }
+  .agent-card.is-running::before { animation: none; width: 100%; background: var(--accent); }
 }
 .badge.completed { background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); }
 .badge.incomplete, .badge.canceled { background: color-mix(in srgb, var(--info) 18%, transparent); color: var(--info); }
@@ -768,6 +781,7 @@ input:focus, select:focus, textarea:focus {
 label { font-size: 0.82rem; font-weight: 500; color: var(--text-dim); display: block; margin-bottom: 5px; }
 .field { margin-bottom: var(--space-4); }
 .field-row { display: flex; gap: var(--space-3); flex-wrap: wrap; }
+.row { display: flex; align-items: center; gap: 8px; }
 .field-row .field { flex: 1; min-width: 160px; }
 /* An inline radio/checkbox label is a choice, not a field label: full text
  * color and normal weight, so a form doesn't read as all-gray. */
@@ -942,6 +956,10 @@ th button.sort {
   border: none; background: none; padding: 0; font: inherit; color: inherit;
   cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
 }
+/* Link-like buttons keep their look on hover: the global hover fill is for
+ * buttons that look like buttons. */
+th button.sort:hover:not(:disabled), .say-more:hover:not(:disabled),
+.banner-card .banner-dismiss:hover:not(:disabled) { background: none; }
 tr:last-child td { border-bottom: none; }
 td.actions { text-align: right; white-space: nowrap; }
 
@@ -1081,15 +1099,14 @@ td.actions { text-align: right; white-space: nowrap; }
   @media (max-width: 600px) { .topnav .nav-dash { min-width: 44px; } }
   .btn, button { min-height: 40px; }
   .btn.btn-icon, button.btn-icon { min-height: 34px; }
-  button.copy-btn { min-height: 30px; }
   details.disclosure > summary, details.tools-panel > summary { min-height: 44px; }
 }
 
 /* Notched phones: keep the gutter clear of the rounded corners in landscape. */
 @supports (padding: max(0px)) {
   main, .topnav {
-    padding-left: max(12px, env(safe-area-inset-left));
-    padding-right: max(12px, env(safe-area-inset-right));
+    padding-left: max(var(--space-4), env(safe-area-inset-left));
+    padding-right: max(var(--space-4), env(safe-area-inset-right));
   }
 }
 
@@ -1101,9 +1118,9 @@ footer.page-footer {
 }
 
 /* ---- the grant dialog and access chips ------------------------------------ */
-dialog#grant-dialog, dialog#new-user-dialog, dialog#user-rename-dialog, dialog#engagement-dialog { border: 1px solid var(--border); border-radius: 12px; padding: 18px;
+dialog:is(#grant-dialog, #new-user-dialog, #user-rename-dialog, #engagement-dialog, #keys-dialog, #vault-dialog) { border: 1px solid var(--border); border-radius: 12px; padding: 18px;
   background: var(--bg); color: inherit; width: min(560px, calc(100vw - 32px)); }
-dialog#grant-dialog::backdrop, dialog#new-user-dialog::backdrop, dialog#user-rename-dialog::backdrop, dialog#engagement-dialog::backdrop { background: rgba(0,0,0,0.45); }
+dialog:is(#grant-dialog, #new-user-dialog, #user-rename-dialog, #engagement-dialog, #keys-dialog, #vault-dialog)::backdrop { background: rgba(0,0,0,0.45); }
 dialog#engagement-dialog { width: min(640px, calc(100vw - 32px)); }
 /* A dialog's own section heading: a quiet rule above, so a long form reads
  * as a few groups instead of one column of fields. */
@@ -1118,10 +1135,10 @@ dialog.agenti-modal::backdrop { background: rgba(0,0,0,0.55); }
 .approval-head { display: flex; align-items: center; gap: 10px; }
 .approval-head svg { flex: 0 0 auto; color: var(--accent); }
 .approval-title { margin: 0; font-size: 1.05rem; }
-.approval-desc { margin: -6px 0 0; }
-.approval-code-input { font-family: monospace; font-size: 1.4rem;
+.approval-desc { margin: 0; }
+.approval-code-input { font-family: var(--mono); font-size: 1.4rem;
   letter-spacing: 0.35em; text-align: center; }
-.approval-confirm-input { font-family: monospace; font-weight: 600; }
+.approval-confirm-input { font-family: var(--mono); font-weight: 600; }
 /* ---- the one popup frame (api.js frameDialog) ------------------------------
  * Header (title + X) and footer (the button row) stay put; only the middle
  * scrolls — so Save / Cancel / X are on screen however long the form is. */
@@ -1141,7 +1158,7 @@ dialog.dlg-framed > form { display: flex; flex-direction: column; gap: 0; min-he
   background: transparent; color: var(--text-dim); cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease;
 }
-.dlg-x:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.dlg-x:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
 .dlg-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .dlg-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 20px; }
 .dlg-foot {
@@ -1197,6 +1214,7 @@ button.link-btn, button.link-btn:hover:not(:disabled), button.link-btn:active:no
   text-decoration: underline; text-underline-offset: 2px; white-space: normal; text-align: left;
 }
 button.link-btn:hover:not(:disabled) { color: var(--accent-hover); }
+button.link-btn:disabled { cursor: not-allowed; }
 /* In a row of card actions, the destructive one sits apart on the right. */
 .chat-actions .push-right { margin-left: auto; }
 
@@ -1210,13 +1228,13 @@ button.link-btn:hover:not(:disabled) { color: var(--accent-hover); }
 .target-chip { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 0;
   padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border);
   background: transparent; color: inherit; cursor: pointer;
-  font-size: 0.82rem; font-family: monospace; line-height: 1.25;
+  font-size: 0.82rem; font-family: var(--mono); line-height: 1.25;
   min-height: 32px; max-width: 100%; text-align: left; }
-.target-chip:hover { border-color: var(--accent); }
-.target-chip[aria-pressed="true"] { border-color: var(--accent);
+.target-chip:hover:not(:disabled) { border-color: var(--accent); }
+.target-chip[aria-pressed="true"], .target-chip[aria-pressed="true"]:hover:not(:disabled) { border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 16%, transparent);
   font-weight: 600; }
-.target-chip .tc-note { font-family: sans-serif; font-weight: 400;
+.target-chip .tc-note { font-family: var(--font); font-weight: 400;
   font-size: 0.72rem; opacity: 0.7; white-space: normal; overflow-wrap: anywhere; }
 .target-bank-empty { font-size: 0.85rem; opacity: 0.8; margin: 2px 0 6px; }
 [data-skin="arcade"] .target-chip { border-radius: 3px; }   /* here, not in arcade.css: its :focus-visible radius wins on focus */
@@ -1637,10 +1655,10 @@ code.value {
 .icon-btn .icon-label { display: none; font-size: 0.85rem; font-weight: 550; }
 .icon-btn.with-label { width: auto; padding: 0 14px; gap: 7px; color: var(--text); }
 .icon-btn.with-label .icon-label { display: inline; }
-.icon-btn:hover { border-color: var(--accent); color: var(--accent); }
+.icon-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 .icon-btn.danger { color: var(--err); border-color: color-mix(in srgb, var(--err) 50%, var(--border)); }
 .composer-controls .icon-btn.danger:first-of-type { margin-left: var(--space-3); }
-.icon-btn.danger:hover { background: color-mix(in srgb, var(--err) 12%, transparent); border-color: var(--err); color: var(--err); }
+.icon-btn.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--err) 12%, transparent); border-color: var(--err); color: var(--err); }
 
 /* ---- reports: rendered Markdown ---------------------------------------- */
 .report { line-height: 1.55; font-size: 0.95rem; max-width: 100%; font-family: var(--report-font); }
@@ -1674,6 +1692,7 @@ code.value {
  * narrow toolbar wraps the whole group under the back link instead of
  * scattering one button per line. */
 .report-actions { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; margin-left: auto; min-width: 0; }
+.report-toolbar select { max-width: 100%; }
 .report-actions select { max-width: 16rem; }
 @media (max-width: 480px) { .report-actions { margin-left: 0; width: 100%; } .report-actions select { flex: 1 1 100%; max-width: none; } }
 /* The report's Markdown source. */
@@ -1684,7 +1703,6 @@ code.value {
   white-space: pre-wrap; overflow-wrap: anywhere;
   max-height: 70vh; overflow-y: auto; margin: 0;
 }
-.report-toolbar select { max-width: 100%; }
 .report-page article.report { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 24px; }
 @media (max-width: 480px) { .report-page article.report { padding: 14px; } }
 
@@ -1901,7 +1919,7 @@ details.tools-panel h3 { margin: 12px 0 4px; }
   .settings-layout { grid-template-columns: 224px minmax(0, 1fr); gap: var(--space-6); }
   .settings-tabs {
     flex-direction: column; flex-wrap: nowrap; gap: 2px; padding: 0; margin: 0;
-    position: sticky; top: calc(var(--nav-h, 60px) + 16px);
+    position: sticky; top: calc(var(--nav-h, 59px) + 16px);
   }
   .settings-tab {
     border-color: transparent; background: transparent; border-radius: var(--radius-sm);
@@ -1991,8 +2009,8 @@ svg.av-sprite { display: block; width: 100%; height: 100%; }
   h2 { font-size: 1.02rem; }
   h3 { font-size: 0.9rem; }
   p { line-height: 1.5; }
-  main { padding: 12px 12px 26px; }
-  .topnav { padding: 6px 10px; gap: 6px; }
+  main { padding: 12px 12px 26px; padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
+  .topnav { padding: 6px 10px; padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); gap: 6px; }
   .topnav .nav-icon-btn, #theme-toggle { width: 44px; height: 44px; }
   .topnav .whoami { font-size: 0.82rem; }
   .panel { padding: 14px; margin-bottom: 12px; border-radius: var(--radius); }
@@ -2002,6 +2020,7 @@ svg.av-sprite { display: block; width: 100%; height: 100%; }
   .card-caption { margin-bottom: 3px; }
   .feed { max-height: 96px; font-size: 0.7rem; padding: 6px 8px; }
   .badge { padding: 2px 8px; font-size: 0.7rem; }
+  .badge.running::after { left: 8px; }
   table { font-size: 0.82rem; }
   th, td { padding: 8px 6px; }
   .table-scroll table { min-width: 30rem; }
@@ -2009,10 +2028,6 @@ svg.av-sprite { display: block; width: 100%; height: 100%; }
   .console { height: 46vh; min-height: 220px; }
   .composer { padding: 6px; gap: 6px; }
   .composer input[type=text] { flex: 1 1 100%; }
-  /* Icon-only controls stay in proportion with the text (the tap target is
-   * widened invisibly, above); labeled ones get a 40px line. */
-  .icon-btn, .btn-icon { width: 34px; height: 34px; min-height: 34px; padding: 0; }
-  button.copy-btn { width: 30px; height: 30px; min-height: 30px; }
   details.disclosure > summary, details.tools-panel > summary { min-height: 44px; }
   .list-pager .pager-size select { min-height: 40px; padding: 6px 8px; }
   .back-link { min-height: 40px; }
@@ -2027,6 +2042,14 @@ svg.av-sprite { display: block; width: 100%; height: 100%; }
   .hint { font-size: 0.8rem; }
   .btn, button { padding: 8px 13px; }
   .btn-sm { min-height: 40px; padding: 5px 10px; font-size: 0.78rem; }
+  /* Icon-only controls stay in proportion with the text (the tap target is
+   * widened invisibly, above); labeled ones get a 40px line. After .btn and
+   * .btn-sm, which would make them 34x40. */
+  .icon-btn, .btn-icon { width: 34px; height: 34px; min-height: 34px; padding: 0; }
+  button.copy-btn { width: 30px; height: 30px; min-height: 30px; }
+  .console.activity { padding: var(--space-3); font-size: 0.9rem; }
+  .say { max-width: 100%; }
+  .chat-steps { margin-left: 8px; }
   /* A labeled button in a crowded row keeps its icon and drops its word;
    * the name stays on title/aria-label. */
   .compact .btn-label { display: none; }
@@ -2093,10 +2116,10 @@ dialog#user-dashboard-dialog::backdrop { background: rgba(0,0,0,0.55); }
 /* ---- instruction-file editor (js/context-editor.js) ---- */
 .ctx-editor .ctx-text {
   display: block; width: 100%; box-sizing: border-box; min-height: 14rem;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--mono);
   font-size: 0.85rem; line-height: 1.5; resize: vertical; margin-top: 6px;
 }
-.ctx-editor .ctx-text[readonly] { background: transparent; }
+.ctx-editor .ctx-text[readonly] { background: var(--bg-inset); }
 .ctx-editor .ctx-meta { margin-top: 4px; font-size: 0.8rem; }
 .ctx-editor .ctx-blurb { margin: 0 0 8px; }
 .ctx-editor .ctx-source { margin: 4px 0 0; font-size: 0.85rem; }
@@ -2193,14 +2216,14 @@ dialog.wizard::backdrop { background: rgba(0, 0, 0, 0.5); }
 }
 
 /* ---- the universal authentication popup (api.js requireApproval) and the
- * separate typed-DELETE warning window (api.js confirmDanger). */
+ * separate typed-DELETE warning window (api.js ask, word mode). */
 .approval-username { background: var(--bg-inset); color: var(--text-dim); cursor: default; }
 .approval-username:focus { box-shadow: none; }
 .approval-passkey-btn { width: 100%; justify-content: center; }
 .approval-form .btn-row .approval-confirm { min-width: 110px; }
 dialog.danger-modal { border-color: color-mix(in srgb, var(--err) 45%, var(--border)); }
 .danger-head svg { color: var(--err); }
-.danger-modal .approval-desc { margin: -4px 0 0; color: var(--text); line-height: 1.45; }
+.danger-modal .approval-desc { color: var(--text); line-height: 1.45; }
 .btn-danger:disabled { opacity: 0.45; cursor: not-allowed; }
 .danger-modal .danger-go:not(:disabled) { background: var(--err); color: #fff; border-color: var(--err); }
 .danger-modal .danger-go:not(:disabled):hover { filter: brightness(1.08); }
@@ -2334,7 +2357,7 @@ mark.docs-mark {
   background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg-elevated);
 }
 .docs-article { padding: var(--space-6); }
-.docs-article :is(h2, h3, h4) { scroll-margin-top: calc(var(--nav-h, 56px) + 20px); border-radius: 6px; }
+.docs-article :is(h2, h3, h4) { scroll-margin-top: calc(var(--nav-h, 59px) + 20px); border-radius: 6px; }
 .docs-article .docs-target { animation: docs-flash 1.8s var(--ease); }
 @keyframes docs-flash {
   0%, 35% { background: var(--accent-soft); box-shadow: 0 0 0 6px var(--accent-soft); }
@@ -2591,7 +2614,7 @@ mark.docs-mark {
   border: 0; border-radius: 8px; background: transparent; color: var(--text-dim); box-shadow: none; cursor: pointer;
 }
 .pw-actions button.copy-btn.copied { color: var(--ok); }
-.pw-btn:hover, .pw-actions .copy-btn:hover { color: var(--accent); background: var(--accent-soft); }
+.pw-btn:hover:not(:disabled), .pw-actions .copy-btn:hover { color: var(--accent); background: var(--accent-soft); }
 .pw-btn[aria-expanded="true"] { color: var(--accent); background: var(--accent-soft); }
 .pw-panel {
   position: absolute; right: 0; top: calc(100% + 8px); z-index: 20; width: 248px;
@@ -2708,7 +2731,7 @@ dialog .dlg-section-head h3.dlg-section { margin: 0; padding: 0; border: 0; }
   transition: color 120ms var(--ease), opacity 120ms var(--ease);
 }
 .info-tip::before { content: "i"; }
-.info-tip:hover, .info-tip[aria-expanded="true"] { color: var(--accent); opacity: 1; }
+.info-tip:hover:not(:disabled), .info-tip[aria-expanded="true"] { color: var(--accent); opacity: 1; background: none; border-color: currentColor; }
 @media (pointer: coarse) {
   /* A 16 px dot, a 32 px target. */
   .info-tip { position: relative; }

@@ -156,9 +156,12 @@
   position: fixed; inset: 0; z-index: 9990; pointer-events: none;
   background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.22) 0 1px, transparent 1px 3px);
   opacity: 0.5;
+  will-change: transform;   /* a layer of its own: scrolling never repaints it */
 }
 [data-skin="arcade"] ::selection { background: var(--accent); color: var(--accent-text); }
 [data-skin="arcade"] :focus-visible { outline: 2px solid var(--hi); outline-offset: 2px; border-radius: 2px; }
+[data-skin="arcade"] :is(button.row-glyph, .sess-step > summary):focus-visible,
+[data-skin="arcade"] .provider-choice:has(input:focus-visible) { outline-color: var(--hi); }
 [data-skin="arcade"] *::-webkit-scrollbar-thumb { border-radius: 2px; }
 
 /* ---------- type ---------- */
@@ -193,7 +196,10 @@
   font-family: var(--report-font); text-transform: none; letter-spacing: normal;
   font-weight: 650; line-height: 1.3; font-size: 0.95em;
 }
-[data-skin="arcade"] label { font-weight: 600; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; }
+/* A field's caption, not a label that IS the control's text (a provider tile,
+ * a wizard choice, a file name, a checkbox sentence): :where keeps (0,1,1). */
+[data-skin="arcade"] label:where(:not(.provider-choice, .wiz-kit, .wiz-tool, .send-item, .check-row, .chat-toggle, .row)) {
+  font-weight: 600; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; }
 [data-skin="arcade"] .choice { text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 0.9rem; }
 [data-skin="arcade"] th { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em; }
 [data-skin="arcade"] .card-caption { text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.68rem; }
@@ -226,6 +232,7 @@
 [data-skin="arcade"] .topnav .nav-icon-btn, [data-skin="arcade"] #theme-toggle {
   border-radius: var(--radius-sm); border-width: 2px; border-color: var(--border-strong); color: var(--text);
 }
+[data-skin="arcade"] .topnav .nav-icon-btn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
 [data-skin="arcade"] .topnav .nav-dash { border-radius: var(--radius-sm); border-width: 2px; border-color: var(--border-strong); color: var(--text); font-weight: 700; }
 [data-skin="arcade"] .topnav .nav-dash[aria-current="page"] { border-color: var(--accent); color: var(--accent); }
 [data-skin="arcade"] .topnav .nav-back { border-radius: var(--radius-sm); font-weight: 700; }
@@ -250,7 +257,8 @@
   box-shadow: var(--shadow-sm);
 }
 /* the engagement card while a change waits (theme.css .eng-card.attention) */
-[data-skin="arcade"] .panel.eng-card.attention { border-color: var(--warn); }
+[data-skin="arcade"] .panel.eng-card.attention { border-color: var(--warn);
+  box-shadow: var(--shadow-sm), 0 0 0 1px color-mix(in srgb, var(--warn) 35%, transparent); }
 [data-skin="arcade"] .agent-card:hover, [data-skin="arcade"] .category-card:hover:not(.disabled) {
   transform: translate(-1px, -1px);
   box-shadow: var(--shadow);
@@ -314,6 +322,7 @@
 [data-skin="arcade"] input, [data-skin="arcade"] select, [data-skin="arcade"] textarea {
   border-width: 2px; border-color: var(--border-strong); border-radius: var(--radius-sm);
 }
+[data-skin="arcade"] .launch-name-box input { border-color: color-mix(in srgb, var(--accent) 35%, var(--border-strong)); }
 [data-skin="arcade"] input:focus, [data-skin="arcade"] select:focus, [data-skin="arcade"] textarea:focus {
   border-color: var(--accent);
   box-shadow: 2px 2px 0 var(--accent);
@@ -323,6 +332,7 @@
   border-width: 2px;
 }
 [data-skin="arcade"] .say, [data-skin="arcade"] .chat-card, [data-skin="arcade"] .member-row { border-width: 2px; border-radius: 4px; }
+[data-skin="arcade"] .say.mate, [data-skin="arcade"] .say.post { border-left-width: 3px; }
 [data-skin="arcade"] .composer-controls { border-left-width: 2px; }
 [data-skin="arcade"] .chat-bubble { border-radius: 4px; border-width: 2px; }
 [data-skin="arcade"] .chat-msg.you .chat-bubble { border-radius: 4px; border: 2px solid var(--accent-hover); }
@@ -331,7 +341,13 @@
 [data-skin="arcade"] .back-link { border-radius: var(--radius-sm); font-weight: 600; }
 [data-skin="arcade"] .theme-card { border-color: var(--border-strong); box-shadow: var(--shadow-sm); }
 [data-skin="arcade"] .theme-card.active { border-color: var(--accent); box-shadow: 3px 3px 0 var(--accent); }
-[data-skin="arcade"] dialog#grant-dialog { border: 2px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow-lg); }
+[data-skin="arcade"] dialog.agenti-modal, [data-skin="arcade"] dialog:is(#grant-dialog, #new-user-dialog, #user-rename-dialog,
+  #engagement-dialog, #keys-dialog, #vault-dialog, #user-dashboard-dialog) {
+  border-width: 2px; border-radius: var(--radius); box-shadow: var(--shadow-lg); }
+[data-skin="arcade"] dialog.agenti-modal:not(.danger-modal), [data-skin="arcade"] dialog:is(#grant-dialog, #new-user-dialog,
+  #user-rename-dialog, #engagement-dialog, #keys-dialog, #vault-dialog, #user-dashboard-dialog) { border-color: var(--border-strong); }
+/* Popovers take the skin's hard ink shadow, not theme.css's soft blur. */
+[data-skin="arcade"] .slash-menu, [data-skin="arcade"] .pw-panel, [data-skin="arcade"] .qr-card { box-shadow: var(--shadow); }
 [data-skin="arcade"] details.tools-panel > summary::after { border-width: 0 3px 3px 0; }
 [data-skin="arcade"] .report-page article.report { border-width: 2px; border-color: var(--border-strong); }
 
@@ -347,6 +363,7 @@
 [data-skin="arcade"] .badge::before { border-radius: 1px; width: 6px; height: 6px; }
 /* Running: a hard on/off blink, like a cabinet's attract-mode light. */
 [data-skin="arcade"] .badge.running::before { box-shadow: 0 0 6px currentColor; animation: arcade-blink 1s steps(1, end) infinite; }
+[data-skin="arcade"] .badge.running::after { content: none; }
 @keyframes arcade-blink { 50% { opacity: 0.15; } }
 [data-skin="arcade"] .badge.completed::before { width: 6px; height: 3px; border-radius: 0; }
 [data-skin="arcade"][data-mode="dark"] .badge.running { text-shadow: var(--glow); }
