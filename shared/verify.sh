@@ -907,27 +907,25 @@ verify_agent() {
 
     # Binaries are checked PER AGENT — a fixed recon list would mean a
     # passive agent verifies green while tcpdump is absent.
-    local binlist core
-    case "$AGENT" in
-        enum)        binlist="nmap nikto gobuster dig whatweb enum4linux-ng rpcclient smbclient netexec ping"; core="nmap" ;;
-        # zeek is deliberately absent: see preflight.py's AGENT_TOOLS.
-        trafficmon)  binlist="tcpdump tshark dumpcap suricata"; core="tcpdump" ;;
-        research)    binlist="none"; core="" ;;
-        cracker)     binlist="john hashcat"; core="" ;;
-        exploit)     binlist="msfrpcd"; core="msfrpcd" ;;
-        *)           binlist=""; core="" ;;
-    esac
-    if [[ -z "$binlist" ]]; then
-        binlist=$(python3 -I -c 'import json, sys
-m = json.load(open(sys.argv[1], encoding="utf-8"))
-print(" ".join(p["name"] for p in m.get("programs", []) if isinstance(p, dict) and p.get("name")))' \
-            "$(agenti_master_dir "$AGENT")/manifest.json" 2>/dev/null) || binlist=""
+    # The checklist is preflight's own (AGENT_TOOLS, or a built agent's manifest):
+    # one table, so this check and the run's ExecStartPre can not drift apart.
+    # `exploit` is the paid plugin's: its tool is in neither table.
+    local binlist core tools
+    if [[ "$AGENT" == exploit ]]; then
+        binlist="msfrpcd"; core="msfrpcd"
+    else
+        tools=$(AGENT_NAME="$AGENT" python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import preflight as p
+e = p.AGENT_TOOLS.get(p.AGENT_NAME) or p._manifest_tools()
+print("none|" if e == (None, []) else "|" if e is None else (e[0] or "") + "|" + " ".join(([e[0]] if e[0] else []) + e[1]))' \
+            "$AGENTI_LIBDIR" 2>/dev/null) || tools="|"
+        core="${tools%%|*}"; binlist="${tools#*|}"
+        [[ "$tools" != none\|* ]] || { core=""; binlist="none"; }
     fi
     if [[ "$binlist" == "none" ]]; then
         ok "no external binaries required for '$AGENT' (pure Python)"
     elif [[ -z "$binlist" ]]; then
         warn "no binary list defined for agent '$AGENT' — tools unchecked"
-        warn "  add one to the case statement in verify.sh so this is not a blind spot"
+        warn "  list its programs in its manifest.json (or preflight.py's AGENT_TOOLS) so this is not a blind spot"
     else
         local missing=()
         for b in $binlist; do command -v "$b" &>/dev/null || missing+=("$b"); done
