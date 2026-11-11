@@ -165,9 +165,9 @@
   },
   {
    "rule": "py/overly-permissive-file",
-   "path": "shared/engagement_store.py",
+   "path": "shared/fsutil.py",
    "line": "os.chmod(path, 0o640)",
-   "reason": "Root-owned and readable by the service account's group on purpose (0640 root:agenti-run or the API's group): the account that must read it can, nobody else can, and only root can change it."
+   "reason": "Root-owned and readable by the service account's group on purpose (0640 root:agenti-run or the API's group): the account that must read it can, nobody else can, and only root can change it. (fsutil.own_root_group: the one place the engagement, tool-settings and tool-approval stores set it.)"
   },
   {
    "rule": "py/overly-permissive-file",
@@ -185,18 +185,6 @@
    "rule": "py/overly-permissive-file",
    "path": "shared/run_files.py",
    "line": "os.chmod(path, mode)",
-   "reason": "Root-owned and readable by the service account's group on purpose (0640 root:agenti-run or the API's group): the account that must read it can, nobody else can, and only root can change it."
-  },
-  {
-   "rule": "py/overly-permissive-file",
-   "path": "shared/tool_approvals.py",
-   "line": "os.chmod(tmp, 0o640)",
-   "reason": "Root-owned and readable by the service account's group on purpose (0640 root:agenti-run or the API's group): the account that must read it can, nobody else can, and only root can change it."
-  },
-  {
-   "rule": "py/overly-permissive-file",
-   "path": "shared/tool_settings_store.py",
-   "line": "os.chmod(path, 0o640)",
    "reason": "Root-owned and readable by the service account's group on purpose (0640 root:agenti-run or the API's group): the account that must read it can, nobody else can, and only root can change it."
   },
   {
