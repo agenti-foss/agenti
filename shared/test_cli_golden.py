@@ -102,8 +102,14 @@ _TIME_PATTERNS = [
 ]
 
 
+# Whether a catalog program is installed on THIS machine (tool_catalog looks in
+# the system's own folders) is host state, not CLI behaviour.
+_HOST_PROGRAMS = re.compile(r'"installed": (?:true|false), "install_hint": (?:null|"(?:[^"\\]|\\.)*")')
+
+
 def normalize(text: str, root: Path) -> str:
     text = text.replace(str(root), "<ROOT>")
+    text = _HOST_PROGRAMS.sub('"installed": <host>, "install_hint": <host>', text)
     for pat, rep in _TIME_PATTERNS:
         text = pat.sub(rep, text)
     return text
