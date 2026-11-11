@@ -72,6 +72,7 @@ os.environ["AGENTI_ROOT"] = str(root)
 os.environ.pop("AGENTI_INSTANCE", None)
 os.environ.pop("ANTHROPIC_API_KEY", None)
 
+import analysis_programs  # noqa: E402
 import analysis_runner as ar  # noqa: E402
 import run_files  # noqa: E402
 
@@ -126,6 +127,39 @@ check("a manifest of another kind is refused", msg is not None, True)
 msg = refuses(lambda: ar.setup(write_manifest("evil", [{"name": "tshark", "purpose": "x"}], folder="other")))
 check("a manifest in another agent's folder is refused", msg is not None and "must match" in msg, True)
 
+section("a paid agent's programs module (plugin API 2)")
+# The runner loads a manifest's programs_module from the folder it lives in,
+# never through sys.path: a stand-in runner path points that folder at a
+# temporary one holding a probe module.
+_mods = Path(tempfile.mkdtemp(prefix="agenti-mods-"))
+(_mods / "probe_programs.py").write_text(
+    "import analysis_programs as ap\n"
+    "AGENTS = ('probe',)\nTOOLS = ()\n"
+    "ap.register(ap.Program(name='probe-tool', purpose='t', flags={}, positional='files', profile='cracker'), by=__name__)\n")
+(_mods / "badtools_programs.py").write_text("AGENTS = ('probe',)\nTOOLS = ('no_such_tool',)\n")
+_real_file = ar.__file__
+ar.__file__ = str(_mods / "analysis_runner.py")
+try:
+    probe = [{"name": "probe-tool", "purpose": "x"}]
+    msg = refuses(lambda: ar.setup(write_manifest("probe", probe, programs_module="../evil")))
+    check("a module name that is a path is refused", msg is not None and "module name" in msg, True)
+    msg = refuses(lambda: ar.setup(write_manifest("probe", probe, programs_module="absent_programs")))
+    check("a module that is not installed is refused, saying to reinstall", msg is not None and "Reinstall" in msg, True)
+    msg = refuses(lambda: ar.setup(write_manifest("probe", probe, programs_module="badtools_programs")))
+    check("a module naming tools it did not register is refused", msg is not None and "no_such_tool" in msg, True)
+    msg = refuses(lambda: ar.setup(write_manifest("other", probe, programs_module="probe_programs")))
+    check("a module is refused for an agent it does not name", msg is not None and "not for the agent 'other'" in msg, True)
+    ar.setup(write_manifest("probe", probe, programs_module="probe_programs"))
+    check("for its own agent, its program is allowed", "probe-tool" in ar.PROGRAMS, True)
+    msg = refuses(lambda: ar.setup(write_manifest("evil", probe)))
+    check("...and an agent whose manifest does not name the module cannot list it, even in the same process",
+          msg is not None and "not an analysis program" in msg, True)
+finally:
+    ar.__file__ = _real_file
+    analysis_programs.PROGRAMS.pop("probe-tool", None)
+    analysis_programs._ADDED_BY.pop("probe-tool", None)
+    sys.modules.pop("probe_programs", None)
+
 section("configure(): no engagement, no target, an explicit model")
 ar.setup(write_manifest("pcap", [{"name": "tshark", "purpose": "decode"}, {"name": "capinfos", "purpose": "summarize"}]))
 slot = root / "org" / "pcap" / "instances" / "alice"
@@ -135,7 +169,7 @@ ar.setup(root / "agents" / "pcap" / "manifest.json")        # re-bind to the slo
 rc = slot / "run-context"; rc.mkdir()
 (rc / "versions.json").write_text("{}")
 (rc / "system-prompt.md").write_text("Find any credentials in the capture and report them.\n")
-prof = ar.PROFILES["run"]
+prof = ar.Profile.placeholder(ar.AGENT_DIR)
 
 msg = refuses(lambda: ar.configure(prof))
 check("a run with no model is refused, naming the allowed models",
@@ -196,10 +230,10 @@ check("the note is kept", "ended early" in text, True)
 # call failed in the sandbox, and behind that, john was passed by bare name
 # (it lives in /usr/sbin, off the sandbox PATH). Unit tests of the parser and
 # the sandbox each passed; only this layer, the tool the model calls, shows it.
-# The cracker is a closed agent (agenti-cracker): its hash_extract.py is present
-# only where its private repo is overlaid on the open core.
-if not (Path(__file__).resolve().parent / "hash_extract.py").exists():
-    print("\n  [SKIP] the cracking agent — hash_extract.py (agenti-cracker) is not in this checkout. "
+# The cracker is a closed agent (agenti-cracker): its cracker_programs.py and
+# hash_extract.py are present only where its private repo is overlaid on the open core.
+if not (Path(__file__).resolve().parent / "cracker_programs.py").exists():
+    print("\n  [SKIP] the cracking agent — cracker_programs.py (agenti-cracker) is not in this checkout. "
           "THIS SECTION PROVED NOTHING.")
 else:
     section("a cracking agent: extract_hashes, then john on what it made")
@@ -207,19 +241,24 @@ else:
     import sandbox  # noqa: E402
     import analysis_programs  # noqa: E402
     ar.EXECUTED_COMMANDS.clear()
-    cslot = root / "org" / "crack" / "instances" / "alice"
+    import cracker_programs  # noqa: E402
+    crack_progs = [{"name": "john", "purpose": "crack"}, {"name": "hashcat", "purpose": "crack"}]
+    check("its programs module is for the cracker alone",
+          "not for the agent 'crack'" in refuses(lambda: ar.setup(write_manifest(
+              "crack", crack_progs, programs_module="cracker_programs"))), True)
+    cslot = root / "org" / "cracker" / "instances" / "alice"
     cslot.mkdir(parents=True)
     os.environ["AGENTI_INSTANCE"] = str(cslot)
-    ar.setup(write_manifest("crack", [{"name": "john", "purpose": "crack"}, {"name": "hashcat", "purpose": "crack"}]))
+    ar.setup(write_manifest("cracker", crack_progs, programs_module="cracker_programs"))
     check("an agent with a hash cracker also gets extract_hashes", "extract_hashes" in ar.CONTRACT.tool_names, True)
     (cslot / "run-context").mkdir()
     (cslot / "run-context" / "versions.json").write_text("{}")
     (cslot / "run-context" / "system-prompt.md").write_text("Crack the hashes.\n")
     (cslot / "run-config.json").write_text(json.dumps({"model": "haiku", "max_turns": 5}))
-    crun = ar.configure(ar.PROFILES["run"])
+    crun = ar.configure(ar.Profile.placeholder(ar.AGENT_DIR))
     dump = ("...#....priv_passwd_get_sam_hashes...N!Administrator:500:aad3b435b51404eeaad3b435b51404ee:"
             "8846f7eaee8fb117ad06bdd830b7586c:::\n")
-    run_files.attach(io.BytesIO(dump.encode()), [("crack", "pending", cslot)], name="dump.txt", by="alice")
+    run_files.attach(io.BytesIO(dump.encode()), [("cracker", "pending", cslot)], name="dump.txt", by="alice")
     run_files.begin_run(cslot)
     _tools = dict(zip(ar.CONTRACT.tool_names, ar.CONTRACT.tools))
 
@@ -263,8 +302,8 @@ else:
         wl = root / "wordlists"
         wl.mkdir()
         (wl / "tiny.txt").write_text("letmein\npassword\n")
-        _mounts = analysis_programs.WORDLIST_MOUNTS
-        analysis_programs.WORDLIST_MOUNTS = ((str(wl), "/wordlists"),)
+        _mounts = cracker_programs.WORDLIST_MOUNTS
+        cracker_programs.WORDLIST_MOUNTS = ((str(wl), "/wordlists"),)
         try:
             call("analyze_file", {"command": f"john --format=NT --wordlist=/wordlists/tiny.txt {made}"})
             r = call("analyze_file", {"command": f"john --format=NT --show {made}"})
@@ -281,17 +320,16 @@ else:
                 check("hashcat on an extracted NT file works without --username (the dispatcher adds it)",
                       (r.get("is_error"), (cslot / "analysis" / "cracked.txt").exists()), (None, True))
         finally:
-            analysis_programs.WORDLIST_MOUNTS = _mounts
+            cracker_programs.WORDLIST_MOUNTS = _mounts
 
-    import tool_registry  # noqa: E402
     _p = analysis_programs.parse_command(f"john --format=NT --incremental {made}", {"dump.txt"}, derived={made})
     check("a cracking run stops itself a minute before the sandbox would kill it",
-          tool_registry._cracker_extra_flags(_p, "cracker"), ["--max-run-time=1740"])
+          cracker_programs._cracker_extra_flags(_p, "cracker"), ["--max-run-time=1740"])
     _p = analysis_programs.parse_command(f"john --show {made}", {"dump.txt"}, derived={made})
-    check("...but --show is not a cracking run", tool_registry._cracker_extra_flags(_p, "cracker"), [])
+    check("...but --show is not a cracking run", cracker_programs._cracker_extra_flags(_p, "cracker"), [])
     _p = analysis_programs.parse_command(f"hashcat -m 1000 -a 3 --mask=?d?d {made}", {"dump.txt"}, derived={made})
     check("hashcat gets --runtime and, on an extracted file, --username",
-          tool_registry._cracker_extra_flags(_p, "cracker"), ["--runtime=1740", "--username"])
+          cracker_programs._cracker_extra_flags(_p, "cracker"), ["--runtime=1740", "--username"])
 
 
 print(f"\n{'=' * 52}\n  {PASS} passed, {FAIL} failed\n{'=' * 52}")

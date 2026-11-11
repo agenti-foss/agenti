@@ -67,6 +67,15 @@ class Profile:
     timeout_s: int
     data_root: Path            # scans/ (or evidence/) and the audit log live here
 
+    @classmethod
+    def placeholder(cls, data_root: Path, **extra):
+        """A run's starting profile: no model and zero caps, which
+        load_run_config() always replaces from the organization's policy and
+        the launch's run-config.json before anything runs. `extra`: a
+        subclass's own fields (trafficmon's capture window)."""
+        return cls(name="run", model=None, max_turns=0, max_budget_usd=0.0, timeout_s=0,
+                   data_root=data_root, **extra)
+
 
 # ---------------------------------------------------------------------------
 # Secrets

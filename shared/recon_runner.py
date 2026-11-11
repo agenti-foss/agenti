@@ -69,7 +69,6 @@ AGENT_NAME = ""
 AGENT_TITLE = ""
 AGENT_DESCRIPTION = ""
 AGENT_DIR: Path = AGENTI_ROOT
-PROFILES: dict[str, Profile] = {}
 
 # Populated by configure() from the engagement; empty until then — fail-closed.
 ALLOWED_NETWORKS: list = []
@@ -173,7 +172,7 @@ def setup(manifest_path: Path) -> None:
     """Bind this process to one manifest: identity, scope object, program
     allow-list, and the contract/tools/hook built from them. Called once, by
     main(), before configure()."""
-    global SCOPE, AGENT_NAME, AGENT_TITLE, AGENT_DESCRIPTION, AGENT_DIR, PROFILES
+    global SCOPE, AGENT_NAME, AGENT_TITLE, AGENT_DESCRIPTION, AGENT_DIR
     global ALLOWED_BINARIES, TOOL_PURPOSES, _OFFERED
     global CONTRACT, MCP_SERVER, TOOL_ALLOWLIST_HOOK
     import tool_catalog as tc
@@ -194,12 +193,6 @@ def setup(manifest_path: Path) -> None:
     AGENT_DIR = Path(os.environ["AGENTI_INSTANCE"]) if os.environ.get("AGENTI_INSTANCE") \
         else ORG_DIR / AGENT_NAME
 
-    # Placeholder numbers — agent_runtime.load_run_config() ALWAYS overwrites
-    # every one of these before a run starts, resolved against the organization's
-    # own policy. Still a one-entry dict so AgentContract's "profiles must be
-    # non-empty" invariant holds.
-    PROFILES = {"run": Profile(name="run", model=None, max_turns=0, max_budget_usd=0.0,
-                               timeout_s=0, data_root=AGENT_DIR)}
 
     try:
         catalog = tss.catalog_for(SHARED_DIR, strict=True)
@@ -241,7 +234,7 @@ def setup(manifest_path: Path) -> None:
     CONTRACT = AgentContract(
         name=AGENT_NAME, tool_names=tool_names, tools=tools,
         mcp_server_name="recon", mcp_server_version="2.0.0",
-        scope=SCOPE, profiles=PROFILES,
+        scope=SCOPE,
     )
     MCP_SERVER = None   # built by engine_claude, only for a run on Claude
     TOOL_ALLOWLIST_HOOK = CONTRACT.make_tool_allowlist_hook(LOG)
@@ -451,5 +444,5 @@ def main(manifest_path: Path | str) -> int:
                     "not by a flag here.")
     ap.parse_args()
     setup(Path(manifest_path))
-    profile = configure(PROFILES["run"])   # every refusal gate runs in here
+    profile = configure(Profile.placeholder(AGENT_DIR))   # every refusal gate runs in here
     return agent_runtime.run_agent(run(profile))

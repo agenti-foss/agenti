@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -570,6 +571,37 @@ def cmd_team_result(a) -> int:
     return 0
 
 
+# A slot folder an agent asks for: a plain lowercase name, never a path.
+SLOT_DIR_NAME = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
+# The folders every slot gets already (shared/agenti ensure_slot_provisioned).
+BASE_SLOT_DIRS = ("reports", "state", ".claude", "scans", "analysis")
+
+
+def slot_dirs(manifest: str) -> list[str]:
+    """The extra run-slot folders an agent's manifest asks for (`slot_dirs`,
+    plugin API 2: exploit's loot/ and msf-logs/). A name that is not a plain
+    lowercase word, or is one of the base folders, is refused outright, so a
+    bad manifest cannot quietly make a different folder."""
+    try:
+        data = json.loads(Path(manifest).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    names = data.get("slot_dirs", []) if isinstance(data, dict) else []
+    if not isinstance(names, list):
+        raise SystemExit(f"{manifest}: slot_dirs must be a list of folder names")
+    for n in names:
+        if not isinstance(n, str) or not SLOT_DIR_NAME.match(n) or n in BASE_SLOT_DIRS:
+            raise SystemExit(f"{manifest}: slot_dirs: {n!r} is not a plain lowercase folder name "
+                             f"(or it is one every slot has already)")
+    return list(dict.fromkeys(names))
+
+
+def cmd_slot_dirs(a) -> int:
+    for n in slot_dirs(a.manifest):
+        print(n)
+    return 0
+
+
 def cmd_agents_catalog(a) -> int:
     """`agenti agents --json`: every installed agent's descriptor summary. The
     agents arrive on stdin, one `name<TAB>path-to-capabilities.json` per line
@@ -766,6 +798,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--failed", action="append", default=[], help="a member the CLI found not installed")
     s = sub.add_parser("agents-catalog", allow_abbrev=False, help="the installed agents' descriptor summaries (stdin)")
     s.add_argument("--vault", required=True)
+    s = sub.add_parser("slot-dirs", allow_abbrev=False, help="the extra run-slot folders an agent's manifest asks for")
+    s.add_argument("--manifest", required=True)
     s = sub.add_parser("team-owner", allow_abbrev=False, help="who owns a team")
     s.add_argument("--team-file", required=True)
     s = sub.add_parser("team-list", allow_abbrev=False, help="the named teams one user owns")
@@ -781,7 +815,7 @@ def main(argv: list[str] | None = None) -> int:
             "scans": cmd_scans, "inbox": cmd_inbox, "history": cmd_history, "team-show": cmd_team_show,
             "team-inbox": cmd_team_inbox, "team-consensus": cmd_team_consensus, "team-owner": cmd_team_owner,
             "team-list": cmd_team_list, "team-result": cmd_team_result,
-            "agents-catalog": cmd_agents_catalog}[a.view](a)
+            "agents-catalog": cmd_agents_catalog, "slot-dirs": cmd_slot_dirs}[a.view](a)
 
 
 if __name__ == "__main__":

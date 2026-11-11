@@ -26,8 +26,8 @@ points before the repo can be published without them:
 |---|---|---|
 | CLI verbs `action-pending/approve/reject` (were `exploit-*`) | `shared/agenti` | Make "agent proposes an action, human approves" a generic verb set; the exploit agent registers into it |
 | API/GUI approval flow | `shared/api/routes_review.py`, `shared/gui/js/agent.js` | Generic pending-approval routes and banner |
-| `exploitation_enabled` | `engagement_context.py`, `engagement_store.py`, `settings.js` | Keep as a generic per-engagement "enabled capabilities" list the closed edition adds to |
-| Sandbox programs `john`/`hashcat` | `analysis_programs.py`, `sandbox.py`, `analysis_runner.py`, `tool-catalog.json`, `tool_registry.py` | Move the cracker's program table into the agent package; open core loads extra tables from an install directory |
+| `exploitation_enabled` | `engagement_context.py`, `engagement_store.py`, `settings-engagement.js` | Keep as a generic per-engagement "enabled capabilities" list the closed edition adds to |
+| Sandbox programs `john`/`hashcat` | `analysis_programs.py`, `sandbox.py`, `analysis_runner.py`, `tool-catalog.json`, `tool_registry.py` | Done (plugin API 2): the table, its run step and `extract_hashes` are agenti-cracker's `cracker_programs.py`, named by its manifest's `programs_module`; the core keeps the sandbox profile and the generic `wordlist` option kind |
 | Capabilities and deploy | `gen_capabilities.py`, `packaging/install-tree.sh` | Discover agents from a directory instead of a hard-coded list |
 | Policy/identity | `iam.py`, `authd.py` | Remove exploit-specific strings; approval grants stay generic |
 | Docs | `docs/help/*`, `CLAUDE.md` | Move exploit/cracker pages to the closed repo |
@@ -91,19 +91,37 @@ points before the repo can be published without them:
 
 ### The plugin API version
 
-`shared/PLUGIN_API_VERSION` (now `1`; `agenti --version` prints it) is what the
-open .deb `Provides` and the pro .deb `Depends` on. Version 1 is everything a
+`shared/PLUGIN_API_VERSION` (now `2`; `agenti --version` prints it) is what the
+open .deb `Provides` and the pro .deb `Depends` on. Version 2 is everything a
 closed package relies on:
 
-- the files it adds: `<agent>-agent/` folders (agent code, `manifest.json` with
-  `module_catalog`, `<agent>.capabilities`, `<agent>.deps`, `context/`), harness
-  modules beside the open ones, help pages in the help folder;
-- the extension points: `enabled_capabilities` in the engagement,
-  `analysis_programs.load_plugin_programs`, the action-approval flow
-  (`pending-actions.jsonl`, `action-pending|approve|reject`, the API routes and
-  the agent page's banner), authd's generic approval grants;
+- the files it adds: `<agent>-agent/` folders (agent code, `manifest.json`,
+  `<agent>.capabilities`, `<agent>.deps`, `context/`), harness modules beside
+  the open ones, help pages in the help folder;
+- the manifest fields: `module_catalog` (exploit's Metasploit allow-list),
+  `programs_module` (a file-analysis agent's own programs: the module, installed
+  beside the core, calls `analysis_programs.register(program, by=__name__)` for
+  each and `tool_registry.register_tool` for its tools, and names its `AGENTS`
+  and `TOOLS`; the runner loads it from that one file, and an agent may list only
+  the core's programs and its own module's), `slot_dirs` (extra run-slot
+  folders, plain names: exploit's `loot`, `msf-logs`);
+- the extension points: `enabled_capabilities` in the engagement, the
+  action-approval flow (`pending-actions.jsonl`, `action-pending|approve|reject`,
+  the API routes and the agent page's banner), authd's generic approval grants,
+  `Program.run` (a program's own run step);
 - the harness functions the closed modules import (`session_runner`,
-  `agent_runtime`, `agent_contract`, `tool_registry`, `scope_cidr`).
+  `agent_runtime` with `Profile.placeholder`, `agent_contract`, `tool_registry`
+  and the helpers a program's run step uses: `reply`, `_refuse`,
+  `_analysis_filename`, `_fresh_output`, `_bounded`, `_count_lines_and_head_fd`,
+  `_plain_size`; `analysis_programs`' `Flag`, `Program`, `_both`; `scope_cidr`).
+
+What 2 changed from 1: `AgentContract` no longer takes `profiles`,
+`operational_notes` or `task` (nothing read them; a run starts from
+`Profile.placeholder(data_root)`); `tool_registry.summarize_text` lost its unused
+`index_markers`; `analysis_programs.load_plugin_programs` (a `programs.py` in an
+agent folder) is gone, replaced by `programs_module` and `register()`; john,
+hashcat and `extract_hashes` moved into agenti-cracker; a slot no longer gets
+exploit's folders unless its manifest asks (`slot_dirs`).
 
 Bump it, in the same change, whenever one of these changes in a way a package
 built against the previous release would not survive. The private CI's run

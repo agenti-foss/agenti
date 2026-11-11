@@ -50,12 +50,12 @@ class AgentContract:
 
       tools / allow-list      -> tool_names, tools, mcp_server_name
       scope / authorization   -> scope
-      profile defaults        -> profiles
 
     The model's instructions come from the agent's context files
-    (agent_runtime.compose_instructions), not from this object:
-    `operational_notes` and `task` are kept, optional and unread, only so a
-    plugin built against plugin API v1 still constructs one.
+    (agent_runtime.compose_instructions), and its model and caps from the
+    launch and the organization's policy (agent_runtime.load_run_config),
+    never from this object. (Plugin API 1 also took `profiles`,
+    `operational_notes` and `task`; nothing read them, and API 2 dropped them.)
     """
 
     name: str
@@ -66,9 +66,6 @@ class AgentContract:
     tools: tuple[Callable, ...]
     mcp_server_name: str
     scope: ScopeBoundary
-    profiles: dict[str, Any]
-    operational_notes: str = ""
-    task: str = ""
     mcp_server_version: str = "1.0.0"
     # Tools every agent gets regardless of its own MCP server: ToolSearch is
     # the runtime's tool-LOADER, not something that touches the network or
@@ -96,11 +93,6 @@ class AgentContract:
                 f"implementing ScopeBoundary (ceiling_from_engagement/narrow/"
                 f"contains/describe) — got {self.scope!r}. See shared/scope_cidr.py "
                 f"for the CIDR implementation, or CLAUDE.md §3f for the interface."
-            )
-        if not self.profiles:
-            raise ValueError(
-                f"{self.name}: an agent contract must declare at least one profile "
-                f"(model/caps defaults) — an agent with no profile has nothing to run."
             )
         if not self.mcp_server_name:
             raise ValueError(f"{self.name}: mcp_server_name is required")

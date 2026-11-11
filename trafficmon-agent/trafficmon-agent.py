@@ -98,27 +98,11 @@ AGENT_DIR = Path(os.environ["AGENTI_INSTANCE"]) if os.environ.get("AGENTI_INSTAN
 SHARED_DIR = AGENTI_ROOT / "shared"
 
 
-# Placeholder numbers for the ceiling-governed fields — agent_runtime.
-# load_run_config() ALWAYS overwrites max_turns/max_budget_usd/timeout_s/
-# model before a run starts, resolved against the organization's policy
-#. window_s is NOT part of that ceiling system
-# (it is a capture-length knob, not a cost cap — see
-# agent_runtime._OTHER_NUMERIC_OVERRIDES) so it keeps a REAL default here,
-# narrowable via --window same as before. model=None is never actually used
-# to run anything: --model is mandatory at launch, checked there. Still a
-# one-entry dict (not a bare Profile) so AgentContract's own "profiles must
-# be non-empty" invariant is unchanged by retiring the second profile.
-PROFILES: dict[str, Profile] = {
-    "run": Profile(
-        name="run",
-        model=None,
-        max_turns=0,
-        max_budget_usd=0.0,
-        timeout_s=0,
-        window_s=300,                 # 5 minutes of capture by default
-        data_root=AGENT_DIR,
-    ),
-}
+# The capture window is not a cost cap under the organization's ceilings
+# (agent_runtime._OTHER_NUMERIC_OVERRIDES): a capture-length knob with a real
+# default, narrowed by --window. Model, turns, budget and timeout come from
+# agent_runtime.load_run_config() before a run starts.
+DEFAULT_WINDOW_S = 300            # 5 minutes of capture
 
 
 # ---------------------------------------------------------------------------
@@ -826,7 +810,7 @@ def write_report(profile: Profile, result, started: float, status: str,
 # ---------------------------------------------------------------------------
 
 # The declarative manifest. Built here, not at the top of the
-# file, because it needs every piece — the tool functions, PROFILES, the
+# file, because it needs every piece — the tool functions, the
 # scope boundary, the prompt notes and the task — to already exist.
 
 _TOOL_NAMES, _TOOLS = tool_registry.build_tools(
@@ -847,7 +831,6 @@ CONTRACT = AgentContract(
     tools=_TOOLS,
     mcp_server_name="trafficmon",
     scope=SCOPE,
-    profiles=PROFILES,
 )
 MCP_SERVER = None   # built by engine_claude, only for a run on Claude
 TOOL_ALLOWLIST_HOOK = CONTRACT.make_tool_allowlist_hook(LOG)
@@ -900,7 +883,7 @@ def main() -> int:
                     "flag here.")
     ap.parse_args()       # no options: the window comes from run-config.json, under its ceiling
 
-    profile = configure(PROFILES["run"])
+    profile = configure(Profile.placeholder(AGENT_DIR, window_s=DEFAULT_WINDOW_S))
 
     return agent_runtime.run_agent(run(profile))
 

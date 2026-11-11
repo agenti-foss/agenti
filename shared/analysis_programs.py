@@ -28,88 +28,33 @@ the agent can ASK for, so a mistake or a crafted instruction hits a clear
 refusal instead of reaching the sandbox at all.
 
 New programs are added HERE, by a developer, with their rules reviewed — never
-from a form. Programs that run code they are handed (interpreters, scripting
-engines) do not belong in this file.
+from a form — or by a paid agent's own module through register() (plugin API
+2: the cracker's cracker_programs.py adds john and hashcat, reviewed the same
+way; it may add a program, never replace one). Programs that run code they
+are handed (interpreters, scripting engines) do not belong here.
 """
 from __future__ import annotations
 
 import re
 import shlex
 import shutil
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 IN_DIR = "/in"            # where an attached file appears inside the sandbox
 MAX_COMMAND_CHARS = 4000
 MAX_VALUE_CHARS = 2000
 
-__all__ = ["ArgError", "Flag", "Program", "Parsed", "PROGRAMS", "parse_command",
-           "names", "offered", "tool_description", "binary_path", "IN_DIR",
-           "WORDLISTS_CONTAINER", "wordlist_binds", "wordlist_host_path", "missing_wordlists"]
+__all__ = ["ArgError", "Flag", "Program", "Parsed", "PROGRAMS", "parse_command", "register",
+           "names", "offered", "tool_description", "binary_path", "IN_DIR", "WORDLISTS_CONTAINER"]
 
-# Where wordlists appear INSIDE the cracker sandbox. The model names them by
-# their full container path, e.g. /wordlists/rockyou.txt. Every mount below is
-# read-only; the sandbox (sandbox._bind_args) handles the ones nested inside
-# /wordlists. Host paths are checked at dispatch time, not import time.
+# Where pre-mounted, read-only wordlists appear inside the sandbox: a "wordlist"
+# option's value must be a path under it (the cracker's programs mount them).
 WORDLISTS_CONTAINER = "/wordlists"
-WORDLIST_MOUNTS = (
-    ("/usr/share/wordlists", WORDLISTS_CONTAINER),                # Kali's lists (rockyou.txt)
-    ("/opt/wordlists", f"{WORDLISTS_CONTAINER}/custom"),         # operator-supplied lists
-    ("/usr/share/hashcat/rules", f"{WORDLISTS_CONTAINER}/hashcat-rules"),
-    ("/usr/share/john", f"{WORDLISTS_CONTAINER}/john"),          # john's own word/rule files
-)
-# A mask or custom charset for john/hashcat: mask placeholders and printable
-# characters only, never a path.
-_MASK_PATTERN = r"^[?A-Za-z0-9!@#$%^&*()_+\-=\[\]{};':\"\\|,.<>` ]{1,64}$"
 
 # Hash files made by the extract_hashes tool (hash_extract.py) live in the
 # run's output folder, under this directory inside the sandbox.
 DERIVED_HASHES_CONTAINER = "/out/hashes"
-
-
-def wordlist_binds() -> list[tuple[str, str]]:
-    """(host, container) for every wordlist directory present on this host.
-    The first (/usr/share/wordlists) is the parent; the rest sit inside it."""
-    from pathlib import Path
-    return [(h, c) for h, c in WORDLIST_MOUNTS if Path(h).is_dir()]
-
-
-def wordlist_host_path(container: str) -> str | None:
-    """The host file a container wordlist path points at, or None if it is
-    not under any mount. Longest mount first, so a rules path is not read as
-    a file in the main list directory."""
-    for host, cont in sorted(WORDLIST_MOUNTS, key=lambda m: -len(m[1])):
-        if container == cont or container.startswith(cont + "/"):
-            return host + container[len(cont):]
-    return None
-
-
-def missing_wordlists(argv: list[str]) -> str | None:
-    """Why a wordlist/rules path in this argv does not exist on the host, with
-    what does exist — or None when every one is there. Checked before the
-    sandbox runs, so the model gets a usable answer instead of a bare
-    "No such file" from inside it."""
-    import os
-    for value in argv:
-        if value.startswith("--") and "=" in value:
-            value = value.split("=", 1)[1]           # john's joined --wordlist=PATH
-        if not value.startswith(WORDLISTS_CONTAINER + "/"):
-            continue
-        host = wordlist_host_path(value)
-        if host and os.path.exists(host):
-            continue
-        folder = os.path.dirname(value)
-        hfolder = wordlist_host_path(folder) or ""
-        try:
-            have = sorted(os.listdir(hfolder))[:40]
-        except OSError:
-            have = []
-        hint = ""
-        if os.path.exists((host or "") + ".gz"):
-            hint = (f" Only the compressed {os.path.basename(value)}.gz is on this host; an admin "
-                    f"unpacks it once with: sudo gunzip -k {host}.gz (the package does this at install).")
-        return (f"{value} does not exist on this host.{hint} In {folder}/: "
-                + (", ".join(have) if have else "(nothing)") + ".")
-    return None
 
 
 class ArgError(Exception):
@@ -156,6 +101,11 @@ class Program:
     # default list, and PATH is a hash file" — every valued john command was
     # broken this way until 2026-10-16.
     joined_long_values: bool = False
+    # Its own run step, for a program that needs more than "run it on the
+    # files" (mounts, a rewritten argument order): tool_registry's analyze_file
+    # calls run(ctx, command, parsed, binary, agent_dir) once the arguments
+    # passed the rules above. None: the plain sandboxed run.
+    run: Callable | None = field(default=None, compare=False)
 
 
 def _both(table: dict[str, Flag], *spellings: str, flag: Flag) -> None:
@@ -306,199 +256,35 @@ SURICATA = Program(
     package="suricata",
 )
 
-def _john_flags() -> dict[str, Flag]:
-    j: dict[str, Flag] = {}
-    j["--format"] = Flag(
-        "hash format, e.g. NT (NTLM), LM, md5crypt, sha512crypt, sha256crypt, bcrypt, descrypt, "
-        "mscash2, krb5tgs (Kerberoast), krb5asrep (AS-REP), zip, rar, pdf. "
-        "Run 'john --list=formats' to see all.",
-        "text", pattern=r"^[A-Za-z0-9_.-]{1,40}$", value_name="FORMAT", repeat=False)
-    j["--wordlist"] = Flag(
-        f"wordlist to use, e.g. {WORDLISTS_CONTAINER}/rockyou.txt. "
-        f"All paths must start with {WORDLISTS_CONTAINER}/. "
-        f"Operator-supplied lists are under {WORDLISTS_CONTAINER}/custom/.",
-        "wordlist", value_name="PATH", repeat=False)
-    j["--rules"] = Flag(
-        "apply word-mangling rules to the wordlist. Alone uses john's built-in set; "
-        "--rules=Jumbo or --rules=best66 names a specific section from john.conf. "
-        "Doubles coverage with very little extra time.",
-        "text", pattern=r"^[A-Za-z0-9_:.-]{1,40}$", optional_value=True,
-        value_name="SET", repeat=False)
-    j["--show"] = Flag(
-        "show the passwords cracked so far (reads the potfile at /out/john.pot). "
-        "Use after a cracking run to display results.")
-    j["--list"] = Flag(
-        "list what john supports, e.g. --list=formats or --list=inc-modes (no hash file needed)",
-        "text", pattern=r"^[a-z][a-z-]{0,30}$", value_name="OPTION", repeat=False)
-    j["--incremental"] = Flag(
-        "brute-force mode, cycling every character combination. Very slow on long "
-        "passwords; use only for short passwords (≤6 chars) with a tight time budget. "
-        "Alone uses john's default mode; --incremental=Digits limits to digit-only.",
-        "text", pattern=r"^[A-Za-z0-9_]{1,30}$", optional_value=True,
-        value_name="MODE", repeat=False)
-    j["--mask"] = Flag(
-        "mask brute-force: ?l=lowercase, ?u=uppercase, ?d=digit, ?s=special, ?a=all printable. "
-        "E.g. --mask=?d?d?d?d for 4-digit PINs.",
-        "text", pattern=_MASK_PATTERN,
-        value_name="MASK", repeat=False)
-    j["--fork"] = Flag(
-        "number of parallel processes (default 1; set to the Pi's core count to "
-        "speed up wordlist attacks — e.g. --fork=4)",
-        "int", value_name="N", repeat=False)
-    return j
 
 
-JOHN = Program(
-    name="john",
-    purpose="Password/hash cracker: dictionary, rules and brute-force attacks on a hash file. "
-            "Supports NTLM (--format=NT), LM, NTLMv2 (--format=netntlmv2), Kerberoast tickets "
-            "(--format=krb5tgs), AS-REP (--format=krb5asrep), and dozens of other formats.",
-    flags=_john_flags(),
-    positional="files",           # the hash file(s) as positional args, mapped to /in/
-    prepend=("--pot=/out/john.pot", "--no-log"),
-    examples=(
-        f"john --format=NT --wordlist={WORDLISTS_CONTAINER}/rockyou.txt hashes.txt",
-        f"john --format=NT --wordlist={WORDLISTS_CONTAINER}/rockyou.txt --rules hashes.txt",
-        "john --format=netntlmv2 --wordlist=/wordlists/rockyou.txt ntlmv2.txt",
-        "john --show hashes.txt",
-    ),
-    profile="cracker",
-    no_file_flags=("--list",),
-    joined_long_values=True,
-    notes=f"Give the hash file as a positional argument (list_files to see attached files, or a "
-          f"file extract_hashes made). "
-          f"Use --wordlist={WORDLISTS_CONTAINER}/rockyou.txt --rules for most attacks. "
-          f"--show reads /out/john.pot and displays cracked passwords. "
-          f"Potfile is always /out/john.pot — run --show after a cracking attempt to see results. "
-          f"Rainbow table lookups are not available in this sandbox; wordlist + rules covers most cases.",
-    package="john",
-)
+PROGRAMS: dict[str, Program] = {p.name: p for p in (TSHARK, CAPINFOS, SURICATA)}
 
 
-def _hashcat_flags() -> dict[str, Flag]:
-    h: dict[str, Flag] = {}
-    _both(h, "-m", "--hash-type", flag=Flag(
-        "hash type: 1000=NTLM, 5600=NTLMv2, 13100=Kerberoast (TGS-REP), "
-        "18200=AS-REP, 500=md5crypt, 1800=sha512crypt, 3200=bcrypt, "
-        "0=MD5, 100=SHA1. Run 'hashcat --help' for the full list.",
-        "int", value_name="TYPE", repeat=False))
-    _both(h, "-a", "--attack-mode", flag=Flag(
-        "attack mode: 0=dictionary (requires --wordlist), 3=mask/brute-force (requires --mask). "
-        "Other modes are not available in this sandbox.",
-        "choice", choices=("0", "3"), value_name="MODE", repeat=False))
-    h["--wordlist"] = Flag(
-        f"wordlist for dictionary attack (-a 0), e.g. {WORDLISTS_CONTAINER}/rockyou.txt. "
-        f"Path must start with {WORDLISTS_CONTAINER}/.",
-        "wordlist", value_name="PATH", repeat=False)
-    _both(h, "-r", "--rules-file", flag=Flag(
-        f"rules file for dictionary attack, e.g. "
-        f"{WORDLISTS_CONTAINER}/hashcat-rules/best66.rule (best64.rule before hashcat 7) or "
-        f"{WORDLISTS_CONTAINER}/hashcat-rules/dive.rule",
-        "wordlist", value_name="PATH"))
-    h["--mask"] = Flag(
-        "mask for brute-force attack (-a 3): ?l=lowercase, ?u=uppercase, ?d=digit, "
-        "?s=special, ?a=all printable. E.g. ?u?l?l?l?d?d for 6-char passwords.",
-        "text", pattern=_MASK_PATTERN,
-        value_name="MASK", repeat=False)
-    _CHARSET_HELP = (
-        "custom character set {n} for use as ?{n} in a mask. "
-        "E.g. -1=?l?u (mixed case), then --mask=?1?1?d?d. "
-        "No file paths — literal charset strings only."
-    )
-    for _n in ("1", "2", "3", "4"):
-        _both(h, f"-{_n}", f"--custom-charset{_n}",
-              flag=Flag(_CHARSET_HELP.format(n=_n), "text",
-                        pattern=_MASK_PATTERN, value_name="CHARS", repeat=False))
-    _both(h, "-i", "--increment", flag=Flag(
-        "increment mask length from --increment-min to --increment-max (mask attack only)"))
-    h["--increment-min"] = Flag(
-        "minimum mask length for incremental mode (default 1)",
-        "int", value_name="N", repeat=False)
-    h["--increment-max"] = Flag(
-        "maximum mask length for incremental mode",
-        "int", value_name="N", repeat=False)
-    _both(h, "-O", "--optimized-kernel-enable", flag=Flag(
-        "enable optimized kernels (faster but limits password length to 31 chars)"))
-    _both(h, "-w", "--workload-profile", flag=Flag(
-        "workload profile: 1=low, 2=default, 3=high, 4=nightmare (use 3 on the Pi)",
-        "choice", choices=("1", "2", "3", "4"), value_name="PROFILE", repeat=False))
-    h["--status"] = Flag("enable automatic status updates")
-    h["--status-timer"] = Flag(
-        "seconds between status updates (default 10)",
-        "int", value_name="SECS", repeat=False)
-    _both(h, "-n", "--accel-ignore-kernel", flag=Flag("skip kernel optimization warnings"))
-    h["--username"] = Flag(
-        "the hash file has user:hash lines (as extract_hashes writes for NT and LM); "
-        "hashcat ignores the user part")
-    return h
+# Which module added each program that is not the core's own (register()).
+_ADDED_BY: dict[str, str] = {}
 
 
-# hashcat's positional layout is: hashcat [options] hashfile [wordlist] [mask]
-# The dispatcher (_analyze_cracker in tool_registry.py) handles the positional
-# reconstruction: the hash file comes from the attached files (positional="files"),
-# and --wordlist / --mask supply the second positional.  The --wordlist flag is
-# stripped from parsed.argv and appended as a positional by the dispatcher.
-HASHCAT = Program(
-    name="hashcat",
-    purpose="GPU/CPU hash cracker: dictionary and mask attacks. Supports NTLM (1000), NTLMv2 (5600), "
-            "Kerberoast tickets (13100), AS-REP (18200), bcrypt (3200), sha512crypt (1800) and hundreds more. "
-            "On this box (no GPU) CPU cracking is used; rockyou with --optimized-kernel-enable is fastest.",
-    flags=_hashcat_flags(),
-    positional="files",           # the hash file, mapped to /in/
-    # --force: allow CPU cracking. Outfile format 1,2 = hash:plain, so a crack
-    # can be matched back to its account (plain alone could not be).
-    prepend=("--potfile-path=/out/hashcat.pot", "--outfile=/out/cracked.txt",
-             "--outfile-format=1,2", "--force"),
-    examples=(
-        f"hashcat -m 1000 -a 0 --wordlist={WORDLISTS_CONTAINER}/rockyou.txt hashes.txt",
-        f"hashcat -m 1000 -a 0 --wordlist={WORDLISTS_CONTAINER}/rockyou.txt "
-        f"-r {WORDLISTS_CONTAINER}/hashcat-rules/best66.rule hashes.txt",
-        f"hashcat -m 1000 -a 0 --wordlist={WORDLISTS_CONTAINER}/rockyou.txt --username "
-        f"hashes-capture-nt.txt",
-        "hashcat -m 5600 -a 0 --wordlist=/wordlists/rockyou.txt ntlmv2.txt",
-        "hashcat -m 1000 -a 3 --mask=?u?l?l?l?d?d hashes.txt",
-        "hashcat -m 13100 -a 0 --wordlist=/wordlists/rockyou.txt kerberoast.txt",
-    ),
-    profile="cracker",
-    notes=f"Give the hash file as a positional arg. For dictionary attack: -a 0 --wordlist=PATH. "
-          f"For mask attack: -a 3 --mask=MASK. The --wordlist flag is converted to hashcat's native "
-          f"positional layout by the dispatcher. Exit 1 means the wordlist/mask was exhausted — a "
-          f"normal result, not an error. Cracked hash:password lines are saved to /out/cracked.txt and "
-          f"/out/hashcat.pot — use read_output to retrieve them. "
-          f"Rainbow table attacks are not available in this sandbox.",
-    package="hashcat",
-)
+def register(program: Program, *, by: str) -> None:
+    """Add a paid agent's program (plugin API 2); `by` is the adding module's
+    name (its __name__). Adding only: a name the table already has is
+    refused, so a package can never quietly swap a reviewed program's rules
+    for its own."""
+    if not isinstance(program, Program):
+        raise TypeError(f"register() takes a Program, not {type(program).__name__}")
+    if program.name in PROGRAMS:
+        if PROGRAMS[program.name] is program and _ADDED_BY.get(program.name) == by:
+            return
+        raise ValueError(f"analysis program '{program.name}' is already defined; a package may add "
+                         f"programs, never replace one")
+    PROGRAMS[program.name] = program
+    _ADDED_BY[program.name] = by
 
 
-PROGRAMS: dict[str, Program] = {p.name: p for p in (TSHARK, CAPINFOS, SURICATA, JOHN, HASHCAT)}
-
-
-def load_plugin_programs(agent_dir) -> dict[str, "Program"]:
-    """Merge extra Program definitions from an agent package.
-
-    If `<agent_dir>/programs.py` exists, import it and read its `PROGRAMS`
-    dict (or `EXTRA_PROGRAMS` for additive-only packages). Returns the merged
-    dict. Safe to call unconditionally — returns the base PROGRAMS when no
-    plugin file is present.
-
-    Plugin packages may override existing entries or add new ones. They must
-    not remove entries (omitted keys are kept from the base set).
-    """
-    from pathlib import Path
-    import importlib.util
-    p = Path(agent_dir) / "programs.py"
-    if not p.exists():
-        return dict(PROGRAMS)
-    try:
-        spec = importlib.util.spec_from_file_location("_agent_programs", p)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        extra = getattr(mod, "PROGRAMS", None) or getattr(mod, "EXTRA_PROGRAMS", {})
-        merged = dict(PROGRAMS)
-        merged.update(extra)
-        return merged
-    except Exception:
-        return dict(PROGRAMS)
+def available_to(module: str | None) -> set[str]:
+    """The programs an agent may list: the core's own, plus those its own
+    programs module added (none other's, even when loaded in this process)."""
+    return {n for n in PROGRAMS if _ADDED_BY.get(n) in (None, module)}
 
 
 def names() -> list[str]:

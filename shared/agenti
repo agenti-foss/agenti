@@ -246,8 +246,13 @@ ensure_slot_provisioned() {
     local already_existed=0
     [[ -d "$dir" ]] && already_existed=1
     install -d -o root -g "$SVC_USER" -m 0750 "$dir"
-    local d
-    for d in reports state .claude scans analysis loot msf-logs; do
+    # Every slot's folders, then any its agent's manifest asks for (slot_dirs:
+    # exploit's loot/ and msf-logs/; run_views.py checks each is a plain name).
+    local d extra
+    extra=$(python3 "$(lib_dir)/run_views.py" slot-dirs --manifest "$(master_dir "$agent")/manifest.json") \
+        || die "the manifest of '$agent' asks for a slot folder that is not allowed (see above).
+reinstall it:  $REINSTALL"
+    for d in reports state .claude scans analysis $extra; do
         install -d -o "$SVC_USER" -g "$SVC_USER" -m 0700 "$dir/$d"
     done
     # Exploit's approval queue: agent-written (pending proposals) and

@@ -226,134 +226,6 @@ check("capinfos reports tshark as its package, suricata its own",
       (ap.CAPINFOS.package, ap.SURICATA.package), ("tshark", "suricata"))
 
 # ---------------------------------------------------------------------------
-section("john: what is accepted")
-HATT = {"hashes.txt", "ntlm.txt", "ntlmv2.txt"}
-check("john with format and wordlist",
-      ok("john --format=NT --wordlist=/wordlists/rockyou.txt hashes.txt", attached=HATT).argv,
-      ["john", "--pot=/out/john.pot", "--no-log",
-       "--format=NT", "--wordlist=/wordlists/rockyou.txt", "/in/hashes.txt"])
-check("john with format, wordlist and rules",
-      ok("john --format=NT --wordlist=/wordlists/rockyou.txt --rules hashes.txt", attached=HATT).argv,
-      ["john", "--pot=/out/john.pot", "--no-log",
-       "--format=NT", "--wordlist=/wordlists/rockyou.txt", "--rules", "/in/hashes.txt"])
-check("john --show",
-      ok("john --show hashes.txt", attached=HATT).argv,
-      ["john", "--pot=/out/john.pot", "--no-log", "--show", "/in/hashes.txt"])
-check("john --list=formats",
-      ok("john --list=formats hashes.txt", attached=HATT).argv,
-      ["john", "--pot=/out/john.pot", "--no-log", "--list=formats", "/in/hashes.txt"])
-check("john --fork=4",
-      ok("john --format=NT --wordlist=/wordlists/rockyou.txt --fork=4 hashes.txt", attached=HATT).argv[-2:],
-      ["--fork=4", "/in/hashes.txt"])
-check("john NTLMv2 example",
-      isinstance(ok("john --format=netntlmv2 --wordlist=/wordlists/rockyou.txt ntlmv2.txt", attached=HATT), ap.Parsed),
-      True)
-check("john --incremental (no value)",
-      isinstance(ok("john --format=NT --incremental hashes.txt", attached=HATT), ap.Parsed), True)
-check("john --incremental=Digits (with value)",
-      ok("john --format=NT --incremental=Digits hashes.txt", attached=HATT).argv,
-      ["john", "--pot=/out/john.pot", "--no-log", "--format=NT", "--incremental=Digits", "/in/hashes.txt"])
-check("john --rules (no value)",
-      ok("john --format=NT --wordlist=/wordlists/rockyou.txt --rules hashes.txt", attached=HATT).argv,
-      ["john", "--pot=/out/john.pot", "--no-log",
-       "--format=NT", "--wordlist=/wordlists/rockyou.txt", "--rules", "/in/hashes.txt"])
-check("john --rules=Jumbo (with named set)",
-      ok("john --format=NT --wordlist=/wordlists/rockyou.txt --rules=Jumbo hashes.txt", attached=HATT).argv,
-      ["john", "--pot=/out/john.pot", "--no-log",
-       "--format=NT", "--wordlist=/wordlists/rockyou.txt", "--rules=Jumbo", "/in/hashes.txt"])
-check("john --list=inc-modes (hyphenated option name)",
-      ok("john --list=inc-modes hashes.txt", attached=HATT).argv,
-      ["john", "--pot=/out/john.pot", "--no-log", "--list=inc-modes", "/in/hashes.txt"])
-check("john --mask",
-      ok("john --format=NT --mask=?d?d?d?d hashes.txt", attached=HATT).argv,
-      ["john", "--pot=/out/john.pot", "--no-log", "--format=NT", "--mask=?d?d?d?d", "/in/hashes.txt"])
-check("john mask with / is refused",
-      refused("john --format=NT --mask=?d/etc hashes.txt", attached=HATT, mention="MASK"), True)
-check("john records the hash file",
-      ok("john --format=NT --wordlist=/wordlists/rockyou.txt hashes.txt", attached=HATT).files,
-      ["hashes.txt"])
-check("john runs under cracker profile", ap.JOHN.profile, "cracker")
-
-section("john: what is refused")
-check("john without an attached file is refused",
-      refused("john --format=NT --wordlist=/wordlists/rockyou.txt hashes.txt",
-              attached={"other.txt"}, mention="not a file attached"), True)
-check("john with a path-traversal wordlist is refused",
-      refused("john --format=NT --wordlist=/wordlists/../etc/shadow hashes.txt",
-              attached=HATT, mention="wordlist path"), True)
-check("john with an off-path wordlist is refused",
-      refused("john --format=NT --wordlist=/etc/shadow hashes.txt",
-              attached=HATT, mention="wordlist path"), True)
-check("john with a bad format is refused",
-      refused("john --format=N T hashes.txt", attached=HATT), True)
-check("john with a pipe is refused (| treated as an unrecognized positional file)",
-      refused("john --format=NT hashes.txt | tee out", attached=HATT, mention="not a file attached"), True)
-check("john with --no-log is refused (it is in prepend, not a user flag)",
-      refused("john --no-log --format=NT hashes.txt", attached=HATT, mention="does not allow"), True)
-check("john with --pot is refused (prepend handles it)",
-      refused("john --pot=/tmp/x --format=NT hashes.txt", attached=HATT, mention="does not allow"), True)
-check("john without a positional file is refused",
-      refused("john --format=NT --wordlist=/wordlists/rockyou.txt", attached=HATT,
-              mention="needs the attached"), True)
-
-section("hashcat: what is accepted")
-check("hashcat dictionary attack",
-      ok("hashcat -m 1000 -a 0 --wordlist=/wordlists/rockyou.txt hashes.txt", attached=HATT).argv[:6],
-      ["hashcat", "--potfile-path=/out/hashcat.pot", "--outfile=/out/cracked.txt",
-       "--outfile-format=1,2", "--force", "-m"])
-check("hashcat records the hash file",
-      ok("hashcat -m 1000 -a 0 --wordlist=/wordlists/rockyou.txt hashes.txt", attached=HATT).files,
-      ["hashes.txt"])
-check("hashcat with rules file",
-      isinstance(ok("hashcat -m 1000 -a 0 --wordlist=/wordlists/rockyou.txt "
-                    "-r /wordlists/hashcat-rules/best66.rule hashes.txt", attached=HATT), ap.Parsed), True)
-check("hashcat mask attack",
-      isinstance(ok("hashcat -m 1000 -a 3 --mask=?u?l?l?l?d?d hashes.txt", attached=HATT), ap.Parsed), True)
-check("hashcat NTLMv2 mode",
-      isinstance(ok("hashcat -m 5600 -a 0 --wordlist=/wordlists/rockyou.txt ntlmv2.txt", attached=HATT), ap.Parsed), True)
-check("hashcat Kerberoast mode",
-      isinstance(ok("hashcat -m 13100 -a 0 --wordlist=/wordlists/rockyou.txt hashes.txt", attached=HATT), ap.Parsed), True)
-check("hashcat runs under cracker profile", ap.HASHCAT.profile, "cracker")
-check("hashcat mask attack with custom charset",
-      isinstance(ok("hashcat -m 1000 -a 3 -1=?l?u --mask=?1?1?d?d hashes.txt", attached=HATT), ap.Parsed), True)
-check("hashcat custom charset long form",
-      isinstance(ok("hashcat -m 1000 -a 3 --custom-charset1=?l?u --mask=?1?1?d?d hashes.txt", attached=HATT), ap.Parsed), True)
-check("hashcat mask with / is refused",
-      refused("hashcat -m 1000 -a 3 --mask=?d/etc hashes.txt", attached=HATT, mention="MASK"), True)
-check("hashcat custom charset with / is refused",
-      refused("hashcat -m 1000 -a 3 -1=?l/etc --mask=?1?1 hashes.txt", attached=HATT, mention="CHARS"), True)
-
-section("hashcat: what is refused")
-check("hashcat with attack mode 1 (combinator) is refused",
-      refused("hashcat -m 1000 -a 1 hashes.txt", attached=HATT, mention="must be one of"), True)
-check("hashcat with attack mode 6 (hybrid) is refused",
-      refused("hashcat -m 1000 -a 6 hashes.txt", attached=HATT, mention="must be one of"), True)
-check("hashcat with a traversal wordlist is refused",
-      refused("hashcat -m 1000 -a 0 --wordlist=/wordlists/../etc/shadow hashes.txt",
-              attached=HATT, mention="wordlist path"), True)
-check("hashcat with an arbitrary rules path is refused",
-      refused("hashcat -m 1000 -a 0 --wordlist=/wordlists/rockyou.txt "
-              "-r /tmp/evil.rule hashes.txt",
-              attached=HATT, mention="wordlist path"), True)
-check("hashcat with a pipe is refused (| treated as an unrecognized positional file)",
-      refused("hashcat -m 1000 -a 0 hashes.txt | tee out", attached=HATT, mention="not a file attached"), True)
-check("hashcat --potfile-path is refused (prepend handles it)",
-      refused("hashcat -m 1000 -a 0 --potfile-path=/tmp/x hashes.txt", attached=HATT, mention="does not allow"), True)
-
-section("wordlist kind: boundary checks")
-check("a path under /wordlists/ is accepted",
-      refused("john --format=NT --wordlist=/wordlists/subdir/list.txt hashes.txt", attached=HATT), False)
-check("a path with .. is refused",
-      refused("john --format=NT --wordlist=/wordlists/../etc/passwd hashes.txt",
-              attached=HATT, mention="wordlist path"), True)
-check("an absolute path not under /wordlists/ is refused",
-      refused("john --format=NT --wordlist=/etc/passwd hashes.txt",
-              attached=HATT, mention="wordlist path"), True)
-check("a relative wordlist path is refused",
-      refused("john --format=NT --wordlist=rockyou.txt hashes.txt",
-              attached=HATT, mention="wordlist path"), True)
-
-# ---------------------------------------------------------------------------
 section("what the builder and the model see")
 off = {o["name"]: o for o in ap.offered()}
 check("the builder is offered every program but the cracking ones (Carve-out A)",
@@ -367,70 +239,8 @@ check("the tool description names the program and shows an example",
       "tshark" in text and "tshark -r capture.pcap -q -z io,phs" in text, True)
 check("...and does not mention a program the agent was not given", "capinfos" in text, False)
 check("...and says there is no shell", "no shell" in text.lower(), True)
-text_crack = ap.tool_description({"john", "hashcat"})
-check("the cracker description mentions both tools", "john" in text_crack and "hashcat" in text_crack, True)
-# ---------------------------------------------------------------------------
-section("hash files made by extract_hashes, and what needs no file")
-D = {"hashes-dump-nt.txt"}
-check("a derived hash file maps into the output folder, not /in",
-      ok("john --format=NT hashes-dump-nt.txt", attached=HATT, derived=D).argv[-1],
-      "/out/hashes/hashes-dump-nt.txt")
-check("...also when named by its sandbox path",
-      ok("john --format=NT /out/hashes/hashes-dump-nt.txt", attached=HATT, derived=D).argv[-1],
-      "/out/hashes/hashes-dump-nt.txt")
-check("...and is counted as a file the command reads",
-      ok("john --format=NT hashes-dump-nt.txt", attached=HATT, derived=D).files, ["hashes-dump-nt.txt"])
-check("a name that is neither attached nor derived is refused",
-      refused("john --format=NT hashes-other-nt.txt", attached=HATT, mention="not a file attached"), True)
-check("another /out path is not a way in",
-      refused("john --format=NT /out/john.pot", attached=HATT, mention="not a file attached"), True)
-check("john --list=formats needs no hash file",
-      ok("john --list=formats", attached=HATT).argv, ["john", "--pot=/out/john.pot", "--no-log", "--list=formats"])
-check("john's valued options stay joined (--format NT is refused by john itself)",
-      ok("john --format NT --wordlist /wordlists/rockyou.txt hashes.txt", attached=HATT).argv[3:5],
-      ["--format=NT", "--wordlist=/wordlists/rockyou.txt"])
-check("...but a plain john still does",
-      refused("john --format=NT", attached=HATT, mention="needs the attached file"), True)
-check("hashcat accepts --username (user:hash lines)",
-      "--username" in ok("hashcat -m 1000 -a 0 --wordlist=/wordlists/rockyou.txt --username hashes.txt",
-                         attached=HATT).argv, True)
-check("hashcat's outfile keeps the hash with the password (1,2)",
-      "--outfile-format=1,2" in ap.HASHCAT.prepend, True)
-
-section("where a wordlist path really points")
-check("the main list directory", ap.wordlist_host_path("/wordlists/rockyou.txt"),
-      "/usr/share/wordlists/rockyou.txt")
-check("hashcat rules resolve to hashcat's own directory, not inside the lists",
-      ap.wordlist_host_path("/wordlists/hashcat-rules/best66.rule"), "/usr/share/hashcat/rules/best66.rule")
-check("operator lists under custom/", ap.wordlist_host_path("/wordlists/custom/site.txt"),
-      "/opt/wordlists/site.txt")
-check("anything else is not under a mount", ap.wordlist_host_path("/etc/passwd"), None)
-_wl = Path(tempfile.mkdtemp(prefix="agenti-wl-"))
-(_wl / "lists").mkdir(); (_wl / "rules").mkdir()
-(_wl / "lists" / "small.txt").write_text("a\n")
-(_wl / "lists" / "big.txt.gz").write_bytes(b"")
-(_wl / "rules" / "best66.rule").write_text(":\n")
-_saved = ap.WORDLIST_MOUNTS
-ap.WORDLIST_MOUNTS = ((str(_wl / "lists"), "/wordlists"), (str(_wl / "rules"), "/wordlists/hashcat-rules"))
-try:
-    check("an existing wordlist and rules file pass",
-          ap.missing_wordlists(["hashcat", "-r", "/wordlists/hashcat-rules/best66.rule", "/wordlists/small.txt"]), None)
-    msg = ap.missing_wordlists(["hashcat", "-r", "/wordlists/hashcat-rules/best64.rule"]) or ""
-    check("a missing rules file is named, with the rules that do exist",
-          "best64.rule does not exist" in msg and "best66.rule" in msg, True)
-    msg = ap.missing_wordlists(["john", "--wordlist=/wordlists/big.txt"]) or ""
-    check("a list that is only there gzipped says how to unpack it",
-          "gunzip -k" in msg and "big.txt.gz" in msg, True)
-    check("the wordlist binds list only directories that exist, parent first",
-          [c for _, c in ap.wordlist_binds()], ["/wordlists", "/wordlists/hashcat-rules"])
-finally:
-    ap.WORDLIST_MOUNTS = _saved
-
 section("audit run 1: F23 (option smuggled in a value) and F24 (tshark -o runs a program)")
-for cmd in ("hashcat -m 1000 -a 3 --mask=--outfile=planted.txt hashes.txt",
-            "hashcat -m 1000 -a 3 --mask --version hashes.txt",
-            "hashcat -m 1000 -a 3 -1 --stdout --mask=?1 hashes.txt",
-            "tshark -r capture.pcap -o snort.binary:/usr/bin/bash",
+for cmd in ("tshark -r capture.pcap -o snort.binary:/usr/bin/bash",
             "tshark -r capture.pcap -o snort.alerts_source:from-running-snort",
             "tshark -r capture.pcap -o snort.config:/usr/bin/x",
             "tshark -r capture.pcap -o tls.keylog_file:/etc/shadow"):
@@ -442,9 +252,46 @@ check("the -o refusal names the preferences that are allowed",
       "tcp.desegment_tcp_streams" in str(ok("tshark -r capture.pcap -o snort.binary:/bin/sh")), True)
 
 check("every example in the rules is itself accepted",
-      all(isinstance(ok(e, attached={"capture.pcap", "hashes.txt", "ntlm.txt",
-                                     "ntlmv2.txt", "kerberoast.txt", "hashes-capture-nt.txt"}), ap.Parsed)
+      all(isinstance(ok(e, attached={"capture.pcap"}), ap.Parsed)
           for prog in ap.PROGRAMS.values() for e in prog.examples), True)
+
+section("register(): a paid agent's module adds a program, never replaces one (plugin API 2)")
+_extra = ap.Program(name="wl-probe", purpose="test only", positional="files", profile="cracker",
+                    flags={"--wordlist": ap.Flag("a wordlist", "wordlist", value_name="PATH", repeat=False)},
+                    run=lambda *a: "ran")
+try:
+    ap.register(_extra, by="probe_programs")
+    check("a new program is added", ap.PROGRAMS.get("wl-probe") is _extra, True)
+    ap.register(_extra, by="probe_programs")
+    check("registering the same one again is harmless", ap.PROGRAMS["wl-probe"] is _extra, True)
+    check("it is available to its own module's agents only",
+          ("wl-probe" in ap.available_to("probe_programs"), "wl-probe" in ap.available_to(None),
+           "tshark" in ap.available_to("probe_programs")), (True, False, True))
+    try:
+        ap.register(ap.Program(name="tshark", purpose="a replacement", flags={}), by="probe_programs")
+        replaced = True
+    except ValueError:
+        replaced = False
+    check("a program with a name the table has is refused", replaced, False)
+    check("...and the reviewed tshark stays", ap.PROGRAMS["tshark"] is ap.TSHARK, True)
+    check("its own run step is kept on it", ap.PROGRAMS["wl-probe"].run(), "ran")
+    check("a wordlist under /wordlists/ is accepted",
+          refused("wl-probe --wordlist=/wordlists/sub/list.txt notes.txt"), False)
+    check("a wordlist path with .. is refused",
+          refused("wl-probe --wordlist=/wordlists/../etc/passwd notes.txt", mention="wordlist path"), True)
+    check("a wordlist outside /wordlists/ is refused",
+          refused("wl-probe --wordlist=/etc/passwd notes.txt", mention="wordlist path"), True)
+    check("the builder is not offered a cracking-profile program",
+          "wl-probe" in {o["name"] for o in ap.offered()}, False)
+finally:
+    ap.PROGRAMS.pop("wl-probe", None)
+    ap._ADDED_BY.pop("wl-probe", None)
+try:
+    ap.register("tshark", by="x")
+    took = True
+except TypeError:
+    took = False
+check("register() takes only a Program", took, False)
 
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)

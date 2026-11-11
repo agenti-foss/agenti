@@ -287,12 +287,18 @@ def _manifest_supplement(agent_path: str) -> dict | None:
                    if isinstance(inline_tools_raw, list) else []
     names = data.get("tool_names")
     names = [str(n) for n in names] if isinstance(names, list) else []
-    # analysis_runner.setup() adds extract_hashes for any agent with a hash
-    # cracker; declare it the same way so the Tools panel and drift check agree.
-    progs_named = {p.get("name") for p in data.get("programs") or [] if isinstance(p, dict)}
-    if data.get("kind") == "analysis" and progs_named & {"john", "hashcat"}:
-        names = (names or ["analyze_file", "read_output"]) + \
-            ([] if "extract_hashes" in names else ["extract_hashes"])
+    # A programs module's own tools (plugin API 2: the cracker's extract_hashes),
+    # declared the way analysis_runner.setup() adds them, so the Tools panel and
+    # the drift check agree. Optional like module_catalog below: without the
+    # plugin package installed there is nothing to add.
+    if data.get("kind") == "analysis" and isinstance(data.get("programs_module"), str):
+        try:
+            import importlib
+            extra = [str(t) for t in getattr(importlib.import_module(data["programs_module"]), "TOOLS", ())]
+        except Exception:
+            extra = []
+        if extra:
+            names = (names or ["analyze_file", "read_output"]) + [t for t in extra if t not in names]
     category = data.get("category")
     category = str(category) if isinstance(category, str) and category else None
     def _text(key, limit):

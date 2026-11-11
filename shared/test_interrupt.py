@@ -162,7 +162,7 @@ async def _noop_tool(args): return {"content": []}
 
 contract = agent_contract.AgentContract(
     name="t", tool_names=("noop",), tools=(_noop_tool,), mcp_server_name="t",
-    scope=_Scope(), profiles={"dev": object()}, operational_notes="", task="x")
+    scope=_Scope())
 hook = contract.make_tool_allowlist_hook(logging.getLogger("test"))
 allowed_name = next(iter(contract.allowed_tool_names))
 before = asyncio.run(hook({"tool_name": allowed_name}, "id1", None))

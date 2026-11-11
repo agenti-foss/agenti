@@ -125,43 +125,49 @@ def test_gen_capabilities_open_core_agents_unaffected():
 
 
 # ---------------------------------------------------------------------------
-# analysis_programs — plugin loading graceful when programs.py absent
+# analysis_programs — a paid agent's programs come only through register()
+# (plugin API 2), from a module installed beside the core; nothing loads code
+# from an agent's folder, and the core ships no cracking programs.
 # ---------------------------------------------------------------------------
-def test_load_plugin_programs_no_file():
+def test_no_agent_folder_programs_loader():
     import analysis_programs as ap
-    with tempfile.TemporaryDirectory() as d:
-        result = ap.load_plugin_programs(d)
-        assert set(result.keys()) == set(ap.PROGRAMS.keys())
+    assert not hasattr(ap, "load_plugin_programs"), "the programs.py loader was replaced by register()"
+    assert callable(ap.register) and callable(ap.available_to)
 
 
-def test_load_plugin_programs_extra():
-    """A programs.py in agent dir can add extra programs."""
-    import sys
+def test_core_has_no_cracking_programs():
     import analysis_programs as ap
-    with tempfile.TemporaryDirectory() as d:
-        prog_file = Path(d) / "programs.py"
-        # Use the correct Program signature (no binary/required_flags positional)
-        prog_file.write_text(
-            "import sys, os; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)) + '/..'))\n"
-            "import analysis_programs as _ap\n"
-            "EXTRA_PROGRAMS = {\n"
-            '  "myprog": _ap.Program(name="myprog", purpose="test",\n'
-            "      flags={}, required=(), positional=None, prepend=(),\n"
-            "      examples=(), profile=None, notes=None, package=None,\n"
-            "      no_file_flags=(), joined_long_values=False)\n"
-            "}\n"
-        )
-        result = ap.load_plugin_programs(d)
-        assert "myprog" in result, f"expected myprog in {list(result.keys())}"
-        assert "tshark" in result
+    import tool_registry as tr
+    assert not {"john", "hashcat"} & set(ap.PROGRAMS), sorted(ap.PROGRAMS)
+    assert "extract_hashes" not in tr.REGISTRY
+    src = (Path(__file__).resolve().parent / "tool_registry.py").read_text()
+    assert "hash_extract" not in src and "_analyze_cracker" not in src
 
 
-def test_load_plugin_programs_bad_file_falls_back():
-    import analysis_programs as ap
+# ---------------------------------------------------------------------------
+# slot_dirs — a slot gets exploit's loot/ and msf-logs/ only when its agent's
+# manifest asks (plugin API 2), and a manifest can only name plain folders.
+# ---------------------------------------------------------------------------
+def test_slot_dirs():
+    import json
+    import run_views
     with tempfile.TemporaryDirectory() as d:
-        (Path(d) / "programs.py").write_text("raise RuntimeError('oops')")
-        result = ap.load_plugin_programs(d)
-        assert set(result.keys()) == set(ap.PROGRAMS.keys())
+        m = Path(d) / "manifest.json"
+        m.write_text(json.dumps({"name": "x"}))
+        assert run_views.slot_dirs(str(m)) == []
+        m.write_text(json.dumps({"name": "x", "slot_dirs": ["loot", "msf-logs", "loot"]}))
+        assert run_views.slot_dirs(str(m)) == ["loot", "msf-logs"]
+        assert run_views.slot_dirs(str(Path(d) / "absent.json")) == []
+        for bad in (["../etc"], ["a/b"], [".hidden"], ["Loot"], ["state"], ["x" * 40], [3], "loot"):
+            m.write_text(json.dumps({"name": "x", "slot_dirs": bad}))
+            try:
+                run_views.slot_dirs(str(m))
+            except SystemExit:
+                continue
+            raise AssertionError(f"slot_dirs accepted {bad!r}")
+    cli = (Path(__file__).resolve().parent / "agenti").read_text()
+    assert "loot msf-logs" not in cli, "the CLI still makes exploit's folders in every slot"
+    assert "run_views.py\" slot-dirs" in cli
 
 
 # ---------------------------------------------------------------------------

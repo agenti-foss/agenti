@@ -210,7 +210,7 @@ WHAT YOU MUST EDIT (all marked TODO):
      Keep the shape: validate the target against SCOPE before doing
      anything, log REQUESTED/EXECUTING lines, save real output to disk if
      it's large, return a trimmed summary.
-  3. TASK / _OPERATIONAL_NOTES — the prompt the agent actually sees.
+  3. context/system-prompt.md — the instructions the agent actually reads.
   4. The organization engagement — set once for every agent by an
      admin (sudo agenti engagement set ..., or the GUI). This is
      the ONE master scope every launch reads. Model and caps are set at
@@ -250,23 +250,6 @@ AGENT_NAME = "{name}"
 AGENT_DIR = Path(os.environ.get("AGENTI_INSTANCE", str(ORG_DIR / AGENT_NAME)))
 SHARED_DIR = AGENTI_ROOT / "shared"
 
-
-# Placeholder numbers — agent_runtime.load_run_config() ALWAYS overwrites
-# every one of these before a run starts, resolved against the organization's
-# policy (CLAUDE.md "Current plan"). model=None is never actually used to
-# run anything: --model is mandatory at launch, checked there. Still a
-# one-entry dict (not a bare Profile) so AgentContract's own "profiles must
-# be non-empty" invariant is structurally impossible to bypass by removing it.
-PROFILES: dict[str, Profile] = {{
-    "run": Profile(
-        name="run",
-        model=None,
-        max_turns=0,
-        max_budget_usd=0.0,
-        timeout_s=0,
-        data_root=AGENT_DIR,
-    ),
-}}
 
 
 # ---------------------------------------------------------------------------
@@ -315,15 +298,6 @@ async def record_note(args):
 # ---------------------------------------------------------------------------
 # 3. SYSTEM PROMPT
 # ---------------------------------------------------------------------------
-# TODO: replace with real guidance for your tools.
-_OPERATIONAL_NOTES = """\\
-TODO: describe how to use your real tools here. This placeholder only knows
-about record_note, the stub tool — replace this whole block once you have
-real tools.
-
-If a finding looks critical, stop and summarize it for human review.
-"""
-
 RUN_CTX: dict = {{}}       # this run's instruction files, loaded by configure()
 SYSTEM_PROMPT = ""        # composed by configure()
 
@@ -407,8 +381,6 @@ def configure(profile: Profile) -> Profile:
 # ---------------------------------------------------------------------------
 # 5. THE DECLARATIVE MANIFEST (CLAUDE.md §3f)
 # ---------------------------------------------------------------------------
-TASK = "TODO: describe the task for the agent's first message here."
-
 # This agent's own tools; the shared ones are added just below.
 _TOOL_NAMES = ("record_note",)      # TODO: your real tool names go here
 _TOOLS = (record_note,)             # TODO: your real tool functions go here
@@ -424,9 +396,6 @@ CONTRACT = AgentContract(
     tools=_TOOLS,
     mcp_server_name="{name}",
     scope=SCOPE,
-    profiles=PROFILES,
-    operational_notes=_OPERATIONAL_NOTES,
-    task=TASK,
 )
 MCP_SERVER = None   # built by engine_claude, only for a run on Claude
 TOOL_ALLOWLIST_HOOK = CONTRACT.make_tool_allowlist_hook(LOG)
@@ -507,8 +476,7 @@ def main() -> int:
                     "(agenti ... start --model ...), not by a flag here.")
     ap.parse_args()
 
-    profile = PROFILES["run"]
-    profile = configure(profile)
+    profile = configure(Profile.placeholder(AGENT_DIR))
     return agent_runtime.run_agent(run(profile))
 
 

@@ -118,19 +118,11 @@ def safe_path(base: Path, rel: str) -> Path | None:
     return candidate
 
 
-def summarize_text(text: str, trim_bytes: int, *, index_markers: list | None = None) -> str:
-    """head + optional jump-point index, exactly enum's `_summarize` shape
-    generalized: research and trafficmon's read-back tools don't build an
-    index today (only the run/fetch side did, via a different function —
-    _build_index — that stayed enum-specific since it is genuinely tuned to
-    nmap/enum4linux/netexec output shapes, not generic text). This helper is
-    the truncation half only; callers that want an index pass one in."""
-    head = text[:trim_bytes]
-    truncated = len(text) > trim_bytes
-    out = f"{head}{'... [TRIMMED]' if truncated else ''}"
-    if index_markers:
-        out += f"\n\n--- {len(text)} bytes ---\nIndex (jump points):\n" + "\n".join(index_markers)
-    return out
+def summarize_text(text: str, trim_bytes: int) -> str:
+    """The first `trim_bytes` of a read-back, marked when cut. (Plugin API 1
+    also took an `index_markers` list; no caller passed one, and API 2
+    dropped it.)"""
+    return text[:trim_bytes] + ("... [TRIMMED]" if len(text) > trim_bytes else "")
 
 
 GREP_TIMEOUT_S = 10
@@ -230,6 +222,10 @@ def _register(spec: ToolSpec) -> None:
     if spec.name in REGISTRY:
         raise ValueError(f"tool {spec.name!r} already registered")
     REGISTRY[spec.name] = spec
+
+
+# Plugin API 2: a paid agent's module adds its own tools here (adding only).
+register_tool = _register
 
 
 def build_tools(names: list[str] | tuple[str, ...], ctx: ToolContext,
@@ -1094,178 +1090,6 @@ def _analyze_suricata(ctx: ToolContext, command: str, parsed, binary: str, agent
     return reply(body, error=not (res.ok))
 
 
-def _analyze_cracker(ctx: ToolContext, command: str, parsed, binary: str, agent_dir: Path):
-    """john and hashcat: mount the wordlist directory read-only, reconstruct
-    hashcat's native positional layout, and run in the cracker sandbox profile.
-
-    Why special-cased (like suricata): both tools need host wordlist directories
-    mounted into the sandbox, and hashcat's real CLI takes the wordlist as a
-    positional argument AFTER the hash file, while the argument rules define it
-    as a named --wordlist flag for clean validation. The dispatcher rewrites
-    parsed.argv into hashcat's native form before running it.
-    """
-    import analysis_programs
-    import run_files
-    import sandbox
-
-    # --- the wordlist and rule directories, read-only (nested under /wordlists) ---
-    binds = analysis_programs.wordlist_binds()
-    missing = analysis_programs.missing_wordlists(parsed.argv)
-    if missing:
-        ctx.log.info("REQUESTED | %s | verdict=missing wordlist", command)
-        return _refuse(ctx, command, "DENIED: wordlist or rules file not on this host", f"DENIED: {missing}")
-
-    # --- for hashcat: extract --wordlist / --mask and reconstruct native argv ---
-    if parsed.program == "hashcat":
-        argv = _hashcat_native_argv(parsed)
-    else:
-        argv = list(parsed.argv)
-    # The resolved binary, never the bare name: the sandbox's PATH is
-    # /usr/bin:/bin and john lives in /usr/sbin, so "john" alone failed with
-    # "execvp john: No such file or directory" (live, 2026-10-16).
-    argv[0] = binary
-    argv[1:1] = _cracker_extra_flags(parsed, analysis_programs.PROGRAMS[parsed.program].profile)
-
-    ctx.log.info("EXECUTING | %s", command)
-    filename = _analysis_filename(parsed)
-    out_path = ctx.workdir / filename
-    # The program inside the sandbox can write ctx.workdir (it is /out), so a
-    # name there may be a link it left behind: the output file is created
-    # fresh, never through a link, and read and appended through the one
-    # descriptor, never reopened by name (audit run 2).
-    try:
-        so = _fresh_output(out_path)
-    except OSError as e:
-        return _refuse(ctx, command, "could not create the output file", f"Could not create {filename}: {e}")
-    with so:
-        try:
-            res = sandbox.run(argv, _bounded(analysis_programs.PROGRAMS[parsed.program].profile),
-                              input_dir=run_files.run_dir(agent_dir),
-                              output_dir=ctx.workdir,
-                              binds=binds, stdout_to=so)
-        except sandbox.SandboxUnavailable as e:
-            return _refuse(ctx, command, "sandbox unavailable",
-                           f"The analysis sandbox is not available on this host, so nothing was run: {e}")
-        err = res.stderr.strip()
-        n_lines, head = _count_lines_and_head_fd(so, ctx.trim_bytes)
-        size = os.fstat(so.fileno()).st_size
-        if err:
-            so.seek(0, os.SEEK_END)
-            so.write(("\n--- stderr ---\n" + err[:4000] + "\n").encode())
-    # john catches the CPU ceiling's SIGXCPU, saves its potfile and exits 1
-    # with "Session aborted" — the sandbox cannot tell that from any other
-    # exit 1, so it is read here. (Its own --max-run-time stop says "Session
-    # stopped (max run-time reached)" and exits 0.)
-    if parsed.program == "john" and not res.ok and not res.limit_hit and "Session aborted" in err:
-        res.limit_hit = "cpu"
-    # hashcat exits 1 when it has tried every candidate ("Exhausted"): a
-    # normal result meaning nothing NEW was cracked, not a failure.
-    if parsed.program == "hashcat" and res.exit_code == 1 and not res.limit_hit:
-        res.ok = True
-    verdict = "ok" if res.ok else res.summary()
-    ctx.actions.append({"command": command, "verdict": verdict, "output": filename})
-
-    notes = []
-    if not res.ok:
-        notes.append(f"NOTE: {parsed.program} {res.summary()}. "
-                     + ("The output below is partial." if size else "It produced no output."))
-    if err:
-        notes.append("stderr/info: " + err[:1500])
-
-    # Cracker-specific guidance: where results live.
-    if parsed.program == "john":
-        pot = _plain_size(ctx.workdir / "john.pot")
-        cracked_note = (
-            f"Potfile: /out/john.pot ({pot} bytes). "
-            f"Run 'john --show <hashfile>' to display cracked passwords."
-            if pot is not None else
-            "No potfile written yet — the session may not have cracked anything, "
-            "or it timed out before finishing. Try --show to check.")
-    else:
-        cracked = _plain_size(ctx.workdir / "cracked.txt")
-        cracked_note = (
-            f"Cracked hash:password lines: /out/cracked.txt ({cracked} bytes) — "
-            f"read_output(file='cracked.txt'). Potfile: /out/hashcat.pot."
-            if cracked is not None else
-            "No cracked.txt written — nothing was cracked, or hashcat timed out.")
-
-    notes.append(cracked_note)
-    if size == 0 and res.ok:
-        head = "(no stdout — cracking output goes to /out/cracked.txt or /out/john.pot)"
-    body = head + ("... [TRIMMED]" if size > len(head.encode()) else "")
-    text = (("\n".join(notes) + "\n\n") if notes else "") + body + (
-        f"\n\n--- saved: {filename} | {n_lines} lines | {size} bytes ---\n"
-        f"Use read_output(file='{filename}', pattern='...') to search it.")
-    return reply(text, error=not (res.ok))
-
-
-def _cracker_extra_flags(parsed, profile_name: str) -> list[str]:
-    """Flags the dispatcher adds to a cracking run, never the model.
-
-    * Stop by itself a minute before the sandbox's wall clock. Killed at the
-      limit, john lost what it had cracked in its last stretch (a crack shown
-      in its live output never reached the potfile — run 78473136,
-      2026-10-18); stopping on its own it writes the potfile and exits.
-    * hashcat reads extract_hashes' NT and LM files (user:hash lines) only
-      with --username; without it every line is a "token length exception"
-      and the run fails. The model forgot it once in that same run."""
-    import sandbox
-    args = list(parsed.argv)
-    if any(a.startswith(("--show", "--list")) for a in args):
-        return []
-    budget = max(60, sandbox.PROFILES[profile_name].wall_clock_s - 60)
-    if parsed.program == "john":
-        return [f"--max-run-time={budget}"]
-    extra = [f"--runtime={budget}"]
-    if "--username" not in args and any(re.search(r"^hashes-.+-(nt|lm)\.txt$", f) for f in parsed.files):
-        extra.append("--username")
-    return extra
-
-
-def _hashcat_native_argv(parsed) -> list[str]:
-    """Reconstruct hashcat's native positional layout from parsed.argv.
-
-    The argument rules define --wordlist as a named flag for clean validation,
-    but hashcat expects: hashcat [opts] hashfile [wordlist_or_mask]
-    This function strips --wordlist from the flag list and appends it as the
-    second positional argument, after the (already-rewritten) hash file.
-    """
-    argv = list(parsed.argv)   # starts with "hashcat" + prepend flags
-    # Extract --wordlist value (it appears as ["--wordlist", "/wordlists/..."])
-    wordlist: str | None = None
-    cleaned: list[str] = []
-    i = 0
-    while i < len(argv):
-        if argv[i] == "--wordlist" and i + 1 < len(argv):
-            wordlist = argv[i + 1]
-            i += 2
-        else:
-            cleaned.append(argv[i])
-            i += 1
-    # cleaned = [binary, prepend_flags..., real_flags..., /in/hashfile]
-    # For -a 0 (dictionary): append wordlist after hashfile.
-    # For -a 3 (mask): --mask is a named flag that hashcat understands, so
-    # nothing extra to do (the mask stays in argv as-is via --mask=VALUE which
-    # hashcat does NOT natively support — convert --mask to a positional too).
-    mask: str | None = None
-    cleaned2: list[str] = []
-    i = 0
-    while i < len(cleaned):
-        if cleaned[i] == "--mask" and i + 1 < len(cleaned):
-            mask = cleaned[i + 1]
-            i += 2
-        else:
-            cleaned2.append(cleaned[i])
-            i += 1
-
-    result = cleaned2
-    if wordlist:
-        result = result + [wordlist]
-    if mask:
-        result = result + [mask]
-    return result
-
-
 def _build_analyze_file(ctx: ToolContext, *, programs: set, agent_dir: Path,
                         sandbox_profile: str = "analysis"):
     """Run one allow-listed analysis program on the run's attached files,
@@ -1306,8 +1130,9 @@ def _build_analyze_file(ctx: ToolContext, *, programs: set, agent_dir: Path,
         if parsed.program == "suricata":
             return _analyze_suricata(ctx, command, parsed, binary, agent_dir)
 
-        if parsed.program in ("john", "hashcat"):
-            return _analyze_cracker(ctx, command, parsed, binary, agent_dir)
+        own_run = analysis_programs.PROGRAMS[parsed.program].run
+        if own_run is not None:      # a program with its own run step (a paid agent's: plugin API 2)
+            return own_run(ctx, command, parsed, binary, agent_dir)
 
         ctx.log.info("EXECUTING | %s", command)
         filename = _analysis_filename(parsed)
@@ -1351,78 +1176,10 @@ def _build_analyze_file(ctx: ToolContext, *, programs: set, agent_dir: Path,
 
 _register(ToolSpec(
     name="analyze_file", category="file-analysis",
-    purpose="Run an allow-listed analysis program (tshark, capinfos, suricata, john, hashcat) on a file the operator attached, in a sandbox.",
+    purpose="Run an allow-listed analysis program (tshark, capinfos, suricata, and any a paid agent adds) on a file the operator attached, in a sandbox.",
     schema={"command": str}, scope_kind="files", network=False,
     required_binaries=("tshark",),
     build=_build_analyze_file))
-def _build_extract_hashes(ctx: ToolContext, *, agent_dir: Path):
-    """Pull hash lines out of an attached text file into clean per-format
-    files john and hashcat can read (hash_extract.py: fixed patterns, every
-    line rebuilt from captured groups). The model names the source file; it
-    never writes the content. Offered to agents that have john or hashcat."""
-    from agent_tools import tool
-    import analysis_programs
-    import hash_extract
-    import run_files
-
-    @tool("extract_hashes",
-          "Find password hashes inside an attached text file (a tshark dump, a report, a "
-          "hashdump with noise around it) and write them to clean hash files, one per format "
-          "(NTLM pwdump, LM, NetNTLMv1/v2, Kerberoast, AS-REP, md5/sha256/sha512crypt, bcrypt). "
-          "Returns each file's name — give that name to john or hashcat like an attached file — "
-          "with the matching --format / -m and the accounts found. Run this first whenever the "
-          "hashes are not already alone in a file.",
-          {"file": str})
-    async def extract_hashes(args):
-        name = str(args.get("file", ""))
-        d = run_files.run_dir(agent_dir)
-        attached = {e["name"] for e in run_files.run_files(agent_dir)}
-        if name not in attached or d is None:
-            ctx.actions.append({"command": f"extract_hashes {name}", "verdict": "DENIED: not attached",
-                                "output": None})
-            return reply(f"{name!r} is not a file attached to this run. Attached: "
-                         f"{', '.join(sorted(attached)) or '(none)'}.", error=True)
-        src = d / name
-        if run_files.is_binary(src):
-            ctx.actions.append({"command": f"extract_hashes {name}", "verdict": "DENIED: binary file",
-                                "output": None})
-            return reply(f"{name} is a binary file. extract_hashes reads text (a report, a tshark dump, a "
-                         f"hash list). For a capture, the pcap analyzer's text output is the input.", error=True)
-        try:
-            found = hash_extract.extract(src)
-            written = hash_extract.write(found, ctx.workdir / "hashes", name)
-        except OSError as e:
-            ctx.actions.append({"command": f"extract_hashes {name}", "verdict": f"failed: {e}",
-                                "output": None})
-            return reply(f"Could not read {name}: {e}", error=True)
-        made = [w for w in written if w["name"]]
-        ctx.log.info("EXTRACT_HASHES | %s | %s", name,
-                     ", ".join(f"{w['key']}={w['count']}" for w in written) or "none")
-        if made:
-            for w in made:
-                ctx.actions.append({
-                    "command": f"extract_hashes {name}",
-                    "verdict": f"ok — {w['count']} {w['format']} hash(es), sha256 {w['sha256']}",
-                    "output": f"hashes/{w['name']}"})
-        else:
-            ctx.actions.append({"command": f"extract_hashes {name}",
-                                "verdict": "ok — no crackable hashes found", "output": None})
-        near = getattr(found, "near", {})
-        if near:
-            ctx.actions.append({"command": f"extract_hashes {name}",
-                                "verdict": "not extracted (malformed): " + ", ".join(sorted(near)),
-                                "output": None})
-        return reply(hash_extract.summary(
-                     name, written, analysis_programs.DERIVED_HASHES_CONTAINER, near))
-
-    return extract_hashes
-
-
-_register(ToolSpec(
-    name="extract_hashes", category="file-analysis",
-    purpose="Pull password hashes out of an attached text file into clean per-format hash files for john/hashcat.",
-    schema={"file": str}, scope_kind="files", network=False,
-    build=_build_extract_hashes))
 _register(ToolSpec(
     name="read_output", category="file-analysis",
     purpose="Retrieve part of a previously saved analysis output.",

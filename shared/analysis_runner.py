@@ -25,6 +25,7 @@ Run:  sudo agenti <agent> attach <file>;  sudo agenti <agent> start --model sonn
 """
 
 import argparse
+import importlib.util
 import json
 import logging
 import os
@@ -52,7 +53,6 @@ AGENT_NAME = ""
 AGENT_TITLE = ""
 AGENT_DESCRIPTION = ""
 AGENT_DIR: Path = AGENTI_ROOT
-PROFILES: dict[str, Profile] = {}
 PROGRAMS: set[str] = set()
 
 ANALYSIS_DIR: Path | None = None            # set by configure(); full raw outputs
@@ -133,11 +133,12 @@ def _load_manifest(manifest_path: Path) -> dict:
         raise ManifestError(f"{manifest_path}: this runner only runs file-analysis agents "
                             f"(kind 'analysis', scope_kind 'files'), not "
                             f"kind={data.get('kind')!r} scope_kind={data.get('scope_kind')!r}")
+    data["_extra_tools"] = _load_programs_module(manifest_path, data)
     progs = data.get("programs")
     if not isinstance(progs, list) or not progs or not all(
             isinstance(p, dict) and isinstance(p.get("name"), str) for p in progs):
         raise ManifestError(f"{manifest_path}: 'programs' must list at least one {{name, purpose}} entry")
-    unknown = sorted({p["name"] for p in progs} - set(analysis_programs.PROGRAMS))
+    unknown = sorted({p["name"] for p in progs} - analysis_programs.available_to(data.get("programs_module")))
     if unknown:
         raise ManifestError(
             f"{manifest_path}: {', '.join(unknown)} {'is' if len(unknown) == 1 else 'are'} not an analysis "
@@ -146,10 +147,47 @@ def _load_manifest(manifest_path: Path) -> dict:
     return data
 
 
+def _load_programs_module(manifest_path: Path, data: dict) -> tuple[str, ...]:
+    """A paid agent's own programs (plugin API 2): its manifest names a module
+    (`"programs_module": "cracker_programs"`) its package installs beside this
+    file. Loaded from exactly that file, never through sys.path, so nothing in
+    an agent's folder can stand in for it; importing it registers its programs
+    (analysis_programs.register) and tools. The module names the agents it is
+    for (AGENTS), so no other agent, an admin-built one included, can borrow
+    its programs. Returns the tools it adds (TOOLS)."""
+    name = data.get("programs_module")
+    if name is None:
+        return ()
+    if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", name):
+        raise ManifestError(f"{manifest_path}: 'programs_module' must be a module name like cracker_programs")
+    path = Path(__file__).resolve().parent / f"{name}.py"
+    if not path.is_file():
+        raise ManifestError(f"{manifest_path}: its programs module {name}.py is not installed beside "
+                            f"{Path(__file__).name}. Reinstall the agent's package.")
+    module = sys.modules.get(name)
+    if module is None:
+        spec = importlib.util.spec_from_file_location(name, path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        try:
+            spec.loader.exec_module(module)
+        except BaseException:
+            del sys.modules[name]
+            raise
+    if data["name"] not in getattr(module, "AGENTS", ()):
+        raise ManifestError(f"{manifest_path}: {name} is not for the agent '{data['name']}' "
+                            f"(it is for: {', '.join(getattr(module, 'AGENTS', ())) or 'none'})")
+    tools = tuple(getattr(module, "TOOLS", ()))
+    unknown = [t for t in tools if t not in tool_registry.REGISTRY]
+    if unknown:
+        raise ManifestError(f"{manifest_path}: {name} names tools it did not register: {', '.join(unknown)}")
+    return tools
+
+
 def setup(manifest_path: Path) -> None:
     """Bind this process to one manifest: identity, scope object, programs, and
     the contract/tools/hook built from them. Called once, by main()."""
-    global SCOPE, AGENT_NAME, AGENT_TITLE, AGENT_DESCRIPTION, AGENT_DIR, PROFILES, PROGRAMS
+    global SCOPE, AGENT_NAME, AGENT_TITLE, AGENT_DESCRIPTION, AGENT_DIR, PROGRAMS
     global CONTRACT, MCP_SERVER, TOOL_ALLOWLIST_HOOK
 
     try:
@@ -166,18 +204,11 @@ def setup(manifest_path: Path) -> None:
     AGENT_DIR = Path(os.environ["AGENTI_INSTANCE"]) if os.environ.get("AGENTI_INSTANCE") \
         else ORG_DIR / AGENT_NAME
 
-    # Placeholders: load_run_config() overwrites every number before a run starts.
-    PROFILES = {"run": Profile(name="run", model=None, max_turns=0, max_budget_usd=0.0,
-                               timeout_s=0, data_root=AGENT_DIR)}
-
-    # A cracking agent also gets extract_hashes: hashes rarely arrive alone in
-    # a file (run 183c7543fd9d got them inside a tshark dump), and hashcat
-    # cannot read them from one.
-    names = ["analyze_file", "read_output"]
+    # A programs module's own tools come with its programs (the cracker's
+    # extract_hashes: hashes rarely arrive alone in a file).
+    names = ["analyze_file", "read_output", *manifest["_extra_tools"]]
     config = {"analyze_file": {"programs": PROGRAMS, "agent_dir": AGENT_DIR}}
-    if PROGRAMS & {"john", "hashcat"}:
-        names.append("extract_hashes")
-        config["extract_hashes"] = {"agent_dir": AGENT_DIR}
+    config.update({t: {"agent_dir": AGENT_DIR} for t in manifest["_extra_tools"]})
     tool_names, tools = tool_registry.build_tools(names, TOOL_CTX, config=config)
     # The tools every agent shares: list_files and read_file among them.
     names, shared = agent_runtime.run_tools(AGENT_DIR, _STATE_HOLDER)
@@ -186,7 +217,7 @@ def setup(manifest_path: Path) -> None:
     CONTRACT = AgentContract(
         name=AGENT_NAME, tool_names=tool_names, tools=tools,
         mcp_server_name="analysis", mcp_server_version="1.0.0",
-        scope=SCOPE, profiles=PROFILES,
+        scope=SCOPE,
     )
     MCP_SERVER = None   # built by engine_claude, only for a run on Claude
     TOOL_ALLOWLIST_HOOK = CONTRACT.make_tool_allowlist_hook(LOG)
@@ -300,5 +331,5 @@ def main(manifest_path: Path | str) -> int:
                     "Model and caps are set at launch (agenti ... start --model ...), not by a flag here.")
     ap.parse_args()
     setup(Path(manifest_path))
-    profile = configure(PROFILES["run"])   # every refusal gate runs in here
+    profile = configure(Profile.placeholder(AGENT_DIR))   # every refusal gate runs in here
     return agent_runtime.run_agent(run(profile))

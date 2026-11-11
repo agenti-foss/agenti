@@ -132,11 +132,11 @@ def fresh_ctx(**kw):
 # ===========================================================================
 section("registry contents and metadata")
 # ===========================================================================
-check("twelve tools registered (enum, research, trafficmon and file-analysis families)",
+check("eleven tools registered (enum, research, trafficmon and file-analysis families; the cracker's "
+      "extract_hashes is its own package's)",
       sorted(tr.REGISTRY), sorted([
     "run_scan", "read_scan", "fetch_page", "fetch_external", "read_page", "web_search",
-    "list_evidence", "read_evidence", "capture_host", "analyze_file", "read_output",
-    "extract_hashes"]))
+    "list_evidence", "read_evidence", "capture_host", "analyze_file", "read_output"]))
 check("every spec has real metadata", all(
     spec.category and spec.scope_kind in ("cidr", "domain", "files")
     for spec in tr.REGISTRY.values()), True)

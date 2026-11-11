@@ -123,6 +123,10 @@ there, with its reviewed options, and a form can then offer it.
   dangerous option, which must fail by name.
 - Programs that execute code they are handed (interpreters, scripting engines,
   password crackers) do not belong here without a deliberate decision.
+- A paid agent's own programs (the cracker's john and hashcat) live in its
+  package, in the module its manifest names as `programs_module`, which adds them
+  with `analysis_programs.register()`: see `docs/open-core-split.md`, "The plugin
+  API version".
 
 The rules are defense in depth. The boundary is `shared/sandbox.py`: no network,
 no vault, read-only input, hard CPU/memory/output/time limits. It needs

@@ -113,20 +113,6 @@ AGENT_DIR = Path(os.environ["AGENTI_INSTANCE"]) if os.environ.get("AGENTI_INSTAN
 SHARED_DIR = AGENTI_ROOT / "shared"
 
 
-# Placeholder numbers — agent_runtime.load_run_config() ALWAYS overwrites
-# every one of these before a run starts, resolved against the organization's
-# policy. model=None is never used to run anything: --model is mandatory at
-# launch. A one-entry dict because AgentContract requires non-empty profiles.
-PROFILES: dict[str, Profile] = {
-    "run": Profile(
-        name="run",
-        model=None,
-        max_turns=0,
-        max_budget_usd=0.0,
-        timeout_s=0,
-        data_root=AGENT_DIR,
-    ),
-}
 
 
 # ---------------------------------------------------------------------------
@@ -484,7 +470,7 @@ def configure(profile: Profile) -> Profile:
 # 7. THE DECLARATIVE MANIFEST
 #
 # Built here, not at the top of the file, because it needs every piece — the
-# tool functions, PROFILES, the scope boundary and the prompt notes — to
+# tool functions, the scope boundary and the prompt notes — to
 # already exist.
 # ---------------------------------------------------------------------------
 
@@ -516,7 +502,6 @@ CONTRACT = AgentContract(
     tools=_TOOLS,
     mcp_server_name="research",
     scope=SCOPE,
-    profiles=PROFILES,
 )
 MCP_SERVER = None   # built by engine_claude, only for a run on Claude
 TOOL_ALLOWLIST_HOOK = CONTRACT.make_tool_allowlist_hook(LOG)
@@ -640,8 +625,7 @@ def main() -> int:
                     "not by a flag here.")
     ap.parse_args()
 
-    profile = PROFILES["run"]
-    profile = configure(profile)   # every refusal gate runs in here
+    profile = configure(Profile.placeholder(AGENT_DIR))   # every refusal gate runs in here
     return agent_runtime.run_agent(run(profile))
 
 
