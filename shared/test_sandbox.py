@@ -407,7 +407,15 @@ else:
     else:
         crack_out = tmp / "crack-out"
         crack_out.mkdir()
-        binds = ap.wordlist_binds()
+        # The cracker's own mounts (its package, plugin API 2) when overlaid, else
+        # the same two standard folders: this checks the profile, not the package.
+        try:
+            from cracker_programs import wordlist_binds
+            binds = wordlist_binds()
+        except ImportError:
+            binds = [(h, c) for h, c in (("/usr/share/wordlists", "/wordlists"),
+                                         ("/usr/share/hashcat/rules", "/wordlists/hashcat-rules"))
+                     if Path(h).is_dir()]
         r = sandbox.run([john, "--pot=/out/john.pot", "--no-log", "--list=formats"], "cracker",
                         input_dir=IN, output_dir=crack_out, binds=binds)
         check("john reads its config and lists its formats", (r.ok, "NT" in r.stdout), (True, True))

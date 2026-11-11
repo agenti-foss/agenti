@@ -236,7 +236,9 @@ def body_for(route: APIRoute):
 
 
 # ---- an in-process ASGI call --------------------------------------------------------
-async def asgi(method: str, path: str, body):
+async def asgi(method: str, path: str, body, leave_when=None):
+    """One request through the app. `leave_when`: a stream's client leaves only
+    once this returns true (by default 50 ms after it first asks)."""
     raw = body if isinstance(body, bytes) else b"" if body is None else json.dumps(body).encode()
     headers = [(b"host", b"127.0.0.1:8420"), (b"cookie", b"agenti_session=" + b"s" * 43),
                (b"x-agenti-csrf", CSRF.encode()), (b"content-type", b"application/json"),
@@ -252,6 +254,8 @@ async def asgi(method: str, path: str, body):
         if messages:
             return messages.pop(0)
         await asyncio.sleep(0.05)      # a stream asking again: tell it the client left
+        while leave_when is not None and not leave_when():
+            await asyncio.sleep(0.01)
         return {"type": "http.disconnect"}
 
     async def send(msg):
@@ -352,7 +356,10 @@ def stream_checks() -> int:
     old = (routes_runs.run_agenti, routes_runs.STREAM_POLL_S)
     routes_runs.run_agenti, routes_runs.STREAM_POLL_S = fake_run, 0.01
     try:
-        _status, raw = asyncio.run(asgi("GET", "/agents/enum/stream?copy=run-0123abcd", None))
+        # The client leaves once every scripted answer was asked for, however
+        # slow the machine (a fixed wait raced the polls on a loaded box).
+        _status, raw = asyncio.run(asgi("GET", "/agents/enum/stream?copy=run-0123abcd", None,
+                                        leave_when=lambda: len(asked) >= len(script)))
     finally:
         routes_runs.run_agenti, routes_runs.STREAM_POLL_S = old
     text = raw.decode("utf-8", "replace")
