@@ -69,6 +69,7 @@ import traceback
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import grant_actions as ga  # noqa: E402
 import iam  # noqa: E402
 import webauthn_lite  # noqa: E402
 
@@ -555,7 +556,7 @@ class Service:
             if role not in iam.WEB_GRANTABLE_ROLES:
                 raise AuthError(400, f"the web tier may grant only "
                                      f"{' or '.join(iam.WEB_GRANTABLE_ROLES)}, not {role!r}")
-            return {"op": op, "principal": principal, "role": role, "resource": resource}
+            return ga.bind(principal, role, resource)
 
         if op.startswith("engagement-"):
             # Writing or approving the engagement from the web (audit run 1,
@@ -564,7 +565,7 @@ class Service:
             # the version the admin reviewed (the record, or the change
             # waiting for a second admin). None can be spent on anything else.
             key = "sha256" if op == "engagement-set" else "digest"
-            return {"op": op, key: cls._grant_sha256(action, key), "resource": resource}
+            return ga.engagement(op, cls._grant_sha256(action, key), resource)
 
         if op == "create-user":
             # Creating an account from the web (operator decision 2026-10-22,
@@ -579,21 +580,19 @@ class Service:
             if role not in iam.WEB_GRANTABLE_ROLES:
                 raise AuthError(400, f"the web tier may create only "
                                      f"{' or '.join(iam.WEB_GRANTABLE_ROLES)} accounts, not {role!r}")
-            return {"op": op, "principal": principal, "kind": kind, "role": role, "resource": resource}
+            return ga.create_user(principal, kind, role, resource)
 
         if op in ("reset-password", "reset-mfa"):
             principal = cls._grant_field(action, "principal")
-            clean = {"op": op, "principal": principal, "resource": resource}
-            if op == "reset-password":
-                mode = action.get("mode")
-                if mode not in ("direct", "link"):
-                    raise AuthError(400, "action.mode for reset-password must be "
-                                         "'direct' or 'link'")
-                clean["mode"] = mode
-                if mode == "direct":
-                    clean["new_password"] = cls._grant_field(
-                        action, "new_password", kind="raw", max_len=MAX_SECRET)
-            return clean
+            if op == "reset-mfa":
+                return ga.reset_mfa(principal, resource)
+            mode = action.get("mode")
+            if mode not in ("direct", "link"):
+                raise AuthError(400, "action.mode for reset-password must be "
+                                     "'direct' or 'link'")
+            new_password = (cls._grant_field(action, "new_password", kind="raw", max_len=MAX_SECRET)
+                            if mode == "direct" else None)
+            return ga.reset_password(principal, resource, mode, new_password)
 
         if op == "edit-catalog":
             # Adding/changing/removing a command-line program in the catalog
@@ -602,11 +601,8 @@ class Service:
             change = cls._grant_field(action, "change", kind="raw", max_len=16)
             if change not in ("add", "update", "remove"):
                 raise AuthError(400, "action.change must be add, update or remove")
-            clean = {"op": op, "name": cls._grant_field(action, "name", kind="raw", max_len=64),
-                     "change": change, "resource": resource}
-            if change != "remove":
-                clean["sha256"] = cls._grant_sha256(action)
-            return clean
+            return ga.edit_catalog(cls._grant_field(action, "name", kind="raw", max_len=64), change, resource,
+                                   cls._grant_sha256(action) if change != "remove" else None)
 
         if op == "vault-enable":
             # Turning the vault on from Settings → Platform (decision 6). Bound
@@ -614,28 +610,26 @@ class Service:
             size = cls._grant_field(action, "size", kind="raw", max_len=8)
             if not re.fullmatch(r"[1-9][0-9]{0,3}G", size):
                 raise AuthError(400, "action.size must be whole gigabytes, like 8G")
-            return {"op": op, "size": size, "resource": resource}
+            return ga.vault_enable(size, resource)
 
         if op in iam.KEYS_OPS:
             # Settings → Platform → API key encryption: unlock the keys after a
             # restart, or seal them with a first key passphrase. Bound to the
             # op alone; the passphrase never comes here.
-            return {"op": op, "resource": resource}
+            return ga.keys_op(op, resource)
 
         if op == "set-api-key":
             # Saving the Anthropic API key from Settings → Platform. Bound to
             # the key's SHA-256; the key itself never comes here.
-            return {"op": op, "sha256": cls._grant_sha256(action), "resource": resource}
+            return ga.set_api_key(cls._grant_sha256(action), resource)
 
         if op in ("build-agent", "remove-agent", "update-agent"):
             # Building or removing a whole agent (Settings -> Agents). A build
             # is bound to the SHA-256 of the exact normalized spec
             # (agent_builder.spec_sha256), so an approval for one set of
             # programs or instructions can never be spent on another.
-            clean = {"op": op, "name": cls._grant_field(action, "name"), "resource": resource}
-            if op in ("build-agent", "update-agent"):
-                clean["sha256"] = cls._grant_sha256(action)
-            return clean
+            return ga.agent_op(op, cls._grant_field(action, "name"), resource,
+                               cls._grant_sha256(action) if op in ("build-agent", "update-agent") else None)
 
         if op == "edit-context":
             # An edit to one of the instruction files (shared/context_store.py).
@@ -648,17 +642,14 @@ class Service:
                 raise AuthError(400, f"action.kind {kind!r} cannot be edited through the web")
             if change not in ("set", "reset", "revert"):
                 raise AuthError(400, "action.change must be set, reset or revert")
-            clean = {"op": op, "kind": kind, "change": change, "resource": resource}
-            if kind not in ("platform-skills", "org"):
-                clean["agent"] = cls._grant_field(action, "agent")
-            if change == "set":
-                clean["sha256"] = cls._grant_sha256(action)
-            elif change == "revert":
-                ver = cls._grant_field(action, "version", kind="raw", max_len=40)
-                if not re.fullmatch(r"\d+-[0-9a-f]{12}", ver):
+            agent = cls._grant_field(action, "agent") if kind not in ("platform-skills", "org") else None
+            sha256 = cls._grant_sha256(action) if change == "set" else None
+            version = None
+            if change == "revert":
+                version = cls._grant_field(action, "version", kind="raw", max_len=40)
+                if not re.fullmatch(r"\d+-[0-9a-f]{12}", version):
                     raise AuthError(400, "action.version is not a saved version id")
-                clean["version"] = ver
-            return clean
+            return ga.edit_context(kind, change, resource, agent, sha256, version)
 
         if op in ("action-approve", "action-reject"):
             # Bound to the exact pending request (its id) AND the exact
@@ -676,15 +667,13 @@ class Service:
             # ...and to the run's OWNER (audit run 1, F26): only the operator
             # whose run proposed it may decide it, so a grant one operator
             # approves can never be spent on another operator's request.
-            return {"op": op, "agent": agent,
-                    "request_id": request_id, "options_hash": options_hash,
-                    "owner": cls._grant_field(action, "owner"), "resource": resource}
+            return ga.action_decision(op, agent, request_id, options_hash,
+                                      cls._grant_field(action, "owner"), resource)
 
-        clean = {"op": op, "principal": cls._grant_field(action, "principal"),
-                 "resource": resource}
+        principal = cls._grant_field(action, "principal")
         if op == "rename-principal":
-            clean["new_name"] = cls._grant_field(action, "new_name")
-        return clean
+            return ga.rename_principal(principal, cls._grant_field(action, "new_name"), resource)
+        return ga.principal_op(op, principal, resource)
 
     def op_approve_action(self, req: dict) -> dict:
         """Re-verify the session owner's password and current 2FA code (or a

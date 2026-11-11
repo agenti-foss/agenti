@@ -16,6 +16,7 @@ import sys
 import time
 from typing import Iterable
 
+import grant_actions as ga
 from iam import (
     ACTION_GRANT_TTL_S,
     API_ACCOUNT,
@@ -844,9 +845,8 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
                                f"  could approve: {', '.join(data['approvers']) or '(nobody)'}"])
 
         if a.cmd == "approve-engagement":
-            key = "sha256" if a.change == "set" else "digest"
             return approved(web_approve_engagement,
-                            {"op": f"engagement-{a.change}", key: a.bound, "resource": ORG_RESOURCE})
+                            ga.engagement(f"engagement-{a.change}", a.bound, ORG_RESOURCE))
 
         if a.cmd == "create-user":
             role = a.role
@@ -861,8 +861,7 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
                                    "re-authentication (an approval grant). Nothing was created.")
                 with runtime_store() as rt:
                     creator = web_approve_create_user(
-                        conn, rt, {"op": "create-user", "principal": a.name, "kind": a.kind,
-                                   "role": role, "resource": ORG_RESOURCE}, a.grant)
+                        conn, rt, ga.create_user(a.name, a.kind, role, ORG_RESOURCE), a.grant)
             add_principal(conn, a.name, a.kind, creator, role=role)
             link = None
             if not a.no_link:
@@ -974,15 +973,16 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
             return emit(out, [f"  {'allowed' if out['allowed'] else 'refused'}: {out['reason']}"])
 
         if a.cmd == "approve-agent-build":
-            if a.change.startswith("catalog-"):
-                action = {"op": "edit-catalog", "name": a.name, "change": a.change.split("-", 1)[1],
-                          "resource": ORG_RESOURCE}
-            else:
-                action = {"op": f"{a.change}-agent", "name": a.name, "resource": ORG_RESOURCE}
             if a.change in ("build", "update", "catalog-add", "catalog-update"):
                 if not a.sha256 or not re.fullmatch(r"[0-9a-f]{64}", a.sha256):
                     raise IAMError("--sha256 (the spec's SHA-256) is required for a build")
-                action["sha256"] = a.sha256
+                sha256 = a.sha256
+            else:
+                sha256 = None
+            if a.change.startswith("catalog-"):
+                action = ga.edit_catalog(a.name, a.change.split("-", 1)[1], ORG_RESOURCE, sha256)
+            else:
+                action = ga.agent_op(f"{a.change}-agent", a.name, ORG_RESOURCE, sha256)
             return approved(web_approve_agent_build, action)
 
         if a.cmd == "approve-keys":
@@ -1012,22 +1012,19 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
                         [f"  ✓ '{a.name}' is the first admin; finish with the enrollment link"])
 
         if a.cmd == "approve-exploit-action":
-            action = {"op": f"action-{a.decision}", "agent": a.agent, "request_id": a.request_id,
-                      "options_hash": a.options_hash, "owner": a.owner, "resource": ORG_RESOURCE}
+            action = ga.action_decision(f"action-{a.decision}", a.agent, a.request_id, a.options_hash,
+                                        a.owner, ORG_RESOURCE)
             return approved(web_approve_exploit_action, action)
 
         if a.cmd == "approve-context-edit":
-            action = {"op": "edit-context", "kind": a.kind, "change": a.change, "resource": ORG_RESOURCE}
-            if a.kind not in ("platform-skills", "org"):
-                action["agent"] = a.agent or ""
+            sha256 = None
             if a.change == "set":
                 try:
                     with open(a.text_file or "", encoding="utf-8") as fh:
-                        action["sha256"] = context_text_sha256(fh.read())
+                        sha256 = context_text_sha256(fh.read())
                 except OSError as e:
                     raise IAMError(f"cannot read the new text: {e}")
-            elif a.change == "revert":
-                action["version"] = a.version or ""
+            action = ga.edit_context(a.kind, a.change, ORG_RESOURCE, a.agent, sha256, a.version or "")
             return approved(web_approve_context_edit, action)
 
         if a.cmd == "mint-enrolment-link":

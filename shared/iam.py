@@ -45,6 +45,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
+import grant_actions as ga  # noqa: E402
 import paths  # noqa: E402  (where Agenti's files live; beside this file)
 
 # ---------------------------------------------------------------------------
@@ -754,7 +755,7 @@ def web_approve_vault_enable(conn, runtime, size: str, grant_id: str) -> str:
     """Consumes a 'vault-enable' grant for exactly this container size and
     re-checks, fresh, that the approver is an admin (decision 6, audit run 1).
     Returns the approver; vault.sh does the work."""
-    action = {"op": "vault-enable", "size": size, "resource": ORG_RESOURCE}
+    action = ga.vault_enable(size, ORG_RESOURCE)
     return _consume_admin_grant(conn, runtime, grant_id, action, ORG_RESOURCE)
 
 
@@ -769,7 +770,7 @@ def web_approve_keys(conn, runtime, op: str, grant_id: str) -> str:
     approver; keystore.py does the work, the passphrase never comes here."""
     if op not in KEYS_OPS:
         raise IAMError(f"not a key-encryption action: {op!r}")
-    action = {"op": op, "resource": ORG_RESOURCE}
+    action = ga.keys_op(op, ORG_RESOURCE)
     return _consume_admin_grant(conn, runtime, grant_id, action, ORG_RESOURCE)
 
 
@@ -777,7 +778,7 @@ def web_approve_api_key(conn, runtime, sha256: str, grant_id: str) -> str:
     """Consumes a 'set-api-key' grant for exactly this key (its SHA-256: the
     key itself never reaches authd) and re-checks, fresh, that the approver is
     an admin. Returns the approver; set-secret.sh writes the key."""
-    action = {"op": "set-api-key", "sha256": sha256, "resource": ORG_RESOURCE}
+    action = ga.set_api_key(sha256, ORG_RESOURCE)
     return _consume_admin_grant(conn, runtime, grant_id, action, ORG_RESOURCE, nothing="No key was saved.")
 
 
@@ -2342,8 +2343,7 @@ def web_reset_principal_password(conn, runtime, name: str, resource: str, grant_
     exact new_password value (see op_approve_action's action dict), so a
     compromised web tier cannot show the admin one password and set a
     different one."""
-    action = {"op": "reset-password", "principal": name, "resource": resource,
-              "mode": "direct", "new_password": new_password}
+    action = ga.reset_password(name, resource, "direct", new_password)
     approver = _consume_admin_grant(conn, runtime, grant_id, action, resource, named=True)
     return {**reset_principal_password(conn, runtime, name, new_password, approver),
             "approved_by": approver}
@@ -2354,7 +2354,7 @@ def web_mint_password_reset_link(conn, runtime, name: str, resource: str, grant_
     re-check shape as web_reset_principal_password() above, but the grant
     carries no password value at all (mode='link'): nobody but the target
     ever learns what they set it to."""
-    action = {"op": "reset-password", "principal": name, "resource": resource, "mode": "link"}
+    action = ga.reset_password(name, resource, "link")
     approver = _consume_admin_grant(conn, runtime, grant_id, action, resource, named=True)
     token = mint_password_reset_link(runtime, conn, name, approver)
     return {"principal": name, "reset_token": token, "approved_by": approver}
@@ -2363,7 +2363,7 @@ def web_mint_password_reset_link(conn, runtime, name: str, resource: str, grant_
 def web_reset_principal_mfa(conn, runtime, name: str, resource: str, grant_id: str) -> dict:
     """The web-reachable form of reset_principal_mfa() — same grant-and-
     re-check shape as the two functions above."""
-    action = {"op": "reset-mfa", "principal": name, "resource": resource}
+    action = ga.reset_mfa(name, resource)
     approver = _consume_admin_grant(conn, runtime, grant_id, action, resource, named=True)
     return {**reset_principal_mfa(conn, runtime, name, approver), "approved_by": approver}
 
@@ -2794,7 +2794,7 @@ def web_bind(conn, runtime, principal: str, role: str, resource: str, grant_id: 
         raise IAMError(f"resource must be {ORG_RESOURCE!r}, not {resource!r}")
     validate_name(principal, "user")
     _require_principal(conn, principal)
-    action = {"op": "bind", "principal": principal, "role": role, "resource": resource}
+    action = ga.bind(principal, role, resource)
     approver = _consume_admin_grant(conn, runtime, grant_id, action, resource, named=True)
     set_principal_role(conn, principal, role, approver)
     return {"principal": principal, "role": role, "resource": resource,
@@ -2828,7 +2828,7 @@ def web_rename_principal(conn, runtime, old: str, new: str, resource: str, grant
     re-entered their password and a fresh 2FA code) and re-checks, fresh,
     that the approver holds iam:manage on `resource`. The approver, not
     anything the API claims, becomes the recorded actor."""
-    action = {"op": "rename-principal", "principal": old, "new_name": new, "resource": resource}
+    action = ga.rename_principal(old, new, resource)
     approver = _consume_admin_grant(conn, runtime, grant_id, action, resource, named=True)
     return {**rename_principal(conn, runtime, old, new, approver), "approved_by": approver}
 
@@ -2836,7 +2836,7 @@ def web_rename_principal(conn, runtime, old: str, new: str, resource: str, grant
 def web_delete_principal(conn, runtime, name: str, resource: str, grant_id: str) -> dict:
     """The web-reachable form of delete_principal() — same grant-and-
     re-check shape as web_rename_principal() above."""
-    action = {"op": "delete-principal", "principal": name, "resource": resource}
+    action = ga.principal_op("delete-principal", name, resource)
     approver = _consume_admin_grant(conn, runtime, grant_id, action, resource, named=True)
     return {**delete_principal(conn, runtime, name, approver), "approved_by": approver}
 
@@ -2847,7 +2847,7 @@ def web_disable_principal(conn, runtime, name: str, resource: str, grant_id: str
     password + 2FA/passkey check as re-enable anyway (review 2026-11-08), so a
     stolen session cannot lock the team out one account at a time. The usual
     two lockout refusals (yourself, the last admin) still apply."""
-    action = {"op": "disable-principal", "principal": name, "resource": resource}
+    action = ga.principal_op("disable-principal", name, resource)
     approver = _consume_admin_grant(conn, runtime, grant_id, action, resource, named=True)
     set_principal_active(conn, name, False, approver)
     return {"principal": name, "active": False, "approved_by": approver}
@@ -2858,7 +2858,7 @@ def web_enable_principal(conn, runtime, name: str, resource: str, grant_id: str)
     RESTORES authority (whatever role the account kept), so
     it is never a plain web action: a single-use grant from a fresh password
     + 2FA/passkey check, and the approver must hold iam:manage on `resource`."""
-    action = {"op": "enable-principal", "principal": name, "resource": resource}
+    action = ga.principal_op("enable-principal", name, resource)
     approver = _consume_admin_grant(conn, runtime, grant_id, action, resource, named=True)
     set_principal_active(conn, name, True)
     return {"principal": name, "active": True, "approved_by": approver}
