@@ -150,32 +150,41 @@ from `/proc/<pid>/mountinfo`.
 - Packaging: `packaging/install-tree.sh` (the ONE file list; every shared/ file
   is classified or the build stops), `build-deb.sh`, `build-runtime.sh`,
   `runtime/*.lock` + `python.pin`, `debian/` maintainer scripts, `test-install.sh`.
-- Harness: `agent_runtime.py` (profiles, secrets, state tracker, inbox/team
-  pumps, hooks, `run_tools`/`run_briefing`/`report_inputs`, `org_policy`),
-  `agent_tools.py` (`reply`: every tool's answer), `agent_contract.py`
-  (`AgentContract`: refuses to construct without tools + scope),
-  `session_runner.py` (the one run loop, one end path `_finish`; `recon_runner.py` and
-  `analysis_runner.py` are the kind-specific halves; `research`/`trafficmon`
-  now also run on it), `tool_registry.py`, `recon_programs.py` (per-program option
-  allow-lists + literal-IP targets for run_scan), `scope_cidr.py scope_domain.py
-  scope_files.py`, `engagement_context.py engagement_store.py`, `state.py`
-  (state.json, findings.jsonl, history.jsonl, acks, hidden), `run_files.py`,
-  `retention.py` (30-day sweep, daily timer), `preflight.py` (ExecStartPre),
-  `network_policy.py` (resolved-IP egress check), `context_store.py`
-  (system-prompt/skills/org/memory files with history + revert),
-  `team_report.py`, `tool_catalog.py tool-catalog.json catalog_admin.py
-  tool_approvals.py agent_controls.py`, `agent_builder.py`,
-  `sandbox.py sandbox_seccomp.py analysis_programs.py suricata_offline.py
-  suricata-offline.yaml`, `gen_capabilities.py` (static descriptor →
-  capabilities.json), `new_agent.py` (`agenti new`, scaffold in code).
+- Harness: `agent_runtime.py` (profiles, state tracker, inbox/team pumps, hooks,
+  `run_tools`/`run_briefing`/`report_inputs`, `org_policy`; re-exports its split-out
+  parts: `team_channel.py`, `run_signals.py` SIGTERM/interrupt, `run_secrets.py` key
+  files, `run_tool_kit.py` shared tools + allow-list override),
+  `agent_tools.py` (`reply`), `agent_contract.py` (refuses to construct without tools +
+  scope), `session_runner.py` (the one run loop, one end path `_finish`; `recon_runner.py`,
+  `analysis_runner.py`, research and trafficmon run on it), `tool_registry.py`,
+  `recon_programs.py` (per-program option allow-lists + literal-IP targets for run_scan),
+  `scope_cidr.py scope_domain.py scope_files.py`, `engagement_context.py engagement_store.py`,
+  `state.py` (state.json, findings.jsonl, history.jsonl, acks, hidden), `run_files.py` (+ root's
+  link-safe slot reading in `slot_read.py`), `fsutil.py` (group id, root-owned atomic
+  write, jsonl reader), `scope_kinds.py` (class name → kind), `retention.py` (30-day sweep),
+  `preflight.py` (ExecStartPre), `network_policy.py`, `context_store.py` (instruction files,
+  history + revert), `team_report.py`, `tool_catalog.py tool-catalog.json catalog_admin.py
+  tool_approvals.py agent_controls.py`, `agent_builder.py`, `sandbox.py sandbox_seccomp.py
+  analysis_programs.py suricata_offline.py`, `gen_capabilities.py` (descriptor →
+  capabilities.json), `new_agent.py` (`agenti new`; its scaffold runs on `session_runner`).
+- CLI helpers in Python (the CLI shells to them): `run_views.py` (read views, team
+  lists/results, agents catalog), `run_records.py` (ledger writes), `cli_text.py`
+  (colours, `JsonAwareArgumentParser`). `agenti <agent> <verb>` is ONE table in
+  `shared/agenti` (`V_*` arrays: needs, slot, default run, no-args, function).
 - Identity: `iam.py` (schema, roles, bindings, keys, scrypt passwords, RFC 6238
-  TOTP, passkeys table, grants, tombstones), `authd.py` (stdlib daemon: login,
+  TOTP, passkeys table, grants, tombstones; its command line is `iam_cli.py`),
+  `grant_actions.py` (the ONE builder of every approval-grant action dict: authd and
+  the CLI both call it; `test_grant_actions.py` pins the bytes), `authd.py` (stdlib daemon: login,
   sessions, authorize, WebAuthn via `webauthn_lite.py` + `cryptography`,
   approval grants (no grace window), `qr.py`.
-- API: `shared/api/main.py` (FastAPI; **every route shells to
+- API: `shared/api/main.py` (the app, middleware, GUI mount) + `routes_*.py` (one per
+  area) + `routes_common.py` (FastAPI; **every route shells to
   `agenti … --json` via `cli_bridge.py` → `sudo -n api_bridge.py`** (argv as one JSON
-  line on stdin; verb allow-list; an agent verb needs an INSTALLED agent's name; secrets to env); it imports no harness code, only iam.py and model_registry.py (stdlib-only, to check names and a
-  model address), and never touches the vault), `rbac.py`, `sessions.py`, `proxytrust.py`.
+  line on stdin; verb allow-list; an agent verb needs an INSTALLED agent's name; secrets
+  to env); it imports no harness code, only iam.py, model_registry.py and help_docs.py
+  (stdlib-only; the `/docs` routes read the world-readable pages in-process), and never touches the
+  vault), `rbac.py`, `sessions.py`, `proxytrust.py`. A refusal's stable `code` (iam/authd/CLI
+  `die_code`) reaches the browser as `X-Agenti-Code`; pages react to it, never to wording.
 - GUI: `shared/gui/` plain HTML/CSS/JS, no build step, served by
   `agenti-api.service` on the same origin (cookie is `SameSite=Strict`, so a
   dev server on another port cannot log in). Pages: login, enrol,
@@ -301,6 +310,10 @@ no-ops). WebAuthn needs the real origin; `http://127.0.0.1:8420` works for the r
 - Every argparse parser takes `allow_abbrev=False` (test_cli_guards); `--via` is `$(_via)`.
 - A permission error on a correct file is usually a parent directory's mode.
 - `[hidden]` loses to any author `display`; `window.X` is not a top-level `const`.
+- Route tests: each `routes_*.py` imports its own names, so a test patches them with
+  `patch_everywhere` (test_api_routes.py); FastAPI keeps routers whole (`original_router`).
+- systemd reloads: a batch of unit writes sets `AGENTI_DEFER_RELOAD=<file>` and reloads once
+  itself, before anything starts (`prepare_run_fences`, `configure_agent_units`).
 - `shared/deploy.sh` always installs into the real `/usr/lib/agenti` and
   `/usr/bin/agenti`; tests must point `AGENTI_*` (paths.sh) at temp folders instead.
 - Root reading anything a run wrote (its slot) goes through `run_files.open_in_slot` /
@@ -330,8 +343,8 @@ no-ops). WebAuthn needs the real origin; `http://127.0.0.1:8420` works for the r
   vault, `configure.sh`/`verify.sh`, `agenti setup`, `agenti gui configure`; console-only
   verbs refuse agenti-api. `tool_settings_store.catalog_for` is the one catalog reader.
 - `principal` → `user`: iam.db and Python keep "principal".
-- **Docs page:** `shared/help_docs.py` serves `docs/help/*.md` to `agenti docs`, `/docs…`
-  and `gui/docs.html`. FastAPI's explorer and `/openapi.json` are OFF.
+- **Docs page:** `shared/help_docs.py` serves `docs/help/*.md` to `agenti docs` and
+  (in-process) `/docs…` and `gui/docs.html`. FastAPI's explorer and `/openapi.json` are OFF.
 - **IAM:** two hardcoded roles (see Recurring traps). API keys resolve per-user (the
   slot's `userkey.conf`, `admin set-user-key`) → per-agent → org → shared.
 - **Plugins:** `agenti-exploit` / `agenti-cracker`, described by `packaging/plugins/<agent>.conf`
@@ -340,24 +353,17 @@ no-ops). WebAuthn needs the real origin; `http://127.0.0.1:8420` works for the r
 - **Every start is its own run:** slot `<owner>.run-<8 hex>` (`--copy` pins it; the GUI
   always sends `?copy=`); no `--copy` = the run going, else the latest; `attach` with no
   `--copy` stages in `<owner>` for the next unlabeled start.
-- Remote access: `agenti gui configure --behind-proxy` + the user's own tunnel/proxy.
 
 ### Open questions / next work
 1. **Model providers:** `docs/model-providers.md` records Phase B implementation,
    VM proof and outstanding checks. Phase C (the session-style console with `/`
    commands, `shared/gui/js/slash.js`) is done; its proof is in that file.
-   Paid-agent apt hosting remains on hold. Remote access is operator-configured.
-   **Licensing:** core AGPL-3.0; advanced agents proprietary, each in a private repo
+   Paid-agent apt hosting is on hold. **Licensing:** core AGPL-3.0; advanced agents proprietary, each in a private repo
    (`docs/open-core-split.md`). Publish only on request: `docs/release-signing.md`;
    the website is a separate repo and syncs `docs/help/`.
-2. Notifications/escalation on an acknowledged channel; request rate limiting
-   beyond the login throttle; aggregate spend caps; MCP access for Claude Code
-   over the existing API with a per-user key (`GET /dashboard` is the shape);
-   a seccomp-style tightening for `trafficmon`'s own capture is not planned.
-3. Still not built on purpose: `--export-objects` or any writing program in the
-   sandbox; editing a built agent's instructions in place is via the context
-   editor, its tools via the edit wizard; passkey approval for a few admin edits
-   (password + 2FA only).
+2. Not built: notifications/escalation, request rate limiting beyond the login
+   throttle, aggregate spend caps, MCP access over the API. On purpose never:
+   `--export-objects` or any writing program in the sandbox.
 
 ## Deferred, with the caveats intact
 
