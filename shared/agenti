@@ -1948,37 +1948,7 @@ _agents_catalog_json() {
     local input=""
     local row
     for row in "${rows[@]}"; do input+="$row"$'\n'; done
-    printf '%s' "$input" | VSTATE="$vstate" python3 -c '
-import json, os, sys
-LABELS = {"DomainScope": "domain", "CIDRScope": "cidr", "FilesScope": "files"}
-out = []
-for line in sys.stdin:
-    line = line.rstrip("\n")
-    if not line:
-        continue
-    name, path = line.split("\t", 1)
-    try:
-        d = json.load(open(path))
-    except Exception:
-        d = {}
-    out.append({
-        "agent": name,
-        "scope_kind": LABELS.get(d.get("scope_kind") or "", d.get("scope_kind")),
-        "category": d.get("category"),
-        "title": d.get("title") or name,
-        "description": d.get("description") or "",
-        "built": d.get("built"),
-        "tools": [t.get("name") for t in (d.get("mcp_tools") or []) if t.get("name")],
-        "programs": [i.get("name") for i in ((d.get("command_line_tools") or {}).get("items") or [])
-                     if i.get("name")],
-    })
-seen, uniq = set(), []
-for r in out:  # a shipped agent wins over a built one of the same name
-    if r["agent"] not in seen:
-        seen.add(r["agent"]); uniq.append(r)
-uniq.sort(key=lambda r: r["agent"])
-print(json.dumps({"vault": os.environ["VSTATE"], "agents": uniq}))
-'
+    printf '%s' "$input" | python3 "$(lib_dir)/run_views.py" agents-catalog --vault "$vstate"
 }
 
 # `agenti agents [--json]`: the installed agents, no root needed.

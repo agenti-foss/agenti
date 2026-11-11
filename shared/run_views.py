@@ -570,6 +570,42 @@ def cmd_team_result(a) -> int:
     return 0
 
 
+def cmd_agents_catalog(a) -> int:
+    """`agenti agents --json`: every installed agent's descriptor summary. The
+    agents arrive on stdin, one `name<TAB>path-to-capabilities.json` per line
+    (the CLI lists the shipped folder first, then the built one): a shipped
+    agent wins over a built one of the same name."""
+    import scope_kinds
+    out = []
+    for line in sys.stdin.read().splitlines():
+        if not line:
+            continue
+        name, path = line.split("\t", 1)
+        try:
+            d = json.load(open(path))
+        except Exception:
+            d = {}
+        out.append({
+            "agent": name,
+            "scope_kind": scope_kinds.LABELS.get(d.get("scope_kind") or "", d.get("scope_kind")),
+            "category": d.get("category"),
+            "title": d.get("title") or name,
+            "description": d.get("description") or "",
+            "built": d.get("built"),
+            "tools": [t.get("name") for t in (d.get("mcp_tools") or []) if t.get("name")],
+            "programs": [i.get("name") for i in ((d.get("command_line_tools") or {}).get("items") or [])
+                         if i.get("name")],
+        })
+    seen, uniq = set(), []
+    for r in out:
+        if r["agent"] not in seen:
+            seen.add(r["agent"])
+            uniq.append(r)
+    uniq.sort(key=lambda r: r["agent"])
+    print(json.dumps({"vault": a.vault, "agents": uniq}))
+    return 0
+
+
 NO_MEMBERS = 3      # exit status: the CLI says "team '<name>' has no members"
 NO_CHANNEL = 4      # exit status: the CLI says "no channel for team '<name>'"
 
@@ -728,6 +764,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--copy", default="")
     s.add_argument("-n", type=int, default=50)
     s.add_argument("--failed", action="append", default=[], help="a member the CLI found not installed")
+    s = sub.add_parser("agents-catalog", allow_abbrev=False, help="the installed agents' descriptor summaries (stdin)")
+    s.add_argument("--vault", required=True)
     s = sub.add_parser("team-owner", allow_abbrev=False, help="who owns a team")
     s.add_argument("--team-file", required=True)
     s = sub.add_parser("team-list", allow_abbrev=False, help="the named teams one user owns")
@@ -742,7 +780,8 @@ def main(argv: list[str] | None = None) -> int:
     return {"snapshot": cmd_snapshot, "team-snapshot": cmd_team_snapshot, "team-report": cmd_team_report, "status": cmd_status, "findings": cmd_findings, "reports": cmd_reports,
             "scans": cmd_scans, "inbox": cmd_inbox, "history": cmd_history, "team-show": cmd_team_show,
             "team-inbox": cmd_team_inbox, "team-consensus": cmd_team_consensus, "team-owner": cmd_team_owner,
-            "team-list": cmd_team_list, "team-result": cmd_team_result}[a.view](a)
+            "team-list": cmd_team_list, "team-result": cmd_team_result,
+            "agents-catalog": cmd_agents_catalog}[a.view](a)
 
 
 if __name__ == "__main__":
