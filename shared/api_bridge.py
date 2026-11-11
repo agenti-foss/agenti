@@ -17,7 +17,7 @@ verbs that take one, by the request body (an attached file, an instruction
 text). This program:
 
   * refuses anything that is not a verb the web tier actually uses
-    (default-deny: an allow-list built from every call in shared/api/main.py,
+    (default-deny: an allow-list built from every call in shared/api/routes_*.py,
     test_api_bridge.py keeps them in step), and enforces the argument rules
     the risky verbs need (`logs` takes -n N only; no --help anywhere; no
     control characters; create-user cannot set a role);
@@ -51,7 +51,7 @@ MAX_ARGS = 400
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
-# Every verb the web tier uses (shared/api/main.py). Anything else is refused.
+# Every verb the web tier uses (shared/api/routes_*.py). Anything else is refused.
 ADMIN_VERBS = frozenset("""
 agent-build bindings catalog context-memory context-read context-web create-user delete-user
 disable-user enable-user enrol-check enrol-consume list-users mint-enrolment-link

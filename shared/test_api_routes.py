@@ -7,13 +7,13 @@
 The web tier is a thin layer over the CLI (CLAUDE.md, standing rule 1): a route
 checks the caller, then shells to `agenti … --json` through cli_bridge. So what a
 route DOES is: which argv (and stdin) it hands the bridge, which questions it asks
-agenti-authd, and what it answers. This test calls every route in shared/api/main.py
+agenti-authd, and what it answers. This test calls every route in shared/api/routes_*.py
 through the real FastAPI app (an in-process ASGI call, no server, no httpx) with:
   - authd stubbed: a signed-in admin, every permission allowed, grants approved;
   - the bridge stubbed: argv/stdin recorded, a small canned answer returned;
 and compares, route by route, the status, the answer, the argv list and the authd
 operations with the golden file, plus the route table itself (paths, methods,
-order). A refactor of main.py (routers, helpers) must leave it identical; a
+order). A refactor of the web routes (routers, helpers) must leave it identical; a
 behaviour change shows up here as a diff to read and then --update.
 
 It needs FastAPI and pydantic, which only the API runtime has: when this Python
@@ -62,6 +62,24 @@ import main  # noqa: E402
 import rbac  # noqa: E402
 from fastapi.routing import APIRoute  # noqa: E402
 
+
+def api_routes(routes=None):
+    """Every API route, in registration order (the app holds one router per area)."""
+    for r in main.app.routes if routes is None else routes:
+        if isinstance(r, APIRoute):
+            yield r
+        elif getattr(r, "original_router", None) is not None:       # an included router (FastAPI keeps it whole)
+            yield from api_routes(r.original_router.routes)
+        elif getattr(r, "routes", None):
+            yield from api_routes(r.routes)
+
+
+def patch_everywhere(name: str, value):
+    """Replace a name in every web module that imported it (each area imports its own)."""
+    for mod in [main, *(m for n, m in sys.modules.items() if n.startswith("routes_"))]:
+        if hasattr(mod, name):
+            setattr(mod, name, value)
+
 # The help routes read pages in-process (no bridge call): two small fixture pages
 # keep their answers short and independent of docs/help.
 help_docs.INSTALLED_DIR = HERE.parent / "tests" / "api" / "help"
@@ -93,7 +111,7 @@ def fake_authd(op: str, **fields) -> dict:
 
 
 rbac.authd_call = fake_authd
-main.authd_call = fake_authd
+patch_everywhere("authd_call", fake_authd)
 
 
 # ---- the bridge: argv recorded, a small canned answer ---------------------------
@@ -280,7 +298,7 @@ def fill(path: str) -> str:
 
 
 def record() -> dict:
-    routes = [r for r in main.app.routes if isinstance(r, APIRoute)]
+    routes = list(api_routes())
     out = {"route_table": [[r.path, sorted(r.methods), r.name] for r in routes], "routes": {}}
     for r in routes:
         for method in sorted(r.methods):
@@ -330,12 +348,13 @@ def stream_checks() -> int:
             raise cli_bridge.AgentiError("script over", 400)
         return script[len(asked) - 1]
 
-    old = (main.run_agenti, main.STREAM_POLL_S)
-    main.run_agenti, main.STREAM_POLL_S = fake_run, 0.01
+    import routes_runs
+    old = (routes_runs.run_agenti, routes_runs.STREAM_POLL_S)
+    routes_runs.run_agenti, routes_runs.STREAM_POLL_S = fake_run, 0.01
     try:
         _status, raw = asyncio.run(asgi("GET", "/agents/enum/stream?copy=run-0123abcd", None))
     finally:
-        main.run_agenti, main.STREAM_POLL_S = old
+        routes_runs.run_agenti, routes_runs.STREAM_POLL_S = old
     text = raw.decode("utf-8", "replace")
     sent = [json.loads(line[6:])["ts"] for line in text.splitlines() if line.startswith("data: {\"ts\"")]
     want_asked = [[], ["--since=20.0"], ["--since=30.0"], [], ["--since=6.0"]]

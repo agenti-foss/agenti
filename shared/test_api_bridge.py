@@ -5,8 +5,8 @@ and the API side that talks to it (shared/api/cli_bridge.py).
     python3 shared/test_api_bridge.py
 
 No root, no sudo. What each section pins down:
-  * every verb shared/api/main.py calls is on the bridge's list, read from
-    main.py itself, so the API and the bridge cannot drift apart;
+  * every verb shared/api/routes_*.py calls is on the bridge's list, read from
+    those files themselves, so the API and the bridge cannot drift apart;
   * everything else is refused: verbs the web tier never uses (export,
     set-key, vault, set-limit, bind ...), --help anywhere, control characters,
     journalctl options on `logs`, a role on create-user (audit run 1, fix 2);
@@ -61,8 +61,10 @@ def allowed(argv):
         return False
 
 
-section("every verb the API calls is on the bridge's list (read from main.py)")
-tree = ast.parse((HERE / "api" / "main.py").read_text())
+section("every verb the API calls is on the bridge's list (read from main.py and routes_*.py)")
+# The web tier is main.py plus routes_*.py: every route module is read, not just one file.
+_ROUTE_FILES = [HERE / "api" / "main.py", *sorted((HERE / "api").glob("routes_*.py"))]
+tree = ast.Module(body=[n for f in _ROUTE_FILES for n in ast.parse(f.read_text()).body], type_ignores=[])
 CALLS = {"_call", "_call_text", "_call_bytes", "run_agenti", "run_agenti_text", "run_agenti_bytes"}
 seen = set()
 
@@ -255,8 +257,10 @@ finally:
 
 section("audit run 2: link tokens never reach the access log")
 import logging as _lg
-_src = (HERE / "api" / "main.py").read_text()
-_snip = _src[_src.index("_LINK_PATH = re.compile"):_src.index('logging.getLogger("uvicorn.access").addFilter')]
+_main_src = (HERE / "api" / "main.py").read_text()
+_common_src = (HERE / "api" / "routes_common.py").read_text()
+_src = "\n".join(f.read_text() for f in _ROUTE_FILES + [HERE / "api" / "routes_common.py"])
+_snip = _main_src[_main_src.index("_LINK_PATH = re.compile"):_main_src.index('logging.getLogger("uvicorn.access").addFilter')]
 _ns = {"re": __import__("re"), "logging": _lg}
 exec(_snip, _ns)
 _f = _ns["_RedactLinkTokens"]()
@@ -266,10 +270,10 @@ for path, want in (("/enrol/AbC-123_xyz", "/enrol/<token>"), ("/password-reset/T
                          ("10.0.0.1:5", "GET", path, "1.1", 200), None)
     _f.filter(_rec)
     check(f"access log line for {path}", _rec.getMessage(), f'10.0.0.1:5 - "GET {want} HTTP/1.1" 200')
-check("the filter is installed on uvicorn's access logger", 'logging.getLogger("uvicorn.access").addFilter(_RedactLinkTokens())' in _src, True)
+check("the filter is installed on uvicorn's access logger", 'logging.getLogger("uvicorn.access").addFilter(_RedactLinkTokens())' in _main_src, True)
 
 section("a refused field is never repeated back (found 2026-11-06: a password on screen)")
-_snip = _src[_src.index("def _no_leading_dash"):_src.index("ArgValue = Annotated")]
+_snip = _common_src[_common_src.index("def _no_leading_dash"):_common_src.index("ArgValue = Annotated")]
 _ns = {}
 exec(_snip, _ns)
 try:
@@ -278,8 +282,8 @@ try:
 except ValueError as e:
     check("a leading '-' is refused, without the value in the message", "Secret" in str(e), False)
 check("422s keep only loc/msg/type (FastAPI's default echoes the input)",
-      '@app.exception_handler(RequestValidationError)' in _src
-      and '("loc", "msg", "type")' in _src, True)
+      '@app.exception_handler(RequestValidationError)' in _main_src
+      and '("loc", "msg", "type")' in _main_src, True)
 try:   # the real thing, where FastAPI is installed (the Pi; CI has no FastAPI)
     from fastapi.testclient import TestClient
     import main as _main  # noqa: E402
@@ -290,7 +294,7 @@ except ImportError:
 
 section("the link brake: per address, no shared bucket behind a proxy, bounded memory")
 import collections as _co, threading as _th, time as _tm  # noqa: E401,E402
-_lg_src = _src[_src.index("LINK_WINDOW_S, LINK_MAX_PER_ADDR"):_src.index('@app.post("/auth/login")')]
+_lg_src = _common_src[_common_src.index("LINK_WINDOW_S, LINK_MAX_PER_ADDR"):_common_src.index("# ---- re-authenticating with a passkey")]
 
 
 class _HTTPExc(Exception):
@@ -324,7 +328,7 @@ check("the table stays bounded, forgetting the least recent address (not every w
 
 section("every passphrase field refuses line breaks before an approval is spent")
 _pp = {}
-exec(_src[_src.index("def _no_control"):_src.index("# A key or vault passphrase")], _pp)
+exec(_common_src[_common_src.index("def _no_control"):_common_src.index("# A key or vault passphrase")], _pp)
 for _v, _ok in (("a long passphrase", True), ("two\nlines here!", False), ("tab\there pass", False)):
     try:
         _pp["_no_control"](_v)
@@ -367,7 +371,8 @@ check("no request model types a grant as ArgValue (a leading '-' would be a 422)
 check("the grant is never passed as two arguments", '"--grant", ' in _src, False)
 
 section("first-run setup: the setup page answers any direct browser, never a proxy")
-_snip = _src[_src.index("_FORWARDING_HEADERS = ("):_src.index("class SetupAdminRequest")]
+_auth_src = (HERE / "api" / "routes_auth.py").read_text()
+_snip = _auth_src[_auth_src.index("_FORWARDING_HEADERS = ("):_auth_src.index("class SetupAdminRequest")]
 
 
 class _Hdrs(dict):

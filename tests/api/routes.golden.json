@@ -351,20 +351,6 @@
    "delete_outputs_route"
   ],
   [
-   "/agents/{agent}/status",
-   [
-    "GET"
-   ],
-   "status"
-  ],
-  [
-   "/agents/{agent}/engagement",
-   [
-    "GET"
-   ],
-   "engagement"
-  ],
-  [
    "/admin/agent-scope/{scope_agent}",
    [
     "GET"
@@ -643,6 +629,20 @@
     "POST"
    ],
    "withdraw_pending_engagement"
+  ],
+  [
+   "/agents/{agent}/status",
+   [
+    "GET"
+   ],
+   "status"
+  ],
+  [
+   "/agents/{agent}/engagement",
+   [
+    "GET"
+   ],
+   "engagement"
   ],
   [
    "/agents/{agent}/tools",

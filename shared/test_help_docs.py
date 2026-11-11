@@ -182,13 +182,14 @@ main = (HERE / "api/main.py").read_text()
 check("FastAPI's explorer and route map are switched off",
       all(f"{k}=None" in main for k in ("docs_url", "redoc_url", "openapi_url")), True)
 routes = []
-for m in re.finditer(r'@app\.get\("(/docs[^"]*)"\)\n(.*?)\n\n', main, re.S):
+platform = (HERE / "api/routes_platform.py").read_text()
+for m in re.finditer(r'@router\.get\("(/docs[^"]*)"\)\n(.*?)\n\n', platform, re.S):
     dep = re.search(r"Depends\((\w+)\(", m.group(2))
     routes.append((m.group(1), dep.group(1) if dep else None))
 check("the three docs routes exist and need a signed-in user",
       sorted(routes), [("/docs", "authenticated"), ("/docs/search", "authenticated"), ("/docs/{page}", "authenticated")])
 check("/docs/search is declared before /docs/{page}, so 'search' is never read as a page name",
-      main.index('@app.get("/docs/search")') < main.index('@app.get("/docs/{page}")'), True)
+      platform.index('@router.get("/docs/search")') < platform.index('@router.get("/docs/{page}")'), True)
 check("the menu links the Docs page", 'href: "docs.html"' in (HERE / "gui/js/nav.js").read_text(), True)
 page = (HERE / "gui/docs.html").read_text()
 check("docs.html loads the renderer and its script", all(s in page for s in ("js/markdown.js", "js/docs.js")), True)
