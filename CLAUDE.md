@@ -18,7 +18,7 @@ OpenAI and compatible self-hosted models through one run loop. CLI binary `agent
   (Metasploit exploitation with per-action operator approval, CIDR scope, requires
   `exploitation_enabled` in the engagement), plus whatever admins
   build in Settings → Agents: **recon** agents (reviewed programs against a target)
-  and **file-analysis** agents (`tshark`/`capinfos`/`suricata -r`/`john`/`hashcat`
+  and **file-analysis** agents (`tshark`/`capinfos`/`suricata -r`
   on attached files, in a bubblewrap + seccomp sandbox). A built agent is **data**
   (manifest + system prompt over one reviewed runner), never code.
 - **Grammar:** `agenti <agent> <verb>`, `agenti team <name> <verb>`,
@@ -29,7 +29,7 @@ OpenAI and compatible self-hosted models through one run loop. CLI binary `agent
   targets"** — never "safe". Never let copy or defaults imply otherwise.
 
 ## Standing rules from the operator
-Below is a summary for the sanding rules, but also make sure to always check `MEMORY.md` for a more comprehensive list of the build standards that should be applied to every review and every build.
+A summary; `MEMORY.md` has the full build standards for every review and build.
 1. **CLI before GUI.** Every operation exists as a CLI verb first; the API shells
    out to that verb; the GUI calls the API. One implementation, never two.
 2. **Comprehensive error messages and `--help`, baked in from the start.** Every
@@ -44,12 +44,9 @@ Below is a summary for the sanding rules, but also make sure to always check `ME
    history file, not the chat reply.
 6. **Never handle the vault passphrase.** Never ask for it; the operator types it.
 
-### Test accounts (live GUI/API verification)
-Create an admin and at least two operator accounts. Each needs a password, TOTP
-and a passkey. Keep credentials out of the repo. For testing "someone else's run",
-two separate accounts are required. Create throwaway accounts only to test account
-creation/deletion; disable them afterwards (no delete-by-CLI shortcut — this is
-deliberate).
+**Test accounts:** an admin and two operators (password, TOTP, passkey; two are needed
+to test "someone else's run"), credentials out of the repo; throwaway accounts only to
+test creation/deletion, disabled afterwards.
 
 ## Safety invariants — DO NOT WEAKEN
 
@@ -64,7 +61,8 @@ deliberate).
    through `agenti-relay` (CONNECT to Anthropic/OpenAI and root-allowed local endpoints).
 3. **Two bounded carve-outs from "recon only."**
    **Carve-out A — offline hash cracking:** `john` and `hashcat` are offered by
-   the `cracker` file-analysis agent exclusively: (a) accepts only
+   the `cracker` file-analysis agent exclusively (their rules ship in its package:
+   `cracker_programs.py`, plugin API 2): (a) accepts only
    operator-attached hash files — never live targets, (b) no network access,
    (c) bubblewrap + seccomp sandbox, (d) operator-approved 2026-10-08.
    **Carve-out B — exploit agent:** Metasploit exploitation is offered only by
@@ -150,7 +148,7 @@ from `/proc/<pid>/mountinfo`.
 - Packaging: `packaging/install-tree.sh` (the ONE file list; every shared/ file
   is classified or the build stops), `build-deb.sh`, `build-runtime.sh`,
   `runtime/*.lock` + `python.pin`, `debian/` maintainer scripts, `test-install.sh`.
-- Harness: `agent_runtime.py` (profiles, state tracker, inbox/team pumps, hooks,
+- Harness: `agent_runtime.py` (`Profile.placeholder`, state tracker, inbox/team pumps, hooks,
   `run_tools`/`run_briefing`/`report_inputs`, `org_policy`; re-exports its split-out
   parts: `team_channel.py`, `run_signals.py` SIGTERM/interrupt, `run_secrets.py` key
   files, `run_tool_kit.py` shared tools + allow-list override),
@@ -190,7 +188,8 @@ from `/proc/<pid>/mountinfo`.
   dev server on another port cannot log in). Pages: login, enrol,
   reset-password, dashboard (Active / Task History / Outputs), launch, agent,
   team, report, docs, settings (Account, Security, Appearance, Agents, AI providers, Engagement,
-  Users, Platform). `js/api.js` holds the fetch wrapper, icons, `Agenti.run`
+  Users, Platform; `settings-<section>.js`, each read when its tab first opens). No inline
+  JS: every page's script is a `js/` file. `js/api.js` holds the fetch wrapper, icons, `Agenti.run`
   status words, and `Agenti.requireApproval()` — the ONE auth popup (password +
   2FA + passkey, DELETE confirmation in its own window; `approvePost` = the popup
   + one POST). `nav.js` has `runPageView()` (?user=/&embed=1 run pages). Two skins
@@ -209,11 +208,10 @@ from `/proc/<pid>/mountinfo`.
   runs no longer covered (`run_coverage.py`, `run-excluded`, `run-payloads`).
   `policy` (caps, models, prices) is outside the digest. `require-separate-approver`
   refuses a start by the approver. fetch_external/web_search refuse engagement hosts.
-- **Launch:** `start -t <target> --model <m>`; model mandatory; `run_coverage.py
-  precheck` (model, provider key/address/price, scope, window, approval) refuses BEFORE a slot exists (and makes
-  `--dry-run` honest); a 2 s post-start recheck catches the rest. Files attached before start are handed to the run; a file-analysis
-  agent takes no target and refuses to start with no file. Every start is its
-  own isolated run (fresh slot, see Current state).
+- **Launch:** `start -t <target> --model <m>`; `run_coverage.py precheck` (model, provider
+  key/address/price, scope, window, approval) refuses BEFORE a slot exists (`--dry-run` is
+  honest); a 2 s post-start recheck catches the rest. A file-analysis agent takes files, no
+  target. Every start is its own isolated run (fresh slot).
 - **Operator input:** `say` reaches the model after its current step (PostToolUse
   hook), never mid-tool; `note` never reaches it; `set-model` switches a live
   run via `client.set_model()`; `ask_operator` pauses only that agent.
@@ -264,10 +262,9 @@ from `/proc/<pid>/mountinfo`.
 
 ## How to work on it
 
-**Tests:** `bash shared/ci.sh all` (lint: ruff + `bash -n` + shellcheck +
-`node --check` + JSON parse; tests: every `shared/test_*.py`, no
-root/vault/SDK needed; gitleaks runs in the workflows and the pre-commit hook). GitHub Actions runs the same script
-on every push. Live-hardware properties (bubblewrap, seccomp, systemd) skip
+**Tests:** `bash shared/ci.sh all` (ruff, `bash -n`, shellcheck, `node --check`, JSON
+parse; every `shared/test_*.py`, no root/vault/SDK needed; gitleaks in the workflows and
+the pre-commit hook). GitHub Actions runs the same script on every push. Live-hardware properties (bubblewrap, seccomp, systemd) skip
 loudly where unavailable; a green run that checked nothing is worse than red.
 
 **Deploy (dev box):** `sudo ./shared/deploy.sh` installs the WHOLE working tree
@@ -281,11 +278,10 @@ version-stamped and `no-cache`; a stale page is a deploy that did not run.
 **GUI views (CI):** `shared/ci.sh gui` (`tests/gui/`, every page in pages.json against
 API answers recorded from a test box; new page or call → pages.json / record.js, `docs/ci.md`).
 
-**Live GUI check:** `shared/gui_check.py` (Selenium, real login, 390 px and
-1440 px; env `AGENTI_GUI_BASE USER PW_FILE TOTP_FILE ADMIN EXPECT_SECURE`).
-Click-throughs: Playwright at `~/.local/agenti-tools/gui-drive/` (box's Chromium; CDP
-virtual authenticator for passkeys; a `page.on('dialog')` handler or `confirm()`
-no-ops). WebAuthn needs the real origin; `http://127.0.0.1:8420` works for the rest.
+**Live GUI check:** `shared/gui_check.py` (Selenium, real login, 390/1440 px; env
+`AGENTI_GUI_BASE USER PW_FILE TOTP_FILE ADMIN EXPECT_SECURE`). Click-throughs: Playwright
+(`~/.local/agenti-tools/gui-drive/`, CDP virtual authenticator for passkeys). WebAuthn
+needs the real origin.
 
 **Recurring traps (each has bitten at least twice):**
 - A backslash or escaped quote inside an f-string expression is a SyntaxError
@@ -303,8 +299,6 @@ no-ops). WebAuthn needs the real origin; `http://127.0.0.1:8420` works for the r
   principals, schema v2). A v1 store is REFUSED on any open (decision 4, fresh
   installs only); there is no migration.
 - base64url values can start with `-`: pass as `--flag=value`.
-- `resource_covers` direction: use `binding_reaches_tenant`-style bidirectional
-  helpers, never a bare prefix test.
 - Pydantic silently drops unknown fields — a new spec field must be added to
   the request model or it never reaches the CLI.
 - Every argparse parser takes `allow_abbrev=False` (test_cli_guards); `--via` is `$(_via)`.
@@ -324,42 +318,36 @@ no-ops). WebAuthn needs the real origin; `http://127.0.0.1:8420` works for the r
 
 ## Current state (2026-11-08)
 
-- **Security audits: two full runs done (2026-10-22 → 24)**, 73 confirmed + 23 leads, every
-  fix shipped before 0.1.0 and live-checked; public summary in `docs/help/security-testing.md`.
-  The CodeQL gate passes (`.github/codeql-reviewed.json` holds the reviewed findings and reasons).
-- **Network by default (2026-11-04):** a fresh install listens on 0.0.0.0, HTTPS,
-  self-signed (`write_first_api_conf`; upgrades keep api.conf); the setup page answers any
-  direct browser (`_setup_reachable`: never via proxy/tunnel or cross-site; code-guarded).
-- **Released: 0.1.4** (2026-11-08: AI providers, the session console, review fixes, API keys encrypted at all times) on GitHub and the hand-signed apt repo
-  apt.agenti-foss.org (runtime 1.0.0). Open core public at `agenti-foss/agenti` (from
-  0.1.0; earlier history never public); this repo's `main` fast-forwards it. `agenti-runtime`
-  fetches Anthropic's Claude Code at install (pinned by SHA-256), never ships it.
-- CI (`bash shared/ci.sh all`): 52 suites, ruff, shellcheck, `node --check`, old-name guard;
-  gitleaks and `package.yml` (build, lintian, install/purge) run in the workflows; see
-  `docs/ci.md` (decisions: `docs/open-core-split.md` § CI/CD).
+- **Security audits:** two full runs (2026-10), every fix shipped and live-checked; public
+  summary in `docs/help/security-testing.md`. CodeQL gate: `.github/codeql-reviewed.json`.
+- **Network by default:** a fresh install listens on 0.0.0.0, HTTPS, self-signed
+  (`write_first_api_conf`); the setup page answers direct browsers only (`_setup_reachable`).
+- **Released: 0.1.4** (2026-11-08) on GitHub and the hand-signed apt repo apt.agenti-foss.org.
+  Open core public at `agenti-foss/agenti`; this repo's `main` fast-forwards it.
+  `agenti-runtime` fetches Claude Code at install (pinned by SHA-256), never ships it.
+- CI (`bash shared/ci.sh all`): every suite, ruff, shellcheck, `node --check`, old-name guard;
+  gitleaks and `package.yml` run in the workflows (`docs/ci.md`).
   `sudo ./shared/deploy.sh` installs the WORKING TREE, so another session's unfinished
   edits ship with yours — check `git status` first.
-- **Package layout** (`docs/packaging.md`): FHS paths, bundled `agenti-runtime`, optional
-  vault, `configure.sh`/`verify.sh`, `agenti setup`, `agenti gui configure`; console-only
-  verbs refuse agenti-api. `tool_settings_store.catalog_for` is the one catalog reader.
+- **Package layout:** `docs/packaging.md`; console-only verbs refuse agenti-api.
+  `tool_settings_store.catalog_for` is the one catalog reader.
 - `principal` → `user`: iam.db and Python keep "principal".
 - **Docs page:** `shared/help_docs.py` serves `docs/help/*.md` to `agenti docs` and
   (in-process) `/docs…` and `gui/docs.html`. FastAPI's explorer and `/openapi.json` are OFF.
-- **IAM:** two hardcoded roles (see Recurring traps). API keys resolve per-user (the
-  slot's `userkey.conf`, `admin set-user-key`) → per-agent → org → shared.
-- **Plugins:** `agenti-exploit` / `agenti-cracker`, described by `packaging/plugins/<agent>.conf`
-  (generic action-pending/approve/reject, engagement `enabled_capabilities`); plugin API v1
-  in `docs/open-core-split.md`; `test_plugin_isolation.py` proves the core works alone.
+- **API keys** resolve per-user (the slot's `userkey.conf`, `admin set-user-key`) →
+  per-agent → org → shared.
+- **Plugins:** `agenti-exploit` / `agenti-cracker`, described by `packaging/plugins/<agent>.conf`;
+  plugin API 2 (manifest `programs_module`, `slot_dirs`, `module_catalog`; generic
+  action-approval flow; `enabled_capabilities`) in `docs/open-core-split.md`;
+  `test_plugin_isolation.py` proves the core works alone.
 - **Every start is its own run:** slot `<owner>.run-<8 hex>` (`--copy` pins it; the GUI
   always sends `?copy=`); no `--copy` = the run going, else the latest; `attach` with no
   `--copy` stages in `<owner>` for the next unlabeled start.
 
 ### Open questions / next work
-1. **Model providers:** `docs/model-providers.md` records Phase B implementation,
-   VM proof and outstanding checks. Phase C (the session-style console with `/`
-   commands, `shared/gui/js/slash.js`) is done; its proof is in that file.
-   Paid-agent apt hosting is on hold. **Licensing:** core AGPL-3.0; advanced agents proprietary, each in a private repo
-   (`docs/open-core-split.md`). Publish only on request: `docs/release-signing.md`;
+1. **Model providers:** `docs/model-providers.md` (phases B and C, their proof).
+   Paid-agent apt hosting is on hold. **Licensing:** core AGPL-3.0; advanced agents
+   proprietary, each in a private repo. Publish only on request (`docs/release-signing.md`);
    the website is a separate repo and syncs `docs/help/`.
 2. Not built: notifications/escalation, request rate limiting beyond the login
    throttle, aggregate spend caps, MCP access over the API. On purpose never:
