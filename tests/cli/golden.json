@@ -15,6 +15,11 @@
    "stderr": "",
    "stdout": "{\"total_used\": 23, \"total_limit\": 5368709120, \"user\": \"alice\", \"operator_used\": 23, \"operator_limit\": 1073741824}\n"
   },
+  "admin outputs-view --user alice --json": {
+   "rc": 0,
+   "stderr": "",
+   "stdout": "{\"outputs\": [{\"user\": \"alice\", \"name\": \"kept-report.md\", \"bytes\": 23, \"promoted_at\": <epoch>}], \"total_used\": 23, \"total_limit\": 5368709120, \"user\": \"alice\", \"operator_used\": 23, \"operator_limit\": 1073741824}\n"
+  },
   "admin retention-sweep --dry-run --json": {
    "rc": 0,
    "stderr": "",

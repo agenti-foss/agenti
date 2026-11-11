@@ -1189,10 +1189,9 @@ def list_outputs(user: Optional[PrincipalName] = None,
     Kept files are private like runs; there is no organization-wide
     listing."""
     owner = _owner(caller, user)
-    rows = _call("admin", "outputs-list", "--user", owner)
-    usage = _call("admin", "outputs-usage", "--user", owner)
-    return {"owner": owner,
-            "outputs": rows if isinstance(rows, list) else [], **usage}
+    view = _call("admin", "outputs-view", "--user", owner)
+    return {"owner": owner, "outputs": view.get("outputs") or [],
+            **{k: v for k, v in view.items() if k != "outputs"}}
 
 
 @app.get("/outputs/{principal}/{name}")
@@ -1375,9 +1374,7 @@ def _context_view(kind: str, who: list[str], version: Optional[str] = None) -> d
             raise HTTPException(status_code=422, detail="not a saved version id")
         out = _call("admin", "context-read", "version", kind, *who, f"--version={version}")
         return {"version": version, "version_text": out.get("text", "")}
-    cur = _call("admin", "context-read", "show", kind, *who)
-    hist = _call("admin", "context-read", "history", kind, *who, "-n", "30")
-    return {**cur, "history": hist.get("history", [])}
+    return _call("admin", "context-read", "view", kind, *who, "-n", "30")
 
 
 def _context_who(kind: str, agent: Optional[str]) -> list[str]:

@@ -3609,6 +3609,10 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
                     "the organization's total usage, and optionally one "
                     "operator's own share of it")
             q.add_argument("--user", dest="principal", metavar="USER", help="also show this operator's own usage/limit")
+        if _want("outputs-view"):
+            q = add("outputs-view", "one operator's promoted outputs together with the Outputs "
+                    "quota (outputs-list and outputs-usage in one call; the Outputs page's read)")
+            q.add_argument("--user", dest="principal", metavar="USER", required=True)
         if _want("outputs-list"):
             q = add("outputs-list", "promoted outputs in the permanent store")
             q.add_argument("--user", dest="principal", metavar="USER", help="only this operator's own (default: everyone's)")
@@ -3708,7 +3712,7 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
         # hint if it isn't there yet.
         readonly = a.cmd in ("bindings", "list-keys", "list-users", "can",
                              "permissions", "policy", "authz-log", "enrol-check",
-                             "outputs-usage", "outputs-list", "outputs-delete",
+                             "outputs-usage", "outputs-list", "outputs-view", "outputs-delete",
                              "outputs-path", "engagement-policy",
                              "passkey-list", "user-history",
                              "password-reset-check",
@@ -4163,7 +4167,7 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
             return emit({"webauthn_enabled": a.value == "on"},
                         [f"  ✓ WebAuthn/passkey sign-in is now {a.value}"])
 
-        if a.cmd == "outputs-usage":
+        if a.cmd in ("outputs-usage", "outputs-view"):
             data = {"total_used": outputs_usage_total(),
                     "total_limit": outputs_limit_total(conn)}
             lines = [f"  organization: {data['total_used']:,} / "
@@ -4174,6 +4178,9 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
                 data["operator_limit"] = outputs_limit_operator(conn, a.principal)
                 lines.append(f"  operator {a.principal!r}: {data['operator_used']:,} / "
                             f"{data['operator_limit']:,} bytes")
+            if a.cmd == "outputs-view":
+                rows = list_outputs(principal=a.principal)
+                return emit({"outputs": rows, **data}, lines + [f"  {len(rows)} kept output(s)"])
             return emit(data, lines)
 
         if a.cmd == "outputs-list":

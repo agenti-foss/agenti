@@ -171,6 +171,16 @@ other = root / "elsewhere"; (other).mkdir(); (other / "memory-proposals.jsonl").
 check("a state/ folder that is a symlink is ignored too",
       cs.list_proposals(root, agent="enum", user="op7")["proposals"], [])
 
+import contextlib, io  # noqa: E402
+_buf = io.StringIO()
+with contextlib.redirect_stdout(_buf):
+    _rc = cs._main(["--root", str(root), "view", "system-prompt", "--agent", "enum", "-n", "2"])
+_view = json.loads(_buf.getvalue())
+check("view is show and history in one call (the GUI's read)",
+      (_rc, _view == {**cs.show(root, "system-prompt", agent="enum"),
+                      "history": cs.history(root, "system-prompt", 2, agent="enum")["history"]}, len(_view["history"])),
+      (0, True, 2))
+
 print(f"\n{'=' * 52}\n  {PASS} passed, {FAIL} failed\n{'=' * 52}")
 import shutil; shutil.rmtree(root, ignore_errors=True)
 sys.exit(1 if FAIL else 0)

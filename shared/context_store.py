@@ -424,6 +424,7 @@ def _main(argv) -> int:
     p = sub.add_parser("reset", allow_abbrev=False); who(p)
     p.add_argument("--by", required=True); p.add_argument("--via", default="cli")
     p = sub.add_parser("history", allow_abbrev=False); who(p); p.add_argument("-n", type=int, default=50)
+    p = sub.add_parser("view", allow_abbrev=False); who(p); p.add_argument("-n", type=int, default=30)
     p = sub.add_parser("version", allow_abbrev=False); who(p); p.add_argument("version")
     p = sub.add_parser("revert", allow_abbrev=False); who(p); p.add_argument("version")
     p.add_argument("--by", required=True); p.add_argument("--via", default="cli")
@@ -464,6 +465,8 @@ def _main(argv) -> int:
                 out = reset(a.root, a.kind, by=a.by, via=a.via, **w)
             elif a.verb == "history":
                 out = history(a.root, a.kind, a.n, **w)
+            elif a.verb == "view":      # show + history in one call (the GUI's read)
+                out = {**show(a.root, a.kind, **w), "history": history(a.root, a.kind, a.n, **w)["history"]}
             elif a.verb == "version":
                 out = {"ok": True, "version": a.version,
                        "text": version_text(a.root, a.kind, a.version, **w)}

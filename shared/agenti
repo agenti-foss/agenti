@@ -4336,7 +4336,7 @@ spec.json: {\"name\": \"web-recon\", \"title\": \"Web recon\",
 
 cmd_admin_context_api() {
     # The instruction files, for the API (shared/context_store.py).
-    #   context-read   show|history|version — any kind; the API route
+    #   context-read   show|history|view|version — any kind; the API route
     #                  decides who may look.
     #   context-web    set|reset|revert of system-prompt, skills,
     #                  platform-skills, org: consumes a single-use
@@ -4378,8 +4378,9 @@ cmd_admin_context_api() {
         case "$cverb" in
             show)    cout=$(python3 "$cs" --root "$AGENTI_ROOT" show "$ckind" "${cwho[@]}" 2>&1) || crc=$? ;;
             history) cout=$(python3 "$cs" --root "$AGENTI_ROOT" history "$ckind" "${cwho[@]}" -n "$c_n" 2>&1) || crc=$? ;;
+            view)    cout=$(python3 "$cs" --root "$AGENTI_ROOT" view "$ckind" "${cwho[@]}" -n "$c_n" 2>&1) || crc=$? ;;
             version) cout=$(python3 "$cs" --root "$AGENTI_ROOT" version "$ckind" "$c_version" "${cwho[@]}" 2>&1) || crc=$? ;;
-            *) die "context-read verbs: show | history | version" ;;
+            *) die "context-read verbs: show | history | view | version" ;;
         esac ;;
     context-web)
         case "$cverb" in set|reset|revert) ;; *) die "context-web verbs: set | reset | revert" ;; esac
@@ -4494,7 +4495,7 @@ Restarts the active relay to apply it; wait for current model requests to finish
         mint-enrolment-link|enrol-check|enrol-consume|list-users|\
         setup-code|setup-first-admin|\
         set-limit|\
-        outputs-usage|outputs-list|outputs-delete|outputs-path|\
+        outputs-usage|outputs-list|outputs-view|outputs-delete|outputs-path|\
         passkey-commit|passkey-list|set-webauthn)
             refuse_iam_writes_from_api "$1"
             [[ -f "$IAM_PY" ]] || die "$IAM_PY is missing, so identity management is unavailable.
@@ -4529,6 +4530,7 @@ reinstall it:  $REINSTALL"
                                 indefinitely — see: <agent> promote-output)
   outputs-usage [--user U]                     the Outputs store's two-level quota
   outputs-list [--user U]                      promoted outputs in the permanent store
+  outputs-view --user U                        one user's outputs and quota together (the GUI's read)
   outputs-delete <name>... --user U --by <who>   delete one or more
   outputs-cat <name> --user U                  print one's raw bytes (a download route's source)
 

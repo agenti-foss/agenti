@@ -55,7 +55,7 @@ NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 ADMIN_VERBS = frozenset("""
 agent-build bindings catalog context-memory context-read context-web create-user delete-user
 disable-user enable-user enrol-check enrol-consume list-users mint-enrolment-link
-outputs-cat outputs-delete outputs-list outputs-usage passkey-commit passkey-list
+outputs-cat outputs-delete outputs-view passkey-commit passkey-list
 password-reset-check password-reset-consume policy rename-user reset-user-mfa reset-user-password
 self set-api-key set-webauthn setup-first-admin tool-approvals update-check
 user-history web-bind web-unbind

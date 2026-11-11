@@ -1423,18 +1423,7 @@
      [
       "admin",
       "context-read",
-      "show",
-      "system-prompt",
-      "--agent=enum"
-     ],
-     null
-    ],
-    [
-     "agenti",
-     [
-      "admin",
-      "context-read",
-      "history",
+      "view",
       "system-prompt",
       "--agent=enum",
       "-n",
@@ -2018,19 +2007,7 @@
      [
       "admin",
       "context-read",
-      "show",
-      "memory",
-      "--agent=enum",
-      "--user=alice"
-     ],
-     null
-    ],
-    [
-     "agenti",
-     [
-      "admin",
-      "context-read",
-      "history",
+      "view",
       "memory",
       "--agent=enum",
       "--user=alice",
@@ -2613,17 +2590,7 @@
      [
       "admin",
       "context-read",
-      "show",
-      "org"
-     ],
-     null
-    ],
-    [
-     "agenti",
-     [
-      "admin",
-      "context-read",
-      "history",
+      "view",
       "org",
       "-n",
       "30"
@@ -2976,17 +2943,7 @@
      "agenti",
      [
       "admin",
-      "outputs-list",
-      "--user",
-      "alice"
-     ],
-     null
-    ],
-    [
-     "agenti",
-     [
-      "admin",
-      "outputs-usage",
+      "outputs-view",
       "--user",
       "alice"
      ],

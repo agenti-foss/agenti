@@ -76,7 +76,7 @@ READS = [
     ("enum", "snapshot", "-n", "3", *LIVE, J), ("team", "alpha", "snapshot", "-n", "200", *A, J),
     ("engagement", "show", J), ("engagement", "history", J), ("engagement", "digest", J),
     ("admin", "list-users", J), ("admin", "outputs-list", "--user", "alice", J),
-    ("admin", "outputs-usage", "--user", "alice", J),
+    ("admin", "outputs-usage", "--user", "alice", J), ("admin", "outputs-view", "--user", "alice", J),
     ("admin", "retention-sweep", "--dry-run", J),
 ]
 # Write verbs: each on a fresh copy; the files it touched are pinned too.
