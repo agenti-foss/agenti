@@ -130,7 +130,7 @@ def inbox_append(a) -> int:
     """One entry on a run's inbox.jsonl (root-only; never through a link),
     flock'd so two quick messages never get one id. Prints the id."""
     import fcntl
-    fd = os.open(a.file, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o644)
+    fd = os.open(a.file, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o640)
     with os.fdopen(fd, "a+") as fh:
         fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
         fh.seek(0)

@@ -114,11 +114,17 @@ _TIME_PATTERNS = [
 # Whether a catalog program is installed on THIS machine (tool_catalog looks in
 # the system's own folders) is host state, not CLI behaviour.
 _HOST_PROGRAMS = re.compile(r'"installed": (?:true|false), "install_hint": (?:null|"(?:[^"\\]|\\.)*")')
+# The dashboard's storage (is this machine's disk encrypted, which device) and
+# whether it has a TPM are facts about the host too.
+_HOST_STORAGE = re.compile(r'"storage": \{(?:[^{}"]|"(?:[^"\\]|\\.)*")*\}')
+_HOST_TPM = re.compile(r'"tpm": (?:true|false)')
 
 
 def normalize(text: str, root: Path) -> str:
     text = text.replace(str(root), "<ROOT>")
     text = _HOST_PROGRAMS.sub('"installed": <host>, "install_hint": <host>', text)
+    text = _HOST_STORAGE.sub('"storage": <host>', text)
+    text = _HOST_TPM.sub('"tpm": <host>', text)
     for pat, rep in _TIME_PATTERNS:
         text = pat.sub(rep, text)
     return text

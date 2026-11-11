@@ -234,6 +234,18 @@
    "path": "shared/keystore.py",
    "line": "os.chmod(tmp, mode)",
    "reason": "Same as the os.open above: 0600 except the legacy shared plain file (0640 root:agenti-shared) on an unsealed upgraded box."
+  },
+  {
+   "rule": "py/overly-permissive-file",
+   "path": "shared/run_records.py",
+   "line": "os.chmod(path, 0o640)",
+   "reason": "The CLI's _root_file, moved from bash: a run's root-owned ledgers (acks.jsonl, hidden.jsonl, the team record) are root:<service group> 0640 so the run can read them and cannot write them (the non-forgeability rule, like inbox.jsonl). No other account can read them."
+  },
+  {
+   "rule": "py/clear-text-logging-sensitive-data",
+   "path": "shared/run_views.py",
+   "line": "print(json.dumps(result))",
+   "reason": "The dashboard's answer on stdout to the CLI (moved from its heredoc): run states and, for keys, only keystore.status's state/seal/tpm words and per-provider ready flags. keystore.status never returns a key or a path (CLAUDE.md invariant 5); nothing here is a secret."
   }
  ]
 }
