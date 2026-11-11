@@ -67,6 +67,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import fsutil
+
 STATE_FILENAME = "state.json"
 FINDINGS_FILENAME = "findings.jsonl"
 HISTORY_FILENAME = "history.jsonl"
@@ -357,19 +359,9 @@ def read_live_status(state_dir: Path) -> dict[str, Any] | None:
 def read_findings(state_dir: Path, limit: int | None = None) -> list[dict[str, Any]]:
     """Read-only. `limit` returns only the most recent N entries — a status
     view wants "what just happened," not the full history of a long run."""
-    lines = (_state_text(state_dir, FINDINGS_FILENAME, tail=True) or "").splitlines()
-    if limit:
-        lines = lines[-limit:]
-    out: list[dict[str, Any]] = []
-    for line in lines:
-        try:
-            row = json.loads(line)
-        except json.JSONDecodeError:
-            continue  # one corrupt line (e.g. a torn write from a crash
-                      # mid-append) must not lose every entry before it
-        if isinstance(row, dict):   # a run writes this file: `1` is valid JSON too
-            out.append(row)
-    return out
+    # One corrupt line (a torn write from a crash mid-append) or a bare `1` (valid
+    # JSON; a run writes this file) must not lose every entry before it.
+    return fsutil.parse_jsonl(_state_text(state_dir, FINDINGS_FILENAME, tail=True) or "", tail=limit)
 
 
 def read_recent_activity(state_dir: Path, scan: int = 150, cap: int = 60) -> list[dict[str, Any]]:
@@ -397,18 +389,7 @@ def read_recent_activity(state_dir: Path, scan: int = 150, cap: int = 60) -> lis
 
 
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:
-    out: list[dict[str, Any]] = []
-    for line in (_slot_text(path.parent.parent, f"{path.parent.name}/{path.name}") or "").splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            e = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(e, dict):
-            out.append(e)
-    return out
+    return fsutil.parse_jsonl(_slot_text(path.parent.parent, f"{path.parent.name}/{path.name}") or "")
 
 
 def fold_history(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:

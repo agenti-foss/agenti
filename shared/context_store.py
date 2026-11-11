@@ -50,6 +50,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paths as agenti_paths  # noqa: E402  (where Agenti's files live)
+import fsutil  # noqa: E402
 
 MAX_BYTES = 20_000
 KINDS = ("system-prompt", "skills", "platform-skills", "org", "memory")
@@ -225,15 +226,10 @@ def reset(root, kind, *, by: str, via: str = "cli", **who) -> dict:
 
 def history(root, kind, n: int = 50, **who) -> dict:
     edited, _d = paths(root, kind, **who)
-    rows = []
     try:
-        for line in (_versions_dir(edited) / "history.jsonl").read_text(encoding="utf-8").splitlines():
-            try:
-                rows.append(json.loads(line))
-            except ValueError:
-                continue
+        rows = fsutil.parse_jsonl((_versions_dir(edited) / "history.jsonl").read_text(encoding="utf-8"))
     except FileNotFoundError:
-        pass
+        rows = []
     return {"ok": True, "kind": kind, **who, "history": rows[-n:][::-1]}
 
 
@@ -310,13 +306,9 @@ def list_proposals(root, *, agent: str, user: str) -> dict:
         raw = _safe_read_bytes(slot, f"state/{PROPOSALS_FILE}")
         if not raw:
             continue
-        for line in raw.decode("utf-8", errors="replace").splitlines()[-MAX_PROPOSALS_READ:]:
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue
-            text = row.get("text") if isinstance(row, dict) else None
-            ts = row.get("ts") if isinstance(row, dict) else None
+        for row in fsutil.parse_jsonl(raw.decode("utf-8", errors="replace"), tail=MAX_PROPOSALS_READ):
+            text = row.get("text")
+            ts = row.get("ts")
             if not isinstance(text, str) or not text.strip() or not isinstance(ts, (int, float)):
                 continue
             text = " ".join(text.split())[:MAX_PROPOSAL_CHARS]

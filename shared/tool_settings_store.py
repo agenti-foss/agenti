@@ -17,13 +17,13 @@ applies the settings at run start) can never disagree about what's allowed.
 from __future__ import annotations
 
 import argparse
-import grp
 import json
 import os
 import sys
 import time
 from pathlib import Path
 
+import fsutil
 import paths
 import tool_catalog as tc
 
@@ -36,29 +36,15 @@ class StoreError(Exception):
 
 
 def _gid(group: str | None) -> int | None:
-    if not group:
-        return None
-    try:
-        return grp.getgrnam(group).gr_gid
-    except KeyError:
-        raise StoreError(f"unknown group {group!r} — is the service account provisioned?")
+    return fsutil.gid_of(group, StoreError)
 
 
 def _own(path: Path, gid: int | None) -> None:
-    os.chmod(path, 0o640)
-    if os.geteuid() == 0 and gid is not None:
-        os.chown(path, 0, gid)
+    fsutil.own_root_group(path, gid)
 
 
 def _atomic_write(path: Path, text: str, gid: int | None) -> None:
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    try:
-        tmp.write_text(text, encoding="utf-8")
-        _own(tmp, gid)
-        os.replace(tmp, path)
-    except OSError as e:
-        tmp.unlink(missing_ok=True)
-        raise StoreError(f"cannot write {path}: {e}")
+    fsutil.write_root_owned(path, text, gid, StoreError)
 
 
 def settings_path(org_dir: Path, agent: str) -> Path:
@@ -198,13 +184,7 @@ def view(org_dir: Path, shared_dir: Path, agent: str) -> dict:
 def cmd_show(args) -> dict:
     out = view(Path(args.org_dir), Path(args.shared_dir), args.agent)
     hist = _history_path(Path(args.org_dir), args.agent)
-    rows = []
-    if hist.exists():
-        for line in hist.read_text(encoding="utf-8").splitlines()[-args.n:]:
-            try:
-                rows.append(json.loads(line))
-            except ValueError:
-                continue
+    rows = fsutil.parse_jsonl(hist.read_text(encoding="utf-8"), tail=args.n) if hist.exists() else []
     out["history"] = rows[::-1]
     out["ok"] = True
     return out

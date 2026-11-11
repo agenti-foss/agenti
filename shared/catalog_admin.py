@@ -39,6 +39,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import fsutil  # noqa: E402
 import paths  # noqa: E402
 import recon_programs  # noqa: E402
 import tool_catalog as tc  # noqa: E402
@@ -223,13 +224,7 @@ def remove(root: Path, name: str, *, by: str) -> dict:
 
 def history(root: Path, n: int) -> dict:
     p = _shared(root) / HISTORY_FILENAME
-    rows = []
-    if p.exists():
-        for line in p.read_text(encoding="utf-8").splitlines()[-n:]:
-            try:
-                rows.append(json.loads(line))
-            except ValueError:
-                continue
+    rows = fsutil.parse_jsonl(p.read_text(encoding="utf-8"), tail=n) if p.exists() else []
     return {"ok": True, "history": rows[::-1]}
 
 

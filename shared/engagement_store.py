@@ -67,7 +67,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import fcntl
-import grp
 import json
 import os
 import sys
@@ -76,6 +75,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import engagement_context as ec  # noqa: E402
+import fsutil  # noqa: E402
 
 __all__ = ["main", "StoreError"]
 
@@ -121,33 +121,15 @@ class _JsonAwareArgumentParser(argparse.ArgumentParser):
 # files
 # ---------------------------------------------------------------------------
 def _gid(group: str | None) -> int | None:
-    if not group:
-        return None
-    try:
-        return grp.getgrnam(group).gr_gid
-    except KeyError:
-        raise StoreError(f"unknown group {group!r} — is the service account provisioned?")
+    return fsutil.gid_of(group, StoreError)
 
 
 def _own(path: Path, gid: int | None) -> None:
-    """root:<service group> 0640: the service account (the
-    agent process, preflight) can READ it, nothing but root can write it —
-    the same shape as run-target and inbox.jsonl. Skipped when not running
-    as root (the unit tests), where the file simply stays the caller's."""
-    os.chmod(path, 0o640)
-    if os.geteuid() == 0 and gid is not None:
-        os.chown(path, 0, gid)
+    fsutil.own_root_group(path, gid)
 
 
 def _atomic_write(path: Path, text: str, gid: int | None) -> None:
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    try:
-        tmp.write_text(text, encoding="utf-8")
-        _own(tmp, gid)
-        os.replace(tmp, path)
-    except OSError as e:
-        tmp.unlink(missing_ok=True)
-        raise StoreError(f"cannot write {path}: {e}")
+    fsutil.write_root_owned(path, text, gid, StoreError)
 
 
 def _remove(path: Path) -> None:

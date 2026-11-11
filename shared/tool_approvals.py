@@ -38,6 +38,7 @@ import time
 from pathlib import Path
 
 import context_store as cs
+import fsutil
 import tool_catalog as tc
 
 REQUESTS_FILE = "tool-requests.jsonl"
@@ -52,26 +53,11 @@ class RequestError(Exception):
 
 
 def _gid(group: str | None):
-    if not group:
-        return None
-    import grp
-    try:
-        return grp.getgrnam(group).gr_gid
-    except KeyError:
-        raise RequestError(f"unknown group {group!r}")
+    return fsutil.gid_of(group, RequestError)
 
 
 def _write_root_owned(path: Path, text: str, gid) -> None:
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    try:
-        tmp.write_text(text, encoding="utf-8")
-        os.chmod(tmp, 0o640)
-        if os.geteuid() == 0 and gid is not None:
-            os.chown(tmp, 0, gid)
-        os.replace(tmp, path)
-    except OSError as e:
-        tmp.unlink(missing_ok=True)
-        raise RequestError(f"cannot write {path}: {e}")
+    fsutil.write_root_owned(path, text, gid, RequestError)
 
 
 def _read_json(path: Path) -> dict:
@@ -114,13 +100,7 @@ def pending(slot: Path, *, shared_dir: Path, org_dir: Path, agent: str) -> list[
     out = []
     if not raw:
         return out
-    for line in raw.decode("utf-8", errors="replace").splitlines()[-MAX_READ:]:
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(row, dict):
-            continue
+    for row in fsutil.parse_jsonl(raw.decode("utf-8", errors="replace"), tail=MAX_READ):
         prog, reason, ts = row.get("program"), row.get("reason"), row.get("ts")
         if not (isinstance(prog, str) and tc.NAME_RE.match(prog) and isinstance(ts, (int, float))):
             continue
