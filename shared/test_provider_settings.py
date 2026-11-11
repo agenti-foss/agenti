@@ -8,7 +8,7 @@ from pathlib import Path
 
 import provider_settings as ps
 import model_registry as mr
-from agent_runtime import read_secrets
+from run_secrets import read_secrets
 from egress_relay import DEFAULT_ALLOW, allow_endpoint
 
 

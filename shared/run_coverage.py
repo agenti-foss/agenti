@@ -150,7 +150,7 @@ def why_refused(org_dir: Path, agent: str, kind: str, target_text: str, model: s
             if owner in (".", "..") or not owner or Path(owner).name != owner:
                 reasons.append("invalid run owner; use an existing Agenti username with --owner")
             else:
-                from agent_runtime import read_secrets
+                from run_secrets import read_secrets
                 import keystore
                 locked = keystore.locked_reason()
                 if locked:

@@ -29,6 +29,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agent_runtime as rt  # noqa: E402
+import run_signals as sig  # noqa: E402  (the signal state lives there; rt re-exports the functions)
 
 PASS = FAIL = 0
 
@@ -72,7 +73,7 @@ class FakeClient:
 
 
 def _cleanup_signals():
-    rt._reset_interrupt_for_tests()
+    sig._reset_interrupt_for_tests()
     signal.signal(signal.SIGUSR1, signal.SIG_DFL)
     signal.signal(signal.SIGALRM, signal.SIG_DFL)
 
@@ -89,7 +90,7 @@ tool = subprocess.Popen(["sleep", "60"])
 # first; this exercises the cmdline heuristic that backs it up.
 decoy = subprocess.Popen(["bash", "-c", "exec -a claude sleep 60"])
 time.sleep(0.2)
-kids = dict(rt._direct_children())
+kids = dict(sig._direct_children())
 check("both children visible via /proc", (tool.pid in kids, decoy.pid in kids), (True, True))
 check("decoy's cmdline reads as the SDK child", "claude" in kids[decoy.pid], True)
 
@@ -107,7 +108,7 @@ check("SDK-lookalike child NOT terminated", decoy.poll(), None)
 check("client.interrupt() awaited exactly once", client.interrupts, 1)
 check("scheduled through the loop, not called from the handler directly", loop.scheduled, 1)
 armed = signal.getitimer(signal.ITIMER_REAL)[0]
-check("fallback timer armed (~INTERRUPT_FALLBACK_S)", 0 < armed <= rt.INTERRUPT_FALLBACK_S, True)
+check("fallback timer armed (~INTERRUPT_FALLBACK_S)", 0 < armed <= sig.INTERRUPT_FALLBACK_S, True)
 rt.clear_interrupt_fallback()
 check("clear_interrupt_fallback() disarms it", signal.getitimer(signal.ITIMER_REAL)[0], 0.0)
 
@@ -120,8 +121,8 @@ decoy.terminate(); decoy.wait(timeout=3)
 _cleanup_signals()
 
 section("the fallback fires if the pump loop never observes the flag")
-saved = rt.INTERRUPT_FALLBACK_S
-rt.INTERRUPT_FALLBACK_S = 0.3
+saved = sig.INTERRUPT_FALLBACK_S
+sig.INTERRUPT_FALLBACK_S = 0.3
 rt.install_interrupt_handler(FakeLoop(), FakeClient(), logger=None)
 os.kill(os.getpid(), signal.SIGUSR1)
 fired = None
@@ -133,7 +134,7 @@ check("KeyboardInterrupt raised by the fallback (the proven stop path)",
       fired is not None and "interrupt fallback" in fired, True)
 check("flag still set — the except* clause reports reason='interrupted', not 'stopped'",
       rt.interrupt_requested(), True)
-rt.INTERRUPT_FALLBACK_S = saved
+sig.INTERRUPT_FALLBACK_S = saved
 _cleanup_signals()
 
 section("reset hook (tests only)")
@@ -166,13 +167,13 @@ hook = contract.make_tool_allowlist_hook(logging.getLogger("test"))
 allowed_name = next(iter(contract.allowed_tool_names))
 before = asyncio.run(hook({"tool_name": allowed_name}, "id1", None))
 check("before an interrupt, an allow-listed tool passes (returns {})", before, {})
-rt._interrupt_requested = True
+sig._interrupt_requested = True
 after = asyncio.run(hook({"tool_name": allowed_name}, "id2", None))
 check("after an interrupt, the SAME tool is denied",
       after.get("hookSpecificOutput", {}).get("permissionDecision"), "deny")
 check("…with a reason that says why",
       "interrupted" in after["hookSpecificOutput"]["permissionDecisionReason"], True)
-rt._reset_interrupt_for_tests()
+sig._reset_interrupt_for_tests()
 check("and passes again once the flag is cleared",
       asyncio.run(hook({"tool_name": allowed_name}, "id3", None)), {})
 
