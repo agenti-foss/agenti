@@ -60,7 +60,7 @@ recommends_of() {
     for a in "$@"; do
         f="$REPO/$a-agent/$a.deps"
         [[ -f "$f" ]] || continue
-        while IFS= read -r line; do
+        while IFS= read -r line || [[ -n "$line" ]]; do      # a last line with no newline counts
             line="${line%%#*}"; line="${line//[[:space:]]/}"
             [[ -n "$line" ]] && out+=("$line")
         done < "$f"

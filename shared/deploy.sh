@@ -33,7 +33,7 @@ die()  { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
 
 open_only=0
 case "${1:-}" in
-    -h|--help) sed -n '3,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
     --verify)  [[ $EUID -eq 0 ]] || die "must run as root: sudo $0 --verify"
                [[ -x "$AGENTI_LIBDIR/verify.sh" ]] || die "nothing is installed yet (no $AGENTI_LIBDIR/verify.sh). Deploy first: sudo $0"
                exec "$AGENTI_LIBDIR/verify.sh" ;;

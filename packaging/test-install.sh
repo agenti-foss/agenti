@@ -34,7 +34,7 @@ echo "== install ($(. /etc/os-release && echo "$PRETTY_NAME"))"
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends "$RUNTIME" "$AGENTI" >/tmp/install.log 2>&1 \
     || { tail -40 /tmp/install.log >&2; fail "apt-get install"; }
-grep -q 'sudo agenti setup' /tmp/install.log && pass "the install ends by naming the next command (sudo agenti setup)"
+expect "the install ends by naming the next command (sudo agenti setup)" grep -q 'sudo agenti setup' /tmp/install.log
 expect "agenti --version works without root" su -s /bin/sh nobody -c "agenti --version"
 expect "the bundled agent Python imports the SDK" /usr/lib/agenti-runtime/agent/bin/python3 -c "import claude_agent_sdk"
 expect "postinst fetched Claude Code from PyPI and its SHA-256 matches the pin" sh -c \

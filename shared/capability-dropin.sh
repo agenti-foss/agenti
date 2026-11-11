@@ -76,8 +76,10 @@ SANDBOX_RELAX_BOOLEANS="RestrictSUIDSGID ProtectKernelTunables"
 
 slot_template_unit() { printf 'agenti-%s-instance@.service' "$1"; }
 
+# _reload_systemd: daemon-reload, only where systemd is actually running (a
+# build container has systemctl but no systemd). configure.sh's reload too.
 _reload_systemd() {
-    command -v systemctl >/dev/null 2>&1 && systemctl daemon-reload 2>/dev/null || true
+    [[ -d /run/systemd/system ]] && command -v systemctl >/dev/null 2>&1 && systemctl daemon-reload 2>/dev/null || true
 }
 
 # The agents whose runs may open raw packet sockets (AF_PACKET): a capture

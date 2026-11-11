@@ -67,7 +67,7 @@ step() { printf '\n%s\n' "$*"; }
 source "$HERE/capability-dropin.sh"
 
 have_systemd() { [[ -d /run/systemd/system ]] && command -v systemctl >/dev/null; }
-reload() { have_systemd && systemctl daemon-reload || true; }
+reload() { _reload_systemd; }      # one helper (capability-dropin.sh)
 
 
 # ---------------------------------------------------------------------------

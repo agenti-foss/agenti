@@ -15,7 +15,7 @@ ETC=/etc/agenti
 if [ "$1" = purge ]; then
     mapper=agenti_vault
     if [ -f "$ETC/vault.conf" ]; then
-        m=$(sed -n 's/^MAPPER=//p' "$ETC/vault.conf" | head -n1)
+        m=$(sed -n 's/^MAPPER=//p' "$ETC/vault.conf" | sed -n 1p)
         [ -n "$m" ] && mapper=$m
     fi
     rm -rf "$ETC"

@@ -50,15 +50,29 @@ jobs:
     outputs:
       name: ${{ steps.digest.outputs.name }}
       sha256: ${{ steps.digest.outputs.sha256 }}
+      cache_key: ${{ steps.key.outputs.key }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false   # no token left in .git/config
+      # Push and pull-request runs reuse the runtime built the last time its
+      # inputs were the same: a cache, which counts against no artifact quota.
+      # A release always builds from scratch, uploads it, and keeps it 7 days.
+      - id: key
+        run: echo "key=runtime-amd64-${{ hashFiles('packaging/runtime/**', 'packaging/build-runtime.sh', 'packaging/package.conf') }}" >> "$GITHUB_OUTPUT"
+      - id: cache
+        if: ${{ !inputs.version }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dist/
+          key: ${{ steps.key.outputs.key }}
       # Every download is pinned by SHA-256 (runtime/python.pin, runtime/*.lock).
-      - run: packaging/build-runtime.sh dist/
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: packaging/build-runtime.sh dist/
       - id: digest
         run: packaging/deb-digest.sh dist/ >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: ${{ inputs.version }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: runtime-amd64
           path: dist/
@@ -72,14 +86,28 @@ jobs:
     outputs:
       name: ${{ steps.digest.outputs.name }}
       sha256: ${{ steps.digest.outputs.sha256 }}
+      cache_key: ${{ steps.key.outputs.key }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false   # no token left in .git/config
-      - run: packaging/build-runtime.sh dist/
+      # Push and pull-request runs reuse the runtime built the last time its
+      # inputs were the same: a cache, which counts against no artifact quota.
+      # A release always builds from scratch, uploads it, and keeps it 7 days.
+      - id: key
+        run: echo "key=runtime-arm64-${{ hashFiles('packaging/runtime/**', 'packaging/build-runtime.sh', 'packaging/package.conf') }}" >> "$GITHUB_OUTPUT"
+      - id: cache
+        if: ${{ !inputs.version }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dist/
+          key: ${{ steps.key.outputs.key }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: packaging/build-runtime.sh dist/
       - id: digest
         run: packaging/deb-digest.sh dist/ >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: ${{ inputs.version }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: runtime-arm64
           path: dist/
@@ -108,7 +136,7 @@ jobs:
           name: agenti-deb
           path: dist/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ inputs.version && 7 || 1 }}   # a push or PR run's: one day
 
   lintian:
     name: lintian
@@ -124,6 +152,12 @@ jobs:
         with:
           path: dist/
           merge-multiple: true
+      - if: ${{ !inputs.version }}       # the runtime came through the cache, not an artifact
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dist/
+          key: ${{ needs.runtime-amd64.outputs.cache_key }}
+          fail-on-cache-miss: true
       - run: apt-get update -qq && apt-get install -y -qq lintian >/dev/null
       # Warnings are printed for review; an error fails the run.
       - run: lintian --fail-on error --info --no-tag-display-limit dist/agenti_*_all.deb dist/agenti-runtime_*_amd64.deb
@@ -150,6 +184,12 @@ jobs:
         with:
           path: dist/
           merge-multiple: true
+      - if: ${{ !inputs.version }}       # this CPU's runtime, through the cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dist/
+          key: ${{ matrix.arch == 'arm64' && needs.runtime-arm64.outputs.cache_key || needs.runtime-amd64.outputs.cache_key }}
+          fail-on-cache-miss: true
       # http.kali.org redirects to third-party mirrors, one of which was down for
       # whole runs (2026-10-24); kali.download is Kali's own CDN (plain http: the
       # image has no CA certificates yet, and apt checks Kali's signatures). Retries for all.

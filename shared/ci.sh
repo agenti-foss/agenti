@@ -49,16 +49,30 @@ lint() {
     note "Bash: syntax (bash -n) and real errors (shellcheck, errors only)"
     # Tracked AND new (not yet committed, not ignored) files: a script must be
     # checked before its first commit, not after.
-    local scripts=(shared/agenti)
+    local scripts=(shared/agenti) sh_scripts=() f
     mapfile -t -O 1 scripts < <(git ls-files --cached --others --exclude-standard \
                                 'shared/*.sh' 'packaging/*.sh' | sort -u)   # a pathspec * crosses /
+    # Scripts with no .sh suffix, picked by their first line: the package's
+    # maintainer scripts (root, at install), fetch-claude-code, the git hook.
+    while IFS= read -r f; do
+        case "$(head -c 64 "$f" | sed -n 1p)" in
+            '#!/bin/sh'*) sh_scripts+=("$f") ;;
+            '#!/bin/bash'*|'#!/usr/bin/env bash'*) scripts+=("$f") ;;
+        esac
+    done < <(git ls-files --cached --others --exclude-standard 'packaging/*' '.githooks/*' \
+             | grep -v '\.[A-Za-z0-9]*$' | sort -u)
     local s bad=0
     for s in "${scripts[@]}"; do
         bash -n "$s" || { fail "bash -n $s"; bad=1; }
     done
-    [[ $bad -eq 0 ]] && ok "bash -n on ${#scripts[@]} scripts"
+    for s in "${sh_scripts[@]}"; do
+        sh -n "$s" || { fail "sh -n $s"; bad=1; }
+    done
+    [[ $bad -eq 0 ]] && ok "bash -n / sh -n on $(( ${#scripts[@]} + ${#sh_scripts[@]} )) scripts"
     if need shellcheck "shell lint"; then
-        shellcheck -S error "${scripts[@]}" && ok "shellcheck" || fail "shellcheck"
+        shellcheck -S error "${scripts[@]}" && ok "shellcheck (bash)" || fail "shellcheck (bash)"
+        [[ ${#sh_scripts[@]} -eq 0 ]] || { shellcheck -S error -s sh "${sh_scripts[@]}" \
+            && ok "shellcheck (sh: ${#sh_scripts[@]} maintainer and helper scripts)" || fail "shellcheck (sh)"; }
     fi
 
     note "GUI: JavaScript syntax (node --check)"
@@ -132,7 +146,7 @@ case "${1:-all}" in
     test) run_tests ;;
     gui)  gui_views ;;
     all)  lint; run_tests ;;
-    -h|--help|help) sed -n 2,19p "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help|help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
     *) echo "usage: shared/ci.sh [lint|test|gui|all]" >&2; exit 2 ;;
 esac
 

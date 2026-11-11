@@ -29,7 +29,7 @@ fail() { printf '  [FAIL] %s\n' "$*" >&2; }
 svc_exists() { id "$SVC_USER" &>/dev/null; }
 
 verify_platform() {
-    local rc=0 u
+    local rc=0 u mode writable=0
     echo "the installation:"
     [[ -x "$AGENTI_BIN" ]] && ok "$AGENTI_BIN installed ($("$AGENTI_BIN" --version 2>/dev/null || echo '?'))" \
         || { fail "$AGENTI_BIN missing — reinstall: sudo apt install --reinstall agenti"; rc=1; }
@@ -41,10 +41,11 @@ verify_platform() {
         for u in "$SVC_USER" "$API_USER" "$AUTHD_USER"; do
             id "$u" &>/dev/null || continue
             if runuser -u "$u" -- test -w "$AGENTI_LIBDIR" 2>/dev/null || runuser -u "$u" -- test -w "$AGENTI_LIBDIR/agenti-instance@.service" 2>/dev/null; then
-                fail "CODE WRITABLE: '$u' can write $AGENTI_LIBDIR"; rc=1
+                fail "CODE WRITABLE: '$u' can write $AGENTI_LIBDIR"; rc=1; writable=1
             fi
         done
-        [[ $rc -eq 0 ]] && ok "no service account can write the code ($SVC_USER, $API_USER, $AUTHD_USER tried)"
+        # Its own flag: an unrelated failure above must not hide this line.
+        [[ $writable -eq 0 ]] && ok "no service account can write the code ($SVC_USER, $API_USER, $AUTHD_USER tried)"
     else
         fail "$AGENTI_LIBDIR missing — reinstall: sudo apt install --reinstall agenti"; rc=1
     fi
@@ -702,16 +703,6 @@ verify_agent_code() {
         fail "$MASTER_DIR missing"; rc=1
     fi
 
-    local LIB_DIR="$AGENTI_LIBDIR"
-    if [[ -d "$LIB_DIR" ]]; then
-        if svc_exists; then
-            runuser -u "$SVC_USER" -- test -w "$LIB_DIR" 2>/dev/null \
-                && { fail "$LIB_DIR IS WRITABLE by $SVC_USER — the shared harness could be rewritten"; rc=1; } \
-                || ok "$LIB_DIR not writable by $SVC_USER (harness immutable, checked ONCE for every agent)"
-        fi
-    else
-        fail "$LIB_DIR missing"; rc=1
-    fi
 
 
     return $rc
@@ -957,7 +948,7 @@ print(" ".join(p["name"] for p in m.get("programs", []) if isinstance(p, dict) a
 
 verify_main() {
     local rc=0 a what="${1:-all}"
-    case "$what" in -h|--help|help) sed -n '3,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; return 0 ;; esac
+    case "$what" in -h|--help|help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}"; return 0 ;; esac
     [[ $EUID -eq 0 ]] || die "verify needs root (it tests each account's access): sudo agenti verify"
     case "$what" in
         all)
