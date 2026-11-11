@@ -262,6 +262,9 @@ check("...signs the digests the build jobs reported (subject-checksums), not a f
       ("subject-checksums: dist/SHA256SUMS" in _attest, "subject-path" in _attest), (True, False))
 check("...and refuses any file no build job made", "files no build job made" in _attest, True)
 _imgs = _re.findall(r"(?:container:|image:)\s*\"?([^\s\",}]+)", _pkg)
+_ci = (_wf / "ci.yml").read_text()
+check("the release's checks ARE ci.yml's jobs (it called its own copy that lacked the API venv and user namespaces)",
+      ("workflow_call:" in _ci, "uses: ./.github/workflows/ci.yml" in _rel, "shared/ci.sh all" in _rel), (True, True, False))
 check("every container image in package.yml is pinned by digest",
       [i for i in _imgs if "${{" not in i and "@sha256:" not in i], [])
 

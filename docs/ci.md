@@ -38,7 +38,7 @@ scan in CI cannot be skipped.
 ## Release workflow
 
 `.github/workflows/release.yml` runs on a `vX.Y.Z` tag, in the public repo only
-(tags are pushed there, never to agenti-dev): full checks, build and
+(tags are pushed there, never to agenti-dev): the same checks as every push (it calls `ci.yml`), build and
 prove the packages (`package.yml`), then sign. Each build job reports its package's
 name and SHA-256 as a job output (`packaging/deb-digest.sh`); the signing job
 downloads exactly those three artifacts by name, writes `SHA256SUMS` from the

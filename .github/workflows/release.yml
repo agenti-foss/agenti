@@ -22,28 +22,13 @@ permissions:
 jobs:
   checks:
     name: Full checks on the tagged commit
+    # The same four jobs as every push (ci.yml: lint, tests with the API venv and
+    # user namespaces, every GUI page, the secrets scan over the whole history),
+    # so the release is held to exactly what main is.
     # Releases come only from the public repo: a tag in the private dev twin
     # would fail at attestation (unavailable on private repos) and publish nothing.
     if: github.repository == 'agenti-foss/agenti'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false   # no token left in .git/config
-          fetch-depth: 0
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
-      - run: pip install ruff==0.16.10 shellcheck-py==0.11.0.1 cryptography==50.0.1
-      - run: shared/ci.sh all
-      - name: Install gitleaks 8.30.1
-        run: |
-          curl -sSfL -o gitleaks.tgz \
-            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
-          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tgz" | sha256sum -c -
-          tar xzf gitleaks.tgz gitleaks
-      - run: ./gitleaks git --no-banner --redact .
+    uses: ./.github/workflows/ci.yml
 
   package:
     name: Build and prove the packages
