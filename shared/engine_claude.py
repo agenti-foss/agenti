@@ -14,7 +14,7 @@ from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient, HookMatcher
 
 import agent_runtime
 import model_registry
-from model_session import EngineError, SessionSpec
+from model_session import EngineError, SessionSpec, require_same_provider
 
 
 class _ClaudeSession:
@@ -38,9 +38,7 @@ class _ClaudeSession:
         await self._client.interrupt()
 
     async def set_model(self, model: str) -> None:
-        if model_registry.split(model)[0] != "anthropic":
-            raise EngineError(f"this run uses Claude; '{model}' is another provider's model. "
-                              f"A run keeps its provider: start a new run to use it.")
+        require_same_provider(model_registry.PROVIDERS["anthropic"], model, "Claude")
         await self._client.set_model(model_registry.canonical(model))
 
 

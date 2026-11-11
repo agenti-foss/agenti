@@ -38,11 +38,15 @@ class Provider:
     base_url_env: str = ""
     relay_host: str = ""   # host:port the egress relay must allow by default
     wire: str = "chat"     # engine_openai's format: "responses" (OpenAI) or "chat" (Chat Completions)
+    bare_ids: bool = False   # its models are written without the prefix (the default provider's)
+    free: bool = False       # a model costs nothing, so it needs no price
+    auth: str = "bearer"     # how the key goes on the wire: "bearer" or "x-api-key"
 
 
 PROVIDERS: dict[str, Provider] = {
     "anthropic": Provider("anthropic", "Claude (Anthropic)", "claude", "ANTHROPIC_API_KEY", True,
-                          "https://api.anthropic.com/v1", relay_host="api.anthropic.com:443"),
+                          "https://api.anthropic.com/v1", relay_host="api.anthropic.com:443",
+                          bare_ids=True, auth="x-api-key"),
     # The Responses API: OpenAI's reasoning models take tools only there.
     "openai": Provider("openai", "ChatGPT (OpenAI)", "openai", "OPENAI_API_KEY", True,
                        "https://api.openai.com/v1", relay_host="api.openai.com:443", wire="responses"),
@@ -50,7 +54,7 @@ PROVIDERS: dict[str, Provider] = {
     # vLLM, LM Studio, llama.cpp server, LiteLLM. Its address is the
     # organization's (LOCAL_LLM_BASE_URL); root adds it to the relay.
     "local": Provider("local", "Self-hosted (OpenAI-compatible)", "openai", "LOCAL_LLM_API_KEY", False,
-                      "", base_url_env="LOCAL_LLM_BASE_URL"),
+                      "", base_url_env="LOCAL_LLM_BASE_URL", free=True),
 }
 
 # The old curated names, still accepted everywhere.
@@ -95,7 +99,7 @@ def canonical(name: str) -> str:
     """One spelling per model: a Claude model as its bare id (what the Claude
     SDK and every existing record use), any other as <provider>:<id>."""
     provider, model = split(name)
-    return model if provider == "anthropic" else f"{provider}:{model}"
+    return model if PROVIDERS[provider].bare_ids else f"{provider}:{model}"
 
 
 def provider_of(name: str) -> Provider:
@@ -143,7 +147,7 @@ def allowed(name: str, entries: list[str]) -> bool:
 def price_for(name: str, model_prices: dict | None) -> tuple[float, float] | None:
     """(input, output) USD per million tokens, or None when unknown."""
     provider, _ = split(name)
-    if provider == "local":
+    if PROVIDERS[provider].free:
         return (0.0, 0.0)
     want = canonical(name)
     for k, v in (model_prices or {}).items():
@@ -213,7 +217,7 @@ def list_models(provider: str, *, api_key: str = "", base_url: str = "",
         raise RuntimeError(f"{p.label}: no address set ({p.base_url_env})")
     validate_base_url(url)
     headers = {"Accept": "application/json", "User-Agent": "agenti"}
-    if p.name == "anthropic":
+    if p.auth == "x-api-key":
         headers.update({"x-api-key": api_key, "anthropic-version": "2023-06-01"})
     elif api_key:
         headers["Authorization"] = f"Bearer {api_key}"
@@ -246,7 +250,7 @@ def list_models(provider: str, *, api_key: str = "", base_url: str = "",
     out = []
     for i in ids:
         try:
-            out.append(canonical(i if p.name == "anthropic" else f"{p.name}:{i}"))
+            out.append(canonical(i if p.bare_ids else f"{p.name}:{i}"))
         except ModelNameError:
             continue
     return sorted(set(out))

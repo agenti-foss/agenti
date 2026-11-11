@@ -109,6 +109,16 @@ class EngineError(RuntimeError):
     """A run cannot reach or use its model: the message says why and what fixes it."""
 
 
+def require_same_provider(current, model: str, label: str | None = None) -> None:
+    """set_model's rule for every engine: a run keeps its provider. `current` is
+    the run's model_registry.Provider; `label` is how the message names it
+    (default: the provider's own label)."""
+    import model_registry
+    if model_registry.split(model)[0] != current.name:
+        raise EngineError(f"this run uses {label or current.label}; '{model}' is another provider's "
+                          f"model. A run keeps its provider: start a new run to use it.")
+
+
 def open_session(spec: SessionSpec):
     """The session for spec.model's provider (an async context manager)."""
     import model_registry

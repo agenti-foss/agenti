@@ -47,7 +47,7 @@ import agent_tools
 import model_registry
 from model_session import (AssistantMessage, EngineError, ResultMessage, SessionSpec,
                            SystemMessage, TextBlock, ToolResultBlock, ToolUseBlock,
-                           UserMessage)
+                           UserMessage, require_same_provider)
 
 TIMEOUT_S = 600              # one model call; the run's wall clock bounds the whole
 MAX_REPLY_BYTES = 8_000_000
@@ -264,10 +264,8 @@ class OpenAISession:
         self._interrupted = True
 
     async def set_model(self, model: str) -> None:
-        provider, bare = model_registry.split(model)
-        if provider != self.provider.name:
-            raise EngineError(f"this run uses {self.provider.label}; '{model}' is another provider's "
-                              f"model. A run keeps its provider: start a new run to use it.")
+        require_same_provider(self.provider, model)
+        bare = model_registry.split(model)[1]
         price = model_registry.price_for(model, self.spec.model_prices)
         if price is None:
             raise EngineError(f"no price is set for {model}: sudo agenti engagement set "
