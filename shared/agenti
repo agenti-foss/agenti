@@ -5284,56 +5284,41 @@ cmd_team_report() {
     done
     [[ -n "$by" ]] || by=$(invoking_user)
 
-    mapfile -t member_lines < <(_team_members "$name")
-    [[ ${#member_lines[@]} -gt 0 ]] || die "team '$name' has no members"
-
+    local tf; tf=$(team_file "$name")
     local cf; cf=$(team_channel_file "$name")
-    [[ -f "$cf" ]] || die "no channel for team '$name'"
 
     # The document itself is built by shared/team_report.py (deterministic — no
     # AI call): the roster and each member's task from the kickoff, each
-    # member's findings from its own report, and the channel as the story of how
-    # they worked together. Each member's NEWEST report is used.
-    local -a pairs=()
-    local line agent adir report_path
-    for line in "${member_lines[@]}"; do
-        agent="${line%%$'\t'*}"
-        adir=$(agent_dir "$agent")
-        report_path=$(_slot_newest_report "$adir")
-        pairs+=("$agent=${report_path:+$adir/reports/$report_path}")
-    done
-    local tf; tf=$(team_file "$name")
-    local t_owner t_ack
-    t_owner=$(_team_owner "$name")
-    t_ack=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("acknowledged_by") or "")' "$tf" 2>/dev/null || true)
-
-    local body
-    body=$(python3 "$(lib_dir)/team_report.py" --team "$name" --channel "$cf" \
-               --owner "$t_owner" --acknowledged-by "$t_ack" "${pairs[@]}") \
-        || die "could not assemble the team document for '$name'"
-
-    if [[ $promote -eq 1 ]]; then
-        # A real Output, like a kept run report: the team owner's store, under
-        # the same quota (it used to land in a hidden folder nothing showed).
-        [[ -n "$t_owner" ]] || die "team '$name' has no owner on record, so there is no Outputs store to keep its report in"
-        local stage; stage=$(mktemp -d)
-        local fname="TEAM-${name}-$(date +%Y%m%d-%H%M%S).md"
-        printf '%s\n' "$body" > "$stage/$fname"
-        _promote_file "$stage/$fname" "$t_owner"
-        rm -rf -- "${stage:?}"
-        if [[ $JSON -eq 1 ]]; then
-            printf '%s' "$PROMOTED" | python3 -c 'import json,sys; d=json.load(sys.stdin); d["team"]=sys.argv[1]; print(json.dumps(d))' "$name"
-        else
-            ok "the team report is in $t_owner's Outputs as '$(printf '%s' "$PROMOTED" | agenti_json_field name)'"
-        fi
+    # member's findings from its own NEWEST report, and the channel as the story
+    # of how they worked together (run_views.py team-report, one process).
+    local -a doc=(python3 "$(lib_dir)/run_views.py" team-report --team "$name" --team-file "$tf" --channel "$cf"
+                  --org "$(org_dir)" --slot "$SLOT")
+    local -a extra=()
+    if [[ $promote -eq 1 ]]; then extra=(--raw); elif [[ $JSON -eq 1 ]]; then extra=(--json); fi
+    local body rc=0
+    body=$("${doc[@]}" "${extra[@]}") || rc=$?
+    [[ $rc -ne 3 ]] || die "team '$name' has no members"
+    [[ $rc -ne 4 ]] || die "no channel for team '$name'"
+    [[ $rc -eq 0 ]] || die "could not assemble the team document for '$name'"
+    if [[ $promote -eq 0 ]]; then
+        printf '%s\n' "$body"
         return 0
     fi
-
+    local t_owner
+    t_owner=$(_team_owner "$name")
+    # A real Output, like a kept run report: the team owner's store, under the
+    # same quota (it used to land in a hidden folder nothing showed).
+    [[ -n "$t_owner" ]] || die "team '$name' has no owner on record, so there is no Outputs store to keep its report in"
+    local stage; stage=$(mktemp -d)
+    local fname="TEAM-${name}-$(date +%Y%m%d-%H%M%S).md"
+    printf '%s\n' "$body" > "$stage/$fname"
+    _promote_file "$stage/$fname" "$t_owner"
+    rm -rf -- "${stage:?}"
     if [[ $JSON -eq 1 ]]; then
-        python3 -c 'import json, sys; print(json.dumps({"team": sys.argv[1], "report_markdown": sys.argv[2]}))' \
-            "$name" "$body"
+        # run_records' answer is one json.dumps object; the team goes last.
+        printf '%s, "team": %s}\n' "${PROMOTED%\}}" "$(json_str "$name")"
     else
-        printf '%s\n' "$body"
+        ok "the team report is in $t_owner's Outputs as '$(printf '%s' "$PROMOTED" | agenti_json_field name)'"
     fi
 }
 

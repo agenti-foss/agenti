@@ -71,7 +71,7 @@ READS = [
     ("team", "alpha", "show", *A, J), ("team", "alpha", "show", *A), ("team", "alpha", "status", *A, J),
     ("team", "alpha", "consensus", *A),
     ("team", "alpha", "inbox", *A, J), ("team", "alpha", "inbox", *A),
-    ("team", "alpha", "consensus", *A, J), ("team", "alpha", "report", *A, J),
+    ("team", "alpha", "consensus", *A, J), ("team", "alpha", "report", *A, J), ("team", "alpha", "report", *A),
     ("team", "alpha", "files", *A, J),
     ("engagement", "show", J), ("engagement", "history", J), ("engagement", "digest", J),
     ("admin", "list-users", J), ("admin", "outputs-list", "--user", "alice", J),
@@ -96,7 +96,7 @@ WRITES = [
     ("team", "alpha", "say", "Wrap up today.", *A, J),
     ("team", "alpha", "note", "Client asked for a summary.", *A, J),
     ("team", "alpha", "acknowledge", *A, J),
-    ("team", "alpha", "report", "--promote", *A, J),
+    ("team", "alpha", "report", "--promote", *A, J), ("team", "alpha", "report", "--promote", *A),
 ]
 
 # Clock-made values: epoch seconds (with or without a fraction), ISO times, and

@@ -507,6 +507,7 @@ def cmd_team_inbox(a) -> int:
 
 
 NO_MEMBERS = 3      # exit status: the CLI says "team '<name>' has no members"
+NO_CHANNEL = 4      # exit status: the CLI says "no channel for team '<name>'"
 
 
 def cmd_team_consensus(a) -> int:
@@ -527,6 +528,39 @@ def cmd_team_consensus(a) -> int:
     for agent, m in d["members"].items():
         state = "voted" if m["voted"] and not m["stale"] else ("stale vote" if m["stale"] else "no vote yet")
         print(f"  {agent}: {state}")
+    return 0
+
+
+def cmd_team_report(a) -> int:
+    """The team document (team_report.build, deterministic, no AI call): the
+    roster from the team file, each member's NEWEST report from its team slot,
+    the channel as the story of how they worked. --raw prints the document
+    alone (for --promote); else JSON or text, as the CLI printed them."""
+    import team_report
+    try:
+        doc = json.load(open(a.team_file))
+        agents = [m["agent"] for m in doc["members"]]
+    except Exception:
+        doc, agents = {}, []
+    if not agents:
+        return NO_MEMBERS
+    if not Path(a.channel).is_file():
+        return NO_CHANNEL
+    org = Path(a.org)
+    members = []
+    for agent in agents:
+        slot = org / agent / "instances" / a.slot
+        newest = newest_report(slot)
+        members.append((agent, f"{slot}/reports/{newest}" if newest else ""))
+    owner = doc.get("owner") or doc.get("created_by") or ""
+    acked = doc.get("acknowledged_by") or ""
+    # The CLI kept the document in a $(...), which drops trailing newlines.
+    body = team_report.build(a.team, team_report.read_channel(Path(a.channel)), members,
+                             owner=str(owner), acknowledged_by=str(acked)).rstrip("\n")
+    if a.json and not a.raw:
+        print(json.dumps({"team": a.team, "report_markdown": body}))
+    else:
+        print(body)
     return 0
 
 
@@ -576,8 +610,13 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--team-file", required=True)
     s.add_argument("--channel", required=True)
     s.add_argument("--json", action="store_true")
+    s = sub.add_parser("team-report", allow_abbrev=False, help="the assembled team document")
+    for f in ("--team", "--team-file", "--channel", "--org", "--slot"):
+        s.add_argument(f, required=True)
+    s.add_argument("--json", action="store_true")
+    s.add_argument("--raw", action="store_true", help="the document alone")
     a = ap.parse_args(argv)
-    return {"status": cmd_status, "findings": cmd_findings, "reports": cmd_reports,
+    return {"team-report": cmd_team_report, "status": cmd_status, "findings": cmd_findings, "reports": cmd_reports,
             "scans": cmd_scans, "inbox": cmd_inbox, "history": cmd_history, "team-show": cmd_team_show,
             "team-inbox": cmd_team_inbox, "team-consensus": cmd_team_consensus}[a.view](a)
 

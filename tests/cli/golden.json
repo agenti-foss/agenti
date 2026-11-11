@@ -270,6 +270,11 @@
    "stderr": "",
    "stdout": "[{\"id\": 1, \"ts\": <epoch>, \"author\": \"alice\", \"via\": \"api\", \"kind\": \"message\", \"body\": \"Focus on the mail server.\"}, {\"id\": 2, \"ts\": <epoch>, \"author\": \"agent:research\", \"via\": \"tool\", \"kind\": \"message\", \"body\": \"MX is mail.example.com.\", \"to\": \"enum\"}, {\"id\": 3, \"ts\": <epoch>, \"author\": \"agent:research\", \"via\": \"tool\", \"kind\": \"vote_complete\", \"body\": \"Done on my side.\"}]\n"
   },
+  "team alpha report --owner alice": {
+   "rc": 0,
+   "stderr": "",
+   "stdout": "# alpha\n\n_Project report · prepared <time> UTC · started by alice_\n\n## Summary\n\n2 agents worked on this project: **enum** (its work) and **research** (its work).\nNot every agent ran to completion: enum (no report yet), research (no report yet).\nThey exchanged 1 message, 1 of them addressed to a specific teammate.\n\n**In brief**\n\n- **research:** Done on my side.\n\n## The team\n\n- **enum** — enum · no report yet\n- **research** — research · no report yet\n\n## What each agent found\n\n### enum\n\n_No report yet — this agent has not finished a run._\n\n### research\n\n_No report yet — this agent has not finished a run._\n\n## How the team worked together\n\n**08:06** · **alice** (operator)\n\n> Focus on the mail server.\n\n**08:06** · **research** → **enum**\n\n> MX is mail.example.com.\n\n**08:07** · **research** said the project is complete:\n\n> Done on my side.\n\n---\n\n_Each agent's complete report (commands, pages, raw output) is on that agent's page._\n"
+  },
   "team alpha report --owner alice --json": {
    "rc": 0,
    "stderr": "",
@@ -432,6 +437,14 @@
    "rc": 0,
    "stderr": "",
    "stdout": "{\"team\":\"alpha\",\"kind\":\"note\",\"id\":2,\"queued\":true,\"author\":\"alice\"}\n"
+  },
+  "team alpha report --promote --owner alice": {
+   "files": {
+    "data/org/outputs/alice/TEAM-alpha-<stamp>.md": "# alpha\n\n_Project report · prepared <time> UTC · started by alice_\n\n## Summary\n\n2 agents worked on this project: **enum** (its work) and **research** (its work).\nNot every agent ran to completion: enum (no report yet), research (no report yet).\nThey exchanged 1 message, 1 of them addressed to a specific teammate.\n\n**In brief**\n\n- **research:** Done on my side.\n\n## The team\n\n- **enum** — enum · no report yet\n- **research** — research · no report yet\n\n## What each agent found\n\n### enum\n\n_No report yet — this agent has not finished a run._\n\n### research\n\n_No report yet — this agent has not finished a run._\n\n## How the team worked together\n\n**08:06** · **alice** (operator)\n\n> Focus on the mail server.\n\n**08:06** · **research** → **enum**\n\n> MX is mail.example.com.\n\n**08:07** · **research** said the project is complete:\n\n> Done on my side.\n\n---\n\n_Each agent's complete report (commands, pages, raw output) is on that agent's page._\n"
+   },
+   "rc": 0,
+   "stderr": "",
+   "stdout": "  ✓ the team report is in alice's Outputs as 'TEAM-alpha-<stamp>.md'\n"
   },
   "team alpha report --promote --owner alice --json": {
    "files": {
