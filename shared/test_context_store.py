@@ -117,6 +117,8 @@ check("iam's grant hash equals the hash the store records",
       iam.context_text_sha256(sample), cs._sha(cs.validate_text(sample)))
 check("CRLF and LF text hash the same (the API normalizes, the store normalizes)",
       iam.context_text_sha256("a\r\nb\n"), iam.context_text_sha256("a\nb\n"))
+check("a lone CR is a line break too: stored as LF, and hashed as stored (grant and history agree)",
+      (cs.validate_text("a\rb\n"), iam.context_text_sha256("a\rb\n")), ("a\nb\n", cs._sha("a\nb\n")))
 cs.set_text(root, "skills", "x\n", by="u", agent="enum")
 cs.append_text(root, "skills", "y", by="u", agent="enum")
 check("append adds after the existing text", cs.show(root, "skills", agent="enum")["text"], "x\n\ny\n")

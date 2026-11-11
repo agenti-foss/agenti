@@ -467,7 +467,7 @@ def describe_built(root: Path, name: str) -> dict:
         man = json.loads((md / "manifest.json").read_text())
     except (OSError, ValueError):
         man = {}
-    if not isinstance(man.get("built"), dict):
+    if not isinstance(man, dict) or not isinstance(man.get("built"), dict):
         raise BuildError(f"'{name}' was not built in Settings -> Agents, so it cannot be removed "
                          f"there. A hand-built agent is retired by removing its source and redeploying.")
     return {"ok": True, "name": name, "title": man.get("title") or name,

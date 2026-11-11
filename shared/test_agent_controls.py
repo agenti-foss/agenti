@@ -85,6 +85,7 @@ lib, data = tmp / "usr-lib-agenti", tmp / "var-lib-agenti-data"
 (data / "shared").mkdir(parents=True)
 (data / "shared" / "tool-catalog.admin.json").write_text(json.dumps({"programs": [   # an admin's addition
     {"name": "curl", "group": "web", "purpose": "fetch", "extra_denied": ["-X"]}]}))
+(lib / "agents" / "enum" / "manifest.json").write_text(json.dumps({"name": "enum", "kind": "recon"}))
 (lib / "agents" / "enum" / "capabilities.json").write_text(json.dumps({"command_line_tools": {
     "enforced": True, "items": [{"name": "nmap", "purpose": "scan"}, {"name": "ping", "purpose": "reach"}]}}))
 (lib / "agents" / "enum" / "context" / "system-prompt.md").write_text("shipped\n")
@@ -103,6 +104,24 @@ check("the program list is the EFFECTIVE one: reviewed catalog from the code fol
       [r[0] for r in sec["programs"]["rows"]], ["curl", "nmap"])
 check("...and it says what the admin changed", sec["programs"]["note"],
       "added by an admin: curl; removed by an admin: ping")
+
+# A file-analysis agent (the cracker, a built pcap analyzer): its programs
+# change through the builder, and no runner applies tool settings to it, so
+# the page offers no allow-list editor for it.
+_fa = data / "shared" / "agents" / "pcap-check"
+(_fa / "context").mkdir(parents=True)
+(_fa / "manifest.json").write_text(json.dumps({"name": "pcap-check", "kind": "analysis"}))
+(_fa / "capabilities.json").write_text(json.dumps({"command_line_tools": {
+    "enforced": True, "items": [{"name": "tshark", "purpose": "decode"}]}}))
+import tool_settings_store as _tss  # noqa: E402
+check("tool settings are not offered for a file-analysis agent (no runner would apply them)",
+      _tss.has_enforced_list(data / "shared", "pcap-check"), False)
+_fpage = ac.build(argparse.Namespace(agent="pcap-check", org_dir=str(data / "org"),
+                                     master_dir=str(_fa), libdir=str(HERE)))
+_fsec = {x["id"]: x for x in _fpage["sections"]}
+check("...its program list shows read-only, pointing to the builder",
+      (_fsec["programs"]["editable"], "Edit" in _fsec["programs"].get("edit_where", ""),
+       [r[0] for r in _fsec["programs"]["rows"]]), (False, True, ["tshark"]))
 
 print(f"\n{'=' * 52}\n  {PASS} passed, {FAIL} failed\n{'=' * 52}")
 sys.exit(1 if FAIL else 0)

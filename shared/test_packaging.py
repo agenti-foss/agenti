@@ -181,6 +181,8 @@ builder = re.search(r"RESERVED = frozenset\(\{(.*?)\}\)", (HERE / "agent_builder
 scaffold = re.search(r"reserved = \{(.*?)\}", (HERE / "new_agent.py").read_text(), re.S).group(1)
 for where, text in (("api/cli_bridge.py", bridge), ("agent_builder.py", builder), ("new_agent.py", scaffold)):
     check(f"{where} reserves {', '.join(verbs)}", [v for v in verbs if f'"{v}"' not in text], [])
+check("agent_builder.py and new_agent.py reserve exactly the same names (one rule for a built and a scaffolded agent)",
+      sorted(re.findall(r'"([^"]+)"', scaffold)), sorted(re.findall(r'"([^"]+)"', builder)))
 
 print("\nthe bundled Python (agenti-runtime)")
 pin = (PKG / "runtime/python.pin").read_text()

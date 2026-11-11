@@ -662,11 +662,11 @@ def check(conn: sqlite3.Connection, principal: str, permission: str,
 
 def context_text_sha256(text: str) -> str:
     """The hash an 'edit-context' grant is bound to: SHA-256 of the text
-    exactly as context_store will store it (CRLF folded to LF). The API
+    exactly as context_store will store it (CRLF and a lone CR folded to LF). The API
     computes the same value before asking for approval; the root CLI computes
     it again from the file it was handed — they must agree or nothing is
     saved. Pinned against context_store in test_context_store.py."""
-    return hashlib.sha256(text.replace("\r\n", "\n").encode("utf-8")).hexdigest()
+    return hashlib.sha256(text.replace("\r\n", "\n").replace("\r", "\n").encode("utf-8")).hexdigest()
 
 
 # The web tier's own account. Every call it makes reaches iam.py with this as

@@ -71,11 +71,14 @@ def _history_path(org_dir: Path, agent: str) -> Path:
 
 def read_settings(path: Path) -> dict:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return {"enable": [], "disable": [], "approvable": []}
     except (OSError, ValueError) as e:
         raise StoreError(f"cannot read {path}: {e}")
+    if not isinstance(data, dict):
+        raise StoreError(f"cannot read {path}: it is not a JSON object")
+    return data
 
 
 def _master_dir(shared_dir: Path, agent: str) -> Path:
@@ -112,13 +115,21 @@ def settings_for_run(org_dir: Path, shared_dir: Path, agent: str, base: set) -> 
 
 
 def has_enforced_list(shared_dir: Path, agent: str) -> bool:
-    """Whether this agent runs programs from a list an admin may change (enum
-    and recon agents built in Settings)."""
+    """Whether admins may change this agent's program list here: a recon agent
+    run from its manifest by recon_runner (enum, recon agents built in
+    Settings), the one runner that applies these settings. A file-analysis
+    agent's programs change through the builder's edit wizard, a hand-written
+    agent's in its code: offering this list for them showed changes no run
+    applied."""
+    md = _master_dir(shared_dir, agent)
     try:
-        caps = json.loads((_master_dir(shared_dir, agent) / "capabilities.json").read_text(encoding="utf-8"))
+        caps = json.loads((md / "capabilities.json").read_text(encoding="utf-8"))
+        manifest = json.loads((md / "manifest.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
-    return bool((caps.get("command_line_tools") or {}).get("enforced"))
+    return (isinstance(caps, dict) and isinstance(manifest, dict)
+            and manifest.get("kind", "recon") == "recon"
+            and bool((caps.get("command_line_tools") or {}).get("enforced")))
 
 
 def baseline(shared_dir: Path, agent: str) -> tuple[set[str], dict[str, str]]:
@@ -133,11 +144,11 @@ def baseline(shared_dir: Path, agent: str) -> tuple[set[str], dict[str, str]]:
     except (OSError, ValueError) as e:
         raise StoreError(f"cannot read {caps_path}: {e}")
     cli = caps.get("command_line_tools") or {}
-    if not cli.get("enforced"):
+    if not has_enforced_list(shared_dir, agent):
         raise StoreError(
-            f"'{agent}' has no enforced shell allow-list — it calls a fixed set of "
-            f"programs that can't be changed. There is nothing here for an admin to add to "
-            f"or remove from.")
+            f"'{agent}' has no enforced shell allow-list an admin can change here — a file-analysis "
+            f"agent's programs change through Settings → Agents → Edit, and a hand-written agent "
+            f"calls a fixed set of programs. There is nothing here to add to or remove from.")
     items = cli.get("items") or []
     names = {i["name"] for i in items if i.get("name")}
     purposes = {i["name"]: i.get("purpose", "") for i in items if i.get("name")}

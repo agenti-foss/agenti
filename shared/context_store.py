@@ -117,7 +117,9 @@ def effective(edited: Path, default: Path | None) -> tuple[str, str]:
 def validate_text(text: str) -> str:
     if "\x00" in text:
         raise StoreError("the text contains a NUL byte")
-    text = text.replace("\r\n", "\n")
+    # Every line break as \n, a lone \r too: read_text (universal newlines)
+    # reads it back as \n, so a stored \r would make every digest disagree.
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
     size = len(text.encode("utf-8"))
     if size > MAX_BYTES:
         raise StoreError(f"the text is {size:,} bytes; the limit is {MAX_BYTES:,} "

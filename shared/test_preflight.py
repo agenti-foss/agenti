@@ -393,6 +393,7 @@ try:
     saved_lib = os.environ.get("AGENTI_LIBDIR")
     os.environ["AGENTI_LIBDIR"] = str(pf_lib)
     ts_master = shared_dir / "agents" / "ts-recon"; ts_master.mkdir(parents=True)
+    (ts_master / "manifest.json").write_text(json.dumps({"name": "enum", "kind": "recon"}))
     (ts_master / "capabilities.json").write_text(json.dumps({"command_line_tools": {
         "enforced": True, "items": [{"name": "nmap", "purpose": "s"}, {"name": "ping", "purpose": "p"}]}}))
     (org_dir / "ts-recon").mkdir()

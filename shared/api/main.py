@@ -1391,7 +1391,7 @@ def _context_edit(request: Request, caller: "Caller", body: ContextEditRequest, 
     if body.change == "set":
         if body.text is None:
             raise HTTPException(status_code=422, detail="'text' is required to save")
-        text = body.text.replace("\r\n", "\n")
+        text = body.text.replace("\r\n", "\n").replace("\r", "\n")    # as context_store stores it
         action["sha256"] = iam.context_text_sha256(text)
     elif body.change == "revert":
         if not body.version:
@@ -1760,7 +1760,7 @@ def set_memory(agent: AgentName, body: MemoryRequest,
         return _call(*base, "reset", "memory", *who)
     if body.text is None:
         raise HTTPException(status_code=422, detail="'text' or 'reset' is required")
-    return _call(*base, "set", "memory", *who, stdin_text=body.text.replace("\r\n", "\n"))
+    return _call(*base, "set", "memory", *who, stdin_text=body.text.replace("\r\n", "\n").replace("\r", "\n"))
 
 
 class ProposalDecision(BaseModel):

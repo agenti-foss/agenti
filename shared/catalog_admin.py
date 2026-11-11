@@ -63,6 +63,8 @@ def _base(root: Path) -> dict:
         data = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         raise tc.CatalogError(f"cannot read the reviewed tool catalog: {e}")
+    if not isinstance(data, dict):
+        raise tc.CatalogError("cannot read the reviewed tool catalog: it is not a JSON object")
     for pr in data.get("programs", []):
         if isinstance(pr, dict):
             pr["source"] = "reviewed"
@@ -76,9 +78,10 @@ def _overlay_path(root: Path) -> Path:
 def _read_overlay(root: Path) -> list[dict]:
     try:
         d = json.loads(_overlay_path(root).read_text(encoding="utf-8"))
-        return [e for e in d.get("programs", []) if isinstance(e, dict)]
     except (OSError, ValueError):
         return []
+    programs = d.get("programs", []) if isinstance(d, dict) else []
+    return [e for e in programs if isinstance(e, dict)] if isinstance(programs, list) else []
 
 
 def _write_overlay(root: Path, programs: list[dict]) -> None:
@@ -124,7 +127,6 @@ def _hint(name: str) -> str:
 
 
 def listing(root: Path) -> dict:
-    base = _base(root)
     merged = tc.load_catalog(_reviewed(), _shared(root) / tc.ADMIN_CATALOG_FILENAME)
     rows = []
     for p in merged["programs"]:
@@ -139,10 +141,12 @@ def check(root: Path, entry, *, updating: bool = False) -> dict:
     base = _base(root)
     taken = {p["name"] for p in base["programs"]}
     admin_names = {e.get("name") for e in _read_overlay(root)}
+    if not isinstance(entry, dict):
+        raise tc.CatalogError("the program entry must be a JSON object, e.g. {\"name\": \"whois\", ...}")
     if updating:
-        if not isinstance(entry, dict) or entry.get("name") in taken:
+        if entry.get("name") in taken:
             raise tc.CatalogError("a reviewed program cannot be edited here — only programs an admin added.")
-        if not isinstance(entry, dict) or entry.get("name") not in admin_names:
+        if entry.get("name") not in admin_names:
             raise tc.CatalogError(f"no admin-added program called '{(entry or {}).get('name')}'.")
         clean = tc.validate_entry(entry, base)
     else:
@@ -193,6 +197,8 @@ def users_of(root: Path, name: str) -> list[str]:
         try:
             d = json.loads(tf.read_text(encoding="utf-8"))
         except (OSError, ValueError):
+            continue
+        if not isinstance(d, dict):
             continue
         if name in (d.get("enable") or []) or name in (d.get("approvable") or []):
             out.append(f"{tf.parent.parent.name}/{tf.parent.name}")

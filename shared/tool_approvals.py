@@ -162,12 +162,6 @@ def decide(slot: Path, *, shared_dir: Path, org_dir: Path, agent: str, rid: str,
     return {"ok": True, "id": rid, "decision": decision, "program": r["program"]}
 
 
-def clear(slot: Path) -> None:
-    """A fresh start begins with no grants and no decisions."""
-    for name in (GRANTS_FILE, DECISIONS_FILE):
-        (slot / name).unlink(missing_ok=True)
-
-
 def _main(argv) -> int:
     import argparse
     ap = argparse.ArgumentParser(allow_abbrev=False, prog="tool_approvals.py")
@@ -180,18 +174,15 @@ def _main(argv) -> int:
     sub.add_parser("pending", allow_abbrev=False)
     d = sub.add_parser("decide", allow_abbrev=False)
     d.add_argument("id"); d.add_argument("decision", choices=("approve", "deny")); d.add_argument("--by", required=True)
-    sub.add_parser("clear", allow_abbrev=False)
     a = ap.parse_args(argv)
     slot = Path(a.slot_dir)
     try:
         if a.verb == "pending":
             out = {"ok": True, "requests": pending(slot, shared_dir=Path(a.shared_dir),
                                                    org_dir=Path(a.org_dir), agent=a.agent)}
-        elif a.verb == "decide":
+        else:
             out = decide(slot, shared_dir=Path(a.shared_dir), org_dir=Path(a.org_dir),
                          agent=a.agent, rid=a.id, decision=a.decision, by=a.by, group=a.group)
-        else:
-            clear(slot); out = {"ok": True}
     except Exception as e:   # RequestError, CatalogError, StoreError: one JSON error shape for the CLI wrapper
         print(json.dumps({"ok": False, "error": str(e)}))
         return 2

@@ -82,6 +82,7 @@ shared = root / "shared"; (shared / "agents" / "enum").mkdir(parents=True)
 (root / "lib").mkdir()
 (root / "lib" / "tool-catalog.json").write_text(json.dumps(CATALOG))
 os.environ["AGENTI_LIBDIR"] = str(root / "lib")
+(shared / "agents" / "enum" / "manifest.json").write_text(json.dumps({"name": "enum", "kind": "recon"}))
 (shared / "agents" / "enum" / "capabilities.json").write_text(json.dumps({"command_line_tools": {
     "enforced": True, "items": [{"name": "nmap", "purpose": "s"}, {"name": "ping", "purpose": "p"}]}}))
 org = root / "org"; (org / "enum" / "instances" / "op1" / "state").mkdir(parents=True)
@@ -136,9 +137,11 @@ check("the admin withdrawing the offer stops it immediately", reader(), (set(), 
 check("restoring the offer restores it (the grant file is still the operator's)", reader()[0], {"curl"})
 (slot / ta.GRANTS_FILE).write_text("{ broken")
 check("a corrupt grant file means nothing extra, never more access", reader(), (set(), []))
-ta.clear(slot)
-check("a fresh start clears grants and decisions",
-      (slot / ta.GRANTS_FILE).exists() or (slot / ta.DECISIONS_FILE).exists(), False)
+for _name in (ta.GRANTS_FILE, ta.DECISIONS_FILE):   # a fresh start removes them (the CLI's start)
+    (slot / _name).unlink(missing_ok=True)
+check("the CLI's start removes exactly these files (rm -f run-tool-grants.json run-tool-decisions.json)",
+      ('"$dir/run-tool-grants.json" "$dir/run-tool-decisions.json"' in (HERE / "agenti").read_text(),
+       (ta.GRANTS_FILE, ta.DECISIONS_FILE)), (True, ("run-tool-grants.json", "run-tool-decisions.json")))
 check("with no grant file the agent gets nothing extra", reader(), (set(), []))
 check("offered_programs reflects the admin's list for building request_tool",
       rt.offered_programs(org_dir=org, shared_dir=shared, agent="enum", baseline=BASE), {"curl"})
@@ -210,6 +213,16 @@ slot4 = org / "enum" / "instances" / "op4"; (slot4 / "state").mkdir(parents=True
     json.dumps({"ts": time.time(), "program": "curl", "reason": "x" * 5000}) + "\n")
 check("an enormous reason is cut to the limit",
       len(ta.pending(slot4, shared_dir=shared, org_dir=org, agent="enum")[0]["reason"]), ta.MAX_REASON)
+
+import tool_settings_store as _tss  # noqa: E402
+_odd = root / "odd-settings.json"
+_odd.write_text("[]")                     # valid JSON, not an object
+try:
+    _tss.read_settings(_odd)
+    _got = "read"
+except _tss.StoreError as e:
+    _got = "refused" if "not a JSON object" in str(e) else str(e)
+check("a tool-settings file that is JSON but not an object is a clean store error, not a traceback", _got, "refused")
 
 print(f"\n{'=' * 52}\n  {PASS} passed, {FAIL} failed\n{'=' * 52}")
 import shutil; shutil.rmtree(root, ignore_errors=True)

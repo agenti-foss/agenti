@@ -68,12 +68,14 @@ def validate_name(name: str) -> None:
     # Every word the CLI or the API already uses in an agent's position —
     # mirrors api/cli_bridge.py's RESERVED_NAMES (this file is installed on
     # its own, so it can't import that one), plus the vault's own folders.
+    # The SAME set as agent_builder.RESERVED (test_packaging keeps them equal).
     reserved = {
-        "shared", "lost+found", "list",
-        "new", "admin", "vault", "keys", "gui", "help", "docs", "agents", "setup", "setup-code", "verify",
+        "shared", "lost+found", "list", "lib", "agents",
+        "new", "admin", "vault", "keys", "gui", "help", "docs", "setup", "setup-code", "verify",
         "team", "outputs",
         "engagement", "dashboard", "models", "principals", "users", "bindings", "principal-history",
         "user-history", "rename",
+        "context", "instances", "copies",
     }
     if name in reserved:
         _fail(

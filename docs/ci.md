@@ -105,7 +105,7 @@ its fingerprint to `.gitleaksignore` with a comment saying why it is fake.
 
 - The GUI views use recorded answers, so they prove layout and scripts, not the
   real server: sign-in, passkeys and live runs are checked on the box
-  (`shared/gui_check.py`, Playwright). They do not compare pixels against a
+  (`shared/gui_check.py`, Selenium). They do not compare pixels against a
   baseline either (fonts differ between machines): look at the screenshots
   when a change is visual. A self-hosted runner is deliberately avoided on a
   public repo.

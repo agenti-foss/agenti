@@ -212,7 +212,7 @@ def build(args) -> dict:
         n = len(list(mem_dir.glob("*.md"))) if mem_dir.is_dir() else 0
         rows.append(["Operator preferences (memory)", f"{n} user(s) have one; each run reads only its launcher's"])
         out["sections"].append({"id": "instructions", "title": "Instructions the agent reads",
-                                "editable": True, "edit_where": "editors coming (phase 4); CLI: agenti admin context",
+                                "editable": True, "edit_where": "Settings → Agents → instructions; CLI: agenti admin context",
                                 "rows": rows})
     except Exception as e:
         out["sections"].append({"id": "instructions", "title": "Instructions the agent reads",
@@ -241,14 +241,21 @@ def build(args) -> dict:
                             "edit_where": "built agents: Settings → Agents → Edit; hand-built: deploy only", "rows": tool_rows})
     items = cli.get("items") or []
     denied = list(caps.get("denied_patterns") or [])
-    if cli.get("enforced"):
+    import tool_settings_store as tss
+    if cli.get("enforced") and not tss.has_enforced_list(org_dir.parent / "shared", args.agent):
+        # A file-analysis agent: its programs are fixed by its build (reviewed
+        # option rules, sandboxed) and change through the builder, not here.
+        out["sections"].append({"id": "programs", "title": "Programs it may run (enforced allow-list)",
+                                "editable": False, "edit_where": "built agents: Settings → Agents → Edit",
+                                "rows": [[i.get("name", "?"), i.get("purpose") or ""] for i in items],
+                                "note": cli.get("note") or None})
+    elif cli.get("enforced"):
         # An enforced shell allow-list (enum today) can carry an admin's own
         # override — show the EFFECTIVE
         # set, not the static baseline, so this page can never understate
         # what a run can actually do.
         try:
             import tool_catalog as tcat
-            import tool_settings_store as tss
             baseline = {i["name"] for i in items if i.get("name")}
             purposes = {i["name"]: i.get("purpose", "") for i in items if i.get("name")}
             catalog, settings, effective = tss.resolve(org_dir, org_dir.parent / "shared", args.agent, baseline)
@@ -267,8 +274,8 @@ def build(args) -> dict:
                 "id": "programs", "title": "Programs it may run (enforced allow-list)",
                 "editable": True, "edit_where": "Settings → Agents → Tool allow-list",
                 "rows": rows, "note": "; ".join(note) if note else None})
-            denied += list(set(tcat.extra_denied_patterns(settings, catalog)
-                               + tcat.builtin_extra_denied(catalog, effective)))
+            denied += sorted(set(tcat.extra_denied_patterns(settings, catalog)      # a stable order
+                                 + tcat.builtin_extra_denied(catalog, effective)))
         except Exception as e:
             out["sections"].append({"id": "programs", "title": "Programs it may run (enforced allow-list)",
                                     "editable": False,
