@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""systemctl, as the CLI golden test sees it (shared/test_cli_golden.py puts this
+folder first on PATH). Read-only questions about Agenti's run units are answered
+from $AGENTI_TEST_UNITS, a JSON map of unit name -> {"ActiveState": ..., "FreezerState": ...};
+a unit not in the map is inactive. Anything that would change a unit fails
+loudly: a read verb must never get here, and the write verbs the test runs do not
+start or stop runs."""
+import json
+import os
+import sys
+
+units = json.loads(os.environ.get("AGENTI_TEST_UNITS") or "{}")
+args = sys.argv[1:]
+flags = [a for a in args if a.startswith("-")]
+words = [a for a in args if not a.startswith("-")]
+
+
+def state(unit: str) -> dict:
+    return {"ActiveState": "inactive", "FreezerState": "running", **units.get(unit, {})}
+
+
+if words[:1] == ["show"] and len(words) >= 2:
+    props = [args[i + 1] for i, a in enumerate(args[:-1]) if a == "-p"]
+    s = state(words[1])
+    value_only = "--value" in flags
+    for p in props or ["ActiveState", "FreezerState"]:
+        print(s.get(p, "") if value_only else f"{p}={s.get(p, '')}")
+    sys.exit(0)
+if words[:1] == ["is-active"] and len(words) >= 2:
+    a = state(words[1])["ActiveState"]
+    if "--quiet" not in flags and "-q" not in flags:
+        print(a)
+    sys.exit(0 if a == "active" else 3)
+if words[:1] == ["list-units"]:
+    import fnmatch
+    want = next((a.split("=", 1)[1].split(",") for a in flags if a.startswith("--state=")), ["active"])
+    pats = words[1:] or ["*"]
+    for unit in sorted(units):
+        s = state(unit)
+        if s["ActiveState"] in want and any(fnmatch.fnmatchcase(unit, p) for p in pats):
+            print(f"{unit} loaded {s['ActiveState']} running Agenti run")
+    sys.exit(0)
+sys.stderr.write(f"systemctl (test stand-in): refusing {' '.join(args)}\n")
+sys.exit(1)

@@ -56,9 +56,9 @@
    "stdout": "{\"ok\": true, \"path\": \"<ROOT>/data/org/engagement.json\", \"exists\": true, \"record\": {\"engagement_id\": \"TEST-01\", \"client\": \"Example Org\", \"authorizing_party\": \"Dana Example\", \"authorizing_title\": \"CISO\", \"valid_from\": \"<date>\", \"valid_until\": \"<date>\", \"emergency_contact\": \"+1 555 0100\", \"notes\": \"Fixture engagement.\", \"capture_payloads\": false, \"enabled_capabilities\": [], \"exploitation_enabled\": false, \"retention_days\": 0, \"redact\": [], \"scope\": {\"cidr\": {\"in_scope\": [\"192.0.2.0/24\"], \"out_of_scope\": [\"192.0.2.99\"]}, \"domain\": {\"in_scope\": [\"example.com\"], \"out_of_scope\": []}}, \"policy\": {}, \"updated_at\": <epoch>, \"updated_by\": \"alice\", \"updated_via\": \"cli\"}, \"digest\": \"3f5c6149836a4e0f20167c4be9862a71707f107745c7bfe54a635b2b86eb90f3\", \"approval\": {\"engagement_id\": \"TEST-01\", \"digest\": \"3f5c6149836a4e0f20167c4be9862a71707f107745c7bfe54a635b2b86eb90f3\", \"approved_by\": \"alice\", \"approved_at\": <epoch>, \"via\": \"cli\", \"kind\": \"save\"}, \"view\": null, \"approval_status\": {\"approved\": true, \"current\": true, \"digest\": \"3f5c6149836a4e0f20167c4be9862a71707f107745c7bfe54a635b2b86eb90f3\", \"approved_by\": \"alice\", \"approved_at\": <epoch>, \"reason\": \"approved by alice (<time> UTC)\"}, \"history\": [{\"ts\": <epoch>, \"by\": \"alice\", \"via\": \"cli\", \"action\": \"set\", \"engagement_id\": \"TEST-01\", \"digest\": \"3f5c6149836a4e0f20167c4be9862a71707f107745c7bfe54a635b2b86eb90f3\", \"created\": true, \"changed\": [\"(created)\"]}, {\"ts\": <epoch>, \"by\": \"alice\", \"via\": \"cli\", \"action\": \"approve\", \"kind\": \"save\", \"engagement_id\": \"TEST-01\", \"digest\": \"3f5c6149836a4e0f20167c4be9862a71707f107745c7bfe54a635b2b86eb90f3\"}], \"second_approver\": \"off\", \"approvers_count\": 0, \"pending\": null, \"pending_invalid\": null, \"effective_policy\": {\"max_turns_ceiling\": 40, \"max_budget_usd_ceiling\": 10.0, \"timeout_s_ceiling\": 3600, \"allowed_models\": [\"anthropic:*\", \"haiku\", \"sonnet\", \"opus\"]}, \"platform_default_policy\": {\"max_turns_ceiling\": 40, \"max_budget_usd_ceiling\": 10.0, \"timeout_s_ceiling\": 3600, \"allowed_models\": [\"anthropic:*\", \"haiku\", \"sonnet\", \"opus\"]}}\n"
   },
   "enum action-pending --user alice --json": {
-   "rc": 1,
+   "rc": 0,
    "stderr": "",
-   "stdout": ""
+   "stdout": "[]\n"
   },
   "enum agent-scope show --json": {
    "rc": 0,
@@ -83,12 +83,12 @@
   "enum copies --owner alice": {
    "rc": 0,
    "stderr": "",
-   "stdout": "  COPY             STATE      TARGET\n  run-0d5e55a1     unknown    192.0.2.50\n  run-5c1a7e20     unknown    192.0.2.0/28\n\n  a verb on one run:  sudo agenti enum <verb> --copy <label>\n  remove a run:       sudo agenti enum copies remove <label>\n"
+   "stdout": "  COPY             STATE      TARGET\n  run-0d5e55a1     inactive   192.0.2.50\n  run-5c1a7e20     active     192.0.2.0/28\n\n  a verb on one run:  sudo agenti enum <verb> --copy <label>\n  remove a run:       sudo agenti enum copies remove <label>\n"
   },
   "enum copies --owner alice --json": {
    "rc": 0,
    "stderr": "",
-   "stdout": "{\"agent\": \"enum\", \"owner\": \"alice\", \"copies\": [{\"copy\": \"run-0d5e55a1\", \"state\": \"unknown\", \"target\": \"192.0.2.50\"}, {\"copy\": \"run-5c1a7e20\", \"state\": \"unknown\", \"target\": \"192.0.2.0/28\"}]}\n"
+   "stdout": "{\"agent\": \"enum\", \"owner\": \"alice\", \"copies\": [{\"copy\": \"run-0d5e55a1\", \"state\": \"inactive\", \"target\": \"192.0.2.50\"}, {\"copy\": \"run-5c1a7e20\", \"state\": \"active\", \"target\": \"192.0.2.0/28\"}]}\n"
   },
   "enum engagement --json": {
    "rc": 0,
@@ -188,17 +188,32 @@
   "enum status --owner alice --copy run-0d5e55a1": {
    "rc": 0,
    "stderr": "",
-   "stdout": "enum — alice (copy run-0d5e55a1):\n  · run      unknown\n  · target   192.0.2.50\n  · model    anthropic:claude-haiku-4-5\n  · live     phase=finished turn=6 findings=6 session=sess-0d5… by=alice\n  · report   report-1.md\n"
+   "stdout": "enum — alice (copy run-0d5e55a1):\n  · run      idle\n  · target   192.0.2.50\n  · model    anthropic:claude-haiku-4-5\n  · live     phase=finished turn=6 findings=6 session=sess-0d5… by=alice\n  · report   report-1.md\n"
   },
   "enum status --owner alice --copy run-0d5e55a1 --json": {
    "rc": 0,
    "stderr": "",
-   "stdout": "{\"agent\":\"enum\",\"owner\":\"alice\",\"copy\":\"run-0d5e55a1\",\"name\":\"Mail server sweep\",\"vault\":\"off\",\"state\":\"unknown\",\"freezer\":\"n/a\",\"target\":\"192.0.2.50\",\"team\":null,\"model\":\"anthropic:claude-haiku-4-5\",\"last_report\":\"<ROOT>/data/org/enum/instances/alice.run-0d5e55a1/reports/report-1.md\",\"live\":{\"phase\": \"finished\", \"run_id\": \"7cc44ff60000\", \"session_id\": \"sess-0d5e55a1\", \"engagement_id\": \"TEST-01\", \"target\": \"192.0.2.50\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 6, \"findings_count\": 6, \"started\": <epoch>, \"updated\": <epoch>, \"status\": \"completed\", \"reason\": null, \"ended\": <epoch>, \"report\": \"report-1.md\"}}\n"
+   "stdout": "{\"agent\":\"enum\",\"owner\":\"alice\",\"copy\":\"run-0d5e55a1\",\"name\":\"Mail server sweep\",\"vault\":\"off\",\"state\":\"inactive\",\"freezer\":\"n/a\",\"target\":\"192.0.2.50\",\"team\":null,\"model\":\"anthropic:claude-haiku-4-5\",\"last_report\":\"<ROOT>/data/org/enum/instances/alice.run-0d5e55a1/reports/report-1.md\",\"live\":{\"phase\": \"finished\", \"run_id\": \"7cc44ff60000\", \"session_id\": \"sess-0d5e55a1\", \"engagement_id\": \"TEST-01\", \"target\": \"192.0.2.50\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 6, \"findings_count\": 6, \"started\": <epoch>, \"updated\": <epoch>, \"status\": \"completed\", \"reason\": null, \"ended\": <epoch>, \"report\": \"report-1.md\"}}\n"
+  },
+  "enum status --owner alice --copy run-5c1a7e20": {
+   "rc": 0,
+   "stderr": "",
+   "stdout": "enum — alice (copy run-5c1a7e20):\n  ✓ run      ACTIVE (freezer: running)\n  · target   192.0.2.0/28\n  · model    anthropic:claude-haiku-4-5\n  · live     phase=running turn=2 findings=2 session=sess-5c1… by=alice\n  · WAITING ON YOU: Should I include UDP?\n  · report   (none yet)\n"
   },
   "enum status --owner alice --copy run-5c1a7e20 --json": {
    "rc": 0,
    "stderr": "",
-   "stdout": "{\"agent\":\"enum\",\"owner\":\"alice\",\"copy\":\"run-5c1a7e20\",\"name\":\"\",\"vault\":\"off\",\"state\":\"unknown\",\"freezer\":\"n/a\",\"target\":\"192.0.2.0/28\",\"team\":null,\"model\":\"anthropic:claude-haiku-4-5\",\"last_report\":\"\",\"live\":{\"phase\": \"running\", \"run_id\": \"a3800f3e0000\", \"session_id\": \"sess-5c1a7e20\", \"engagement_id\": \"TEST-01\", \"target\": \"192.0.2.0/28\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 2, \"findings_count\": 2, \"started\": <epoch>, \"updated\": <epoch>, \"awaiting_operator\": {\"question\": \"Should I include UDP?\", \"asked_at\": <epoch>}}}\n"
+   "stdout": "{\"agent\":\"enum\",\"owner\":\"alice\",\"copy\":\"run-5c1a7e20\",\"name\":\"\",\"vault\":\"off\",\"state\":\"active\",\"freezer\":\"running\",\"target\":\"192.0.2.0/28\",\"team\":null,\"model\":\"anthropic:claude-haiku-4-5\",\"last_report\":\"\",\"live\":{\"phase\": \"running\", \"run_id\": \"a3800f3e0000\", \"session_id\": \"sess-5c1a7e20\", \"engagement_id\": \"TEST-01\", \"target\": \"192.0.2.0/28\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 2, \"findings_count\": 2, \"started\": <epoch>, \"updated\": <epoch>, \"awaiting_operator\": {\"question\": \"Should I include UDP?\", \"asked_at\": <epoch>}}}\n"
+  },
+  "enum status --owner bob --copy run-11112222": {
+   "rc": 0,
+   "stderr": "",
+   "stdout": "enum — bob (copy run-11112222):\n  · run      ended — stopped by the operator\n  · target   192.0.2.60\n  · model    anthropic:claude-haiku-4-5\n  · live     phase=finished turn=1 findings=1 session=sess-111… by=bob\n  · report   (none yet)\n"
+  },
+  "enum status --owner bob --copy run-11112222 --json": {
+   "rc": 0,
+   "stderr": "",
+   "stdout": "{\"agent\":\"enum\",\"owner\":\"bob\",\"copy\":\"run-11112222\",\"name\":\"\",\"vault\":\"off\",\"state\":\"failed\",\"freezer\":\"n/a\",\"target\":\"192.0.2.60\",\"team\":null,\"model\":\"anthropic:claude-haiku-4-5\",\"last_report\":\"\",\"live\":{\"phase\": \"finished\", \"run_id\": \"827ecb7d0000\", \"session_id\": \"sess-11112222\", \"engagement_id\": \"TEST-01\", \"target\": \"192.0.2.60\", \"profile\": \"default\", \"launched_by\": \"bob\", \"launched_via\": \"api\", \"turn\": 1, \"findings_count\": 1, \"started\": <epoch>, \"updated\": <epoch>, \"status\": \"incomplete\", \"reason\": \"stopped\", \"ended\": <epoch>}}\n"
   },
   "enum tool-settings show --json": {
    "rc": 0,
@@ -213,7 +228,7 @@
   "research status --owner alice --copy team-alpha --json": {
    "rc": 0,
    "stderr": "",
-   "stdout": "{\"agent\":\"research\",\"owner\":\"alice\",\"copy\":\"team-alpha\",\"name\":\"\",\"vault\":\"off\",\"state\":\"unknown\",\"freezer\":\"n/a\",\"target\":\"example.com\",\"team\":null,\"model\":\"anthropic:claude-haiku-4-5\",\"last_report\":\"\",\"live\":{\"phase\": \"finished\", \"run_id\": \"b7a4de7c0000\", \"session_id\": \"sess-am-alpha\", \"engagement_id\": \"TEST-01\", \"target\": \"example.com\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 1, \"findings_count\": 1, \"started\": <epoch>, \"updated\": <epoch>, \"status\": \"completed\", \"reason\": null, \"ended\": <epoch>}}\n"
+   "stdout": "{\"agent\":\"research\",\"owner\":\"alice\",\"copy\":\"team-alpha\",\"name\":\"\",\"vault\":\"off\",\"state\":\"inactive\",\"freezer\":\"n/a\",\"target\":\"example.com\",\"team\":null,\"model\":\"anthropic:claude-haiku-4-5\",\"last_report\":\"\",\"live\":{\"phase\": \"finished\", \"run_id\": \"b7a4de7c0000\", \"session_id\": \"sess-am-alpha\", \"engagement_id\": \"TEST-01\", \"target\": \"example.com\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 1, \"findings_count\": 1, \"started\": <epoch>, \"updated\": <epoch>, \"status\": \"completed\", \"reason\": null, \"ended\": <epoch>}}\n"
   },
   "team alpha consensus --owner alice --json": {
    "rc": 0,
@@ -248,7 +263,7 @@
   "team alpha status --owner alice --json": {
    "rc": 0,
    "stderr": "",
-   "stdout": "{\"team\": \"alpha\", \"verb\": \"status\", \"ok\": [\"enum\", \"research\"], \"results\": [{\"agent\": \"enum\", \"owner\": \"alice\", \"copy\": \"team-alpha\", \"name\": \"\", \"vault\": \"off\", \"state\": \"unknown\", \"freezer\": \"n/a\", \"target\": \"\", \"team\": null, \"model\": \"\", \"last_report\": \"\", \"live\": {}}, {\"agent\": \"research\", \"owner\": \"alice\", \"copy\": \"team-alpha\", \"name\": \"\", \"vault\": \"off\", \"state\": \"unknown\", \"freezer\": \"n/a\", \"target\": \"example.com\", \"team\": null, \"model\": \"anthropic:claude-haiku-4-5\", \"last_report\": \"\", \"live\": {\"phase\": \"finished\", \"run_id\": \"b7a4de7c0000\", \"session_id\": \"sess-am-alpha\", \"engagement_id\": \"TEST-01\", \"target\": \"example.com\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 1, \"findings_count\": 1, \"started\": <epoch>, \"updated\": <epoch>, \"status\": \"completed\", \"reason\": null, \"ended\": <epoch>}}], \"failed\": []}\n"
+   "stdout": "{\"team\": \"alpha\", \"verb\": \"status\", \"ok\": [\"enum\", \"research\"], \"results\": [{\"agent\": \"enum\", \"owner\": \"alice\", \"copy\": \"team-alpha\", \"name\": \"\", \"vault\": \"off\", \"state\": \"inactive\", \"freezer\": \"n/a\", \"target\": \"\", \"team\": null, \"model\": \"\", \"last_report\": \"\", \"live\": {}}, {\"agent\": \"research\", \"owner\": \"alice\", \"copy\": \"team-alpha\", \"name\": \"\", \"vault\": \"off\", \"state\": \"inactive\", \"freezer\": \"n/a\", \"target\": \"example.com\", \"team\": null, \"model\": \"anthropic:claude-haiku-4-5\", \"last_report\": \"\", \"live\": {\"phase\": \"finished\", \"run_id\": \"b7a4de7c0000\", \"session_id\": \"sess-am-alpha\", \"engagement_id\": \"TEST-01\", \"target\": \"example.com\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 1, \"findings_count\": 1, \"started\": <epoch>, \"updated\": <epoch>, \"status\": \"completed\", \"reason\": null, \"ended\": <epoch>}}], \"failed\": []}\n"
   },
   "team list --owner alice": {
    "rc": 0,
@@ -264,12 +279,10 @@
  "reads_changed_files": {},
  "writes": {
   "enum acknowledge --last --owner alice --json": {
-   "files": {
-    "data/org/enum/instances/alice.run-0d5e55a1/acks.jsonl": "{\"run_id\": \"7cc44ff60000\", \"by\": \"alice\", \"via\": \"cli\", \"ts\": <epoch>}\n"
-   },
-   "rc": 0,
+   "files": {},
+   "rc": 1,
    "stderr": "",
-   "stdout": "{\"agent\":\"enum\",\"run_id\":\"7cc44ff60000\",\"acknowledged\":true,\"by\":\"alice\"}\n"
+   "stdout": "{\"error\":\"no finished runs are recorded for this agent yet \\u2014 there is nothing to acknowledge\"}\n"
   },
   "enum history hide <done-run-id> --owner alice --copy run-0d5e55a1 --json": {
    "files": {

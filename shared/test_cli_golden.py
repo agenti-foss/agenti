@@ -50,6 +50,8 @@ READS = [
     ("agents", J), ("agents",),
     ("dashboard", *A, J), ("dashboard", "--owner", "bob", J),
     ("enum", "status", *DONE, J), ("enum", "status", *LIVE, J), ("enum", "status", *DONE),
+    ("enum", "status", *LIVE), ("enum", "status", "--owner", "bob", "--copy", "run-11112222"),
+    ("enum", "status", "--owner", "bob", "--copy", "run-11112222", J),
     ("enum", "findings", *DONE, J), ("enum", "findings", "-n", "2", *DONE, J), ("enum", "findings", *DONE),
     ("enum", "history", *DONE, J), ("enum", "history", *DONE), ("enum", "history", "-n", "1", *A, J),
     ("enum", "copies", *A, J), ("enum", "copies", *A),
@@ -135,9 +137,16 @@ def done_run_id(root: Path) -> str:
     return json.loads(hist.read_text().splitlines()[-1])["run_id"]
 
 
+# What systemd says about the runs (tests/cli/systemctl answers from this):
+# alice's second run is live, bob's was stopped; the rest are inactive.
+UNITS = {"agenti-enum-instance@alice.run-5c1a7e20.service": {"ActiveState": "active", "FreezerState": "running"},
+         "agenti-enum-instance@bob.run-11112222.service": {"ActiveState": "failed", "FreezerState": "running"}}
+
+
 def run(root: Path, argv: tuple) -> dict:
     argv = tuple(done_run_id(root) if a == "<done-run-id>" else a for a in argv)
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(root), "LANG": "C.UTF-8",
+    env = {"PATH": f"{REPO / 'tests' / 'cli'}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+           "AGENTI_TEST_UNITS": json.dumps(UNITS), "HOME": str(root), "LANG": "C.UTF-8",
            "AGENTI_LIBDIR": str(HERE), "AGENTI_STATE": str(root / "state"), "AGENTI_ROOT": str(root / "data"),
            "AGENTI_ETC": str(root / "etc"), "AGENTI_RUNTIME": "/nonexistent/agenti-golden",
            "AGENTI_KEYS_RUN": str(root / "keys-run"), "SUDO_USER": "alice", "TZ": "UTC"}
