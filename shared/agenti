@@ -2269,18 +2269,8 @@ _inbox_append() {
     # message cannot corrupt the ledger), and flock'd like the team channel
     # (_team_channel_append) so two quick messages never get one id.
     local id
-    id=$(python3 -c '
-import fcntl, json, os, sys, time
-path, kind, body, author, via = sys.argv[1:6]
-fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o644)
-with os.fdopen(fd, "a+") as fh:
-    fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
-    fh.seek(0)
-    next_id = sum(1 for line in fh if line.strip()) + 1
-    fh.write(json.dumps({"id": next_id, "ts": time.time(), "author": author,
-                         "via": via, "kind": kind, "body": body}) + "\n")
-    fh.flush()
-    print(next_id)' "$f" "$kind" "$body" "$author" "$via") || die "could not append to the inbox"
+    id=$(python3 "$(lib_dir)/run_records.py" inbox-append --file "$f" --kind "$kind" --author="$author" \
+         --via="$via" -- "$body") || die "could not append to the inbox"
     _root_file "$f"
 
     if [[ $JSON -eq 1 ]]; then
@@ -2328,22 +2318,8 @@ recreate it:  sudo agenti team $name delete && sudo agenti team create $name --a
     fi
 
     local id
-    id=$(python3 -c '
-import fcntl, json, sys, time
-path, kind, body, author, via = sys.argv[1:6]
-with open(path, "a+") as fh:
-    fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
-    try:
-        fh.seek(0)
-        next_id = sum(1 for line in fh if line.strip()) + 1
-        entry = {"id": next_id, "ts": time.time(), "author": author,
-                 "via": via, "kind": kind, "body": body}
-        fh.write(json.dumps(entry) + "\n")
-        fh.flush()
-        print(next_id)
-    finally:
-        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-' "$cf" "$kind" "$body" "$author" "$via") || die "could not append to the team channel"
+    id=$(python3 "$(lib_dir)/run_records.py" channel-append --channel "$cf" --kind "$kind" --author="$author" \
+         --via="$via" -- "$body") || die "could not append to the team channel"
 
     if [[ $JSON -eq 1 ]]; then
         printf '{"team":%s,"kind":"%s","id":%s,"queued":true,"author":%s}\n' \
@@ -2372,33 +2348,8 @@ _team_channel_append_kickoff() {
     [[ -f "$cf" ]] || die "team '$name' has no chat channel (it may have been deleted part-way).
 recreate it:  sudo agenti team $name delete && sudo agenti team create $name --agents ..."
 
-    python3 -c '
-import json, sys
-from pathlib import Path
-import agent_runtime as ar
-path, author, via, team = sys.argv[1:5]
-roster, details, bullets = {}, {}, []
-for item in sys.argv[5:]:
-    agent, role, target, capf = (item.split("\t") + ["", "", "", ""])[:4]
-    title = summary = ""
-    try:
-        caps = json.load(open(capf))
-        title, summary = str(caps.get("title") or ""), str(caps.get("description") or "")
-    except (OSError, ValueError):
-        pass
-    roster[agent] = role
-    details[agent] = {"role": role, "target": target, "title": title, "summary": summary}
-    line = f"  • {agent} — {title or agent}" + (f" on {target}" if target else "")
-    if role:
-        line += f". Focus: {role}"
-    bullets.append(line)
-n = len(roster)
-plural = "" if n == 1 else "s"
-body = "\n".join([f"Project kickoff — {n} agent{plural} working together on {team}.", ""]
-                 + bullets)
-ar.append_team_channel(Path(path), kind="kickoff", author=author, via=via, body=body,
-                       extra={"roster": roster, "details": details})
-' "$cf" "$author" "$via" "$name" "$@" > /dev/null || die "could not post the team kickoff"
+    python3 "$(lib_dir)/run_records.py" kickoff --channel "$cf" --author="$author" --via="$via" --team "$name" \
+        -- "$@" > /dev/null || die "could not post the team kickoff"
 }
 
 cmd_team_say() {
@@ -2647,61 +2598,13 @@ cmd_acknowledge() {
 
     local dir; dir=$(agent_dir "$agent")
     local by; by="${author:-$(invoking_user)}"
-    local entry rc=0
-    entry=$(python3 - "$dir" "$run_id" "$use_last" "$by" "$via" "$agent" "$(lib_dir)" <<'PY'
-import json, sys, time
-from pathlib import Path
-agent_dir, run_id, use_last, by, via = (Path(sys.argv[1]), sys.argv[2],
-                                        sys.argv[3] == "1", sys.argv[4], sys.argv[5])
-agent = sys.argv[6]
-sys.path.insert(0, sys.argv[7])
-def fail(msg):
-    print(json.dumps({"error": msg})); sys.exit(2)
-try:
-    import state
-except Exception as e:
-    fail(f"could not load state.py from {sys.argv[7]} ({e}) — reinstall: sudo apt install --reinstall agenti")
-rows = state.merge_acks(state.read_history(agent_dir / "state"),
-                        state.read_acks(agent_dir))
-if use_last:
-    if not rows:
-        fail("no finished runs are recorded for this agent yet — there is nothing to acknowledge")
-    row = rows[0]
-else:
-    match = [r for r in rows if r.get("run_id") == run_id]
-    if not match:
-        fail(f"no finished run with id '{run_id}' for {agent}. "
-             f"List them:  sudo agenti {agent} history")
-    row = match[0]
-if row.get("acknowledged"):
-    fail(f"run {row['run_id']} was already acknowledged by {row.get('acknowledged_by')}")
-# A stop-then-resume puts the same run_id back into "running"; a review of a
-# run that is still going is not a review of anything.
-live = state.read_live_status(agent_dir / "state") or {}
-if live.get("run_id") == row["run_id"] and live.get("phase") != "finished":
-    fail(f"run {row['run_id']} is running again (resumed) — acknowledge it once it finishes")
-print(json.dumps({"run_id": row["run_id"], "by": by, "via": via, "ts": time.time()}))
-PY
-) || rc=$?
-    [[ $rc -eq 0 ]] || _die_json "$entry" "could not read the run history"
-    local id; id=$(printf '%s' "$entry" | python3 -c 'import json,sys; print(json.load(sys.stdin)["run_id"])')
-
-    local f="$dir/acks.jsonl"
-    if [[ $DRY_RUN -eq 1 ]]; then
-        note '  %s$ append %s <- %s%s\n' "$c_d" "$f" "$entry" "$c_0"
-        [[ $JSON -eq 1 ]] && printf '{"agent":%s,"run_id":%s,"acknowledged":false,"dry_run":true}\n' \
-            "$(json_str "$agent")" "$(json_str "$id")"
-        return 0
-    fi
-    printf '%s\n' "$entry" >> "$f"
-    _root_file "$f"
-
-    if [[ $JSON -eq 1 ]]; then
-        printf '{"agent":%s,"run_id":%s,"acknowledged":true,"by":%s}\n' \
-            "$(json_str "$agent")" "$(json_str "$id")" "$(json_str "$by")"
-        return 0
-    fi
-    ok "run $id acknowledged by $by — it now shows as reviewed in 'history'"
+    local -a pick=(--last); [[ $use_last -eq 1 ]] || pick=(--run-id="$run_id")
+    local -a extra=(); [[ $JSON -eq 1 ]] && extra=(--json)
+    local out rc=0
+    out=$(python3 "$(lib_dir)/run_records.py" acknowledge --slot "$dir" --agent "$agent" --by="$by" \
+          --via "$via" --group "$SVC_USER" "${pick[@]}" "${extra[@]}") || rc=$?
+    [[ $rc -eq 0 ]] || _die_json "$out" "could not read the run history"
+    printf '%s\n' "$out"
 }
 
 # `agenti <agent> provision` — prepare the per-agent parent that users' run
@@ -2814,49 +2717,9 @@ list them:  sudo agenti $agent copies"
 # inside $(...), so the die's message is not lost.
 _promote_file() {
     local src="$1" principal="$2"
-    # outputs.py and iam.py both live in the code folder ($LIBDIR).
     local result rc=0
-    result=$(python3 - "$(lib_dir)" "$src" "$principal" "$AGENTI_ROOT" <<'PY'
-import json, sys
-from pathlib import Path
-libdir, src, principal, root = sys.argv[1:5]
-sys.path.insert(0, libdir)
-
-
-def fail(msg):
-    print(json.dumps({"error": msg})); sys.exit(2)
-
-
-try:
-    import outputs
-except Exception as e:
-    fail(f"could not load outputs.py from {libdir} ({e}) — reinstall: sudo apt install --reinstall agenti")
-try:
-    import iam
-except Exception as e:
-    fail(f"could not load iam.py ({e}) — reinstall: sudo apt install --reinstall agenti")
-
-src_path = Path(src)
-conn = iam.open_iam(readonly=True)
-gate = {}
-
-
-def approve(size):
-    # The quota is judged on the size of the descriptor that is then copied.
-    gate.update(iam.outputs_check(conn, principal, incoming_bytes=size))
-    if not gate["allowed"]:
-        raise outputs.OutputsError(gate["reason"])
-
-
-dest_dir = Path(root) / "org" / "outputs" / principal
-try:
-    dest, size = outputs.promote_output(src_path.parent, src_path.name, dest_dir, approve=approve)
-except outputs.OutputsError as e:
-    fail(str(e))
-print(json.dumps({"user": principal, "promoted": True,
-                  "name": dest.name, "bytes": size, "warnings": gate["warnings"]}))
-PY
-) || rc=$?
+    result=$(python3 "$(lib_dir)/run_records.py" promote --src "$src" --user="$principal" --root "$AGENTI_ROOT") \
+        || rc=$?
     [[ $rc -eq 0 ]] || _die_json "$result" "promotion failed"
     PROMOTED="$result"
 }
@@ -2887,22 +2750,16 @@ see available reports:  sudo agenti $agent reports"
 --by '$by' does not match. Drop --by, or pass --owner $by to act on their run."
     local principal="$OWNER"
 
-    _promote_file "$src" "$principal"
-    local result="$PROMOTED"
     if [[ $JSON -eq 1 ]]; then
-        printf '%s\n' "$result"
+        _promote_file "$src" "$principal"
+        printf '%s\n' "$PROMOTED"
         return 0
     fi
-    local name bytes
-    name=$(printf '%s' "$result" | python3 -c 'import json,sys; print(json.load(sys.stdin)["name"])')
-    bytes=$(printf '%s' "$result" | python3 -c 'import json,sys; print(json.load(sys.stdin)["bytes"])')
-    ok "promoted '$file' to the permanent Outputs store as '$name' ($bytes bytes, owned by $principal)"
-    printf '%s' "$result" | python3 -c '
-import json, sys
-d = json.load(sys.stdin)
-for w in d.get("warnings", []):
-    print("  ! " + w["message"])
-'
+    local out rc=0
+    out=$(python3 "$(lib_dir)/run_records.py" promote --src "$src" --user="$principal" --root "$AGENTI_ROOT" \
+          --say-promoted="$file") || rc=$?
+    [[ $rc -eq 0 ]] || _die_json "$out" "promotion failed"
+    printf '%s\n' "$out"
 }
 
 # ---------------------------------------------------------------------------
@@ -5389,11 +5246,7 @@ cmd_team_acknowledge() {
     local by; by="${author:-$(invoking_user)}"
     local tf; tf=$(team_file "$name")
 
-    local already; already=$(python3 -c '
-import json, sys
-d = json.load(open(sys.argv[1]))
-print(d.get("acknowledged_by") or "")
-' "$tf")
+    local already; already=$(python3 "$(lib_dir)/run_records.py" team-acknowledged-by --team-file "$tf")
     [[ -z "$already" ]] || die "team '$name' was already marked complete by $already.
 see it:  sudo agenti team $name show"
 
@@ -5413,27 +5266,10 @@ see it:  sudo agenti team $name show"
         fi
     done
 
-    python3 -c '
-import json, sys, time
-path, by = sys.argv[1:3]
-d = json.load(open(path))
-d["acknowledged"] = True
-d["acknowledged_by"] = by
-d["acknowledged_at"] = time.time()
-json.dump(d, open(path, "w"))
-' "$tf" "$by" || die "could not record the acknowledgment for team '$name'"
-    _root_file "$tf"
-
-    if [[ $JSON -eq 1 ]]; then
-        python3 -c '
-import json, sys
-print(json.dumps({"team": sys.argv[1], "acknowledged": True,
-                  "acknowledged_by": sys.argv[2], "stopped": sys.argv[3:]}))
-' "$name" "$by" "${stopped[@]}"
-    else
-        ok "team '$name' marked complete by $by"
-        [[ ${#stopped[@]} -gt 0 ]] && printf '  stopped first: %s\n' "${stopped[*]}"
-    fi
+    local -a extra=(); [[ $JSON -eq 1 ]] && extra=(--json)
+    python3 "$(lib_dir)/run_records.py" team-acknowledge --team-file "$tf" --team "$name" --by="$by" \
+        --group "$SVC_USER" "${extra[@]}" -- "${stopped[@]}" \
+        || die "could not record the acknowledgment for team '$name'"
 }
 
 cmd_team_report() {

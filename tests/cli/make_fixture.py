@@ -173,8 +173,9 @@ def main() -> None:
     make_run(inst / "bob.run-11112222", target="192.0.2.60", model="anthropic:claude-haiku-4-5", by="bob", steps=[
         ("run_scan", "call", "nmap -sT 192.0.2.60"),
     ], finish={"status": "incomplete", "reason": "stopped", "report": None}, t0=T0 + 7200)
-    (org / "enum" / "acks.jsonl").write_text(json.dumps(
-        {"run_id": done, "acknowledged_by": "alice", "ts": T0 + 900}) + "\n")
+    # alice reviewed her finished run (state.read_acks reads the slot's acks.jsonl).
+    (inst / "alice.run-0d5e55a1" / "acks.jsonl").write_text(json.dumps(
+        {"run_id": done, "by": "alice", "via": "api", "ts": T0 + 900}) + "\n")
 
     make_run(org / "research" / "instances" / "alice.team-alpha", target="example.com",
              model="anthropic:claude-haiku-4-5", steps=[

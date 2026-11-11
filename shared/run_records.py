@@ -2,6 +2,13 @@
 """run_records.py — the root-owned records the CLI keeps beside a run, written.
 
     python3 run_records.py history-hide --slot DIR --agent A --by=WHO --group G [--json] -- RUN_ID...
+    python3 run_records.py acknowledge --slot DIR --agent A --by=WHO --via V --group G (--last | --run-id ID) [--json]
+    python3 run_records.py inbox-append --file F --kind K --author=A --via V -- BODY
+    python3 run_records.py channel-append --channel F --kind K --author=A --via V -- BODY
+    python3 run_records.py kickoff --channel F --author=A --via V --team T -- AGENT\tROLE\tTARGET\tCAPS...
+    python3 run_records.py team-acknowledged-by --team-file F
+    python3 run_records.py team-acknowledge --team-file F --team T --by=WHO --group G [--json] -- STOPPED...
+    python3 run_records.py promote --src FILE --user U --root DIR [--say-promoted NAME]
 
 The CLI (shared/agenti) used to plan these writes in an inline Python heredoc,
 pick the plan apart with two more `python3 -c` calls, append in bash, then print
@@ -21,6 +28,8 @@ import os
 import sys
 import time
 from pathlib import Path
+
+from cli_text import ok
 
 
 
@@ -74,6 +83,164 @@ def history_hide(a) -> int:
     return 0
 
 
+def acknowledge(a) -> int:
+    """Mark one finished run reviewed (acks.jsonl), refusing a run already
+    reviewed, an unknown id, and a run that is running again (resumed)."""
+    def fail(msg: str) -> int:
+        print(json.dumps({"error": msg}))
+        return 2
+    try:
+        import state
+    except Exception as e:
+        return fail(f"could not load state.py ({e}) — reinstall: sudo apt install --reinstall agenti")
+    slot = Path(a.slot)
+    rows = state.merge_acks(state.read_history(slot / "state"), state.read_acks(slot))
+    if a.last:
+        if not rows:
+            return fail("no finished runs are recorded for this agent yet — there is nothing to acknowledge")
+        row = rows[0]
+    else:
+        match = [r for r in rows if r.get("run_id") == a.run_id]
+        if not match:
+            return fail(f"no finished run with id '{a.run_id}' for {a.agent}. "
+                        f"List them:  sudo agenti {a.agent} history")
+        row = match[0]
+    if row.get("acknowledged"):
+        return fail(f"run {row['run_id']} was already acknowledged by {row.get('acknowledged_by')}")
+    # A stop-then-resume puts the same run_id back into "running"; a review of
+    # a run that is still going is not a review of anything.
+    live = state.read_live_status(slot / "state") or {}
+    if live.get("run_id") == row["run_id"] and live.get("phase") != "finished":
+        return fail(f"run {row['run_id']} is running again (resumed) — acknowledge it once it finishes")
+    entry = json.dumps({"run_id": row["run_id"], "by": a.by, "via": a.via, "ts": time.time()})
+    f = slot / "acks.jsonl"
+    try:
+        _append(f, [entry], a.group)
+    except (OSError, KeyError) as e:
+        return fail(f"could not record the review in {f}: {e}")
+    if a.json:
+        print('{"agent":%s,"run_id":%s,"acknowledged":true,"by":%s}'
+              % (json.dumps(a.agent), json.dumps(row["run_id"]), json.dumps(a.by)))
+    else:
+        ok(f"run {row['run_id']} acknowledged by {a.by} — it now shows as reviewed in 'history'")
+    return 0
+
+
+def inbox_append(a) -> int:
+    """One entry on a run's inbox.jsonl (root-only; never through a link),
+    flock'd so two quick messages never get one id. Prints the id."""
+    import fcntl
+    fd = os.open(a.file, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o644)
+    with os.fdopen(fd, "a+") as fh:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        fh.seek(0)
+        next_id = sum(1 for line in fh if line.strip()) + 1
+        fh.write(json.dumps({"id": next_id, "ts": time.time(), "author": a.author,
+                             "via": a.via, "kind": a.kind, "body": a.body}) + "\n")
+        fh.flush()
+    print(next_id)
+    return 0
+
+
+def channel_append(a) -> int:
+    """The operator's post on a team channel (team_channel.append_team_channel,
+    the one implementation the runs use too). Prints the id."""
+    import team_channel
+    print(team_channel.append_team_channel(Path(a.channel), kind=a.kind, author=a.author, via=a.via, body=a.body))
+    return 0
+
+
+def kickoff(a) -> int:
+    """The project kickoff: who is on the team, each member's job and target,
+    as a body for people and a roster/details for the members."""
+    import team_channel
+    roster, details, bullets = {}, {}, []
+    for item in a.members:
+        agent, role, target, capf = (item.split("\t") + ["", "", "", ""])[:4]
+        title = summary = ""
+        try:
+            caps = json.load(open(capf))
+            title, summary = str(caps.get("title") or ""), str(caps.get("description") or "")
+        except (OSError, ValueError):
+            pass
+        roster[agent] = role
+        details[agent] = {"role": role, "target": target, "title": title, "summary": summary}
+        line = f"  • {agent} — {title or agent}" + (f" on {target}" if target else "")
+        if role:
+            line += f". Focus: {role}"
+        bullets.append(line)
+    n = len(roster)
+    plural = "" if n == 1 else "s"
+    body = "\n".join([f"Project kickoff — {n} agent{plural} working together on {a.team}.", ""] + bullets)
+    team_channel.append_team_channel(Path(a.channel), kind="kickoff", author=a.author, via=a.via, body=body,
+                                     extra={"roster": roster, "details": details})
+    return 0
+
+
+def team_acknowledged_by(a) -> int:
+    d = json.load(open(a.team_file))
+    print(d.get("acknowledged_by") or "")
+    return 0
+
+
+def team_acknowledge(a) -> int:
+    """Mark the team's project complete in its record (members still running
+    were stopped first, by the CLI)."""
+    path = Path(a.team_file)
+    d = json.load(open(path))
+    d["acknowledged"] = True
+    d["acknowledged_by"] = a.by
+    d["acknowledged_at"] = time.time()
+    json.dump(d, open(path, "w"))
+    _root_file(path, a.group)
+    if a.json:
+        print(json.dumps({"team": a.team, "acknowledged": True, "acknowledged_by": a.by, "stopped": a.stopped}))
+    else:
+        ok(f"team '{a.team}' marked complete by {a.by}")
+        if a.stopped:
+            print(f"  stopped first: {' '.join(a.stopped)}")
+    return 0
+
+
+def promote(a) -> int:
+    """Keep a report in the owner's permanent Outputs store (outputs.py),
+    within their quota (iam.outputs_check, judged on the bytes actually
+    copied). Prints the result as JSON, or the CLI's text with --say-promoted."""
+    def fail(msg: str) -> int:
+        print(json.dumps({"error": msg}))
+        return 2
+    try:
+        import outputs
+    except Exception as e:
+        return fail(f"could not load outputs.py ({e}) — reinstall: sudo apt install --reinstall agenti")
+    try:
+        import iam
+    except Exception as e:
+        return fail(f"could not load iam.py ({e}) — reinstall: sudo apt install --reinstall agenti")
+    src = Path(a.src)
+    conn = iam.open_iam(readonly=True)
+    gate: dict = {}
+
+    def approve(size):
+        gate.update(iam.outputs_check(conn, a.user, incoming_bytes=size))
+        if not gate["allowed"]:
+            raise outputs.OutputsError(gate["reason"])
+    try:
+        dest, size = outputs.promote_output(src.parent, src.name, Path(a.root) / "org" / "outputs" / a.user,
+                                            approve=approve)
+    except outputs.OutputsError as e:
+        return fail(str(e))
+    if a.say_promoted is None:
+        print(json.dumps({"user": a.user, "promoted": True, "name": dest.name, "bytes": size,
+                          "warnings": gate["warnings"]}))
+        return 0
+    ok(f"promoted '{a.say_promoted}' to the permanent Outputs store as '{dest.name}' "
+       f"({size} bytes, owned by {a.user})")
+    for w in gate.get("warnings", []):
+        print("  ! " + w["message"])
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="run_records.py", allow_abbrev=False, description=__doc__.split("\n")[1])
     sub = ap.add_subparsers(dest="verb", required=True)
@@ -84,8 +251,38 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--group", required=True)
     s.add_argument("--json", action="store_true")
     s.add_argument("run_ids", nargs="+")
+    s = sub.add_parser("acknowledge", allow_abbrev=False, help="mark a finished run reviewed")
+    for f in ("--slot", "--agent", "--by", "--via", "--group"):
+        s.add_argument(f, required=True)
+    g = s.add_mutually_exclusive_group(required=True)
+    g.add_argument("--last", action="store_true")
+    g.add_argument("--run-id")
+    s.add_argument("--json", action="store_true")
+    for name, about, target in (("inbox-append", "one entry on a run's inbox", "--file"),
+                                ("channel-append", "the operator's post on a team channel", "--channel")):
+        s = sub.add_parser(name, allow_abbrev=False, help=about)
+        for f in (target, "--kind", "--author", "--via"):
+            s.add_argument(f, required=True)
+        s.add_argument("body")
+    s = sub.add_parser("kickoff", allow_abbrev=False, help="post a team's project kickoff")
+    for f in ("--channel", "--author", "--via", "--team"):
+        s.add_argument(f, required=True)
+    s.add_argument("members", nargs="*")
+    s = sub.add_parser("team-acknowledged-by", allow_abbrev=False, help="who marked a team complete, if anyone")
+    s.add_argument("--team-file", required=True)
+    s = sub.add_parser("team-acknowledge", allow_abbrev=False, help="mark a team's project complete")
+    for f in ("--team-file", "--team", "--by", "--group"):
+        s.add_argument(f, required=True)
+    s.add_argument("--json", action="store_true")
+    s.add_argument("stopped", nargs="*")
+    s = sub.add_parser("promote", allow_abbrev=False, help="keep a report in the owner's Outputs store")
+    for f in ("--src", "--user", "--root"):
+        s.add_argument(f, required=True)
+    s.add_argument("--say-promoted", metavar="NAME", default=None)
     a = ap.parse_args(argv)
-    return {"history-hide": history_hide}[a.verb](a)
+    return {"history-hide": history_hide, "acknowledge": acknowledge, "inbox-append": inbox_append,
+            "channel-append": channel_append, "kickoff": kickoff, "team-acknowledged-by": team_acknowledged_by,
+            "team-acknowledge": team_acknowledge, "promote": promote}[a.verb](a)
 
 
 if __name__ == "__main__":

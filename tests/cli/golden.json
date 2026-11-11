@@ -33,7 +33,7 @@
   "dashboard --owner alice --json": {
    "rc": 0,
    "stderr": "",
-   "stdout": "{\"owner\": \"alice\", \"vault\": \"off\", \"storage\": {\"encrypted\": null, \"how\": \"unknown\", \"device\": \"tmpfs\", \"path\": \"<ROOT>/data\"}, \"api_key\": \"missing\", \"keys\": {\"state\": \"none\", \"seal\": null, \"tpm\": false, \"needs_passphrase\": true}, \"providers\": {\"anthropic\": {\"label\": \"Claude (Anthropic)\", \"key\": \"missing\", \"ready\": false}, \"openai\": {\"label\": \"ChatGPT (OpenAI)\", \"key\": \"missing\", \"ready\": false}, \"local\": {\"label\": \"Self-hosted (OpenAI-compatible)\", \"key\": \"missing\", \"ready\": false}}, \"slots\": [{\"agent\": \"enum\", \"slot\": \"alice.run-0d5e55a1\", \"copy\": \"run-0d5e55a1\", \"state\": \"unknown\", \"freezer\": \"n/a\", \"target\": \"192.0.2.50\", \"name\": \"Mail server sweep\", \"team\": null, \"model\": \"anthropic:claude-haiku-4-5\", \"live\": {\"phase\": \"finished\", \"run_id\": \"7cc44ff60000\", \"session_id\": \"sess-0d5e55a1\", \"engagement_id\": \"TEST-01\", \"target\": \"192.0.2.50\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 6, \"findings_count\": 6, \"started\": <epoch>, \"updated\": <epoch>, \"status\": \"completed\", \"reason\": null, \"ended\": <epoch>, \"report\": \"report-1.md\"}, \"recent\": [{\"turn\": 2, \"tool\": \"run_scan\", \"verdict\": \"call\", \"summary\": \"nmap -sT --top-ports 10 -Pn 192.0.2.50\", \"ts\": <epoch>}, {\"turn\": 3, \"tool\": \"run_scan\", \"verdict\": \"ok\", \"summary\": \"22/tcp open ssh\\n25/tcp open smtp\\n80/tcp open http\", \"ts\": <epoch>}, {\"turn\": 4, \"tool\": \"run_scan\", \"verdict\": \"call\", \"summary\": \"nc -zv 192.0.2.50 22\", \"ts\": <epoch>}, {\"turn\": 5, \"tool\": \"run_scan\", \"verdict\": \"denied\", \"summary\": \"DENIED: Binary 'nc' is not in the allow-list\", \"ts\": <epoch>}, {\"turn\": 6, \"tool\": \"agent:says\", \"verdict\": \"text\", \"summary\": \"Three services are open; SMTP allows VRFY.\", \"ts\": <epoch>}], \"history\": [{\"run_id\": \"7cc44ff60000\", \"session_id\": \"sess-0d5e55a1\", \"engagement_id\": \"TEST-01\", \"target\": \"192.0.2.50\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 6, \"findings_count\": 6, \"started\": <epoch>, \"resume_count\": null, \"report\": \"report-1.md\", \"status\": \"completed\", \"reason\": null, \"ended\": <epoch>, \"acknowledged\": false, \"acknowledged_by\": null, \"acknowledged_at\": null}]}, {\"agent\": \"research\", \"slot\": \"alice.team-alpha\", \"copy\": \"team-alpha\", \"state\": \"unknown\", \"freezer\": \"n/a\", \"target\": \"example.com\", \"name\": null, \"team\": null, \"model\": \"anthropic:claude-haiku-4-5\", \"live\": {\"phase\": \"finished\", \"run_id\": \"b7a4de7c0000\", \"session_id\": \"sess-am-alpha\", \"engagement_id\": \"TEST-01\", \"target\": \"example.com\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 1, \"findings_count\": 1, \"started\": <epoch>, \"updated\": <epoch>, \"status\": \"completed\", \"reason\": null, \"ended\": <epoch>}, \"recent\": [{\"turn\": 1, \"tool\": \"agent:says\", \"verdict\": \"text\", \"summary\": \"Looking up public records for example.com.\", \"ts\": <epoch>}], \"history\": [{\"run_id\": \"b7a4de7c0000\", \"session_id\": \"sess-am-alpha\", \"engagement_id\": \"TEST-01\", \"target\": \"example.com\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 1, \"findings_count\": 1, \"started\": <epoch>, \"resume_count\": null, \"report\": null, \"status\": \"completed\", \"reason\": null, \"ended\": <epoch>, \"acknowledged\": false, \"acknowledged_by\": null, \"acknowledged_at\": null}]}], \"teams\": [{\"name\": \"alpha\", \"members\": [{\"agent\": \"enum\", \"scope_mode\": \"isolated\"}, {\"agent\": \"research\", \"scope_mode\": \"isolated\"}], \"created_at\": <epoch>, \"acknowledged\": null, \"acknowledged_by\": null, \"acknowledged_at\": null}]}\n"
+   "stdout": "{\"owner\": \"alice\", \"vault\": \"off\", \"storage\": {\"encrypted\": null, \"how\": \"unknown\", \"device\": \"tmpfs\", \"path\": \"<ROOT>/data\"}, \"api_key\": \"missing\", \"keys\": {\"state\": \"none\", \"seal\": null, \"tpm\": false, \"needs_passphrase\": true}, \"providers\": {\"anthropic\": {\"label\": \"Claude (Anthropic)\", \"key\": \"missing\", \"ready\": false}, \"openai\": {\"label\": \"ChatGPT (OpenAI)\", \"key\": \"missing\", \"ready\": false}, \"local\": {\"label\": \"Self-hosted (OpenAI-compatible)\", \"key\": \"missing\", \"ready\": false}}, \"slots\": [{\"agent\": \"enum\", \"slot\": \"alice.run-0d5e55a1\", \"copy\": \"run-0d5e55a1\", \"state\": \"unknown\", \"freezer\": \"n/a\", \"target\": \"192.0.2.50\", \"name\": \"Mail server sweep\", \"team\": null, \"model\": \"anthropic:claude-haiku-4-5\", \"live\": {\"phase\": \"finished\", \"run_id\": \"7cc44ff60000\", \"session_id\": \"sess-0d5e55a1\", \"engagement_id\": \"TEST-01\", \"target\": \"192.0.2.50\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 6, \"findings_count\": 6, \"started\": <epoch>, \"updated\": <epoch>, \"status\": \"completed\", \"reason\": null, \"ended\": <epoch>, \"report\": \"report-1.md\"}, \"recent\": [{\"turn\": 2, \"tool\": \"run_scan\", \"verdict\": \"call\", \"summary\": \"nmap -sT --top-ports 10 -Pn 192.0.2.50\", \"ts\": <epoch>}, {\"turn\": 3, \"tool\": \"run_scan\", \"verdict\": \"ok\", \"summary\": \"22/tcp open ssh\\n25/tcp open smtp\\n80/tcp open http\", \"ts\": <epoch>}, {\"turn\": 4, \"tool\": \"run_scan\", \"verdict\": \"call\", \"summary\": \"nc -zv 192.0.2.50 22\", \"ts\": <epoch>}, {\"turn\": 5, \"tool\": \"run_scan\", \"verdict\": \"denied\", \"summary\": \"DENIED: Binary 'nc' is not in the allow-list\", \"ts\": <epoch>}, {\"turn\": 6, \"tool\": \"agent:says\", \"verdict\": \"text\", \"summary\": \"Three services are open; SMTP allows VRFY.\", \"ts\": <epoch>}], \"history\": [{\"run_id\": \"7cc44ff60000\", \"session_id\": \"sess-0d5e55a1\", \"engagement_id\": \"TEST-01\", \"target\": \"192.0.2.50\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 6, \"findings_count\": 6, \"started\": <epoch>, \"resume_count\": null, \"report\": \"report-1.md\", \"status\": \"completed\", \"reason\": null, \"ended\": <epoch>, \"acknowledged\": true, \"acknowledged_by\": \"alice\", \"acknowledged_at\": <epoch>}]}, {\"agent\": \"research\", \"slot\": \"alice.team-alpha\", \"copy\": \"team-alpha\", \"state\": \"unknown\", \"freezer\": \"n/a\", \"target\": \"example.com\", \"name\": null, \"team\": null, \"model\": \"anthropic:claude-haiku-4-5\", \"live\": {\"phase\": \"finished\", \"run_id\": \"b7a4de7c0000\", \"session_id\": \"sess-am-alpha\", \"engagement_id\": \"TEST-01\", \"target\": \"example.com\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 1, \"findings_count\": 1, \"started\": <epoch>, \"updated\": <epoch>, \"status\": \"completed\", \"reason\": null, \"ended\": <epoch>}, \"recent\": [{\"turn\": 1, \"tool\": \"agent:says\", \"verdict\": \"text\", \"summary\": \"Looking up public records for example.com.\", \"ts\": <epoch>}], \"history\": [{\"run_id\": \"b7a4de7c0000\", \"session_id\": \"sess-am-alpha\", \"engagement_id\": \"TEST-01\", \"target\": \"example.com\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 1, \"findings_count\": 1, \"started\": <epoch>, \"resume_count\": null, \"report\": null, \"status\": \"completed\", \"reason\": null, \"ended\": <epoch>, \"acknowledged\": false, \"acknowledged_by\": null, \"acknowledged_at\": null}]}], \"teams\": [{\"name\": \"alpha\", \"members\": [{\"agent\": \"enum\", \"scope_mode\": \"isolated\"}, {\"agent\": \"research\", \"scope_mode\": \"isolated\"}], \"created_at\": <epoch>, \"acknowledged\": null, \"acknowledged_by\": null, \"acknowledged_at\": null}]}\n"
   },
   "dashboard --owner bob --json": {
    "rc": 0,
@@ -128,22 +128,22 @@
   "enum history --all --owner alice": {
    "rc": 0,
    "stderr": "",
-   "stdout": "  run_id       ended            status      reason       found  target             reviewed   hidden\n  7cc44ff60000 <time> completed   -                6  192.0.2.50         NO         -\n"
+   "stdout": "  run_id       ended            status      reason       found  target             reviewed   hidden\n  7cc44ff60000 <time> completed   -                6  192.0.2.50         by alice   -\n"
   },
   "enum history --all --owner alice --json": {
    "rc": 0,
    "stderr": "",
-   "stdout": "[{\"run_id\": \"7cc44ff60000\", \"session_id\": \"sess-0d5e55a1\", \"engagement_id\": \"TEST-01\", \"target\": \"192.0.2.50\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 6, \"findings_count\": 6, \"started\": <epoch>, \"resume_count\": null, \"report\": \"report-1.md\", \"status\": \"completed\", \"reason\": null, \"ended\": <epoch>, \"hidden\": false, \"hidden_by\": null, \"hidden_at\": null, \"acknowledged\": false, \"acknowledged_by\": null, \"acknowledged_at\": null, \"copy\": \"run-0d5e55a1\"}]\n"
+   "stdout": "[{\"run_id\": \"7cc44ff60000\", \"session_id\": \"sess-0d5e55a1\", \"engagement_id\": \"TEST-01\", \"target\": \"192.0.2.50\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 6, \"findings_count\": 6, \"started\": <epoch>, \"resume_count\": null, \"report\": \"report-1.md\", \"status\": \"completed\", \"reason\": null, \"ended\": <epoch>, \"hidden\": false, \"hidden_by\": null, \"hidden_at\": null, \"acknowledged\": true, \"acknowledged_by\": \"alice\", \"acknowledged_at\": <epoch>, \"copy\": \"run-0d5e55a1\"}]\n"
   },
   "enum history --owner alice --copy run-0d5e55a1": {
    "rc": 0,
    "stderr": "",
-   "stdout": "  run_id       ended            status      reason       found  target             reviewed \n  7cc44ff60000 <time> completed   -                6  192.0.2.50         NO       \n"
+   "stdout": "  run_id       ended            status      reason       found  target             reviewed \n  7cc44ff60000 <time> completed   -                6  192.0.2.50         by alice \n"
   },
   "enum history --owner alice --copy run-0d5e55a1 --json": {
    "rc": 0,
    "stderr": "",
-   "stdout": "[{\"run_id\": \"7cc44ff60000\", \"session_id\": \"sess-0d5e55a1\", \"engagement_id\": \"TEST-01\", \"target\": \"192.0.2.50\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 6, \"findings_count\": 6, \"started\": <epoch>, \"resume_count\": null, \"report\": \"report-1.md\", \"status\": \"completed\", \"reason\": null, \"ended\": <epoch>, \"acknowledged\": false, \"acknowledged_by\": null, \"acknowledged_at\": null, \"copy\": \"run-0d5e55a1\"}]\n"
+   "stdout": "[{\"run_id\": \"7cc44ff60000\", \"session_id\": \"sess-0d5e55a1\", \"engagement_id\": \"TEST-01\", \"target\": \"192.0.2.50\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 6, \"findings_count\": 6, \"started\": <epoch>, \"resume_count\": null, \"report\": \"report-1.md\", \"status\": \"completed\", \"reason\": null, \"ended\": <epoch>, \"acknowledged\": true, \"acknowledged_by\": \"alice\", \"acknowledged_at\": <epoch>, \"copy\": \"run-0d5e55a1\"}]\n"
   },
   "enum history --owner bob": {
    "rc": 0,
@@ -153,7 +153,7 @@
   "enum history -n 1 --owner alice --json": {
    "rc": 0,
    "stderr": "",
-   "stdout": "[{\"run_id\": \"7cc44ff60000\", \"session_id\": \"sess-0d5e55a1\", \"engagement_id\": \"TEST-01\", \"target\": \"192.0.2.50\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 6, \"findings_count\": 6, \"started\": <epoch>, \"resume_count\": null, \"report\": \"report-1.md\", \"status\": \"completed\", \"reason\": null, \"ended\": <epoch>, \"acknowledged\": false, \"acknowledged_by\": null, \"acknowledged_at\": null, \"copy\": \"run-0d5e55a1\"}]\n"
+   "stdout": "[{\"run_id\": \"7cc44ff60000\", \"session_id\": \"sess-0d5e55a1\", \"engagement_id\": \"TEST-01\", \"target\": \"192.0.2.50\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 6, \"findings_count\": 6, \"started\": <epoch>, \"resume_count\": null, \"report\": \"report-1.md\", \"status\": \"completed\", \"reason\": null, \"ended\": <epoch>, \"acknowledged\": true, \"acknowledged_by\": \"alice\", \"acknowledged_at\": <epoch>, \"copy\": \"run-0d5e55a1\"}]\n"
   },
   "enum inbox --owner alice --copy run-0d5e55a1 --json": {
    "rc": 0,
@@ -309,6 +309,28 @@
    "stderr": "",
    "stdout": "{\"error\":\"no finished runs are recorded for this agent yet \\u2014 there is nothing to acknowledge\"}\n"
   },
+  "enum acknowledge --last --owner bob --copy run-11112222": {
+   "files": {
+    "data/org/enum/instances/bob.run-11112222/acks.jsonl": "{\"run_id\": \"827ecb7d0000\", \"by\": \"alice\", \"via\": \"cli\", \"ts\": <epoch>}\n"
+   },
+   "rc": 0,
+   "stderr": "",
+   "stdout": "  ✓ run 827ecb7d0000 acknowledged by alice — it now shows as reviewed in 'history'\n"
+  },
+  "enum acknowledge --last --owner bob --copy run-11112222 --json": {
+   "files": {
+    "data/org/enum/instances/bob.run-11112222/acks.jsonl": "{\"run_id\": \"827ecb7d0000\", \"by\": \"alice\", \"via\": \"cli\", \"ts\": <epoch>}\n"
+   },
+   "rc": 0,
+   "stderr": "",
+   "stdout": "{\"agent\":\"enum\",\"run_id\":\"827ecb7d0000\",\"acknowledged\":true,\"by\":\"alice\"}\n"
+  },
+  "enum acknowledge <done-run-id> --owner alice": {
+   "files": {},
+   "rc": 1,
+   "stderr": "\nerror: run 7cc44ff60000 was already acknowledged by alice\n",
+   "stdout": ""
+  },
   "enum history hide 0123456789ab --owner alice --copy run-0d5e55a1 --json": {
    "files": {},
    "rc": 0,
@@ -339,6 +361,22 @@
    "stderr": "",
    "stdout": "{\"agent\":\"enum\",\"kind\":\"note\",\"id\":1,\"queued\":true,\"author\":\"alice\"}\n"
   },
+  "enum note A note, as text. --owner alice --copy run-5c1a7e20": {
+   "files": {
+    "data/org/enum/instances/alice.run-5c1a7e20/inbox.jsonl": "{\"id\": 1, \"ts\": <epoch>, \"author\": \"alice\", \"via\": \"cli\", \"kind\": \"note\", \"body\": \"A note, as text.\"}\n"
+   },
+   "rc": 0,
+   "stderr": "",
+   "stdout": "  ✓ note #1 recorded for 'enum' (it will appear in the report)\n  ! a note is NOT sent to the agent — use 'say' to steer a live run\n"
+  },
+  "enum promote-output report-1.md --owner alice --copy run-0d5e55a1": {
+   "files": {
+    "data/org/outputs/alice/report-1.md": "# Mail server sweep\n\nThree open services on 192.0.2.50: ssh, smtp, http.\n"
+   },
+   "rc": 0,
+   "stderr": "",
+   "stdout": "  ✓ promoted 'report-1.md' to the permanent Outputs store as 'report-1.md' (73 bytes, owned by alice)\n"
+  },
   "enum promote-output report-1.md --owner alice --copy run-0d5e55a1 --json": {
    "files": {
     "data/org/outputs/alice/report-1.md": "# Mail server sweep\n\nThree open services on 192.0.2.50: ssh, smtp, http.\n"
@@ -363,6 +401,22 @@
    "stderr": "",
    "stdout": "{\"agent\":\"enum\",\"kind\":\"message\",\"id\":1,\"queued\":true,\"author\":\"alice\"}\n"
   },
+  "enum say Skip UDP, as text. --owner alice --copy run-5c1a7e20": {
+   "files": {
+    "data/org/enum/instances/alice.run-5c1a7e20/inbox.jsonl": "{\"id\": 1, \"ts\": <epoch>, \"author\": \"alice\", \"via\": \"cli\", \"kind\": \"message\", \"body\": \"Skip UDP, as text.\"}\n"
+   },
+   "rc": 0,
+   "stderr": "",
+   "stdout": "  ✓ message #1 queued for 'enum'\n  ! the agent sees it once the step in flight finishes — never mid-step\n"
+  },
+  "team alpha acknowledge --owner alice": {
+   "files": {
+    "data/org/teams/alpha.json": "{\"name\": \"alpha\", \"fixed\": false, \"owner\": \"alice\", \"created_by\": \"alice\", \"created_at\": <epoch>, \"members\": [{\"agent\": \"enum\", \"scope_mode\": \"isolated\"}, {\"agent\": \"research\", \"scope_mode\": \"isolated\"}], \"acknowledged\": true, \"acknowledged_by\": \"alice\", \"acknowledged_at\": <epoch>}"
+   },
+   "rc": 0,
+   "stderr": "",
+   "stdout": "  ✓ team 'alpha' marked complete by alice\n"
+  },
   "team alpha acknowledge --owner alice --json": {
    "files": {
     "data/org/teams/alpha.json": "{\"name\": \"alpha\", \"fixed\": false, \"owner\": \"alice\", \"created_by\": \"alice\", \"created_at\": <epoch>, \"members\": [{\"agent\": \"enum\", \"scope_mode\": \"isolated\"}, {\"agent\": \"research\", \"scope_mode\": \"isolated\"}], \"acknowledged\": true, \"acknowledged_by\": \"alice\", \"acknowledged_at\": <epoch>}"
@@ -386,6 +440,14 @@
    "rc": 0,
    "stderr": "",
    "stdout": "{\"user\": \"alice\", \"promoted\": true, \"name\": \"TEAM-alpha-<stamp>.md\", \"bytes\": 966, \"warnings\": [], \"team\": \"alpha\"}\n"
+  },
+  "team alpha say As text. --owner alice": {
+   "files": {
+    "data/org/teams/alpha.d/channel.jsonl": "{\"id\": 1, \"ts\": <epoch>, \"author\": \"alice\", \"via\": \"api\", \"kind\": \"message\", \"body\": \"Focus on the mail server.\"}\n{\"id\": 2, \"ts\": <epoch>, \"author\": \"alice\", \"via\": \"cli\", \"kind\": \"message\", \"body\": \"As text.\"}\n"
+   },
+   "rc": 0,
+   "stderr": "",
+   "stdout": "  ✓ message #2 posted to team 'alpha'\n  ! every OTHER member sees it once its step in flight finishes — never mid-step\n"
   },
   "team alpha say Wrap up today. --owner alice --json": {
    "files": {
