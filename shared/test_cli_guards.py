@@ -241,6 +241,12 @@ _ts = func("cmd_team_start")
 check("team start --dry-run is a dry run for the team itself (no kickoff, roles or provisioning)",
       ("--dry-run) DRY_RUN=1" in _ts, "|| ensure_slot_provisioned" in _ts), (True, False))
 
+check("a team start waits once for all its members, not 2 s per member",
+      (_ts.count("sleep 2"), "_START_DEFER_RECHECK=1 cmd_start" in _ts, '"${_START_DEFER_RECHECK:-0}" != 1' in _cs,
+       _ts.index("sleep 2") > _ts.index("done\n\n    # One shared recheck")), (1, True, True, True))
+check("...and a member whose unit failed in that wait is reported failed, with its start reasons",
+      ("_start_failed" in _ts, 'failed+=("$agent")' in _ts[_ts.index("sleep 2"):]), (True, True))
+
 print("\n=== the start lock: no sweep can remove a fence between writing it and starting ===")
 for _fn in ("cmd_start", "cmd_resume"):
     _b = func(_fn)

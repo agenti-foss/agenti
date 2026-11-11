@@ -1132,8 +1132,9 @@ print(json.dumps(out, separators=(",", ":")))' "$model" "$turns" "$budget" "$tim
 
     # `systemctl start` returns once the unit is forked; a scope refusal or a
     # preflight failure kills it within milliseconds. The 2 s recheck catches
-    # a launch that never really started (a real run takes far longer).
-    if [[ $DRY_RUN -eq 0 ]]; then
+    # a launch that never really started (a real run takes far longer). A team
+    # start asks to defer it: it waits once for all its members.
+    if [[ $DRY_RUN -eq 0 && "${_START_DEFER_RECHECK:-0}" != 1 ]]; then
         sleep 2
         local _unit; _unit=$(unit "$agent")
         if [[ "$(systemctl show "$_unit" -p ActiveState --value 2>/dev/null)" == "failed" ]]; then
@@ -4993,7 +4994,7 @@ $(printf '%s\n' "$pre_result" | sed 's/^/  - /')"
         rc=0
         local -a member_model=()
         [[ -z "${model_overrides[$agent]:-}" ]] || member_model=(--model "${model_overrides[$agent]}")
-        output=$( ( _TEAM_START_IN_PROGRESS=1 cmd_start "$agent" "${start_target[@]}" "${passthrough[@]}" "${member_model[@]}" ) ) || rc=$?
+        output=$( ( _TEAM_START_IN_PROGRESS=1 _START_DEFER_RECHECK=1 cmd_start "$agent" "${start_target[@]}" "${passthrough[@]}" "${member_model[@]}" ) ) || rc=$?
         [[ $JSON -ne 1 ]] && printf '%s\n' "$output"
 
         if [[ $rc -eq 0 ]]; then
@@ -5004,6 +5005,27 @@ $(printf '%s\n' "$pre_result" | sed 's/^/  - /')"
             [[ $DRY_RUN -ne 1 ]] && rm -f "$adir/run-team"
         fi
     done
+
+    # One shared recheck instead of one 2 s wait per member (cmd_start's own
+    # comment says why): a member whose unit already failed did not start.
+    if [[ $DRY_RUN -ne 1 && ${#started[@]} -gt 0 ]]; then
+        sleep 2
+        local -a still=() still_json=()
+        for ((i=0; i<${#started[@]}; i++)); do
+            agent="${started[i]}"; adir=$(agent_dir "$agent")
+            if [[ "$(systemctl show "$(unit "$agent")" -p ActiveState --value 2>/dev/null)" == "failed" ]]; then
+                if [[ $JSON -eq 1 ]]; then ( _start_failed "$agent" "$adir" "${m_target[$agent]}" ) >/dev/null || true
+                else ( _start_failed "$agent" "$adir" "${m_target[$agent]}" ) || true; fi
+                failed+=("$agent")
+                rm -f "$adir/run-team"
+            else
+                still+=("$agent")
+                [[ $JSON -eq 1 ]] && still_json+=("${result_jsons[i]}")
+            fi
+        done
+        started=("${still[@]}")
+        result_jsons=("${still_json[@]}")
+    fi
 
     if [[ $JSON -eq 1 ]]; then
         python3 -c '
