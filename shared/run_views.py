@@ -322,6 +322,113 @@ def cmd_inbox(a) -> int:
     return 0
 
 
+def cmd_dashboard(owner: str, root: str, as_json: str, vault: str, slot_items: list[str]) -> int:
+    """The dashboard: the owner's runs (the agent/slot items the CLI listed, in
+    its order, with their unit states in $AGENTI_UNIT_STATES), teams, storage,
+    keys and providers. Moved from the CLI's heredoc unchanged."""
+    import os
+
+    import state as st
+    units = {}
+    for block in os.environ.get("AGENTI_UNIT_STATES", "").split("\n\n"):
+        kv = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
+        if kv.get("Id"):
+            units[kv["Id"]] = kv
+
+    def read(path):
+        try:
+            return Path(path).read_text().strip()
+        except OSError:
+            return ""
+
+    def jread(path):
+        try:
+            return json.loads(Path(path).read_text())
+        except (OSError, ValueError):
+            return {}
+
+    out_slots = []
+    for item in slot_items:
+        agent, slot = item.split("/", 1)
+        d = Path(root) / "org" / agent / "instances" / slot
+        u = units.get(f"agenti-{agent}-instance@{slot}.service", {})
+        active = u.get("ActiveState") or "unknown"
+        history = st.merge_acks(st.apply_hidden(st.read_history(d / "state"),
+                                                st.read_hidden(d)), st.read_acks(d))[:50]
+        # Every start is its own slot, so slots pile up. One that is not running,
+        # has no finished run on record (a launch that never started, files
+        # attached and abandoned, history aged out) and is no team's member has
+        # nothing to show.
+        if active not in ("active", "activating", "reloading") and not history \
+                and not jread(d / "run-team").get("team"):
+            continue
+        out_slots.append({
+            "agent": agent, "slot": slot,
+            "copy": slot[len(owner) + 1:] or None,
+            "state": active,
+            "freezer": u.get("FreezerState") if active == "active" else "n/a",
+            "target": read(d / "run-target"),
+            "name": read(d / "run-name") or None,
+            "team": jread(d / "run-team").get("team") or None,
+            "model": jread(d / "run-config.json").get("model") or "",
+            "live": st.read_live_status(d / "state") or {},
+            "recent": st.read_recent_activity(d / "state"),
+            "history": history,
+        })
+
+    teams = []
+    for tf in sorted((Path(root) / "org" / "teams").glob("*.json")):
+        doc = jread(tf)
+        if doc.get("owner") == owner:
+            teams.append({k: doc.get(k) for k in ("name", "members", "created_at", "acknowledged",
+                                                  "acknowledged_by", "acknowledged_at")})
+
+    import disk_encryption
+    # Decision 5 (audit run 1): runs work on an unencrypted disk, and the dashboard
+    # says so, every time, with the way to turn the vault on.
+    storage = disk_encryption.status(root)
+    if storage["encrypted"] is False:
+        storage["warning"] = disk_encryption.WARNING
+    # The API keys: encrypted on disk (keystore.py); whether they are unlocked,
+    # and how they are sealed. Never a key, never a path.
+    import keystore
+    ks = keystore.status(root)
+    keys = {k: ks[k] for k in ("state", "seal", "tpm", "needs_passphrase")}
+    # Provider readiness is resolved through the same per-key tiers as a run.
+    import provider_settings
+    providers = {}
+    if vault != "locked" and ks["state"] != "locked":
+        try:
+            providers = provider_settings.status(Path(root), owner)
+            for rel in keystore.all_tiers(root):
+                parts = rel.split("/")
+                if len(parts) != 2 or parts[0] != "org":
+                    continue
+                for name, info in provider_settings.status(Path(root), owner, parts[1]).items():
+                    if info["ready"]:
+                        providers[name] = info
+        except (OSError, ValueError, SystemExit):
+            providers = {}
+    api_key = ("unknown" if vault == "locked" else "locked" if ks["state"] == "locked" else
+               "unknown" if not providers else
+               "set" if any(p["ready"] for p in providers.values()) else "missing")
+    result = {"owner": owner, "vault": vault, "storage": storage, "api_key": api_key, "keys": keys,
+              "providers": providers, "slots": out_slots, "teams": teams}
+    if as_json == "1":
+        print(json.dumps(result))
+    else:
+        print(f"{owner}'s dashboard:")
+        for sl in out_slots:
+            label = (f"{sl['name']} ({sl['agent']})" if sl.get("name") else
+                     sl["agent"] + (f" · {sl['copy']}" if sl["copy"] else ""))
+            print(f"  {label:<28} {sl['state']:<10} {sl['target'] or '—'}  ({len(sl['history'])} finished)")
+        for t in teams:
+            print(f"  team {t['name']:<23} {'complete' if t.get('acknowledged') else 'open'}")
+        if not out_slots and not teams:
+            print("  (no runs yet)")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     # Bytes the CLI printed as they were (a marker that is not UTF-8) go out
     # unchanged, not as an encoding error.
@@ -345,6 +452,13 @@ def main(argv: list[str] | None = None) -> int:
         s.add_argument("--json", action="store_true")
         if n_default:
             s.add_argument("-n", type=int, default=n_default)
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["dashboard"]:
+        # Positional, as the CLI's heredoc took them: owner, lib dir (unused
+        # now: this file is in it), data root, "1" for JSON, vault state, then
+        # agent/slot items.
+        owner, _lib, root, as_json, vault, *items = argv[1:]
+        return cmd_dashboard(owner, root, as_json, vault, items)
     a = ap.parse_args(argv)
     return {"status": cmd_status, "findings": cmd_findings, "reports": cmd_reports,
             "scans": cmd_scans, "inbox": cmd_inbox}[a.view](a)
