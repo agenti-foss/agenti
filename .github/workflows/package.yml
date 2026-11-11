@@ -121,6 +121,7 @@ jobs:
     outputs:
       name: ${{ steps.digest.outputs.name }}
       sha256: ${{ steps.digest.outputs.sha256 }}
+      cache_key: agenti-deb-${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -131,12 +132,21 @@ jobs:
         run: packaging/build-deb.sh "${VERSION#v}" dist/
       - id: digest
         run: packaging/deb-digest.sh dist/ >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      # A release keeps its package as an artifact (7 days). A push or pull-request
+      # run hands it to the later jobs through the cache instead: it counts against
+      # no artifact quota, and it is keyed by the commit, so nothing stale is reused.
+      - if: ${{ inputs.version }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: agenti-deb
           path: dist/
           if-no-files-found: error
-          retention-days: ${{ inputs.version && 7 || 1 }}   # a push or PR run's: one day
+          retention-days: 7
+      - if: ${{ !inputs.version }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dist/
+          key: agenti-deb-${{ github.sha }}
 
   lintian:
     name: lintian
@@ -148,15 +158,22 @@ jobs:
     container: debian:trixie@sha256:4c25275446ca371766b8b093c696782eabce06263fccacb8d5d813b3dc44b308
     timeout-minutes: 15
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - if: ${{ inputs.version }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist/
           merge-multiple: true
-      - if: ${{ !inputs.version }}       # the runtime came through the cache, not an artifact
+      - if: ${{ !inputs.version }}       # the packages came through the cache, not an artifact
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: dist/
           key: ${{ needs.runtime-amd64.outputs.cache_key }}
+          fail-on-cache-miss: true
+      - if: ${{ !inputs.version }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dist/
+          key: ${{ needs.deb.outputs.cache_key }}
           fail-on-cache-miss: true
       - run: apt-get update -qq && apt-get install -y -qq lintian >/dev/null
       # Warnings are printed for review; an error fails the run.
@@ -180,7 +197,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false   # no token left in .git/config
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - if: ${{ inputs.version }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist/
           merge-multiple: true
@@ -189,6 +207,12 @@ jobs:
         with:
           path: dist/
           key: ${{ matrix.arch == 'arm64' && needs.runtime-arm64.outputs.cache_key || needs.runtime-amd64.outputs.cache_key }}
+          fail-on-cache-miss: true
+      - if: ${{ !inputs.version }}       # and the agenti package, keyed by the commit
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dist/
+          key: ${{ needs.deb.outputs.cache_key }}
           fail-on-cache-miss: true
       # http.kali.org redirects to third-party mirrors, one of which was down for
       # whole runs (2026-10-24); kali.download is Kali's own CDN (plain http: the
