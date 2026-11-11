@@ -4213,9 +4213,9 @@ cmd_admin_agent_build() {
         local spec; spec=$(head -c 200000)
         bout=$(printf '%s' "$spec" | python3 "$ab" --root "$AGENTI_ROOT" check 2>&1) || brc=$?
         [[ $brc -eq 0 ]] || _die_json "$bout"
-        local bname bsha
-        bname=$(printf '%s' "$bout" | python3 -c 'import json,sys; print(json.load(sys.stdin)["spec"]["name"])')
-        bsha=$(printf '%s' "$bout" | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha256"])')
+        local -a f; mapfile -t f < <(printf '%s' "$bout" | agenti_json_fields spec.name sha256)
+        local bname="${f[0]:-}" bsha="${f[1]:-}"
+        [[ -n "$bname" && -n "$bsha" ]] || die "agent_builder.py check gave no name or digest: $bout"
         _build_approver build "$bname" "$b_grant" "$bsha"; local approver="$BUILD_APPROVER"
         bout=$(printf '%s' "$spec" | python3 "$ab" --root "$AGENTI_ROOT" write --by "$approver" 2>&1) || brc=$?
         [[ $brc -eq 0 ]] || _die_json "$bout"
@@ -4238,9 +4238,9 @@ print(json.dumps(d))' ;;
         local uspec; uspec=$(head -c 200000)
         bout=$(printf '%s' "$uspec" | python3 "$ab" --root "$AGENTI_ROOT" check-update 2>&1) || brc=$?
         [[ $brc -eq 0 ]] || _die_json "$bout"
-        local uname usha
-        uname=$(printf '%s' "$bout" | python3 -c 'import json,sys; print(json.load(sys.stdin)["spec"]["name"])')
-        usha=$(printf '%s' "$bout" | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha256"])')
+        local -a f; mapfile -t f < <(printf '%s' "$bout" | agenti_json_fields spec.name sha256)
+        local uname="${f[0]:-}" usha="${f[1]:-}"
+        [[ -n "$uname" && -n "$usha" ]] || die "agent_builder.py check gave no name or digest: $bout"
         _build_approver update "$uname" "$b_grant" "$usha"; local uapprover="$BUILD_APPROVER"
         bout=$(printf '%s' "$uspec" | python3 "$ab" --root "$AGENTI_ROOT" update --by "$uapprover" 2>&1) || brc=$?
         [[ $brc -eq 0 ]] || _die_json "$bout"
@@ -4251,54 +4251,17 @@ import json, os
 d = json.loads(os.environ["BOUT"]); d["updated_by"] = os.environ["BY"]; print(json.dumps(d))' ;;
     preview|remove)
         [[ -n "$b_name" ]] && valid_name "$b_name" || die "usage: agenti admin agent-build $bverb <name>"
-        bout=$(python3 "$ab" --root "$AGENTI_ROOT" describe "$b_name" 2>&1) || brc=$?
-        [[ $brc -eq 0 ]] || _die_json "$bout"
-        # What exists for it, what is running, and which teams still
-        # list it as a member.
-        local sl slots=0 active=() teams=() nrep tf
-        local base="$AGENTI_ROOT/org/$b_name"
-        if [[ -d "$base" && ! -L "$base" ]]; then
-            for sl in "$base"/instances/*/; do
-                [[ -d "$sl" ]] || continue
-                slots=$((slots + 1))
-                if systemctl is-active --quiet "agenti-$b_name-instance@$(basename "$sl").service" 2>/dev/null; then
-                    active+=("$(basename "$sl")")
-                fi
-            done
-        fi
-        nrep=$(find "$base" -path '*/reports/*' -type f 2>/dev/null | wc -l)
-        for tf in "$AGENTI_ROOT/org"/teams/*.json; do
-            [[ -f "$tf" ]] || continue
-            python3 -c 'import json,sys
-try: d = json.load(open(sys.argv[1]))
-except Exception: sys.exit(1)
-m = [x if isinstance(x, str) else (x or {}).get("agent") for x in d.get("members", [])]
-sys.exit(0 if sys.argv[2] in m else 1)' "$tf" "$b_name" && teams+=("$(basename "$tf" .json)")
-        done
-        local pv
-        pv=$(BOUT="$bout" SLOTS="$slots" NREP="$nrep" ACT="$(printf '%s\n' "${active[@]}")" TEAMS="$(printf '%s\n' "${teams[@]}")" python3 -c '
-import json, os
-d = json.loads(os.environ["BOUT"])
-d["slots"] = int(os.environ["SLOTS"])
-d["reports"] = int(os.environ["NREP"])
-d["active"] = [l for l in os.environ["ACT"].splitlines() if l]
-d["teams"] = [l for l in os.environ["TEAMS"].splitlines() if l]
-blocks = []
-if d["active"]:
-    blocks.append("it is running in " + ", ".join(d["active"]) + " — stop those runs first")
-if d["teams"]:
-    blocks.append("these teams list it as a member: " + ", ".join(d["teams"]) + " — remove it from them first")
-d["blocked"] = "; ".join(blocks)
-print(json.dumps(d))')
+        # What exists for it, what is running, and which teams still list it.
+        local pv; pv=$(python3 "$ab" --root "$AGENTI_ROOT" remove-preview "$b_name" 2>&1) || brc=$?
+        [[ $brc -eq 0 ]] || _die_json "$pv"
         if [[ "$bverb" == preview ]]; then printf '%s\n' "$pv"; return 0; fi
-        local blocked; blocked=$(printf '%s' "$pv" | python3 -c 'import json,sys; print(json.load(sys.stdin)["blocked"])')
-        [[ -z "$blocked" ]] || die "REFUSING to remove '$b_name': $blocked."
+        local -a pf; mapfile -t pf < <(printf '%s' "$pv" | agenti_json_fields blocked title slots reports)
+        [[ -z "${pf[0]:-}" ]] || die "REFUSING to remove '$b_name': ${pf[0]}."
         if ! _from_api && [[ $b_yes -eq 0 ]]; then
             [[ -t 0 ]] || die "removing '$b_name' deletes its runs, reports and history, permanently.
 Confirm by re-running with --yes."
-            printf '%s\n' "$pv" | python3 -c 'import json,sys
-d = json.load(sys.stdin)
-print("This permanently deletes %s (%s): %d run slot(s), %d report(s)." % (d["title"], d["name"], d["slots"], d["reports"]))' >&2
+            printf 'This permanently deletes %s (%s): %d run slot(s), %d report(s).\n' \
+                "${pf[1]:-}" "$b_name" "${pf[2]:-0}" "${pf[3]:-0}" >&2
             local typed; read -r -p "Type the agent name ($b_name) to confirm: " typed
             [[ "$typed" == "$b_name" ]] || die "not confirmed — nothing was removed."
         fi

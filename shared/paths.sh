@@ -54,6 +54,21 @@ except Exception: v = None
 print("" if v is None else v)' "$1" 2>/dev/null
 }
 
+# agenti_json_fields <key[.sub]>...: several fields of the JSON on stdin, one
+# per line, in the order asked (a dotted key reaches into objects); an empty
+# line for one that is missing or null, nothing at all when the input is not
+# JSON. Read them with: mapfile -t f < <(... | agenti_json_fields a b.c)
+agenti_json_fields() {
+    python3 -c 'import json,sys
+try: d = json.load(sys.stdin)
+except Exception: sys.exit(0)
+for key in sys.argv[1:]:
+    v = d
+    for part in key.split("."):
+        v = v.get(part) if isinstance(v, dict) else None
+    print("" if v is None else v)' "$@" 2>/dev/null
+}
+
 # agenti_read_new_passphrase <what>: prompt twice, silently, on the terminal;
 # prints the passphrase, or fails (status 1) when the two differ. The
 # keystore/vault itself enforces the minimum length.

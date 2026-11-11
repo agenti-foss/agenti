@@ -172,6 +172,27 @@ hand = root / "shared" / "agents" / "enum"; hand.mkdir()
 (hand / "manifest.json").write_text(json.dumps({"name": "enum"}))
 check("a hand-built agent is refused", refused(lambda: ab.describe_built(root, "enum"), "not built"), True)
 check("an unknown agent is refused", refused(lambda: ab.describe_built(root, "ghost"), "no agent"), True)
+
+# remove-preview: its run slots, its reports (regular files only), the teams
+# that list it, and what blocks the removal (nothing runs here: no systemd).
+_inst = root / "org" / "web-recon" / "instances"
+for _sl in ("alice.run-1", "bob.run-2"):
+    (_inst / _sl / "reports").mkdir(parents=True)
+(_inst / "alice.run-1" / "reports" / "report-1.md").write_text("# r\n")
+(_inst / "bob.run-2" / "reports" / "report-1.md").write_text("# r\n")
+(_inst / "bob.run-2" / "reports" / "planted.md").symlink_to("/etc/hostname")
+(root / "org" / "teams").mkdir(parents=True)
+(root / "org" / "teams" / "alpha.json").write_text(json.dumps({"members": [{"agent": "web-recon"}, {"agent": "enum"}]}))
+(root / "org" / "teams" / "beta.json").write_text(json.dumps({"members": ["enum"]}))
+(root / "org" / "teams" / "broken.json").write_text("{not json")
+_pv = ab.remove_preview(root, "web-recon")
+check("remove-preview counts slots and real reports (a planted link is not one)",
+      (_pv["slots"], _pv["reports"], _pv["active"]), (2, 2, []))
+check("remove-preview names the teams that list it, and blocks on them",
+      (_pv["teams"], "alpha" in _pv["blocked"] and "remove it from them first" in _pv["blocked"]), (["alpha"], True))
+check("remove-preview keeps describe's fields", (_pv["name"], _pv["title"]), ("web-recon", "Web auditor"))
+check("remove-preview refuses a hand-built agent", refused(lambda: ab.remove_preview(root, "enum"), "not built"), True)
+shutil.rmtree(root / "org")
 (root / "shared" / "context" / "agents" / "web-recon").mkdir(parents=True)
 r = ab.delete_files(root, "web-recon")
 check("delete removes the master copy and its edited instructions",

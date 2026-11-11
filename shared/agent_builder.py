@@ -477,6 +477,56 @@ def describe_built(root: Path, name: str) -> dict:
                                                 if isinstance(p, dict)]}
 
 
+def remove_preview(root: Path, name: str) -> dict:
+    """What removing a built agent would delete and whether anything stops it:
+    describe_built, plus its run slots (and which are running), its reports,
+    and the teams that still list it. `blocked` names what must happen first."""
+    import stat
+    d = describe_built(root, name)
+    base = root / "org" / name
+    slots, active = 0, []
+    if base.is_dir() and not base.is_symlink():
+        inst = base / "instances"
+        for sl in sorted(inst.iterdir()) if inst.is_dir() else []:
+            if not sl.is_dir():
+                continue
+            slots += 1
+            unit = f"agenti-{name}-instance@{sl.name}.service"
+            try:
+                if subprocess.run(["systemctl", "is-active", "--quiet", unit], capture_output=True).returncode == 0:
+                    active.append(sl.name)
+            except OSError:
+                pass
+    reports = 0          # regular files under any reports/ folder, links not followed
+    if base.is_dir() and not base.is_symlink():
+        for dirpath, _dirs, files in os.walk(base):
+            for f in files:
+                full = os.path.join(dirpath, f)
+                try:
+                    if "/reports/" in full and stat.S_ISREG(os.lstat(full).st_mode):
+                        reports += 1
+                except OSError:
+                    pass
+    teams = []
+    tdir = root / "org" / "teams"
+    for tf in sorted(tdir.glob("*.json")) if tdir.is_dir() else []:
+        try:
+            doc = json.loads(tf.read_text())
+            members = [x if isinstance(x, str) else (x or {}).get("agent") for x in doc.get("members", [])]
+        except Exception:
+            continue
+        if name in members:
+            teams.append(tf.stem)
+    d.update(slots=slots, reports=reports, active=active, teams=teams)
+    blocks = []
+    if active:
+        blocks.append("it is running in " + ", ".join(active) + " — stop those runs first")
+    if teams:
+        blocks.append("these teams list it as a member: " + ", ".join(teams) + " — remove it from them first")
+    d["blocked"] = "; ".join(blocks)
+    return d
+
+
 def delete_files(root: Path, name: str) -> dict:
     describe_built(root, name)
     removed = []
@@ -517,6 +567,9 @@ def main(argv=None) -> int:
     d.add_argument("name")
     x = sub.add_parser("delete-files", allow_abbrev=False, help="delete a built agent's master copy and edited instructions (root)")
     x.add_argument("name")
+    r = sub.add_parser("remove-preview", allow_abbrev=False,
+                       help="what removing a built agent would delete, and what stops it (root)")
+    r.add_argument("name")
     a = ap.parse_args(argv)
     root = Path(a.root)
     try:
@@ -535,6 +588,10 @@ def main(argv=None) -> int:
             out = write(spec, root, by=a.by)
         elif a.cmd == "describe":
             out = describe_built(root, a.name)
+        elif a.cmd == "remove-preview":
+            # Escaped like the CLI's own JSON (it re-serialized this with the defaults).
+            print(json.dumps(remove_preview(root, a.name)))
+            return 0
         else:
             out = delete_files(root, a.name)
     except BuildError as e:
