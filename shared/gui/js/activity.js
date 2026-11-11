@@ -113,7 +113,11 @@ const AgentiActivity = (() => {
       this.el.innerHTML = ""; this.group = null; this.pending = []; this.lastSay = null;
       if (working) this.el.appendChild(working);
     }
-    empty(msg) { this.el.innerHTML = `<div class="act-empty">${esc(msg)}</div>`; }
+    // Through clear(), so the "Working…" line (and its reference) survives.
+    empty(msg) {
+      this.clear();
+      this.el.insertBefore(this._html(`<div class="act-empty">${esc(msg)}</div>`), this.workingEl || null);
+    }
 
     _atBottom() { return this.el.scrollHeight - this.el.scrollTop - this.el.clientHeight < 80; }
     _append(node) {

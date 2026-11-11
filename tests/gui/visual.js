@@ -107,7 +107,9 @@ function overflowing() {
         if (o.pageWidth > o.screen + 1) errors.push(`wider than the screen (${o.pageWidth}px on ${o.screen}px): ${o.out.join(", ") || "no single element found"}`);
         const file = `${look.name}-${look.width}/${pg.name}.png`;
         fs.mkdirSync(path.join(OUT, path.dirname(file)), { recursive: true });
-        await p.screenshot({ path: path.join(OUT, file), fullPage: true });
+        // Animations finished first (a pulsing badge, a fade-in), so the same
+        // page gives the same pixels on every run and two runs can be compared.
+        await p.screenshot({ path: path.join(OUT, file), fullPage: true, animations: "disabled" });
         shots.push({ view, file, ok: errors.length === 0 });
         for (const e of errors) failures.push(`${view}: ${e}`);
         console.log(`${errors.length ? "FAIL" : " ok "} ${view}${errors.length ? "\n       " + errors.join("\n       ") : ""}`);

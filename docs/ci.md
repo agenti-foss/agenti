@@ -15,6 +15,7 @@ Four jobs, defined in `.github/workflows/ci.yml`:
 | **API routes** | `shared/test_api_routes.py` (part of Tests): every one of the web API's routes called once through the real FastAPI app, with agenti-authd and the root bridge stubbed. What each route asks the CLI (argv and stdin) and authd, and what it answers, must match `tests/api/routes.golden.json`, and so must the route table. A refactor of `shared/api/main.py` leaves it identical; an intended change is a diff to read, then `--update`. It needs the API's packages: CI builds a venv from `packaging/runtime/api.lock`; at a desk it uses `~/.local/agenti-tools/api-venv` if present, else it is skipped loudly. |
 | **Secrets scan** | The whole git history, looking for API keys, tokens and private keys that were committed by mistake. |
 | **GUI views** | Every page of the web interface in a real browser (the runner's Chrome), at a phone and a desktop width, light and dark, in both skins (108 views). Fails on a script error, a page wider than the screen (it names the elements that stick out), a page that never shows its content, or an API call it has no recorded answer for. Every view is kept as a screenshot: the run's **gui-views** artifact, `index.html` inside. |
+| **GUI behaviour** | `tests/gui/behaviour.js`, same recorded answers: what the shared pieces do when used. The one question popup (`Agenti.ask`: every answer path, Enter never confirms a destructive question), live feeds and timed re-reads resting in a hidden tab, copy buttons and icons on markup added later, and a run page following a run that ends while it is open, in place (persona `fixtures/run-ends.json`). |
 
 The checks themselves are in one script, `shared/ci.sh`. GitHub only supplies
 the computer to run it on, so a green result on GitHub means the same as a
@@ -63,7 +64,7 @@ here: `python3 build.py --sync <this repo>/docs/help --check`. See its README.
 shared/ci.sh          # lint + tests
 shared/ci.sh lint     # just lint
 shared/ci.sh test     # just tests
-shared/ci.sh gui      # the GUI views (once: cd tests/gui && npm ci)
+shared/ci.sh gui      # the GUI views and behaviour (once: cd tests/gui && npm ci)
 ```
 
 The GUI views need `node` and Chrome or Chromium (`CHROME=<path>` if it is not

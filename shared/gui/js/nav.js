@@ -22,14 +22,26 @@ const NAV_ICONS = {
 // Any element carrying data-icon="<name>" (a button, a link, a tab) gets
 // the shared glyph prepended — markup keeps the words, so nothing is blank
 // if a script fails partway; the icon is decoration the page adds once.
-// Idempotent, so a page can call it again after building rows with
-// innerHTML.
+// Idempotent (root included), so calling it again does no harm.
 function applyIcons(root) {
-  (root || document).querySelectorAll("[data-icon]:not([data-iconed])").forEach((el) => {
+  root = root || document;
+  const els = [...root.querySelectorAll("[data-icon]:not([data-iconed])")];
+  if (root.matches && root.matches("[data-icon]:not([data-iconed])")) els.unshift(root);
+  els.forEach((el) => {
     el.dataset.iconed = "1";
     el.insertAdjacentHTML("afterbegin", Agenti.icon(el.dataset.icon));
   });
 }
+
+// Icons come by themselves: once the page is parsed, and for anything added
+// later (a wizard, rows built with innerHTML, the embedded run pages, which
+// draw no bar). The glyphs it adds carry no data-icon, so it never loops.
+document.addEventListener("DOMContentLoaded", () => {
+  applyIcons(document);
+  new MutationObserver((records) => {
+    for (const r of records) for (const n of r.addedNodes) if (n.nodeType === 1) applyIcons(n);
+  }).observe(document.body, { childList: true, subtree: true });
+});
 
 function renderNav(active) {
   const mount = document.getElementById("topnav-mount");

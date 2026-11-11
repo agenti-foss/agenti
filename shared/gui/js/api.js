@@ -86,13 +86,37 @@ const Agenti = (() => {
   // session cookie itself on a same-origin URL; no CSRF (it is a GET).
   // `handlers` maps event name -> fn(parsedData). Returns the EventSource so
   // the page can close() it when it navigates away.
+  // A live feed that rests while the tab is hidden: the server polls the CLI
+  // for every open feed, so one nobody can see is pure cost. Hidden: closed.
+  // Shown again: reopened, and the server's first events (a reset and the
+  // replay, or a first snapshot) bring the page up to date. The handle
+  // answers close() and readyState like an EventSource.
   function stream(path, handlers) {
-    const es = new EventSource(path);
-    for (const [event, fn] of Object.entries(handlers)) {
-      if (event === "open" || event === "error") es.addEventListener(event, fn);
-      else es.addEventListener(event, (e) => { try { fn(JSON.parse(e.data)); } catch (err) { console.warn("bad SSE payload", err); } });
-    }
-    return es;
+    let es = null, closed = false;
+    const open = () => {
+      es = new EventSource(path);
+      for (const [event, fn] of Object.entries(handlers)) {
+        if (event === "open" || event === "error") es.addEventListener(event, fn);
+        else es.addEventListener(event, (e) => { try { fn(JSON.parse(e.data)); } catch (err) { console.warn("bad SSE payload", err); } });
+      }
+    };
+    const onVisibility = () => {
+      if (closed) return;
+      if (document.hidden) { if (es) es.close(); es = null; }
+      else if (!es) open();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    if (!document.hidden) open();
+    return {
+      close() { closed = true; document.removeEventListener("visibilitychange", onVisibility); if (es) es.close(); es = null; },
+      get readyState() { return es ? es.readyState : closed ? 2 : 0; },
+    };
+  }
+  // A page's own timed re-read, skipped while the tab is hidden and done at
+  // once when it is shown again.
+  function poll(fn, ms) {
+    setInterval(() => { if (!document.hidden) fn(); }, ms);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) fn(); });
   }
 
   // Tiny helpers the pages share.
@@ -108,10 +132,14 @@ const Agenti = (() => {
   }
   // Text only, always: a page that needs markup in a banner writes it itself
   // (one innerHTML sink per call site keeps every other banner provably safe).
+  const BANNER_KINDS = ["ok", "warn", "err", "info"];
   function banner(el, kind, text) {
     if (!el) return;
     el.hidden = false;   // a banner given text is meant to be seen, whatever the markup started as
-    el.className = `banner ${kind} show`;
+    // Only its state changes: marker classes from the markup (banner-card,
+    // ctx-banner, approval-banner) stay.
+    el.classList.remove(...BANNER_KINDS, "show");
+    el.classList.add("banner", kind, "show");
     el.textContent = text;
   }
   // A status line under a control: "hint", or "hint warn" for a problem.
@@ -129,8 +157,10 @@ const Agenti = (() => {
     });
   }
   // Byte counts as a person reads them; `small` names the unit under 1 KB.
-  function size(n, small = "bytes") {
-    if (n < 1024) return `${n} ${small}`;
+  // The one byte formatter (attachments, Send output, Outputs).
+  function size(n) {
+    n = Number(n) || 0;
+    if (n < 1024) return `${n} B`;
     const units = ["KB", "MB", "GB"];
     let v = n, u = -1;
     do { v /= 1024; u++; } while (v >= 1024 && u < units.length - 1);
@@ -165,6 +195,21 @@ const Agenti = (() => {
     let text = "";
     try { text = sessionStorage.getItem("agenti-flash") || ""; sessionStorage.removeItem("agenti-flash"); } catch (e) { return; }
     if (!text || !el) return;
+    okBriefly(el, text);
+  }
+  // What is wrong with a pasted API key for this provider, or "" (one rule for
+  // first-run setup and Settings → AI providers; the server only refuses
+  // spaces, so a self-hosted model's key may be anything).
+  function keyProblem(provider, key) {
+    if (/\s/.test(key)) return "An API key has no spaces. Paste it again without them.";
+    if (provider === "anthropic" && !/^sk-ant-[A-Za-z0-9_-]{8,}$/.test(key))
+      return "That doesn't look like an Anthropic API key: it should start with sk-ant- and have no spaces.";
+    if (provider === "openai" && !/^sk-[A-Za-z0-9_-]{8,}$/.test(key))
+      return "That doesn't look like an OpenAI API key: it should start with sk- and have no spaces.";
+    return "";
+  }
+  // An "ok" message that fades after 6 s, unless something newer replaced it.
+  function okBriefly(el, text) {
     banner(el, "ok", text);
     setTimeout(() => { if (el.textContent === text) el.className = "banner"; }, 6000);
   }
@@ -222,8 +267,8 @@ const Agenti = (() => {
   }
 
   // Markup for a copy button, for pages that build rows with innerHTML; the
-  // value to copy travels in data-copy. Wire them afterwards with
-  // wireCopyButtons(container) — idempotent, so it can run after every repaint.
+  // value to copy travels in data-copy. One delegated listener (below) serves
+  // every such button, so a page can never forget to wire one.
   function copyButtonHtml(text, label) {
     const what = label || "Copy";
     return `<button type="button" class="copy-btn" data-copy="${esc(text)}" title="${esc(what)}" aria-label="${esc(what)}">${COPY_ICON}</button>`;
@@ -234,13 +279,12 @@ const Agenti = (() => {
     el.parentElement.querySelectorAll("button.copy-btn").forEach((b) => b.remove());
     el.parentElement.appendChild(copyButton(text, label));
   }
-  function wireCopyButtons(root) {
-    (root || document).querySelectorAll("button.copy-btn[data-copy]:not([data-wired])").forEach((b) => {
-      b.dataset.wired = "1";
-      const what = b.title || "Copy";
-      b.addEventListener("click", async () => _copyFeedback(b, await copyText(b.dataset.copy || ""), what));
-    });
-  }
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest && e.target.closest("button.copy-btn[data-copy]");
+    if (!b) return;
+    // The label from aria-label: the title reads "Copied" for a moment after a click.
+    _copyFeedback(b, await copyText(b.dataset.copy || ""), b.getAttribute("aria-label") || "Copy");
+  });
 
   // ---- the universal authentication popup ---------------------------------
   // ONE dialog, injected once and reused, wherever this site asks someone to
@@ -300,60 +344,94 @@ const Agenti = (() => {
     return dlg;
   }
 
-  // A separate warning window for an irreversible action: the person types
-  // `word` (e.g. DELETE) before the authentication popup even appears.
-  // Resolves true to continue, false if they backed out. A mis-click guard,
-  // not authentication — that is still the popup that follows.
-  let _dangerDlg = null;
-  function confirmDanger({ title, description, word }) {
-    word = word || "DELETE";
-    if (!_dangerDlg) {
-      _dangerDlg = document.createElement("dialog");
-      _dangerDlg.id = "agenti-danger-dialog";
-      _dangerDlg.className = "agenti-modal danger-modal";
-      _dangerDlg.innerHTML = `
+  // ---- the one small question popup -----------------------------------------
+  // Instead of the browser's confirm()/prompt()/alert(): those block the
+  // whole tab, can't be styled and are easy to click through. One reusable
+  // <dialog>, framed like every other popup (frameDialog below):
+  //   ask({ title, body, ok: "Stop", danger: true })  → true / false
+  //   ask({ ..., word: "DELETE" })                    → true only once the word is typed
+  //   ask({ ..., input: { label, placeholder } })     → the trimmed text, or null
+  //   ask({ ..., notice: true })                      → resolves once read (OK only)
+  // Escape, the X and Cancel all answer "no". A destructive question starts
+  // with Cancel focused, so Enter alone never confirms it. A newer question
+  // replaces one still unanswered, which then answers "no".
+  let _askDlg = null, _askFinish = null;
+  function ask({ title, body, ok, danger, word, input, notice } = {}) {
+    if (!_askDlg) {
+      _askDlg = document.createElement("dialog");
+      _askDlg.id = "agenti-ask-dialog";
+      _askDlg.className = "agenti-modal";
+      _askDlg.innerHTML = `
         <form class="stack" method="dialog">
-          <div class="approval-head danger-head">${icon("warning", 22)}<h2 class="approval-title"></h2></div>
+          <div class="approval-head"><span class="ask-icon"></span><h2 class="approval-title"></h2></div>
           <p class="approval-desc"></p>
-          <div class="field">
-            <label for="danger-word"></label>
-            <input type="text" id="danger-word" autocomplete="off" spellcheck="false" autocapitalize="characters"
-                   class="approval-confirm-input">
+          <div class="field ask-field">
+            <label for="ask-input"></label>
+            <input type="text" id="ask-input" autocomplete="off" spellcheck="false">
           </div>
           <div class="btn-row">
-            <button type="submit" class="btn btn-danger danger-go" disabled>Continue</button>
-            <button type="button" class="btn btn-ghost danger-cancel">Cancel</button>
+            <button type="submit" class="btn ask-go"></button>
+            <button type="button" class="btn btn-ghost ask-cancel">Cancel</button>
           </div>
         </form>`;
-      document.body.appendChild(_dangerDlg);
+      document.body.appendChild(_askDlg);
     }
-    const dlg = _dangerDlg;
+    const dlg = _askDlg;
+    if (_askFinish) _askFinish();
+    const $ = (s) => dlg.querySelector(s);
+    const form = $("form"), field = $(".ask-field"), box = $("#ask-input"), go = $(".ask-go"), cancel = $(".ask-cancel");
+    const typed = word || input;
+    dlg.classList.toggle("danger-modal", !!(danger || word));
+    $(".approval-head").classList.toggle("danger-head", !!(danger || word));
+    $(".ask-icon").innerHTML = icon(danger || word ? "warning" : "info", 22);
+    $(".approval-title").textContent = title || "Are you sure?";
+    $(".approval-desc").textContent = body || "";
+    $(".approval-desc").hidden = !body;
+    field.hidden = !typed;
+    $('label[for="ask-input"]').textContent = word ? `Type ${word} to continue` : (input && input.label) || "";
+    box.value = ""; box.placeholder = (input && input.placeholder) || "";
+    box.classList.toggle("approval-confirm-input", !!word);
+    box.autocapitalize = word ? "characters" : "sentences";
+    go.className = `btn ask-go ${danger || word ? "btn-danger danger-go" : "btn-primary"}`;
+    go.textContent = ok || (notice ? "OK" : word ? "Continue" : "Confirm");
+    cancel.hidden = !!notice;
+    const ready = () => (word ? box.value.trim() === word : input ? !!box.value.trim() : true);
+    go.disabled = !ready();
     return new Promise((resolve) => {
-      const input = dlg.querySelector("#danger-word");
-      const go = dlg.querySelector(".danger-go");
-      dlg.querySelector(".approval-title").textContent = title || "Are you sure?";
-      dlg.querySelector(".approval-desc").textContent = description || "";
-      dlg.querySelector('label[for="danger-word"]').textContent = `Type ${word} to continue`;
-      input.value = ""; go.disabled = true;
-      let ok = false;
-      const onInput = () => { go.disabled = input.value.trim() !== word; };
-      const onSubmit = (e) => { e.preventDefault(); if (input.value.trim() !== word) return; ok = true; dlg.close(); };
-      const onCancel = () => dlg.close();
-      const onClose = () => {
-        input.removeEventListener("input", onInput);
-        dlg.querySelector("form").removeEventListener("submit", onSubmit);
-        dlg.querySelector(".danger-cancel").removeEventListener("click", onCancel);
-        dlg.removeEventListener("close", onClose);
-        resolve(ok);
+      let answer = notice ? true : input ? null : false;
+      const onInput = () => { go.disabled = !ready(); };
+      const onSubmit = (e) => {
+        e.preventDefault();
+        if (!ready()) return;
+        answer = input ? box.value.trim() : true;
+        dlg.close();
       };
-      input.addEventListener("input", onInput);
-      dlg.querySelector("form").addEventListener("submit", onSubmit);
-      dlg.querySelector(".danger-cancel").addEventListener("click", onCancel);
+      const onCancel = () => dlg.close();
+      // Synchronous, so a question replaced while open never sees the next
+      // one's clicks. A close event arrives later than close(): one landing
+      // while the dialog is open again belongs to an earlier question.
+      const finish = () => {
+        box.removeEventListener("input", onInput);
+        form.removeEventListener("submit", onSubmit);
+        cancel.removeEventListener("click", onCancel);
+        dlg.removeEventListener("close", onClose);
+        _askFinish = null;
+        resolve(answer);
+      };
+      const onClose = () => { if (!dlg.open) finish(); };
+      box.addEventListener("input", onInput);
+      form.addEventListener("submit", onSubmit);
+      cancel.addEventListener("click", onCancel);
       dlg.addEventListener("close", onClose);
-      dlg.showModal();
-      input.focus();
+      _askFinish = finish;
+      if (!dlg.open) dlg.showModal();
+      (typed ? box : notice ? go : danger ? cancel : go).focus();
     });
   }
+  // An irreversible action: the person types `word` (e.g. DELETE) before the
+  // authentication popup even appears. A mis-click guard, not authentication.
+  const confirmDanger = ({ title, description, word }) =>
+    ask({ title, body: description, word: word || "DELETE" });
 
   // `submit(creds)` performs the real action. creds is
   //   { password, totp }  from the form, or
@@ -745,13 +823,18 @@ const Agenti = (() => {
   // Off, no domain configured, or this tab open at another host (the bare IP,
   // an old name): then no passkey button or section is offered at all — a
   // control that can only fail is clutter. Unauthenticated (the login page asks too).
+  // One fetch shared by the page; a failed one is dropped (the next ask
+  // retries) and fresh=true asks again (after an admin changed it).
   let _webauthnCfg = null;
-  function webauthnConfig() {
-    _webauthnCfg = _webauthnCfg || call("GET", "auth/webauthn/config", undefined, { noRedirect: true }).catch(() => null);
+  function webauthnConfig(fresh = false) {
+    if (fresh || !_webauthnCfg) {
+      const p = _webauthnCfg = call("GET", "auth/webauthn/config", undefined, { noRedirect: true });
+      p.catch(() => { if (_webauthnCfg === p) _webauthnCfg = null; });
+    }
     return _webauthnCfg;
   }
   async function passkeysUsable() {
-    const cfg = await webauthnConfig();
+    const cfg = await webauthnConfig().catch(() => null);
     return !!(cfg && cfg.enabled && window.PublicKeyCredential && !webauthnOriginHint(cfg.rpId, cfg.origin));
   }
 
@@ -1024,7 +1107,6 @@ const Agenti = (() => {
     b.style.left = `${Math.round(left)}px`;
     b.style.top = `${Math.round(top)}px`;
     b.classList.toggle("below", below);
-    b.style.setProperty("--arrow-x", `${Math.round(r.left + r.width / 2 - left)}px`);
   }
   function showTip(btn) {
     clearTimeout(tipHideTimer);
@@ -1091,6 +1173,9 @@ const Agenti = (() => {
     max_turns: "Turn limit", max_budget: "Budget limit",
   };
   const run = {
+    // The run has stopped and finished writing (its report and history row).
+    // "deactivating" is not this: a stopping run is still writing its report.
+    ended: (st) => !!st && (st.state === "inactive" || st.state === "failed"),
     // "canceled" | "paused" | "completed" | "failed" — the badge class and
     // the Task History filter value.
     outcomeOf(row) {
@@ -1480,12 +1565,12 @@ const Agenti = (() => {
     get: (p, opts) => call("GET", p, undefined, opts),
     post: (p, b, opts) => call("POST", p, b === undefined ? {} : b, opts),
     del: (p, opts) => call("DELETE", p, undefined, opts),
-    stream, setCsrf, csrf, clearAuth, toLogin, esc, when, ago, banner, hint, selectTab, size, byteLen,
+    stream, poll, setCsrf, csrf, clearAuth, toLogin, messageOf, esc, when, ago, banner, okBriefly, keyProblem, hint, selectTab, size, byteLen,
     passphraseProblem, flash, showFlash, errorText, normaliseSecondFactor,
     me: () => memoGet("auth/me"), memo: memoGet, run, takesTarget, capsInto,
-    copyButton, copyButtonHtml, wireCopyButtons, showCopyable, qrCode,
-    webauthnCreate, webauthnGet, webauthnOriginHint, passkeysUsable, passkeyCanceled,
-    requireApproval, approvePost, selfCreds, confirmDanger,
+    copyButton, copyButtonHtml, showCopyable, qrCode,
+    webauthnCreate, webauthnGet, webauthnOriginHint, webauthnConfig, passkeysUsable, passkeyCanceled,
+    requireApproval, approvePost, selfCreds, ask,
     cardBanner, dismissibleBanner, noProviderBanner, hiddenBannerCount, showHiddenBanners, forgetClosedBanners, tip, codeWait,
     icon, ti, avatarInner, roleAtLeast, roleLabel,
     userHistory, userLabel,

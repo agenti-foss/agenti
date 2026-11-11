@@ -128,11 +128,11 @@
         if (opts.required && !text.value.trim()) { A.banner(banner, "err", "The system prompt is required and cannot be empty."); return; }
         change({ change: "set", text: text.value }, "Save new text");
       });
-      resetBtn.addEventListener("click", () => {
-        const msg = state.has_default
-          ? "Go back to the shipped default? Your edited copy is kept in the history."
-          : "Clear this file? The current text is kept in the history.";
-        if (confirm(msg)) change({ change: "reset", reset: true }, state.has_default ? "Go back to the shipped default" : "Clear this file");
+      resetBtn.addEventListener("click", async () => {
+        const [title, body, ok] = state.has_default
+          ? ["Go back to the shipped default?", "Your edited copy is kept in the history.", "Use the default"]
+          : ["Clear this file?", "The current text is kept in the history.", "Clear"];
+        if (await A.ask({ title, body, ok })) change({ change: "reset", reset: true }, state.has_default ? "Go back to the shipped default" : "Clear this file");
       });
       q(".ctx-hist-list").addEventListener("click", async (e) => {
         const v = e.target.closest("[data-view]"); if (!v) return;
@@ -145,8 +145,9 @@
           q(".ctx-view").hidden = false; q(".ctx-view").open = true;
         } catch (err) { A.banner(banner, "err", A.errorText(err)); }
       });
-      q(".ctx-revert").addEventListener("click", () => {
-        if (viewing && confirm("Make this earlier version the current one? The current text is kept in the history."))
+      q(".ctx-revert").addEventListener("click", async () => {
+        if (viewing && await A.ask({ title: "Make this earlier version the current one?",
+          body: "The current text is kept in the history.", ok: "Restore" }))
           change({ change: "revert", version: viewing }, "Restore an earlier version");
       });
     }

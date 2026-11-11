@@ -48,13 +48,7 @@ window.AgentiOutputs = (function () {
     const mine = !cfg.user;
     const whose = mine ? "your" : `${cfg.owner}'s`;
 
-    function humanBytes(n) {
-      n = Number(n) || 0;
-      const units = ["B", "KB", "MB", "GB", "TB"];
-      let i = 0;
-      while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
-      return `${n < 10 && i > 0 ? n.toFixed(1) : Math.round(n)} ${units[i]}`;
-    }
+    const humanBytes = Agenti.size;      // the one byte formatter
     // A bar, not a sentence: a filled track answers "how full" at a glance.
     function quotaMeter(label, used, limit, note) {
       const pct = limit ? Math.min(100, Math.round((used / limit) * 100)) : 0;
@@ -128,7 +122,8 @@ window.AgentiOutputs = (function () {
     deleteSelectedBtn.addEventListener("click", async () => {
       const names = [...selected];
       if (!names.length) return;
-      if (!confirm(`Delete ${names.length} of ${whose} kept file${names.length === 1 ? "" : "s"}? This cannot be undone.`)) return;
+      if (!(await Agenti.ask({ title: `Delete ${names.length} of ${whose} kept file${names.length === 1 ? "" : "s"}?`,
+        body: "This cannot be undone.", ok: "Delete", danger: true }))) return;
       deleteSelectedBtn.disabled = true;
       try {
         const r = await Agenti.post(`${base}/delete`, { names });
@@ -149,7 +144,7 @@ window.AgentiOutputs = (function () {
       const btn = e.target.closest("button[data-delete]");
       if (!btn) return;
       const name = btn.dataset.delete;
-      if (!confirm(`Delete '${name}'? This cannot be undone.`)) return;
+      if (!(await Agenti.ask({ title: `Delete '${name}'?`, body: "This cannot be undone.", ok: "Delete", danger: true }))) return;
       btn.disabled = true;
       try {
         await Agenti.del(`${base}/${enc(name)}`);

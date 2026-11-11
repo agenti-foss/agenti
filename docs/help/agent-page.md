@@ -25,6 +25,12 @@ It reads like a Claude Code session: everything the run did, in order.
   session ends, or an admin's access to someone else's run is removed, it stops
   within half a minute and says why. You can have up to six live feeds open at
   once (one per tab); a seventh tab says so instead of opening.
+- A tab you are not looking at pauses its live feed, and picks up where the
+  run is when you come back. A paused feed does not count toward the six.
+- The page follows the run without reloading: when you pause, resume or stop
+  it, or it ends on its own, the buttons, the message box and the report
+  section change in place. Once the run has finished writing its report, the
+  report and **Mark complete** appear.
 
 - **Send** puts your message in the agent's queue. It arrives after the agent's
   next step. A message never interrupts a step that is running, so a scan is

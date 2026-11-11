@@ -1,0 +1,216 @@
+{
+ "_about": "Layered over signed-in.json by serve.py (cookie gui-test=run-ends): the live run (run-5c1a7e20) is stopped while the page is open. Its stream says stopping (deactivating, still writing its report), then ended (inactive); the page must repaint in place (tests/gui/behaviour.js).",
+ "base": "signed-in",
+ "answers": {
+  "GET /agents/enum/stream?copy=run-5c1a7e20": {
+   "status": 200,
+   "sse": [
+    [
+     "reset",
+     {
+      "run_id": "run-5c1a7e20"
+     }
+    ],
+    [
+     "status",
+     {
+      "state": "active",
+      "freezer": "thawed",
+      "target": "192.0.2.50",
+      "last_report": "",
+      "live": {
+       "run_id": "run-5c1a7e20",
+       "turn": 13,
+       "findings_count": 4,
+       "phase": "running",
+       "status": "running",
+       "launched_by": "b-admin",
+       "launched_via": "gui"
+      }
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 2,
+      "tool": "agent:says",
+      "verdict": "text",
+      "summary": "I'll help you assess the authorized host for live services and AD exposure. Let me start by loading the necessary scanning tools, then perform a comprehensive enumeration.",
+      "ts": 1793004000.0
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 3,
+      "tool": "ToolSearch",
+      "verdict": "call",
+      "summary": "query=select:mcp__recon__run_scan,mcp__recon__read_scan,mcp__recon__ask_operator, max_results=10",
+      "ts": 1793004005.0
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 3,
+      "tool": "operator:message",
+      "verdict": "received",
+      "summary": "[b-admin via api] Keep to TCP connect scans; no UDP today.",
+      "ts": 1793004007.0
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 3,
+      "tool": "ToolSearch",
+      "verdict": "ok",
+      "summary": "",
+      "ts": 1793004010.0
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 5,
+      "tool": "mcp__recon__run_scan",
+      "verdict": "call",
+      "summary": "nmap -sV -sC -p- --open 192.0.2.50",
+      "ts": 1793004015.0
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 5,
+      "tool": "mcp__recon__run_scan",
+      "verdict": "denied",
+      "summary": "DENIED: option '-sC' is not allowed for nmap. Allowed: --host-timeout --max-parallelism --max-rate --max-retries --max-rtt-timeout --min-parallelism --min-rate --no-stylesheet --open --reason --scan-d\u2026",
+      "ts": 1793004020.0
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 7,
+      "tool": "mcp__recon__run_scan",
+      "verdict": "call",
+      "summary": "nmap -sV -sT -p- --open 192.0.2.50",
+      "ts": 1793004025.0
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 7,
+      "tool": "mcp__recon__run_scan",
+      "verdict": "ok",
+      "summary": "Starting Nmap 7.991 ( https://nmap.org ) at 2026-11-04 04:53 -0500 --- error output (exit 1) --- pcap_activate(eth0) FAILED: PF_PACKET sockets not supported - is this WSL1?. Call to pcap_open_live() f\u2026",
+      "ts": 1793004030.0
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 9,
+      "tool": "mcp__recon__run_scan",
+      "verdict": "call",
+      "summary": "nc -zv 192.0.2.50 22 25 53 80 88 135 139 389 443 445 3306 3389 5985 5986 8080",
+      "ts": 1793004035.0
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 9,
+      "tool": "mcp__recon__run_scan",
+      "verdict": "denied",
+      "summary": "DENIED: Binary 'nc' is not in the allow-list",
+      "ts": 1793004040.0
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 11,
+      "tool": "mcp__recon__run_scan",
+      "verdict": "call",
+      "summary": "curl -v http://192.0.2.50:80 2>&1 | head -20",
+      "ts": 1793004045.0
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 11,
+      "tool": "mcp__recon__run_scan",
+      "verdict": "denied",
+      "summary": "DENIED: Binary 'curl' is not in the allow-list",
+      "ts": 1793004050.0
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 13,
+      "tool": "mcp__recon__run_scan",
+      "verdict": "call",
+      "summary": "dig @192.0.2.50 ANY",
+      "ts": 1793004055.0
+     }
+    ],
+    [
+     "status",
+     {
+      "state": "deactivating",
+      "freezer": "n/a",
+      "target": "192.0.2.50",
+      "last_report": "",
+      "live": {
+       "run_id": "run-5c1a7e20",
+       "turn": 13,
+       "findings_count": 4,
+       "phase": "running",
+       "status": "running",
+       "launched_by": "b-admin",
+       "launched_via": "gui"
+      }
+     }
+    ],
+    [
+     "status",
+     {
+      "state": "inactive",
+      "freezer": "n/a",
+      "target": "192.0.2.50",
+      "last_report": "/var/lib/agenti/data/org/enum/instances/b-admin.run-5c1a7e20/reports/report-2.md",
+      "live": {
+       "run_id": "run-5c1a7e20",
+       "turn": 13,
+       "findings_count": 4,
+       "phase": "finished",
+       "status": "incomplete",
+       "launched_by": "b-admin",
+       "launched_via": "gui",
+       "reason": "stopped"
+      }
+     }
+    ]
+   ]
+  },
+  "GET /agents/enum/history?n=50&copy=run-5c1a7e20": {
+   "status": 200,
+   "body": [
+    {
+     "run_id": "run-5c1a7e20",
+     "status": "incomplete",
+     "reason": "stopped",
+     "findings_count": 4,
+     "ended": 1793000900.0,
+     "acknowledged": false,
+     "report": "report-2.md"
+    }
+   ]
+  }
+ }
+}

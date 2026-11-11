@@ -28,7 +28,6 @@
     unix: "Unix", analysis: "Packet captures", "": "Other" };
 
   const NAME_RE = /^[a-z][a-z0-9-]{0,31}$/;   // a built agent's short name
-  let catalogP = null;          // one fetch per page load
   let dlg = null;
   let state = null;
 
@@ -163,8 +162,9 @@
       paintPrograms(kindPrograms(state.cat, id)); paintProgramsHint(); paintNameHint();
     });
     promptIn.addEventListener("input", () => { state.prompt = promptIn.value; state.promptEdited = true; paintPromptCount(); });
-    $("#wiz-prompt-reset").addEventListener("click", () => {
-      if (state.promptEdited && !confirm("Replace your instructions with the template?")) return;
+    $("#wiz-prompt-reset").addEventListener("click", async () => {
+      if (state.promptEdited && !(await A.ask({ title: "Replace your instructions with the template?",
+        body: "What you wrote here is discarded.", ok: "Replace", danger: true }))) return;
       state.prompt = starterPrompt(state); state.promptEdited = false;
       promptIn.value = state.prompt; paintPromptCount();
     });
@@ -178,20 +178,21 @@
     $("[data-wiz-cancel]").addEventListener("click", close);
     $("[data-wiz-back]").addEventListener("click", () => go(state.edit && state.step === 3 ? 1 : state.step - 1));
     $("[data-wiz-next]").addEventListener("click", next);
-    dlg.addEventListener("cancel", (e) => { if (state.busy || !confirmDiscard()) e.preventDefault(); });
+    // Escape asks first (close() below): the answer comes later, so the
+    // browser's own close is always held back.
+    dlg.addEventListener("cancel", (e) => { e.preventDefault(); close(); });
     // Enter in a one-line field moves on instead of submitting the form.
     dlg.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && e.target.tagName === "INPUT" && e.target.type === "text") { e.preventDefault(); next(); }
     });
   }
 
-  function confirmDiscard() {
+  async function confirmDiscard() {
     if (state.step >= 4 || (!state.title && !state.description && !state.programs.length)) return true;
-    return confirm("Discard this agent? Nothing has been built yet.");
+    return A.ask({ title: "Discard this agent?", body: "Nothing has been built yet.", ok: "Discard", danger: true });
   }
-  function close() {
-    if (state.busy) return;
-    if (!confirmDiscard()) return;
+  async function close() {
+    if (state.busy || !(await confirmDiscard()) || state.busy) return;
     dlg.close();
   }
 
@@ -398,8 +399,8 @@
     $("#wiz-prog-search").value = "";
     $("#wiz-programs").innerHTML = `<p class="hint">Loading…</p>`;
     try {
-      catalogP = catalogP || A.get("admin/agent-builder/catalog");
-      const cat = await catalogP;
+      // Every open: a program added in Settings → Program catalog shows at once.
+      const cat = await A.get("admin/agent-builder/catalog");
       state.cat = cat;
       if (state.edit) {
         const cur = await A.get(`admin/agent-builder/${encodeURIComponent(opts.edit)}/remove-preview`);
@@ -413,7 +414,6 @@
       paintKinds(); paintProgramsHint();
       paintPrograms(kindPrograms(cat, state.kind));
     } catch (e) {
-      catalogP = null;
       err(A.errorText(e));
     }
   }

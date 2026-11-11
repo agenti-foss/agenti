@@ -14,8 +14,8 @@
 //
 // Live activity streams over SSE for up to MAX_LIVE_STREAMS running slots (a
 // browser allows ~6 connections per origin, and this page shares them with the
-// API it reads). The dashboard is re-read every SLOW_REFRESH_MS and redrawn
-// when any slot's state changes.
+// API it reads). The dashboard is re-read every SLOW_REFRESH_MS (not while the
+// tab is hidden) and redrawn when any slot's state changes.
 const MAX_LIVE_STREAMS = 4;
 const SLOW_REFRESH_MS = 8000;
 
@@ -172,7 +172,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   // The agent catalog: who may launch, and each agent's title — a card's
   // italic subtitle ("Hash cracker" under "amber-falcon").
   const cat = await Agenti.get("agents").catch(() => null);
-  const agentTitles = Object.fromEntries(((cat && cat.agents) || []).map((a) => [a.name, a.title || a.name]));
+  const agentTitles = Object.fromEntries(((cat && cat.agents) || []).map((a) => [a.agent, a.title || a.agent]));
   const agentTitle = (a) => agentTitles[a] || a;
   // Launch: only on your own dashboard, and only if an agent is installed.
   const canLaunch = can("launch") && !!(cat && (cat.agents || []).length);
@@ -195,7 +195,8 @@ document.addEventListener("DOMContentLoaded", async function () {
     (rows || []).forEach((f) => feed.add(f));
     if (!(rows || []).length) { feed.empty(empty); return; }
     if (opts.finished) feed.finish(opts.reportHref);
-    feed.el.scrollTop = feed.el.scrollHeight;
+    // Next frame: a new card is still detached here, where scrolling does nothing.
+    requestAnimationFrame(() => { feed.el.scrollTop = feed.el.scrollHeight; });
   }
   // A question only the operator can answer outranks the last message: it sits
   // above the console, so it cannot be scrolled past.
@@ -296,14 +297,16 @@ document.addEventListener("DOMContentLoaded", async function () {
       };
       form.addEventListener("submit", (e) => { e.preventDefault(); send("say"); });
       form.querySelector('[data-kind="note"]').addEventListener("click", () => send("note"));
-      form.querySelector('[data-kind="interrupt"]').addEventListener("click", () => {
-        if (!confirm(`Interrupt ${slotLabel(sl)}?\n\nThe step in flight is aborted and the run ends. A partial report is still written, and you can resume it afterwards.`)) return;
+      form.querySelector('[data-kind="interrupt"]').addEventListener("click", async () => {
+        if (!(await Agenti.ask({ title: `Interrupt ${slotLabel(sl)}?`, ok: "Interrupt", danger: true,
+          body: "The step in flight is aborted and the run ends. A partial report is still written, and you can resume it afterwards." }))) return;
         post("interrupt", {}, (r) => r.interrupted ? "Interrupt sent — the run is ending." : (r.note || "Nothing to interrupt."));
       });
     }
     const stopBtn = card.querySelector("[data-stop]");
-    if (stopBtn) stopBtn.addEventListener("click", () => {
-      if (!confirm(`Stop ${dash.owner}'s ${slotLabel(sl)} run?\n\nIt ends now and writes a partial report. ${dash.owner} sees it as stopped in their task history.`)) return;
+    if (stopBtn) stopBtn.addEventListener("click", async () => {
+      if (!(await Agenti.ask({ title: `Stop ${dash.owner}'s ${slotLabel(sl)} run?`, ok: "Stop run", danger: true,
+        body: `It ends now and writes a partial report. ${dash.owner} sees it as stopped in their task history.` }))) return;
       stopBtn.disabled = true;
       post("stop", {}, (r) => r.stopped ? "Stopped — a partial report was written." : (r.note || "It had already ended."))
         .finally(() => { stopBtn.disabled = false; });
@@ -331,7 +334,7 @@ document.addEventListener("DOMContentLoaded", async function () {
           setBadge(card.querySelector(".badge"), b);
           card.classList.toggle("is-running", b[0] === "running");
           paintAsk(askBox, s);
-          if (s.state !== "active") setTimeout(refresh, 1200);
+          if (R.ended(s)) refresh();   // finished writing: its review card is ready
         },
       }));
     }
@@ -369,8 +372,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       try {
         await Agenti.post(`${slotBase(sl)}/acknowledge${slotQuery(sl)}`, { run_id: row.run_id });
         await refresh();
-        Agenti.banner(pageBanner, "ok", `Marked ${slotLabel(sl)} complete — it's now in Task History.`);
-        setTimeout(() => { if (pageBanner.classList.contains("ok")) pageBanner.className = "banner"; }, 6000);
+        Agenti.okBriefly(pageBanner, `Marked ${slotLabel(sl)} complete — it's now in Task History.`);
       } catch (e) {
         msgInto(card.querySelector("[data-msg]"), "warn", Agenti.errorText(e));
         btn.disabled = false;
@@ -589,5 +591,5 @@ document.addEventListener("DOMContentLoaded", async function () {
   historyFilter.addEventListener("change", renderHistory);
 
   render();
-  setInterval(refresh, SLOW_REFRESH_MS);
+  Agenti.poll(refresh, SLOW_REFRESH_MS);
 });

@@ -68,7 +68,6 @@ window.AgentiModels = (() => {
   function mount(host, { agent = "", remembered = "", compact = false } = {}) {
     const esc = Agenti.esc;
     const id = "models-" + crypto.randomUUID();
-    const prefix = remembered.split(":", 1)[0];
     const rememberedProvider = providerOf(remembered);
     const preferred = rememberedProvider || lastProvider();
     host.innerHTML = `
@@ -122,7 +121,7 @@ window.AgentiModels = (() => {
     let wanted = "";
     const fillRemembered = () => {
       if (rememberedProvider && chosen() === rememberedProvider && !wanted) {
-        wanted = rememberedProvider === prefix ? remembered.slice(prefix.length + 1) : remembered;
+        wanted = bareName(remembered, rememberedProvider);
       }
     };
     const showOther = (on) => {

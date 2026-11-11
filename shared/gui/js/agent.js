@@ -108,7 +108,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   const renameInput = document.getElementById("ag-rename-input");
   let runName = "";
   const agentTitleP = Agenti.get("agents")
-    .then((c) => ((c.agents || []).find((a) => a.name === agent) || {}).title || agent)
+    .then((c) => ((c.agents || []).find((a) => a.agent === agent) || {}).title || agent)
     .catch(() => agent);
   function paintName(name) {
     if (!name || copy.startsWith("team-")) return;
@@ -255,7 +255,8 @@ document.addEventListener("DOMContentLoaded", async function () {
     const decision = b.dataset.decide;
     let reason = "";
     if (decision === "reject") {
-      reason = (prompt("Why are you rejecting this? The agent will be told.") || "").trim();
+      reason = await Agenti.ask({ title: "Reject this exploit action?", ok: "Continue",
+        input: { label: "Why? The agent will be told.", placeholder: "e.g. Too noisy for business hours" } });
       if (!reason) return;
     }
     const busy = (on) => row.querySelectorAll("button").forEach((x) => (x.disabled = on));
@@ -272,7 +273,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       exploitKey = null; await refreshExploitApprovals(`force-${Date.now()}`);
     } catch (err) {
       busy(false);
-      alert(Agenti.errorText(err));
+      Agenti.ask({ title: "The decision wasn't recorded", body: Agenti.errorText(err), notice: true });
     }
   });
 
@@ -307,7 +308,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       await Agenti.post(`${base}/tool-approvals/${encodeURIComponent(row.dataset.id)}`,
         { slot: row.dataset.slot, decision: b.dataset.decide });
       approvalKey = null; approvalBox.hidden = true; approvalBox.innerHTML = "";
-    } catch (err) { b.disabled = false; alert(Agenti.errorText(err)); }
+    } catch (err) { b.disabled = false; Agenti.ask({ title: "The decision wasn't recorded", body: Agenti.errorText(err), notice: true }); }
   });
 
   // ---------- preferences (memory.md): this user's notes for this agent ----------
@@ -350,7 +351,7 @@ document.addEventListener("DOMContentLoaded", async function () {
         await Agenti.post(`${base}/memory/proposals/${encodeURIComponent(id)}`, { decision: b.dataset.decide });
         await loadProposals();
         if (b.dataset.decide === "approve" && mounted) { mounted = false; memPanel.open = false; memPanel.open = true; }
-      } catch (err) { b.disabled = false; alert(Agenti.errorText(err)); }
+      } catch (err) { b.disabled = false; Agenti.ask({ title: "The decision wasn't recorded", body: Agenti.errorText(err), notice: true }); }
     });
     loadProposals();
     let mounted = false;
@@ -396,7 +397,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       els.engBody.innerHTML = `<p class="hint warn">${esc(data.invalid)}</p>${engagementLink()}`;
       return;
     }
-    els.engSummary.textContent = `${esc(record.engagement_id || "?")} · ${lineCount} scope ${lineCount === 1 ? "entry" : "entries"}`;
+    els.engSummary.textContent = `${record.engagement_id || "?"} · ${lineCount} scope ${lineCount === 1 ? "entry" : "entries"}`;
     let statusLine;
     if (st.current) statusLine = `<span class="ok-text">approved by ${esc(st.approved_by || "?")} — current</span>`;
     else if (st.approved) statusLine = `<span class="warn-text">stale — ${esc(st.reason || "edited since approval")}</span>`;
@@ -448,8 +449,10 @@ document.addEventListener("DOMContentLoaded", async function () {
     say("err", els.awaiting, Agenti.errorText(err));
     status = { live: {} };
   }
-  const isActive = status.state === "active";
-  const isFrozen = isActive && status.freezer === "frozen";
+  // Repainted in place on every status (applyStatus, at the end): the page
+  // never reloads to follow the run.
+  let isActive = status.state === "active";
+  let isFrozen = isActive && status.freezer === "frozen";
 
   function paintHeader(st) {
     const l = st.live || {};
@@ -509,37 +512,46 @@ document.addEventListener("DOMContentLoaded", async function () {
   }
 
   // ---------- controls (icon buttons in the composer) ----------
+  // Which are offered follows the run's state (paintControls, on every
+  // status). After an action the page re-reads the status and repaints.
   const controlPerm = { pause: "agent:pause", resume: "agent:resume", stop: "agent:stop", interrupt: "agent:stop" };
-  els.controls.querySelectorAll("[data-action]").forEach((btn) => {
-    const action = btn.dataset.action;
+  const controlBtns = Array.from(els.controls.querySelectorAll("[data-action]"));
+  function paintControls() {
     const resumable = isFrozen || (!isActive && (status.live || {}).phase === "finished");
-    const relevant = action === "resume" ? resumable
-      : action === "pause" ? (isActive && !isFrozen) : isActive;
-    if (!may(controlPerm[action]) || !relevant) { btn.hidden = true; return; }
+    controlBtns.forEach((btn) => {
+      const action = btn.dataset.action;
+      const relevant = action === "resume" ? resumable
+        : action === "pause" ? (isActive && !isFrozen) : isActive;
+      btn.hidden = !may(controlPerm[action]) || !relevant;
+    });
+    // A single visible control is an unlabeled glyph with no siblings to give
+    // it context — a finished run leaves just "▶". One control gets its name;
+    // several stay compact, where their grouping and tooltips carry it.
+    const shown = controlBtns.filter((b) => !b.hidden);
+    controlBtns.forEach((b) => b.classList.toggle("with-label", shown.length === 1 && b === shown[0]));
+    els.controls.hidden = !shown.length;
+  }
+  controlBtns.forEach((btn) => {
+    const action = btn.dataset.action;
     btn.addEventListener("click", async () => {
-      if (action === "interrupt" &&
-          !confirm("Interrupt this run?\n\nThe step in flight is aborted immediately and the run ends. A partial report is still written. To carry on with the same context afterwards, resume it.")) return;
-      if (action === "stop" &&
-          !confirm("Stop this run?\n\nIt ends once the step in flight finishes, and a partial report is written. Use Interrupt to abort that step now.")) return;
+      if (action === "interrupt" && !(await Agenti.ask({ title: "Interrupt this run?", ok: "Interrupt", danger: true,
+        body: "The step in flight is aborted immediately and the run ends. A partial report is still written. To carry on with the same context afterwards, resume it." }))) return;
+      if (action === "stop" && !(await Agenti.ask({ title: "Stop this run?", ok: "Stop run", danger: true,
+        body: "It ends once the step in flight finishes, and a partial report is written. Use Interrupt to abort that step now." }))) return;
       btn.disabled = true;
       try {
         const r = await Agenti.post(u(`${base}/${action}`));
         say("ok", els.msg, r.note || { pause: "Paused.", resume: "Resumed.", stop: "Stopped — a partial report was written.",
                                        interrupt: "Interrupt sent — the run is ending." }[action]);
-        setTimeout(() => location.reload(), 1200);
+        await refreshStatus();
       } catch (e) {
         say("err", els.msg, Agenti.errorText(e));
+      } finally {
         btn.disabled = false;
       }
     });
   });
-  // A single visible control is an unlabeled glyph with no siblings to give
-  // it context — a finished run leaves just "▶". One control gets its name;
-  // several stay compact, where their grouping and tooltips carry it.
-  const shownControls = Array.from(els.controls.querySelectorAll("[data-action]"))
-    .filter((b) => !b.hidden);
-  if (shownControls.length === 1) shownControls[0].classList.add("with-label");
-  if (!shownControls.length) els.controls.hidden = true;
+  paintControls();
 
   // ---------- the model, and /model ----------
   // The chip names the run's model ("Claude · haiku"), following any switch
@@ -549,17 +561,25 @@ document.addEventListener("DOMContentLoaded", async function () {
   // takes effect after the step in flight; the run re-checks the allowed list
   // itself and records a refusal, which the console shows.
   currentModel = status.model || "";
-  const canSwitch = isActive && !isFrozen && may("agent:chat") && !viewUser;
+  const canSwitch = () => isActive && !isFrozen && may("agent:chat") && !viewUser;
   function paintModel() {
     if (!currentModel) { els.modelChip.hidden = true; return; }
+    const can = canSwitch();
+    if (can && !chipSelect) makeChipSelect();
+    if (chipSelect) {
+      chipSelect.disabled = !can;
+      chipSelect.style.display = can ? "" : "none";
+      els.modelChip.tabIndex = can ? -1 : 0;
+      if (can) els.modelChip.setAttribute("aria-hidden", "true"); else els.modelChip.removeAttribute("aria-hidden");
+    }
     const d = AgentiModels.describe(currentModel);
     els.modelChip.hidden = false;
     els.modelChip.innerHTML = `<span class="cat-icon" aria-hidden="true">${Agenti.icon(d.icon, 13)}</span>`
       + `<span>${d.name ? `${esc(d.name)} · ` : ""}${esc(d.bare)}</span>`
-      + (canSwitch ? `<span class="chev" aria-hidden="true"></span>` : "");
-    els.modelChip.disabled = !canSwitch;
-    els.modelChip.title = canSwitch ? "Switch the model after the step it is on (/model)" : "The model this run uses";
-    els.modelChip.setAttribute("aria-label", `Model: ${d.name ? d.name + " " : ""}${d.bare}${canSwitch ? ". Switch it" : ""}`);
+      + (can ? `<span class="chev" aria-hidden="true"></span>` : "");
+    els.modelChip.disabled = !can;
+    els.modelChip.title = can ? "Switch the model after the step it is on (/model)" : "The model this run uses";
+    els.modelChip.setAttribute("aria-label", `Model: ${d.name ? d.name + " " : ""}${d.bare}${can ? ". Switch it" : ""}`);
     if (chipSelect && modelNames) modelNames.then(paintChipOptions);
   }
 
@@ -591,13 +611,12 @@ document.addEventListener("DOMContentLoaded", async function () {
       + names.map((b) => `<option value="${esc(b)}"${b === cur ? " selected" : ""}>${esc(b)}${b === cur ? " (current)" : ""}</option>`).join("")
       + `<option value="__other__">Other model…</option>`;
   }
-  if (canSwitch && currentModel) {
+  // Made the first time the run can switch (paintModel).
+  function makeChipSelect() {
     const wrap = document.createElement("span");
     wrap.className = "model-chip-wrap";
     els.modelChip.replaceWith(wrap);
     wrap.appendChild(els.modelChip);
-    els.modelChip.tabIndex = -1;
-    els.modelChip.setAttribute("aria-hidden", "true");
     chipSelect = document.createElement("select");
     chipSelect.className = "model-chip-select";
     chipSelect.setAttribute("aria-label", "Switch the model, after the step it is on");
@@ -628,7 +647,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       say("err", els.msg, Agenti.errorText(e));
     }
   }
-  els.modelChip.addEventListener("click", () => { if (canSwitch) slash.open("/model "); });
+  els.modelChip.addEventListener("click", () => { if (canSwitch()) slash.open("/model "); });
 
   // ---------- composer ----------
   async function send(kind, typed) {
@@ -648,25 +667,24 @@ document.addEventListener("DOMContentLoaded", async function () {
     } catch (e) {
       say("err", els.msg, Agenti.errorText(e));
     } finally {
-      els.sendBtn.disabled = !isActive || !may("agent:chat");
-      els.noteBtn.disabled = !may("agent:note");
+      paintComposer();
       els.chatInput.focus();
     }
   }
   if (matchMedia("(max-width: 480px)").matches) els.chatInput.placeholder = "Message, or / for commands";
+  const basePlaceholder = els.chatInput.placeholder;
   if (viewUser) els.chatForm.hidden = true;   // nobody steers someone else's run
-  if (!isActive || !may("agent:chat")) {
-    els.sendBtn.disabled = true;
+  function paintComposer() {
+    els.sendBtn.disabled = !isActive || !may("agent:chat");
+    els.noteBtn.disabled = !may("agent:note");
     els.chatInput.disabled = !isActive || !(may("agent:chat") || may("agent:note"));
-    if (!isActive) els.chatInput.placeholder = "This run has ended — resume it to keep talking to it.";
-    else if (!may("agent:chat")) els.chatInput.placeholder = "You may add notes, but not steer this run.";
+    els.chatInput.placeholder = !isActive ? "This run has ended — resume it to keep talking to it."
+      : !may("agent:chat") ? "You may add notes, but not steer this run." : basePlaceholder;
+    // The whole bar reads as inert when nothing in it can be used, rather than
+    // leaving a fully-styled Send button beside a disabled input.
+    els.chatForm.classList.toggle("is-disabled", els.sendBtn.disabled && els.noteBtn.disabled);
   }
-  if (!may("agent:note")) els.noteBtn.disabled = true;
-  // The whole bar reads as inert when nothing in it can be used, rather than
-  // leaving a fully-styled Send button beside a disabled input.
-  if (els.sendBtn.disabled && els.noteBtn.disabled) {
-    els.chatForm.classList.add("is-disabled");
-  }
+  paintComposer();
   // "/" commands: the same actions as the buttons beside the box, offered
   // only when the button would be (your role, the run's state).
   const control = (action) => {
@@ -676,7 +694,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   const slash = AgentiSlash.attach(els.chatInput, {
     onError: (text) => say("err", els.msg, text),
     commands: () => [
-      canSwitch && { name: "model", args: "<name>", about: "Switch the model after the step it is on",
+      canSwitch() && { name: "model", args: "<name>", about: "Switch the model after the step it is on",
         optionsTitle: `${AgentiModels.describe(currentModel).name || "Models"} models allowed here`,
         options: switchOptions, run: switchModel },
       may("agent:note") && { name: "note", args: "<text>", about: "Add a note to the ledger and report; the model never sees it",
@@ -726,19 +744,25 @@ document.addEventListener("DOMContentLoaded", async function () {
   });
 
   // ---------- the console feed ----------
-  if (isActive) {
-    const liveFeed = Agenti.stream(u(`${base}/stream`), {
+  // While the run is live its stream drives the page: every status repaints
+  // in place (applyStatus), and once the run has stopped AND finished writing
+  // (Agenti.run.ended; "deactivating" is still writing its report), the
+  // finished view — report, "Mark complete" — is painted without a reload.
+  let liveFeed = null, sawLive = false;
+  function openFeed() {
+    liveFeed = Agenti.stream(u(`${base}/stream`), {
       // The server ended the feed for good (access removed, or too many feeds
       // open): stop reconnecting and say why.
-      ended: (d) => { liveFeed.close(); say("err", els.msg, d.reason || "This live feed ended — reload the page."); },
+      ended: (d) => { if (liveFeed) liveFeed.close(); liveFeed = null; say("err", els.msg, d.reason || "This live feed ended — reload the page."); },
       reset: () => { feed.clear(); },
       finding: (f) => feed.add(f, { live: true }),
-      status: (s) => {
-        paintHeader(s);
-        if (s.state !== "active") setTimeout(() => location.reload(), 1500);
-      },
+      status: applyStatus,
       error: () => { /* EventSource reconnects on its own */ },
     });
+  }
+  if (isActive) {
+    sawLive = true;
+    openFeed();
   } else {
     try {
       const fx = await Agenti.get(u(`${base}/findings?n=500`));
@@ -762,6 +786,8 @@ document.addEventListener("DOMContentLoaded", async function () {
   // its outcome and report link, and whether it still awaits "Mark complete".
   let history = [];
   let reviewTarget = null;
+  let selected = null;   // the run's history row, once it has finished
+  let fileQuery = "";    // ?file= for that row's report (paintReport)
 
   async function loadHistory() {
     try {
@@ -777,6 +803,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       els.reviewPanel.hidden = true;
       reviewTarget = null;
     }
+    selected = wantRun ? history.find((r) => r.run_id === wantRun) : history[0];
   }
 
   els.markBtn.addEventListener("click", async () => {
@@ -793,10 +820,29 @@ document.addEventListener("DOMContentLoaded", async function () {
   });
 
   await loadHistory();
-  const selected = wantRun ? history.find((r) => r.run_id === wantRun) : history[0];
 
   // ---------- report ----------
-  if (selected || status.last_report) {
+  els.reportToggle.addEventListener("click", async () => {
+    if (!els.report.hidden) { els.report.hidden = true; els.reportToggle.querySelector("span").textContent = "Show report here"; return; }
+    els.report.hidden = false;
+    els.reportToggle.querySelector("span").textContent = "Hide report";
+    els.report.innerHTML = `<p class="muted">loading…</p>`;
+    try {
+      const r = await Agenti.get(u(`${base}/report${fileQuery}`));
+      els.report.innerHTML = r.report_markdown ? AgentiMarkdown.render(r.report_markdown) : `<p class="muted">(empty report)</p>`;
+    } catch (err) {
+      els.report.innerHTML = `<p class="hint warn">${esc(Agenti.errorText(err))}</p>`;
+    }
+  });
+  function paintReport() {
+    els.report.hidden = true;
+    els.reportToggle.querySelector("span").textContent = "Show report here";
+    if (!selected && !status.last_report) {
+      els.reportKv.innerHTML = `<dt>Status</dt><dd class="muted">No report yet — one is written when a run finishes, is stopped, or is interrupted.</dd>`;
+      els.reportActions.hidden = true;
+      return;
+    }
+    els.reportActions.hidden = false;
     els.reportKv.innerHTML = selected ? `
       <dt>Run</dt><dd><code>${esc(selected.run_id || "?")}</code></dd>
       <dt>Outcome</dt><dd>${esc(selected.status)}${selected.reason ? ` (${esc(selected.reason)})` : ""}</dd>
@@ -805,24 +851,33 @@ document.addEventListener("DOMContentLoaded", async function () {
       <dt>Reviewed by</dt><dd>${selected.acknowledged ? esc(selected.acknowledged_by) : "—"}</dd>
       <dt>File</dt><dd>${selected.report ? `<code>${esc(selected.report)}</code>` : '<span class="muted">latest (this run predates per-run report tracking)</span>'}</dd>`
       : `<dt>Latest report</dt><dd>${esc(status.last_report)}</dd>`;
-    const fileQuery = selected && selected.report ? `?file=${encodeURIComponent(selected.report)}` : "";
+    fileQuery = selected && selected.report ? `?file=${encodeURIComponent(selected.report)}` : "";
     els.reportPage.href = reportHref(selected);
     els.reportPdf.href = reportHref(selected, "#print");
     els.reportDocx.href = u(`${base}/report.docx${fileQuery}`);
-    els.reportToggle.addEventListener("click", async () => {
-      if (!els.report.hidden) { els.report.hidden = true; els.reportToggle.querySelector("span").textContent = "Show report here"; return; }
-      els.report.hidden = false;
-      els.reportToggle.querySelector("span").textContent = "Hide report";
-      els.report.innerHTML = `<p class="muted">loading…</p>`;
-      try {
-        const r = await Agenti.get(u(`${base}/report${fileQuery}`));
-        els.report.innerHTML = r.report_markdown ? AgentiMarkdown.render(r.report_markdown) : `<p class="muted">(empty report)</p>`;
-      } catch (err) {
-        els.report.innerHTML = `<p class="hint warn">${esc(Agenti.errorText(err))}</p>`;
-      }
-    });
-  } else {
-    els.reportKv.innerHTML = `<dt>Status</dt><dd class="muted">No report yet — one is written when a run finishes, is stopped, or is interrupted.</dd>`;
-    els.reportActions.hidden = true;
+  }
+  paintReport();
+
+  // ---------- following the run, in place ----------
+  // A status from the stream, or re-read after an action. The stream sends
+  // only the fields that change, so it is merged over what the page has.
+  function applyStatus(st) {
+    status = { ...status, ...st };
+    isActive = status.state === "active";
+    isFrozen = isActive && status.freezer === "frozen";
+    if (isActive) sawLive = true;
+    paintHeader(status); paintControls(); paintModel(); paintComposer();
+    if (isActive && !liveFeed) openFeed();               // resumed: follow it again
+    else if (liveFeed && sawLive && R.ended(status)) finishRun();
+  }
+  async function refreshStatus() {
+    try { applyStatus(await Agenti.get(u(`${base}/status`))); }
+    catch (e) { say("err", els.msg, Agenti.errorText(e)); }
+  }
+  async function finishRun() {
+    liveFeed.close(); liveFeed = null; sawLive = false;
+    await loadHistory();   // its outcome, report and "Mark complete"
+    paintReport();
+    feed.finish(reportHref(selected));
   }
 });

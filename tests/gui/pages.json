@@ -20,7 +20,7 @@
     {"name": "agent-run", "as": "signed-in", "path": "/agent.html?agent=enum&copy=run-0d5e55a1", "ready": ".sess-step"},
     {"name": "agent-live", "as": "signed-in", "path": "/agent.html?agent=enum&copy=run-5c1a7e20", "ready": ".sess-working"},
     {"name": "agent-live-model", "as": "signed-in", "path": "/agent.html?agent=enum&copy=run-5c1a7e20", "ready": ".model-chip-select"},
-    {"name": "outputs", "as": "signed-in", "path": "/outputs.html", "ready": "#topnav"},
+    {"name": "agent-ended", "as": "run-ends", "path": "/agent.html?agent=enum&copy=run-5c1a7e20", "ready": "#ag-review-panel:not([hidden])"},
     {"name": "docs", "as": "signed-in", "path": "/docs.html", "ready": ".docs-row, .list"},
     {"name": "docs-installing", "as": "signed-in", "path": "/docs.html?page=installing", "ready": "article h1, article h2"},
     {"name": "docs-search", "as": "signed-in", "path": "/docs.html?search=passkey", "ready": "#docs-q"},

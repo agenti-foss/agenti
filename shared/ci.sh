@@ -4,7 +4,8 @@
 #   shared/ci.sh            lint + test (what a push must pass)
 #   shared/ci.sh lint       syntax and obvious-bug checks, no tests
 #   shared/ci.sh test       every shared/test_*.py suite
-#   shared/ci.sh gui        every GUI page in a real browser (tests/gui/visual.js;
+#   shared/ci.sh gui        every GUI page in a real browser, and what the shared
+#                           pieces do when used (tests/gui/visual.js, behaviour.js;
 #                           needs node, Chrome or Chromium, and npm ci in tests/gui)
 #
 # GitHub Actions (.github/workflows/ci.yml) runs exactly this, so a green
@@ -139,6 +140,8 @@ gui_views() {
     fi
     node tests/gui/visual.js --out tests/gui/out && ok "GUI views (screenshots: tests/gui/out/index.html)" \
         || fail "GUI views (screenshots: tests/gui/out/index.html)"
+    note "GUI: what the shared pieces do when used (tests/gui/behaviour.js)"
+    node tests/gui/behaviour.js && ok "GUI behaviour" || fail "GUI behaviour"
 }
 
 case "${1:-all}" in

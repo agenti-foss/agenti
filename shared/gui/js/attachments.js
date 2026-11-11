@@ -29,11 +29,10 @@ const AgentiFiles = (() => {
         let data = null;
         try { data = JSON.parse(xhr.responseText); } catch (e) { /* not JSON */ }
         if (xhr.status >= 200 && xhr.status < 300) return resolve(data);
-        if (xhr.status === 401) Agenti.toLogin();
-        const d = data && (data.detail !== undefined ? data.detail : data.error);
-        reject(new Error(typeof d === "string" ? d
-          : xhr.status === 413 ? "that file is larger than the 100 MB limit."
-          : `the upload failed (HTTP ${xhr.status}).`));
+        if (xhr.status === 401) { Agenti.clearAuth(); Agenti.toLogin(); }   // as Agenti.call does
+        reject(new Error(xhr.status === 413 && !(data && (data.detail || data.error))
+          ? "that file is larger than the 100 MB limit."
+          : Agenti.messageOf(data, `the upload failed (HTTP ${xhr.status}).`)));   // a 422 list reads too
       };
       xhr.onerror = () => reject(new Error("could not reach the server — the upload did not finish."));
       xhr.send(file);

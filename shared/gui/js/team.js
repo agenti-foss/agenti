@@ -85,24 +85,24 @@ document.addEventListener("DOMContentLoaded", async function () {
                    acknowledge: "agent:stop" }[action];
     if (!may(perm)) { btn.hidden = true; return; }
     btn.addEventListener("click", async () => {
-      if (action === "stop" &&
-          !confirm(`Stop every member of '${team}'?\n\nEach one ends its current run and writes its own partial report.`)) return;
-      if (action === "acknowledge" &&
-          !confirm(`Mark '${team}' complete?\n\nAny member still running is stopped first (its own partial report is written), then the project is recorded as reviewed/done. This cannot be undone from here.`)) return;
+      if (action === "stop" && !(await Agenti.ask({ title: `Stop every member of '${team}'?`, ok: "Stop all", danger: true,
+        body: "Each one ends its current run and writes its own partial report." }))) return;
+      if (action === "acknowledge" && !(await Agenti.ask({ title: `Mark '${team}' complete?`, ok: "Mark complete", danger: true,
+        body: "Any member still running is stopped first (its own partial report is written), then the project is recorded as reviewed/done. This cannot be undone from here." }))) return;
       btn.disabled = true;
       try {
         if (action === "acknowledge") {
           const r = await Agenti.post(userQ(`${base}/acknowledge`));
           const stopped = r.stopped || [];
           say("ok", els.msg, `Marked complete by ${r.acknowledged_by}${stopped.length ? ` — stopped first: ${stopped.join(", ")}` : ""}.`);
-          setTimeout(paint, 1200);
+          paintLatest();
           return;
         }
         const r = await Agenti.post(action === "stop" ? userQ(`${base}/stop`) : `${base}/${action}`);
         const n = (r.ok || []).length, f = (r.failed || []).length;
         const done = { stop: "stopped", pause: "paused", resume: "resumed" }[action];
         say(f ? "err" : "ok", els.msg, `${n} member${n === 1 ? "" : "s"} ${done}${f ? `, ${f} could not be` : ""}.`);
-        setTimeout(paint, 1200);
+        paintLatest();
       } catch (e) {
         say("err", els.msg, Agenti.errorText(e));
       } finally {
@@ -124,7 +124,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       say("ok", els.msg, kind === "note"
         ? "Note saved. The agents never see notes."
         : "Sent — every agent sees it after its next step.");
-      setTimeout(paint, 1500);
+      paintLatest();
     } catch (e) {
       say("err", els.msg, Agenti.errorText(e));
     } finally {
@@ -169,7 +169,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   if (viewUser || !may("agent:start")) attachBtn.hidden = true;
   else AgentiFiles.wireAttachButton(attachBtn, {
     path: () => `${base}/files`, say: (kind, text) => say(kind, els.msg, text),
-    done: () => { loadFiles(); setTimeout(paint, 1500); },
+    done: () => { loadFiles(); paintLatest(); },
   });
 
   // ---------- colors, names, time ----------
@@ -200,7 +200,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   try { thinkToggle.checked = localStorage.getItem(THINK_KEY) === "on"; } catch (e) { /* default off */ }
   thinkToggle.addEventListener("change", () => {
     try { localStorage.setItem(THINK_KEY, thinkToggle.checked ? "on" : "off"); } catch (e) { /* no persistence */ }
-    paint();
+    paintLatest();
   });
 
   // ---------- roster + status + consensus ----------
@@ -262,10 +262,9 @@ document.addEventListener("DOMContentLoaded", async function () {
 
     // ---------- header badge: the WORST member state, roughly ----------
     const anyActive = members.some((a) => statusByAgent[a] && statusByAgent[a].state === "active");
-    const anyNeedsInput = members.some((a) => {
-      const l = (statusByAgent[a] || {}).live || {};
-      return l.awaiting_operator && l.awaiting_operator.question;
-    });
+    // The dashboard's rule (Agenti.run.badge): only a run still going can be
+    // waiting on you; one that ended with a question open reads as its outcome.
+    const anyNeedsInput = members.some((a) => statusByAgent[a] && Agenti.run.badge(statusByAgent[a])[1] === "Needs input");
     let headCls, headLabel;
     if (show.acknowledged) { headCls = "completed"; headLabel = "Complete"; }
     else if (anyNeedsInput) { headCls = "warn-soft"; headLabel = "Needs input"; }
@@ -450,17 +449,25 @@ document.addEventListener("DOMContentLoaded", async function () {
       <div class="md">${AX.bodyHtml(e.body || "")}</div></div>`;
   }
 
-  await paint();
-  let painting = false;
+  // Every repaint goes through here: the stream's snapshots, and a fresh read
+  // (no snapshot) right after an action, which the server has already done.
+  // A slow paint (it fetches ledgers) must not stack up, and a request that
+  // arrives meanwhile must not be lost: the latest waits and is painted next.
+  let painting = false, again = false, nextSnap;
+  async function paintLatest(snap) {
+    nextSnap = snap;
+    if (painting) { again = true; return; }
+    painting = true;
+    try {
+      do { again = false; const s = nextSnap; nextSnap = undefined; await paint(s); } while (again);
+    } finally { painting = false; }
+  }
+  await paintLatest();
   const live = Agenti.stream(`${base}/stream${viewUser ? `?user=${enc(viewUser)}` : ""}`, {
-    team: async (snap) => {
-      if (painting) return;   // a slow paint (it fetches ledgers) must not stack up
-      painting = true;
-      try { await paint(snap); } finally { painting = false; }
-    },
+    team: paintLatest,
     ended: (d) => { live.close(); liveEnded = true; Agenti.banner(els.banner, "err", d.reason || "This live feed ended — reload the page."); },
     error: () => { /* EventSource reconnects on its own */ },
   });
   let liveEnded = false;
-  setInterval(() => { if (live.readyState !== 1 && !liveEnded) paint(); }, TEAM_FALLBACK_POLL_MS);
+  setInterval(() => { if (!document.hidden && live.readyState !== 1 && !liveEnded) paintLatest(); }, TEAM_FALLBACK_POLL_MS);
 });

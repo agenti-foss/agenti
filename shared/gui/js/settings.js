@@ -488,10 +488,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   const passkeyAddBtn = document.getElementById("passkey-add-btn");
   passkeyAddBtn.addEventListener("click", async () => {
     passkeyBanner.className = "banner";
-    if (passkeyOriginHint) {
-      Agenti.banner(passkeyBanner, "err", passkeyOriginHint);
-      return;
-    }
+    // (The panel shows only where passkeysUsable() passed, so no origin check here.)
     const name = passkeyName.value.trim();
     passkeyAddBtn.disabled = true;
     try {
@@ -729,7 +726,6 @@ document.addEventListener("DOMContentLoaded", async function () {
             <p class="muted prog-group-label">${esc(g)}</p>
             <div class="list">${groups[g].map(row).join("")}</div></div>`).join("")}`;
       applyIcons(document.getElementById("agent-tools-catalog"));
-      Agenti.wireCopyButtons(document.getElementById("agent-tools-catalog"));
       filterCatalog();
     }
     function filterCatalog() {
@@ -904,7 +900,6 @@ document.addEventListener("DOMContentLoaded", async function () {
     Agenti.banner(banner, "ok", `Removed “${pv.title}”.`);
   }
 
-  let deployed = [];   // the latest catalog; read at click time by the Build button below
   if (canReadIam) {
     const list = document.getElementById("deployed-agents-list");
     list.addEventListener("click", (e) => {
@@ -921,18 +916,15 @@ document.addEventListener("DOMContentLoaded", async function () {
     });
     document.getElementById("build-agent-btn").addEventListener("click", () => {
       window.AgentiBuilder.open({
-        existing: deployed.map((a) => a.agent),
+        existing: agentCatalog.map((a) => a.agent),
         onBuilt: async (result) => {
-          deployed = await refreshAgents(result.name);
+          await refreshAgents(result.name);
           const banner = document.getElementById("deployed-agents-banner");
           Agenti.banner(banner, "ok", `Built “${result.title}”. Its controls are below.`);
         },
       });
     });
-    tasks.push((async () => {
-      deployed = await paintDeployedAgents();
-      await paintAgentScope(deployed);
-    })());
+    tasks.push((async () => { await paintAgentScope(await paintDeployedAgents()); })());
   }
   // ---------- Engagement (admin) ----------
   // The organization's ONE engagement record: client, authorization, the
@@ -1049,7 +1041,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     const isAuthor = () => !!(data && data.pending && data.pending.author === me.user);
     function status(kind, text, extraHtml) {
       Agenti.banner(engStatus, kind, text);
-      if (extraHtml) { engStatus.insertAdjacentHTML("beforeend", extraHtml); Agenti.wireCopyButtons(engStatus); }
+      if (extraHtml) engStatus.insertAdjacentHTML("beforeend", extraHtml);
     }
     function paintStatus() {
       const st = data.approval_status || {}, p = data.pending;
@@ -1383,10 +1375,12 @@ document.addEventListener("DOMContentLoaded", async function () {
     dsCommand1.parentElement.appendChild(Agenti.copyButton(() => dsCommand1.textContent, "Copy command"));
     dsCommand2.parentElement.appendChild(Agenti.copyButton(() => dsCommand2.textContent, "Copy command"));
 
-    async function dsCheckStatus() {
+    // On load: the config passkeysUsable() already fetched; Recheck and
+    // after turning it on: asked again.
+    async function dsCheckStatus(fresh = false) {
       dsBanner.className = "banner";
       try {
-        const cfg = await Agenti.get("auth/webauthn/config");
+        const cfg = await Agenti.webauthnConfig(fresh === true);
         const [kind, text, off, label] = !cfg.configured
           ? ["err", "No domain configured yet — complete steps 1 and 2 below.", true, "Turn on WebAuthn / passkeys"]
           : !cfg.enabled
@@ -1400,12 +1394,12 @@ document.addEventListener("DOMContentLoaded", async function () {
       }
     }
     tasks.push(dsCheckStatus());
-    document.getElementById("ds-recheck-btn").addEventListener("click", dsCheckStatus);
+    document.getElementById("ds-recheck-btn").addEventListener("click", () => dsCheckStatus(true));
     dsEnableBtn.addEventListener("click", async () => {
       dsEnableBtn.disabled = true;
       try {
         await Agenti.post("admin/webauthn", { enabled: true });
-        await dsCheckStatus();
+        await dsCheckStatus(true);
       } catch (err) {
         Agenti.banner(dsBanner, "err", Agenti.errorText(err));
         dsEnableBtn.disabled = false;
@@ -1468,7 +1462,6 @@ document.addEventListener("DOMContentLoaded", async function () {
         policyList.querySelectorAll("code").forEach((c) => {
           if (/^sudo /.test(c.textContent)) c.insertAdjacentHTML("afterend", Agenti.copyButtonHtml(c.textContent, "Copy command"));
         });
-        Agenti.wireCopyButtons(policyList);
       } catch (err) {
         policyList.innerHTML = `<p class="hint warn">${esc(Agenti.errorText(err))}</p>`;
       }
@@ -1741,8 +1734,9 @@ document.addEventListener("DOMContentLoaded", async function () {
         e.preventDefault();
         const key = keyEl.value.trim();
         const base_url = addrEl ? addrEl.value.trim() : "";
-        if (/\s/.test(key)) { Agenti.banner(banner, "err", "An API key has no spaces. Paste it again without them."); return; }
         if (!p.selfHosted && !key) { Agenti.banner(banner, "err", `Paste the ${p.name} API key first.`); keyEl.focus(); return; }
+        const keyErr = key ? Agenti.keyProblem(p.id, key) : "";      // first-run setup's rule too
+        if (keyErr) { Agenti.banner(banner, "err", keyErr); keyEl.focus(); return; }
         if (addrEl && !relayCmd(base_url)) { Agenti.banner(banner, "err", "Enter the server's full address, starting with http:// or https://, e.g. http://model.example.com:11434/v1"); addrEl.focus(); return; }
         const passBox = card.querySelector("[data-pass]");
         const passphrase = passBox.hidden ? undefined : card.querySelector(`#pv-${p.id}-pass`).value;
@@ -1807,7 +1801,6 @@ document.addEventListener("DOMContentLoaded", async function () {
         } else {
           upOut.innerHTML = `<p>Installed <strong>${inst}</strong>. You are up to date (latest release: ${esc(r.latest)}).</p>`;
         }
-        Agenti.wireCopyButtons(upOut);
       } catch (err) {
         upOut.innerHTML = "";
         Agenti.banner(upBanner, "err", Agenti.errorText(err));
@@ -1969,7 +1962,8 @@ document.addEventListener("DOMContentLoaded", async function () {
       if (!target) return;
       const b = JSON.parse(target.dataset.removeCurrent);
       grantBanner.className = "banner";
-      if (!confirm(`Remove ${roleLabel(b.role)} from '${b.name}'? They lose that access on their next request.`)) return;
+      if (!(await Agenti.ask({ title: `Remove ${roleLabel(b.role)} from '${b.name}'?`,
+        body: "They lose that access on their next request.", ok: "Remove", danger: true }))) return;
       target.disabled = true;
       try {
         await Agenti.post(userUrl(b.name, "access/remove"), { role: b.role });
@@ -2058,8 +2052,8 @@ document.addEventListener("DOMContentLoaded", async function () {
     });
     resetMfaBtn.addEventListener("click", async () => {
       const name = grantForm.dataset.name;
-      if (!confirm(`Reset MFA for '${name}'? Every authenticator app and passkey on the `
-        + `account stops working immediately.`)) return;
+      if (!(await Agenti.ask({ title: `Reset MFA for '${name}'?`, ok: "Reset MFA", danger: true,
+        body: "Every authenticator app and passkey on the account stops working immediately." }))) return;
       resetBanner.className = "banner";
       resetMfaBtn.disabled = true;
       try {

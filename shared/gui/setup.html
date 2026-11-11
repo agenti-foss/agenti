@@ -188,12 +188,8 @@
           const key = kInput.value.trim();
           const provider = document.querySelector('input[name="finish-provider"]:checked').value;
           const name = provider === "openai" ? "ChatGPT (OpenAI)" : "Claude (Anthropic)";
-          if (provider === "anthropic" ? !/^sk-ant-[A-Za-z0-9_-]{8,}$/.test(key) : !/^sk-[A-Za-z0-9_-]{8,}$/.test(key)) {
-            Agenti.banner(kBanner, "err", provider === "anthropic"
-              ? "That doesn't look like an Anthropic API key: it should start with sk-ant- and have no spaces."
-              : "That doesn't look like an OpenAI API key: it should start with sk- and have no spaces.");
-            return;
-          }
+          const keyErr = Agenti.keyProblem(provider, key);
+          if (keyErr) { Agenti.banner(kBanner, "err", keyErr); return; }
           const needPass = !document.getElementById("finish-pass-wrap").hidden;
           const passphrase = needPass ? document.getElementById("finish-pass").value : undefined;
           const bad = needPass ? Agenti.passphraseProblem(passphrase, { again: document.getElementById("finish-pass2").value }) : "";

@@ -33,7 +33,7 @@ const AgentiSend = (() => {
   // run's label now, so the files wait in THAT run's own slot (no earlier run
   // of the agent, and no other launch, can pick them up) and the start that
   // follows names the same one.
-  const size = (n) => Agenti.size(n, "B");
+  const size = Agenti.size;
   // Reserve the receiving run (runLabel) and stage the picked items in it.
   const stageItems = (source, to, items, copy, runLabel) => Agenti.post(`agents/${encodeURIComponent(source)}/send`,
     { to, items, copy: copy || null, to_copy: runLabel });
@@ -292,6 +292,7 @@ const AgentiSend = (() => {
           catch (err) { console.warn("could not deliver the note:", err); }
         }
         try { localStorage.setItem("agenti-last-model", model); } catch (e2) { /* no persistence */ }
+        AgentiModels.remember(model);       // and its provider, as Launch does
         location.href = `agent.html?agent=${encodeURIComponent(dest.agent)}&copy=${encodeURIComponent(runLabel)}`;
       } catch (err) {
         let msg = Agenti.errorText(err);
