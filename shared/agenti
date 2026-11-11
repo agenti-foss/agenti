@@ -2060,26 +2060,8 @@ cmd_report() {
 cmd_reports() {
     # --json: {"reports":[{name,bytes,status}]}, newest first.
     local dir; dir=$(agent_dir "$1")
-    local listing; listing=$(_slot_list "$dir" reports .md status) || listing='{"files":[]}'
-    if [[ $JSON -eq 1 ]]; then
-        printf '%s' "$listing" | python3 -c 'import json,sys
-rows = [{"name": r["name"], "bytes": r["bytes"], "status": r.get("status", "")}
-        for r in json.load(sys.stdin)["files"]]
-print(json.dumps({"reports": rows}))'
-        return 0
-    fi
-    printf '%s' "$listing" | python3 -c 'import json,sys
-rows = json.load(sys.stdin)["files"]
-def size(n):
-    for u in ("B", "K", "M", "G"):
-        if n < 1024: return f"{n:.0f}{u}"
-        n /= 1024
-    return f"{n:.0f}T"
-for r in rows:
-    print("  %-40s %6s  %s" % (r["name"], size(r["bytes"]), r.get("status", "")))
-if not rows:
-    print("  (none)")'
-    return 0
+    local -a extra=(); [[ $JSON -eq 1 ]] && extra=(--json)
+    python3 "$(lib_dir)/run_views.py" reports --slot "$dir" "${extra[@]}"
 }
 
 cmd_scans() {
@@ -2091,17 +2073,7 @@ cmd_scans() {
     # The run chose every name here: listed by run_files (descriptor walk,
     # sizes from it), printed escaped, never handed to another program.
     local dir; dir=$(agent_dir "$1")
-    _slot_list_recursive "$dir" scans .txt,.log,.json,.pcap | python3 -c 'import json,sys
-rows = json.load(sys.stdin)["files"]
-def size(n):
-    for u in ("B", "K", "M", "G"):
-        if n < 1024 or u == "G":
-            return f"{n:.0f}{u}" if u == "B" else f"{n:.1f}{u}"
-        n /= 1024
-for r in rows:
-    print("  %-58s %6s" % (ascii(r["name"])[1:-1], size(r["bytes"])))
-if not rows:
-    print("  (none)")'
+    python3 "$(lib_dir)/run_views.py" scans --slot "$dir"
 }
 
 cmd_findings() {
@@ -2120,21 +2092,9 @@ usage: sudo agenti $agent findings [-n N]" ;;
     # state.read_findings, like the dashboard: read link-safe, the ledger's
     # END when it is past the read cap, and a torn or non-row line skipped
     # (one bad line used to empty the whole JSON feed).
-    local rows dir; dir=$(agent_dir "$agent")
-    rows=$(python3 -c 'import json, sys
-from pathlib import Path
-import state
-print(json.dumps(state.read_findings(Path(sys.argv[1]) / "state", limit=int(sys.argv[2]))))' "$dir" "$n") \
+    local -a extra=(); [[ $JSON -eq 1 ]] && extra=(--json)
+    python3 "$(lib_dir)/run_views.py" findings --slot "$(agent_dir "$agent")" -n "$n" "${extra[@]}" \
         || die "could not read this run's findings"
-    if [[ $JSON -eq 1 ]]; then printf '%s\n' "$rows"; return 0; fi
-    printf '%s' "$rows" | python3 -c '
-import json, sys
-rows = json.load(sys.stdin)
-if not rows:
-    print("  (none — no run has recorded findings here yet)")
-for e in rows:
-    mark = "OK" if e.get("verdict") == "ok" else "!!"
-    print("  [%s] turn %2s  %-24s %s" % (mark, e.get("turn", "?"), e.get("tool", "?"), e.get("summary", "")))'
 }
 
 cmd_evidence() {
@@ -2565,46 +2525,11 @@ cmd_inbox() {
             *)     die "unknown option for inbox: $1" ;;
         esac
     done
-    local dir f consumed
-    dir=$(agent_dir "$agent"); f="$dir/inbox.jsonl"
     # The agent records what it has consumed in its OWN state dir (which it
-    # owns); the inbox itself stays root-only so it cannot rewrite history.
-    consumed=$(_slot_cat "$dir" state/inbox-consumed 2>/dev/null) || consumed=""
-
-    JSON=$JSON python3 -c '
-import json, os, sys, time
-path, consumed_path, n, as_json = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4] == "1"
-entries = []
-if os.path.exists(path):
-    with open(path) as fh:
-        for line in fh:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                entries.append(json.loads(line))
-            except json.JSONDecodeError:
-                continue
-last = 0
-try:
-    last = int(consumed_path.strip() or 0)        # the text itself, read link-safe by _slot_cat
-except Exception:
-    pass
-for e in entries:
-    e["delivered"] = e["kind"] == "note" or e["id"] <= last
-shown = entries[-n:]
-if as_json:
-    print(json.dumps(shown))
-else:
-    if not shown:
-        print("  (nothing sent to this agent yet)")
-    else:
-        for e in shown:
-            mark = "sent" if e["delivered"] else "PENDING"
-            when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(e["ts"]))
-            print("  #%-3s %s  %-7s %-8s %s" % (e["id"], when, e["kind"], mark, e["author"]))
-            print("       %s" % e["body"])
-' "$f" "$consumed" "$n" "$JSON"
+    # owns, read link-safe); the inbox itself stays root-only so it cannot
+    # rewrite history.
+    local -a extra=(); [[ $JSON -eq 1 ]] && extra=(--json)
+    python3 "$(lib_dir)/run_views.py" inbox --slot "$(agent_dir "$agent")" -n "$n" "${extra[@]}"
 }
 
 # ---------------------------------------------------------------------------
