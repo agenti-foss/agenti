@@ -28,18 +28,7 @@ import sys
 from pathlib import Path
 
 import run_files
-
-# The CLI's colours (shared/agenti: c_g, c_y; reset c_0), on a terminal only.
-_TTY = sys.stdout.isatty()
-C_G, C_Y, C_0 = ("\x1b[32m", "\x1b[33m", "\x1b[0m") if _TTY else ("", "", "")
-
-
-def ok(text: str) -> None:
-    print(f"  {C_G}✓{C_0} {text}")
-
-
-def warn(text: str) -> None:
-    print(f"  {C_Y}!{C_0} {text}")
+from cli_text import ok, warn
 
 
 def _marker(slot: Path, name: str) -> str:
@@ -429,6 +418,52 @@ def cmd_dashboard(owner: str, root: str, as_json: str, vault: str, slot_items: l
     return 0
 
 
+def cmd_history(a) -> int:
+    """Finished runs, newest first, across the slots the CLI passed (every one
+    of the owner's runs of this agent, or the one --copy names), with reviews
+    merged and hidden rows left out unless --all. Moved from the CLI's heredoc."""
+    import time
+    try:
+        import state
+    except Exception as e:
+        msg = f"could not load state.py ({e}) — reinstall: sudo apt install --reinstall agenti"
+        print(json.dumps({"error": msg}) if a.json else f"  ({msg})")
+        return 1
+    rows = []
+    for agent_dir in (Path(x) for x in a.dirs if x):
+        r = state.read_history(agent_dir / "state")
+        r = state.apply_hidden(r, state.read_hidden(agent_dir), include_hidden=a.all)
+        for row in state.merge_acks(r, state.read_acks(agent_dir)):
+            row["copy"] = agent_dir.name.split(".", 1)[1] if "." in agent_dir.name else None
+            rows.append(row)
+    rows.sort(key=lambda e: float(e.get("ended") or 0), reverse=True)
+    rows = rows[:a.n]
+    if a.json:
+        print(json.dumps(rows))
+        return 0
+    if not rows:
+        msg = "no finished runs recorded for this agent yet" if not a.all else \
+              "no finished runs recorded for this agent yet (including hidden ones)"
+        print(f"  ({msg})")
+        return 0
+    cols = "  %-12s %-16s %-11s %-12s %5s  %-18s %-9s"
+    head = cols % ("run_id", "ended", "status", "reason", "found", "target", "reviewed")
+    if a.all:
+        head += "  hidden"
+    print(head)
+    for e in rows:
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(float(e.get("ended") or 0)))
+        ack = ("by %s" % e.get("acknowledged_by")) if e.get("acknowledged") else "NO"
+        line = cols % (
+            e.get("run_id") or "?", when, e.get("status") or "?", e.get("reason") or "-",
+            e.get("findings_count") or 0,
+            (e.get("target") or "-")[:18], ack)
+        if a.all:
+            line += "  " + (("by %s" % e.get("hidden_by")) if e.get("hidden") else "-")
+        print(line)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     # Bytes the CLI printed as they were (a marker that is not UTF-8) go out
     # unchanged, not as an encoding error.
@@ -459,9 +494,14 @@ def main(argv: list[str] | None = None) -> int:
         # agent/slot items.
         owner, _lib, root, as_json, vault, *items = argv[1:]
         return cmd_dashboard(owner, root, as_json, vault, items)
+    s = sub.add_parser("history", allow_abbrev=False, help="finished runs, newest first")
+    s.add_argument("-n", type=int, default=50)
+    s.add_argument("--all", action="store_true", help="hidden rows too")
+    s.add_argument("--json", action="store_true")
+    s.add_argument("dirs", nargs="*", help="the run slots")
     a = ap.parse_args(argv)
     return {"status": cmd_status, "findings": cmd_findings, "reports": cmd_reports,
-            "scans": cmd_scans, "inbox": cmd_inbox}[a.view](a)
+            "scans": cmd_scans, "inbox": cmd_inbox, "history": cmd_history}[a.view](a)
 
 
 if __name__ == "__main__":

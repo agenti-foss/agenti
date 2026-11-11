@@ -54,6 +54,7 @@ READS = [
     ("enum", "status", "--owner", "bob", "--copy", "run-11112222", J),
     ("enum", "findings", *DONE, J), ("enum", "findings", "-n", "2", *DONE, J), ("enum", "findings", *DONE),
     ("enum", "history", *DONE, J), ("enum", "history", *DONE), ("enum", "history", "-n", "1", *A, J),
+    ("enum", "history", "--all", *A), ("enum", "history", "--all", *A, J), ("enum", "history", "--owner", "bob"),
     ("enum", "copies", *A, J), ("enum", "copies", *A),
     ("enum", "reports", *DONE, J), ("enum", "reports", *DONE), ("enum", "scans", *DONE, J),
     ("enum", "report", "--last", *DONE), ("enum", "report", "report-1.md", *DONE, J),
@@ -79,6 +80,8 @@ READS = [
 # Write verbs: each on a fresh copy; the files it touched are pinned too.
 WRITES = [
     ("enum", "history", "hide", "<done-run-id>", *DONE, J),
+    ("enum", "history", "hide", "<done-run-id>", "0123456789ab", *DONE),
+    ("enum", "history", "hide", "0123456789ab", *DONE, J),
     ("enum", "acknowledge", "--last", *A, J),
     ("enum", "note", "A note for the record.", *LIVE, J),
     ("enum", "say", "Skip UDP for now.", *LIVE, J),

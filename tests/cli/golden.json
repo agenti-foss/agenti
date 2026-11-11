@@ -125,6 +125,16 @@
    "stderr": "",
    "stdout": "[{\"turn\": 5, \"tool\": \"run_scan\", \"verdict\": \"denied\", \"summary\": \"DENIED: Binary 'nc' is not in the allow-list\", \"ts\": <epoch>}, {\"turn\": 6, \"tool\": \"agent:says\", \"verdict\": \"text\", \"summary\": \"Three services are open; SMTP allows VRFY.\", \"ts\": <epoch>}]\n"
   },
+  "enum history --all --owner alice": {
+   "rc": 0,
+   "stderr": "",
+   "stdout": "  run_id       ended            status      reason       found  target             reviewed   hidden\n  7cc44ff60000 <time> completed   -                6  192.0.2.50         NO         -\n"
+  },
+  "enum history --all --owner alice --json": {
+   "rc": 0,
+   "stderr": "",
+   "stdout": "[{\"run_id\": \"7cc44ff60000\", \"session_id\": \"sess-0d5e55a1\", \"engagement_id\": \"TEST-01\", \"target\": \"192.0.2.50\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 6, \"findings_count\": 6, \"started\": <epoch>, \"resume_count\": null, \"report\": \"report-1.md\", \"status\": \"completed\", \"reason\": null, \"ended\": <epoch>, \"hidden\": false, \"hidden_by\": null, \"hidden_at\": null, \"acknowledged\": false, \"acknowledged_by\": null, \"acknowledged_at\": null, \"copy\": \"run-0d5e55a1\"}]\n"
+  },
   "enum history --owner alice --copy run-0d5e55a1": {
    "rc": 0,
    "stderr": "",
@@ -134,6 +144,11 @@
    "rc": 0,
    "stderr": "",
    "stdout": "[{\"run_id\": \"7cc44ff60000\", \"session_id\": \"sess-0d5e55a1\", \"engagement_id\": \"TEST-01\", \"target\": \"192.0.2.50\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 6, \"findings_count\": 6, \"started\": <epoch>, \"resume_count\": null, \"report\": \"report-1.md\", \"status\": \"completed\", \"reason\": null, \"ended\": <epoch>, \"acknowledged\": false, \"acknowledged_by\": null, \"acknowledged_at\": null, \"copy\": \"run-0d5e55a1\"}]\n"
+  },
+  "enum history --owner bob": {
+   "rc": 0,
+   "stderr": "",
+   "stdout": "  run_id       ended            status      reason       found  target             reviewed \n  827ecb7d0000 <time> incomplete  stopped          1  192.0.2.60         NO       \n"
   },
   "enum history -n 1 --owner alice --json": {
    "rc": 0,
@@ -284,6 +299,12 @@
    "stderr": "",
    "stdout": "{\"error\":\"no finished runs are recorded for this agent yet \\u2014 there is nothing to acknowledge\"}\n"
   },
+  "enum history hide 0123456789ab --owner alice --copy run-0d5e55a1 --json": {
+   "files": {},
+   "rc": 0,
+   "stderr": "",
+   "stdout": "{\"agent\":\"enum\",\"results\":[{\"run_id\": \"0123456789ab\", \"hidden\": false, \"error\": \"no finished run with id '0123456789ab' for this agent\"}]}\n"
+  },
   "enum history hide <done-run-id> --owner alice --copy run-0d5e55a1 --json": {
    "files": {
     "data/org/enum/instances/alice.run-0d5e55a1/hidden.jsonl": "{\"run_id\": \"7cc44ff60000\", \"by\": \"alice\", \"ts\": <epoch>}\n"
@@ -291,6 +312,14 @@
    "rc": 0,
    "stderr": "",
    "stdout": "{\"agent\":\"enum\",\"results\":[{\"run_id\": \"7cc44ff60000\", \"hidden\": true}]}\n"
+  },
+  "enum history hide <done-run-id> 0123456789ab --owner alice --copy run-0d5e55a1": {
+   "files": {
+    "data/org/enum/instances/alice.run-0d5e55a1/hidden.jsonl": "{\"run_id\": \"7cc44ff60000\", \"by\": \"alice\", \"ts\": <epoch>}\n"
+   },
+   "rc": 0,
+   "stderr": "",
+   "stdout": "  ✓ hidden 7cc44ff60000\n  ✗ 0123456789ab: no finished run with id '0123456789ab' for this agent\n"
   },
   "enum note A note for the record. --owner alice --copy run-5c1a7e20 --json": {
    "files": {

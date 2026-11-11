@@ -63,13 +63,13 @@ resets folder modes and removes __pycache__ under <dest>/usr). To install on thi
 # shape as shared/ in the checkout.
 CORE_FILES=(
     agent_builder.py agent_contract.py agent_controls.py agent_runtime.py agent_tools.py
-    analysis_programs.py analysis_runner.py api_bridge.py authd.py catalog_admin.py context_store.py
+    analysis_programs.py analysis_runner.py api_bridge.py authd.py catalog_admin.py cli_text.py context_store.py
     engagement_context.py engagement_store.py gen_capabilities.py help_docs.py iam.py
     disk_encryption.py egress_relay.py engine_claude.py engine_openai.py model_registry.py model_session.py provider_settings.py
     keystore.py network_policy.py new_agent.py outputs.py paths.py preflight.py qr.py
     recon_programs.py
     recon_runner.py
-    retention.py run_coverage.py run_files.py run_views.py sandbox.py sandbox_seccomp.py scope_cidr.py scope_domain.py
+    retention.py run_coverage.py run_files.py run_records.py run_views.py sandbox.py sandbox_seccomp.py scope_cidr.py scope_domain.py
     scope_files.py session_runner.py state.py suricata_offline.py team_report.py
     tool_approvals.py tool_catalog.py tool_registry.py tool_settings_store.py
     update_check.py webauthn_lite.py

@@ -2612,52 +2612,11 @@ cmd_history() {
     else
         dirs=$(_owner_slots "$agent")
     fi
-    python3 - "$dirs" "$n" "$JSON" "$(lib_dir)" "$show_all" <<'PY'
-import json, sys, time
-from pathlib import Path
-dirs = [Path(x) for x in sys.argv[1].splitlines() if x]
-n, as_json = int(sys.argv[2]), sys.argv[3] == "1"
-sys.path.insert(0, sys.argv[4])
-show_all = sys.argv[5] == "1"
-try:
-    import state
-except Exception as e:
-    msg = f"could not load state.py from {sys.argv[4]} ({e}) — reinstall: sudo apt install --reinstall agenti"
-    print(json.dumps({"error": msg}) if as_json else f"  ({msg})")
-    sys.exit(1)
-rows = []
-for agent_dir in dirs:
-    r = state.read_history(agent_dir / "state")
-    r = state.apply_hidden(r, state.read_hidden(agent_dir), include_hidden=show_all)
-    for row in state.merge_acks(r, state.read_acks(agent_dir)):
-        row["copy"] = agent_dir.name.split(".", 1)[1] if "." in agent_dir.name else None
-        rows.append(row)
-rows.sort(key=lambda e: float(e.get("ended") or 0), reverse=True)
-rows = rows[:n]
-if as_json:
-    print(json.dumps(rows))
-    sys.exit(0)
-if not rows:
-    msg = "no finished runs recorded for this agent yet" if not show_all else \
-          "no finished runs recorded for this agent yet (including hidden ones)"
-    print(f"  ({msg})")
-    sys.exit(0)
-cols = "  %-12s %-16s %-11s %-12s %5s  %-18s %-9s"
-head = cols % ("run_id", "ended", "status", "reason", "found", "target", "reviewed")
-if show_all:
-    head += "  hidden"
-print(head)
-for e in rows:
-    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(float(e.get("ended") or 0)))
-    ack = ("by %s" % e.get("acknowledged_by")) if e.get("acknowledged") else "NO"
-    line = cols % (
-        e.get("run_id") or "?", when, e.get("status") or "?", e.get("reason") or "-",
-        e.get("findings_count") or 0,
-        (e.get("target") or "-")[:18], ack)
-    if show_all:
-        line += "  " + (("by %s" % e.get("hidden_by")) if e.get("hidden") else "-")
-    print(line)
-PY
+    local -a extra=() slots=()
+    [[ $JSON -eq 1 ]] && extra+=(--json)
+    [[ $show_all -eq 1 ]] && extra+=(--all)
+    mapfile -t slots <<< "$dirs"
+    python3 "$(lib_dir)/run_views.py" history -n "$n" "${extra[@]}" -- "${slots[@]}"
 }
 
 # agenti <agent> history hide <run_id>... [--by <who>]: a soft delete for Task
@@ -2682,63 +2641,12 @@ cmd_history_hide() {
 
     local dir; dir=$(agent_dir "$agent")
     local who; who="${by:-$(invoking_user)}"
-    local result rc=0
-    result=$(python3 - "$dir" "$who" "$(lib_dir)" "${run_ids[@]}" <<'PY'
-import json, sys, time
-from pathlib import Path
-agent_dir, by = Path(sys.argv[1]), sys.argv[2]
-sys.path.insert(0, sys.argv[3])
-run_ids = sys.argv[4:]
-def fail(msg):
-    print(json.dumps({"error": msg})); sys.exit(2)
-try:
-    import state
-except Exception as e:
-    fail(f"could not load state.py from {sys.argv[3]} ({e}) — reinstall: sudo apt install --reinstall agenti")
-rows = state.read_history(agent_dir / "state")
-known = {r.get("run_id") for r in rows if r.get("run_id")}
-lines, results = [], []
-ts = time.time()
-for rid in run_ids:
-    if rid not in known:
-        results.append({"run_id": rid, "hidden": False,
-                        "error": f"no finished run with id '{rid}' for this agent"})
-        continue
-    lines.append(json.dumps({"run_id": rid, "by": by, "ts": ts}))
-    results.append({"run_id": rid, "hidden": True})
-print(json.dumps({"lines": lines, "results": results}))
-PY
-) || rc=$?
-    [[ $rc -eq 0 ]] || _die_json "$result" "could not read the run history"
-    local lines results
-    lines=$(printf '%s' "$result" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("\n".join(d["lines"]))')
-    results=$(printf '%s' "$result" | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["results"]))')
-
-    local f="$dir/hidden.jsonl"
-    if [[ $DRY_RUN -eq 1 ]]; then
-        if [[ -n "$lines" ]]; then
-            note '  %s$ append %s <- %d hide event(s)%s\n' "$c_d" "$f" "${#run_ids[@]}" "$c_0"
-        fi
-        [[ $JSON -eq 1 ]] && printf '{"agent":%s,"dry_run":true,"results":%s}\n' \
-            "$(json_str "$agent")" "$results"
-        return 0
-    fi
-    if [[ -n "$lines" ]]; then
-        printf '%s\n' "$lines" >> "$f"
-        _root_file "$f"
-    fi
-
-    if [[ $JSON -eq 1 ]]; then
-        printf '{"agent":%s,"results":%s}\n' \
-            "$(json_str "$agent")" "$results"
-        return 0
-    fi
-    printf '%s' "$results" | python3 -c '
-import json, sys
-for r in json.load(sys.stdin):
-    rid, err = r["run_id"], r.get("error", "unknown error")
-    print(f"  ✓ hidden {rid}" if r["hidden"] else f"  ✗ {rid}: {err}")
-'
+    local -a extra=(); [[ $JSON -eq 1 ]] && extra+=(--json)
+    local out rc=0
+    out=$(python3 "$(lib_dir)/run_records.py" history-hide --slot "$dir" --agent "$agent" --by="$who" \
+          --group "$SVC_USER" "${extra[@]}" -- "${run_ids[@]}") || rc=$?
+    [[ $rc -eq 0 ]] || _die_json "$out" "could not read the run history"
+    [[ -z "$out" ]] || printf '%s\n' "$out"
 }
 
 cmd_acknowledge() {
