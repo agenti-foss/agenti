@@ -60,6 +60,11 @@
    "stderr": "",
    "stdout": "{\"ok\": true, \"path\": \"<ROOT>/data/org/engagement.json\", \"exists\": true, \"record\": {\"engagement_id\": \"TEST-01\", \"client\": \"Example Org\", \"authorizing_party\": \"Dana Example\", \"authorizing_title\": \"CISO\", \"valid_from\": \"<date>\", \"valid_until\": \"<date>\", \"emergency_contact\": \"+1 555 0100\", \"notes\": \"Fixture engagement.\", \"capture_payloads\": false, \"enabled_capabilities\": [], \"exploitation_enabled\": false, \"retention_days\": 0, \"redact\": [], \"scope\": {\"cidr\": {\"in_scope\": [\"192.0.2.0/24\"], \"out_of_scope\": [\"192.0.2.99\"]}, \"domain\": {\"in_scope\": [\"example.com\"], \"out_of_scope\": []}}, \"policy\": {}, \"updated_at\": <epoch>, \"updated_by\": \"alice\", \"updated_via\": \"cli\"}, \"digest\": \"3f5c6149836a4e0f20167c4be9862a71707f107745c7bfe54a635b2b86eb90f3\", \"approval\": {\"engagement_id\": \"TEST-01\", \"digest\": \"3f5c6149836a4e0f20167c4be9862a71707f107745c7bfe54a635b2b86eb90f3\", \"approved_by\": \"alice\", \"approved_at\": <epoch>, \"via\": \"cli\", \"kind\": \"save\"}, \"view\": null, \"approval_status\": {\"approved\": true, \"current\": true, \"digest\": \"3f5c6149836a4e0f20167c4be9862a71707f107745c7bfe54a635b2b86eb90f3\", \"approved_by\": \"alice\", \"approved_at\": <epoch>, \"reason\": \"approved by alice (<time> UTC)\"}, \"history\": [{\"ts\": <epoch>, \"by\": \"alice\", \"via\": \"cli\", \"action\": \"set\", \"engagement_id\": \"TEST-01\", \"digest\": \"3f5c6149836a4e0f20167c4be9862a71707f107745c7bfe54a635b2b86eb90f3\", \"created\": true, \"changed\": [\"(created)\"]}, {\"ts\": <epoch>, \"by\": \"alice\", \"via\": \"cli\", \"action\": \"approve\", \"kind\": \"save\", \"engagement_id\": \"TEST-01\", \"digest\": \"3f5c6149836a4e0f20167c4be9862a71707f107745c7bfe54a635b2b86eb90f3\"}], \"second_approver\": \"off\", \"approvers_count\": 0, \"pending\": null, \"pending_invalid\": null, \"effective_policy\": {\"max_turns_ceiling\": 40, \"max_budget_usd_ceiling\": 10.0, \"timeout_s_ceiling\": 3600, \"allowed_models\": [\"anthropic:*\", \"haiku\", \"sonnet\", \"opus\"]}, \"platform_default_policy\": {\"max_turns_ceiling\": 40, \"max_budget_usd_ceiling\": 10.0, \"timeout_s_ceiling\": 3600, \"allowed_models\": [\"anthropic:*\", \"haiku\", \"sonnet\", \"opus\"]}}\n"
   },
+  "enum action-pending --owner alice --json": {
+   "rc": 0,
+   "stderr": "",
+   "stdout": "[]\n"
+  },
   "enum action-pending --user alice --json": {
    "rc": 0,
    "stderr": "",
@@ -75,12 +80,22 @@
    "stderr": "",
    "stdout": "{\"approved\": true, \"current\": true, \"digest\": \"3f5c6149836a4e0f20167c4be9862a71707f107745c7bfe54a635b2b86eb90f3\", \"approved_by\": \"alice\", \"approved_at\": <epoch>, \"reason\": \"approved by alice (<time> UTC)\"}\n"
   },
+  "enum approval --owner alice --json": {
+   "rc": 0,
+   "stderr": "",
+   "stdout": "{\"approved\": true, \"current\": true, \"digest\": \"3f5c6149836a4e0f20167c4be9862a71707f107745c7bfe54a635b2b86eb90f3\", \"approved_by\": \"alice\", \"approved_at\": <epoch>, \"reason\": \"approved by alice (<time> UTC)\"}\n"
+  },
   "enum audit --owner alice --copy run-0d5e55a1 --json": {
    "rc": 0,
    "stderr": "",
    "stdout": "[]\n"
   },
   "enum controls --json": {
+   "rc": 0,
+   "stderr": "",
+   "stdout": "{\"agent\": \"enum\", \"sections\": [{\"id\": \"identity\", \"title\": \"What it is\", \"editable\": false, \"rows\": [[\"Scope kind\", \"CIDRScope\"], [\"Category\", \"cybersecurity\"]]}, {\"id\": \"scope\", \"title\": \"Scope\", \"editable\": true, \"edit_where\": \"Agent scope panel below\", \"rows\": [[\"Organization allows\", \"192.0.2.0/24\"], [\"This agent narrows to\", \"no narrowing (inherits the organization)\"], [\"A run is held to\", \"192.0.2.0/24\"], [\"Always excluded\", \"192.0.2.99\"]]}, {\"id\": \"instructions\", \"title\": \"Instructions the agent reads\", \"editable\": true, \"edit_where\": \"Settings → Agents → instructions; CLI: agenti admin context\", \"rows\": [[\"System prompt (required)\", \"shipped default, 648 bytes\"], [\"Skills — this agent\", \"not set\"], [\"Skills — every agent\", \"not set\"], [\"Organization policy\", \"not set\"], [\"Operator preferences (memory)\", \"0 user(s) have one; each run reads only its launcher's\"]]}, {\"id\": \"limits\", \"title\": \"Run limits (set for the organization)\", \"editable\": true, \"edit_where\": \"Settings → Engagement\", \"rows\": [[\"Max turns\", \"40\"], [\"Max spend per run\", \"$10.0\"], [\"Max run time\", \"3600 s\"], [\"Allowed models\", \"anthropic:*, haiku, sonnet, opus\"]]}, {\"id\": \"tools\", \"title\": \"Tools the agent can call\", \"editable\": false, \"edit_where\": \"built agents: Settings → Agents → Edit; hand-built: deploy only\", \"rows\": [[\"run_scan\", \"Run one allow-listed recon command (nmap, enum4linux-ng, etc.) against an in-scope host.\"], [\"read_scan\", \"Retrieve part of a previously run scan's saved output.\"]]}, {\"id\": \"programs\", \"title\": \"Programs it may run (enforced allow-list)\", \"editable\": true, \"edit_where\": \"Settings → Agents → Tool allow-list\", \"rows\": [[\"GetNPUsers.py\", \"Impacket: find accounts without pre-auth (AS-REP roasting)\"], [\"GetUserSPNs.py\", \"Impacket: request service tickets (Kerberoasting)\"], [\"dig\", \"DNS lookups (records, zone data where allowed)\"], [\"enum4linux-ng\", \"SMB/NetBIOS enumeration (shares, users, policies)\"], [\"gobuster\", \"directory/vhost/DNS brute-forcer for content discovery\"], [\"netexec\", \"network service enumeration across SMB/LDAP/WinRM/etc.\"], [\"nikto\", \"web server scanner for known issues and misconfigurations\"], [\"nmap\", \"port/service scanner and NSE script host — the primary recon tool\"], [\"ping\", \"basic reachability check\"], [\"rpcclient\", \"MS-RPC client for querying Windows services\"], [\"smbclient\", \"SMB client for listing and reading allowed shares\"], [\"whatweb\", \"web technology fingerprinter\"]], \"note\": null}, {\"id\": \"denied\", \"title\": \"Command patterns always refused\", \"editable\": false, \"rows\": [[\"[;&|]\", \"\"], [\"`|\\\\$\\\\(\", \"\"], [\">|>>\", \"\"], [\"(^|\\\\s)(-x|-X|--exec-method|--put-file|--sam|--lsa|--ntds|--dpapi|--laps)(\\\\s|=|$)\", \"\"], [\"(^|\\\\s)-c\\\\s*['\\\"]?\\\\s*(put|mput|del|rm|rmdir|mkdir|rename)\\\\b\", \"\"]]}, {\"id\": \"privileges\", \"title\": \"Privileges and isolation\", \"editable\": false, \"edit_where\": \"deploy only (it is the boundary)\", \"rows\": [[\"Linux capabilities\", \"cap_net_admin cap_net_raw\"], [\"Capability ceiling\", \"cap_net_admin cap_net_raw\"], [\"Can never gain new privileges\", \"yes\"], [\"Whole system read-only\", \"strict\"], [\"Max processes\", \"512\"], [\"Network address families\", \"AF_UNIX AF_INET AF_INET6 AF_NETLINK\"]]}, {\"id\": \"isolation\", \"title\": \"What a run can see and write\", \"editable\": false, \"edit_where\": \"deploy only (it is the boundary)\", \"rows\": [[\"Organization folder\", \"replaced by an empty read-only one; only the items below are put back\"], [\"Writable\", \"its own run folder only (plus its team's chat channel, append-only, when it runs on a team)\"], [\"Read-only\", \"the engagement and approval, this agent's scope file, and the model API key files\"], [\"Its code and the shared library\", \"read-only (outside every writable path)\"]]}, {\"id\": \"guards\", \"title\": \"Guards that always apply\", \"editable\": false, \"rows\": [[\"The model has no shell. It can only call the tools listed here; every built-in tool is refused by the allow-list and again by a check that runs before each tool call.\", \"\"], [\"Scope is checked inside each tool against root-owned files, never against the prompt.\", \"\"], [\"Network tools check the address a name actually resolves to, so a name that points inside the network is refused.\", \"\"], [\"The run's scope, settings and code are read-only to the agent's own account.\", \"\"], [\"Turns, spend and wall-clock time are hard caps that reset on every run.\", \"\"], [\"Every tool call, refusal and operator message is written to the audit log and the report.\", \"\"]]}], \"scope\": {\"agent\": \"enum\", \"scope_kind\": \"cidr\", \"org_in_scope\": [\"192.0.2.0/24\"], \"org_out_of_scope\": [\"192.0.2.99\"], \"agent_in_scope\": [], \"agent_out_of_scope\": [], \"effective_in_scope\": [\"192.0.2.0/24\"], \"effective_error\": null, \"narrowed\": false}, \"drift\": {\"checked_at_unit\": \"agenti-enum-instance@verify.service\", \"loaded\": false, \"checks\": [{\"name\": \"NoNewPrivileges\", \"declared\": \"yes\", \"live\": null, \"status\": \"unknown\"}, {\"name\": \"ProtectSystem\", \"declared\": \"strict\", \"live\": null, \"status\": \"unknown\"}, {\"name\": \"ProtectHome\", \"declared\": \"yes\", \"live\": null, \"status\": \"unknown\"}, {\"name\": \"PrivateTmp\", \"declared\": \"yes\", \"live\": null, \"status\": \"unknown\"}, {\"name\": \"ProtectKernelModules\", \"declared\": \"yes\", \"live\": null, \"status\": \"unknown\"}, {\"name\": \"ProtectControlGroups\", \"declared\": \"yes\", \"live\": null, \"status\": \"unknown\"}, {\"name\": \"LockPersonality\", \"declared\": \"yes\", \"live\": null, \"status\": \"unknown\"}, {\"name\": \"RestrictSUIDSGID\", \"declared\": \"yes\", \"live\": null, \"status\": \"unknown\"}, {\"name\": \"ProtectKernelTunables\", \"declared\": \"yes\", \"live\": null, \"status\": \"unknown\"}, {\"name\": \"TasksMax\", \"declared\": \"512\", \"live\": null, \"status\": \"unknown\"}, {\"name\": \"AmbientCapabilities\", \"declared\": \"cap_net_admin cap_net_raw\", \"live\": null, \"status\": \"unknown\"}, {\"name\": \"CapabilityBoundingSet\", \"declared\": \"cap_net_admin cap_net_raw\", \"live\": null, \"status\": \"unknown\"}, {\"name\": \"never starts on boot\", \"declared\": \"not enabled\", \"live\": null, \"status\": \"unknown\"}], \"ok\": true, \"failed\": 0, \"summary\": \"systemd is not enforcing this agent yet (no run has loaded its unit)\"}}\n"
+  },
+  "enum controls --owner alice --json": {
    "rc": 0,
    "stderr": "",
    "stdout": "{\"agent\": \"enum\", \"sections\": [{\"id\": \"identity\", \"title\": \"What it is\", \"editable\": false, \"rows\": [[\"Scope kind\", \"CIDRScope\"], [\"Category\", \"cybersecurity\"]]}, {\"id\": \"scope\", \"title\": \"Scope\", \"editable\": true, \"edit_where\": \"Agent scope panel below\", \"rows\": [[\"Organization allows\", \"192.0.2.0/24\"], [\"This agent narrows to\", \"no narrowing (inherits the organization)\"], [\"A run is held to\", \"192.0.2.0/24\"], [\"Always excluded\", \"192.0.2.99\"]]}, {\"id\": \"instructions\", \"title\": \"Instructions the agent reads\", \"editable\": true, \"edit_where\": \"Settings → Agents → instructions; CLI: agenti admin context\", \"rows\": [[\"System prompt (required)\", \"shipped default, 648 bytes\"], [\"Skills — this agent\", \"not set\"], [\"Skills — every agent\", \"not set\"], [\"Organization policy\", \"not set\"], [\"Operator preferences (memory)\", \"0 user(s) have one; each run reads only its launcher's\"]]}, {\"id\": \"limits\", \"title\": \"Run limits (set for the organization)\", \"editable\": true, \"edit_where\": \"Settings → Engagement\", \"rows\": [[\"Max turns\", \"40\"], [\"Max spend per run\", \"$10.0\"], [\"Max run time\", \"3600 s\"], [\"Allowed models\", \"anthropic:*, haiku, sonnet, opus\"]]}, {\"id\": \"tools\", \"title\": \"Tools the agent can call\", \"editable\": false, \"edit_where\": \"built agents: Settings → Agents → Edit; hand-built: deploy only\", \"rows\": [[\"run_scan\", \"Run one allow-listed recon command (nmap, enum4linux-ng, etc.) against an in-scope host.\"], [\"read_scan\", \"Retrieve part of a previously run scan's saved output.\"]]}, {\"id\": \"programs\", \"title\": \"Programs it may run (enforced allow-list)\", \"editable\": true, \"edit_where\": \"Settings → Agents → Tool allow-list\", \"rows\": [[\"GetNPUsers.py\", \"Impacket: find accounts without pre-auth (AS-REP roasting)\"], [\"GetUserSPNs.py\", \"Impacket: request service tickets (Kerberoasting)\"], [\"dig\", \"DNS lookups (records, zone data where allowed)\"], [\"enum4linux-ng\", \"SMB/NetBIOS enumeration (shares, users, policies)\"], [\"gobuster\", \"directory/vhost/DNS brute-forcer for content discovery\"], [\"netexec\", \"network service enumeration across SMB/LDAP/WinRM/etc.\"], [\"nikto\", \"web server scanner for known issues and misconfigurations\"], [\"nmap\", \"port/service scanner and NSE script host — the primary recon tool\"], [\"ping\", \"basic reachability check\"], [\"rpcclient\", \"MS-RPC client for querying Windows services\"], [\"smbclient\", \"SMB client for listing and reading allowed shares\"], [\"whatweb\", \"web technology fingerprinter\"]], \"note\": null}, {\"id\": \"denied\", \"title\": \"Command patterns always refused\", \"editable\": false, \"rows\": [[\"[;&|]\", \"\"], [\"`|\\\\$\\\\(\", \"\"], [\">|>>\", \"\"], [\"(^|\\\\s)(-x|-X|--exec-method|--put-file|--sam|--lsa|--ntds|--dpapi|--laps)(\\\\s|=|$)\", \"\"], [\"(^|\\\\s)-c\\\\s*['\\\"]?\\\\s*(put|mput|del|rm|rmdir|mkdir|rename)\\\\b\", \"\"]]}, {\"id\": \"privileges\", \"title\": \"Privileges and isolation\", \"editable\": false, \"edit_where\": \"deploy only (it is the boundary)\", \"rows\": [[\"Linux capabilities\", \"cap_net_admin cap_net_raw\"], [\"Capability ceiling\", \"cap_net_admin cap_net_raw\"], [\"Can never gain new privileges\", \"yes\"], [\"Whole system read-only\", \"strict\"], [\"Max processes\", \"512\"], [\"Network address families\", \"AF_UNIX AF_INET AF_INET6 AF_NETLINK\"]]}, {\"id\": \"isolation\", \"title\": \"What a run can see and write\", \"editable\": false, \"edit_where\": \"deploy only (it is the boundary)\", \"rows\": [[\"Organization folder\", \"replaced by an empty read-only one; only the items below are put back\"], [\"Writable\", \"its own run folder only (plus its team's chat channel, append-only, when it runs on a team)\"], [\"Read-only\", \"the engagement and approval, this agent's scope file, and the model API key files\"], [\"Its code and the shared library\", \"read-only (outside every writable path)\"]]}, {\"id\": \"guards\", \"title\": \"Guards that always apply\", \"editable\": false, \"rows\": [[\"The model has no shell. It can only call the tools listed here; every built-in tool is refused by the allow-list and again by a check that runs before each tool call.\", \"\"], [\"Scope is checked inside each tool against root-owned files, never against the prompt.\", \"\"], [\"Network tools check the address a name actually resolves to, so a name that points inside the network is refused.\", \"\"], [\"The run's scope, settings and code are read-only to the agent's own account.\", \"\"], [\"Turns, spend and wall-clock time are hard caps that reset on every run.\", \"\"], [\"Every tool call, refusal and operator message is written to the audit log and the report.\", \"\"]]}], \"scope\": {\"agent\": \"enum\", \"scope_kind\": \"cidr\", \"org_in_scope\": [\"192.0.2.0/24\"], \"org_out_of_scope\": [\"192.0.2.99\"], \"agent_in_scope\": [], \"agent_out_of_scope\": [], \"effective_in_scope\": [\"192.0.2.0/24\"], \"effective_error\": null, \"narrowed\": false}, \"drift\": {\"checked_at_unit\": \"agenti-enum-instance@verify.service\", \"loaded\": false, \"checks\": [{\"name\": \"NoNewPrivileges\", \"declared\": \"yes\", \"live\": null, \"status\": \"unknown\"}, {\"name\": \"ProtectSystem\", \"declared\": \"strict\", \"live\": null, \"status\": \"unknown\"}, {\"name\": \"ProtectHome\", \"declared\": \"yes\", \"live\": null, \"status\": \"unknown\"}, {\"name\": \"PrivateTmp\", \"declared\": \"yes\", \"live\": null, \"status\": \"unknown\"}, {\"name\": \"ProtectKernelModules\", \"declared\": \"yes\", \"live\": null, \"status\": \"unknown\"}, {\"name\": \"ProtectControlGroups\", \"declared\": \"yes\", \"live\": null, \"status\": \"unknown\"}, {\"name\": \"LockPersonality\", \"declared\": \"yes\", \"live\": null, \"status\": \"unknown\"}, {\"name\": \"RestrictSUIDSGID\", \"declared\": \"yes\", \"live\": null, \"status\": \"unknown\"}, {\"name\": \"ProtectKernelTunables\", \"declared\": \"yes\", \"live\": null, \"status\": \"unknown\"}, {\"name\": \"TasksMax\", \"declared\": \"512\", \"live\": null, \"status\": \"unknown\"}, {\"name\": \"AmbientCapabilities\", \"declared\": \"cap_net_admin cap_net_raw\", \"live\": null, \"status\": \"unknown\"}, {\"name\": \"CapabilityBoundingSet\", \"declared\": \"cap_net_admin cap_net_raw\", \"live\": null, \"status\": \"unknown\"}, {\"name\": \"never starts on boot\", \"declared\": \"not enabled\", \"live\": null, \"status\": \"unknown\"}], \"ok\": true, \"failed\": 0, \"summary\": \"systemd is not enforcing this agent yet (no run has loaded its unit)\"}}\n"
@@ -94,6 +109,11 @@
    "rc": 0,
    "stderr": "",
    "stdout": "{\"agent\": \"enum\", \"owner\": \"alice\", \"copies\": [{\"copy\": \"run-0d5e55a1\", \"state\": \"inactive\", \"target\": \"192.0.2.50\"}, {\"copy\": \"run-5c1a7e20\", \"state\": \"active\", \"target\": \"192.0.2.0/28\"}]}\n"
+  },
+  "enum copies bogus --owner alice": {
+   "rc": 1,
+   "stderr": "\nerror: unknown 'copies' sub-verb 'bogus'.\n  sudo agenti enum copies                  list your runs of this agent\n  sudo agenti enum copies remove <label>   delete one run and everything it holds\n",
+   "stdout": ""
   },
   "enum engagement --json": {
    "rc": 0,
@@ -111,6 +131,11 @@
    "stdout": "no files attached.\n"
   },
   "enum files --owner alice --copy run-0d5e55a1 --json": {
+   "rc": 0,
+   "stderr": "",
+   "stdout": "{\"run\": [], \"run_dir\": null, \"pending\": [], \"limits\": {\"file_bytes\": 104857600, \"run_bytes\": 524288000, \"run_files\": 50}, \"text\": \"no files attached.\"}\n"
+  },
+  "enum files --owner alice --json": {
    "rc": 0,
    "stderr": "",
    "stdout": "{\"run\": [], \"run_dir\": null, \"pending\": [], \"limits\": {\"file_bytes\": 104857600, \"run_bytes\": 524288000, \"run_files\": 50}, \"text\": \"no files attached.\"}\n"
@@ -144,6 +169,11 @@
    "rc": 0,
    "stderr": "",
    "stdout": "[{\"turn\": 5, \"tool\": \"run_scan\", \"verdict\": \"denied\", \"summary\": \"DENIED: Binary 'nc' is not in the allow-list\", \"ts\": <epoch>}, {\"turn\": 6, \"tool\": \"agent:says\", \"verdict\": \"text\", \"summary\": \"Three services are open; SMTP allows VRFY.\", \"ts\": <epoch>}]\n"
+  },
+  "enum frobnicate --owner alice": {
+   "rc": 1,
+   "stderr": "\nerror: unknown verb 'frobnicate' for 'enum'. Try: agenti --help\nusage: sudo agenti <agent> <verb>, e.g. sudo agenti enum status\n",
+   "stdout": ""
   },
   "enum history --all --owner alice": {
    "rc": 0,
@@ -185,6 +215,16 @@
    "stderr": "",
    "stdout": "  (nothing sent to this agent yet)\n"
   },
+  "enum inbox --owner alice --json": {
+   "rc": 0,
+   "stderr": "",
+   "stdout": "[]\n"
+  },
+  "enum provision --x --owner alice": {
+   "rc": 1,
+   "stderr": "\nerror: 'provision' takes no options or arguments (got: --x). Nothing was done.\n  sudo agenti enum provision\n",
+   "stdout": ""
+  },
   "enum report --last --owner alice --copy run-0d5e55a1": {
    "rc": 0,
    "stderr": "",
@@ -214,6 +254,11 @@
    "rc": 0,
    "stderr": "",
    "stdout": "{\"reports\": [{\"name\": \"report-1.md\", \"bytes\": 73, \"folder\": \"reports\", \"at\": <epoch>}], \"outputs\": [{\"name\": \"nmap-top10.txt\", \"bytes\": 16, \"folder\": \"scans\", \"at\": <epoch>}], \"files\": [], \"config\": {\"model\": \"anthropic:claude-haiku-4-5\", \"max_turns\": 20}, \"target\": \"192.0.2.50\", \"text\": \"1 report(s), 1 saved output(s), 0 attached file(s) can be sent.\"}\n"
+  },
+  "enum send-list --owner alice --json": {
+   "rc": 0,
+   "stderr": "",
+   "stdout": "{\"reports\": [], \"outputs\": [], \"files\": [], \"config\": {\"model\": \"anthropic:claude-haiku-4-5\", \"max_turns\": 20}, \"target\": \"192.0.2.0/28\", \"text\": \"0 report(s), 0 saved output(s), 0 attached file(s) can be sent.\"}\n"
   },
   "enum show --owner alice --copy run-0d5e55a1 --json": {
    "rc": 0,
@@ -260,6 +305,11 @@
    "stderr": "",
    "stdout": "{\"agent\":\"enum\",\"owner\":\"bob\",\"copy\":\"run-11112222\",\"name\":\"\",\"vault\":\"off\",\"state\":\"failed\",\"freezer\":\"n/a\",\"target\":\"192.0.2.60\",\"team\":null,\"model\":\"anthropic:claude-haiku-4-5\",\"last_report\":\"\",\"live\":{\"phase\": \"finished\", \"run_id\": \"827ecb7d0000\", \"session_id\": \"sess-11112222\", \"engagement_id\": \"TEST-01\", \"target\": \"192.0.2.60\", \"profile\": \"default\", \"launched_by\": \"bob\", \"launched_via\": \"api\", \"turn\": 1, \"findings_count\": 1, \"started\": <epoch>, \"updated\": <epoch>, \"status\": \"incomplete\", \"reason\": \"stopped\", \"ended\": <epoch>}}\n"
   },
+  "enum stop --x --owner alice": {
+   "rc": 1,
+   "stderr": "\nerror: 'stop' takes no options or arguments (got: --x). Nothing was done.\n  sudo agenti enum stop\n",
+   "stdout": ""
+  },
   "enum tool-settings show --json": {
    "rc": 0,
    "stderr": "",
@@ -269,6 +319,31 @@
    "rc": 0,
    "stderr": "",
    "stdout": "{\n  \"agent\": \"enum\",\n  \"title\": \"Network enumeration\",\n  \"description\": \"Maps hosts and services on in-scope networks with reviewed recon tools. Never exploits.\",\n  \"scope_kind\": \"CIDRScope\",\n  \"category\": \"cybersecurity\",\n  \"mcp_tools\": [\n    {\n      \"name\": \"run_scan\",\n      \"purpose\": \"Run one allow-listed recon command (nmap, enum4linux-ng, etc.) against an in-scope host.\",\n      \"params\": [\n        \"command\"\n      ]\n    },\n    {\n      \"name\": \"read_scan\",\n      \"purpose\": \"Retrieve part of a previously run scan's saved output.\",\n      \"params\": [\n        \"end_line\",\n        \"file\",\n        \"pattern\",\n        \"start_line\"\n      ]\n    }\n  ],\n  \"command_line_tools\": {\n    \"enforced\": true,\n    \"items\": [\n      {\n        \"name\": \"nmap\",\n        \"purpose\": \"port/service scanner and NSE script host \\u2014 the primary recon tool\"\n      },\n      {\n        \"name\": \"ping\",\n        \"purpose\": \"basic reachability check\"\n      },\n      {\n        \"name\": \"dig\",\n        \"purpose\": \"DNS lookups (records, zone data where allowed)\"\n      },\n      {\n        \"name\": \"nikto\",\n        \"purpose\": \"web server scanner for known issues and misconfigurations\"\n      },\n      {\n        \"name\": \"gobuster\",\n        \"purpose\": \"directory/vhost/DNS brute-forcer for content discovery\"\n      },\n      {\n        \"name\": \"whatweb\",\n        \"purpose\": \"web technology fingerprinter\"\n      },\n      {\n        \"name\": \"enum4linux-ng\",\n        \"purpose\": \"SMB/NetBIOS enumeration (shares, users, policies)\"\n      },\n      {\n        \"name\": \"rpcclient\",\n        \"purpose\": \"MS-RPC client for querying Windows services\"\n      },\n      {\n        \"name\": \"smbclient\",\n        \"purpose\": \"SMB client for listing and reading allowed shares\"\n      },\n      {\n        \"name\": \"netexec\",\n        \"purpose\": \"network service enumeration across SMB/LDAP/WinRM/etc.\"\n      },\n      {\n        \"name\": \"GetUserSPNs.py\",\n        \"purpose\": \"Impacket: request service tickets (Kerberoasting)\"\n      },\n      {\n        \"name\": \"GetNPUsers.py\",\n        \"purpose\": \"Impacket: find accounts without pre-auth (AS-REP roasting)\"\n      }\n    ],\n    \"note\": \"\"\n  },\n  \"denied_patterns\": [\n    \"[;&|]\",\n    \"`|\\\\$\\\\(\",\n    \">|>>\"\n  ]\n}\n"
+  },
+  "enum tools --owner alice --json": {
+   "rc": 0,
+   "stderr": "",
+   "stdout": "{\n  \"agent\": \"enum\",\n  \"title\": \"Network enumeration\",\n  \"description\": \"Maps hosts and services on in-scope networks with reviewed recon tools. Never exploits.\",\n  \"scope_kind\": \"CIDRScope\",\n  \"category\": \"cybersecurity\",\n  \"mcp_tools\": [\n    {\n      \"name\": \"run_scan\",\n      \"purpose\": \"Run one allow-listed recon command (nmap, enum4linux-ng, etc.) against an in-scope host.\",\n      \"params\": [\n        \"command\"\n      ]\n    },\n    {\n      \"name\": \"read_scan\",\n      \"purpose\": \"Retrieve part of a previously run scan's saved output.\",\n      \"params\": [\n        \"end_line\",\n        \"file\",\n        \"pattern\",\n        \"start_line\"\n      ]\n    }\n  ],\n  \"command_line_tools\": {\n    \"enforced\": true,\n    \"items\": [\n      {\n        \"name\": \"nmap\",\n        \"purpose\": \"port/service scanner and NSE script host \\u2014 the primary recon tool\"\n      },\n      {\n        \"name\": \"ping\",\n        \"purpose\": \"basic reachability check\"\n      },\n      {\n        \"name\": \"dig\",\n        \"purpose\": \"DNS lookups (records, zone data where allowed)\"\n      },\n      {\n        \"name\": \"nikto\",\n        \"purpose\": \"web server scanner for known issues and misconfigurations\"\n      },\n      {\n        \"name\": \"gobuster\",\n        \"purpose\": \"directory/vhost/DNS brute-forcer for content discovery\"\n      },\n      {\n        \"name\": \"whatweb\",\n        \"purpose\": \"web technology fingerprinter\"\n      },\n      {\n        \"name\": \"enum4linux-ng\",\n        \"purpose\": \"SMB/NetBIOS enumeration (shares, users, policies)\"\n      },\n      {\n        \"name\": \"rpcclient\",\n        \"purpose\": \"MS-RPC client for querying Windows services\"\n      },\n      {\n        \"name\": \"smbclient\",\n        \"purpose\": \"SMB client for listing and reading allowed shares\"\n      },\n      {\n        \"name\": \"netexec\",\n        \"purpose\": \"network service enumeration across SMB/LDAP/WinRM/etc.\"\n      },\n      {\n        \"name\": \"GetUserSPNs.py\",\n        \"purpose\": \"Impacket: request service tickets (Kerberoasting)\"\n      },\n      {\n        \"name\": \"GetNPUsers.py\",\n        \"purpose\": \"Impacket: find accounts without pre-auth (AS-REP roasting)\"\n      }\n    ],\n    \"note\": \"\"\n  },\n  \"denied_patterns\": [\n    \"[;&|]\",\n    \"`|\\\\$\\\\(\",\n    \">|>>\"\n  ]\n}\n"
+  },
+  "enum tools --x --owner alice": {
+   "rc": 1,
+   "stderr": "\nerror: 'tools' takes no options or arguments (got: --x). Nothing was done.\n  sudo agenti enum tools\n",
+   "stdout": ""
+  },
+  "ghost provision --owner alice": {
+   "rc": 1,
+   "stderr": "\nerror: no agent 'ghost' is installed.\ninstalled: enum research \nbuild one in the GUI (Settings → Agents), or from a source checkout:\n  agenti new ghost   then   sudo ./shared/deploy.sh\n",
+   "stdout": ""
+  },
+  "ghost status --owner alice": {
+   "rc": 1,
+   "stderr": "\nerror: no agent 'ghost' is installed.\ninstalled: enum research \nbuild one in the GUI (Settings → Agents), or from a source checkout:\n  agenti new ghost   then   sudo ./shared/deploy.sh\n",
+   "stdout": ""
+  },
+  "ghost stop --owner alice": {
+   "rc": 1,
+   "stderr": "\nerror: no agent 'ghost' is installed.\ninstalled: enum research \nbuild one in the GUI (Settings → Agents), or from a source checkout:\n  agenti new ghost   then   sudo ./shared/deploy.sh\n",
+   "stdout": ""
   },
   "research status --owner alice --copy team-alpha --json": {
    "rc": 0,

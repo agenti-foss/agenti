@@ -5718,6 +5718,64 @@ reinstall it:  $REINSTALL"
         exit 0 ;;
 esac
 
+# `agenti <agent> <verb>`: one row per verb, the one place that says how it is
+# reached. Columns: the verb; what must exist first (none; agent = the agent is
+# installed; slot = and the run folder exists; master = the agent's master
+# folder exists); whether it acts on one user's run slot (resolve_slot owner-
+# checks it; the verbs about the agent TYPE name no run); how a `--copy`-less
+# call picks its run (yes = the one running, else the latest; ack = a run id
+# among the arguments names it; no = it stages files for the NEXT run, or lists
+# across runs); whether it refuses options and arguments (`stop --dry-run` used
+# to stop the run for real); the function that does it.
+declare -A V_NEEDS=() V_RUN=() V_PICK=() V_NOARGS=() V_FN=()
+while read -r _v _needs _run _pick _noargs _fn; do
+    [[ -n "$_v" ]] || continue
+    V_NEEDS[$_v]=$_needs; V_RUN[$_v]=$_run; V_PICK[$_v]=$_pick; V_NOARGS[$_v]=$_noargs; V_FN[$_v]=$_fn
+done <<'VERBS'
+start           none    yes  no   no   cmd_start
+attach          agent   yes  no   no   cmd_attach
+status          agent   yes  yes  yes  cmd_status
+snapshot        agent   yes  yes  no   cmd_snapshot
+show            agent   yes  yes  yes  cmd_show
+history         agent   yes  no   no   cmd_history
+findings        agent   yes  yes  no   cmd_findings
+files           agent   yes  no   no   cmd_files
+send-list       slot    yes  yes  no   cmd_send_list
+send            agent   yes  yes  no   cmd_send
+inbox           agent   yes  yes  no   cmd_inbox
+report          agent   yes  yes  no   cmd_report
+reports         agent   yes  yes  yes  cmd_reports
+scans           agent   yes  yes  yes  cmd_scans
+audit           agent   yes  yes  no   cmd_audit
+logs            slot    yes  yes  no   cmd_logs
+copies          agent   yes  no   no   cmd_copies_verb
+stop            slot    yes  yes  yes  cmd_stop
+pause           slot    yes  yes  yes  cmd_pause
+resume          slot    yes  yes  yes  cmd_resume
+interrupt       slot    yes  yes  yes  cmd_interrupt
+say             slot    yes  yes  no   cmd_say
+note            slot    yes  yes  no   cmd_note
+set-model       slot    yes  yes  no   cmd_set_model
+rename          slot    yes  yes  no   cmd_rename
+acknowledge     slot    yes  ack  no   cmd_acknowledge
+promote-output  slot    yes  yes  no   cmd_promote_output
+evidence        slot    yes  yes  no   cmd_evidence
+verify          slot    yes  yes  yes  cmd_verify
+export          slot    yes  yes  no   cmd_export
+purge           slot    yes  yes  yes  cmd_purge
+action-pending  agent   no   no   no   cmd_action_pending
+action-approve  agent   yes  no   no   cmd_action_approve
+action-reject   agent   yes  no   no   cmd_action_reject
+engagement      agent   no   no   yes  cmd_engagement
+controls        agent   no   no   yes  cmd_controls
+agent-scope     agent   no   no   no   cmd_agent_scope
+tool-settings   agent   no   no   no   cmd_tool_settings
+tools           agent   no   no   yes  cmd_tools
+approval        agent   no   no   yes  cmd_approval
+set-key         agent   no   no   no   cmd_setkey
+provision       master  no   no   yes  cmd_provision
+VERBS
+
 AGENT="$1"; VERB="${2:-status}"
 # Reject anything that isn't a plain lowercase identifier BEFORE it ever
 # reaches agent_dir() — that builds paths by string concatenation and has no
@@ -5732,32 +5790,24 @@ other path characters. list agents:  agenti agents"
 shift $(( $# >= 2 ? 2 : $# ))
 # A verb that takes no options or arguments refuses any rather than ignoring
 # them: `stop --dry-run` used to stop the run for real.
-case "$VERB" in
-    status|show|reports|scans|stop|pause|resume|interrupt|verify|purge|engagement|controls|tools|approval|provision)
-        [[ $# -eq 0 ]] || die "'$VERB' takes no options or arguments (got: $*). Nothing was done.
-  sudo agenti $AGENT $VERB" ;;
-esac
+if [[ "${V_NOARGS[$VERB]:-no}" == yes ]]; then
+    [[ $# -eq 0 ]] || die "'$VERB' takes no options or arguments (got: $*). Nothing was done.
+  sudo agenti $AGENT $VERB"
+fi
 need_root
 
-# Verbs about the agent TYPE name no run; every other verb acts on ONE user's
-# run slot, resolved (and owner-checked) here.
-case "$VERB" in
-    engagement|tools|approval|provision|set-key|controls|agent-scope|tool-settings) ;;
-    # action-pending lists all slots; approve/reject target one.
-    action-pending) ;;
-    *) resolve_slot ;;
-esac
+# Verbs about the agent TYPE name no run; every other verb (and an unknown one)
+# acts on ONE user's run slot, resolved (and owner-checked) here.
+if [[ "${V_RUN[$VERB]:-yes}" == yes ]]; then resolve_slot; fi
 
 # Every start is its own isolated run, so "my run" with no --copy has to mean
 # something: the only one running, else the latest. `attach`, `files` and
 # `send` are left alone on purpose — they stage files for the NEXT run, which
 # has no slot until it starts. `history` and `copies` list across all runs.
-case "$VERB" in
-    status|snapshot|show|findings|inbox|report|reports|scans|audit|logs|send-list|send|\
-    stop|pause|resume|interrupt|say|note|set-model|promote-output|evidence|verify|export|purge|rename)
-        [[ -n "$COPY" ]] || default_copy "$AGENT" ;;
+case "${V_PICK[$VERB]:-no}" in
+    yes) [[ -n "$COPY" ]] || default_copy "$AGENT" ;;
     # A run id names its run: find the slot that holds it.
-    acknowledge)
+    ack)
         if [[ -z "$COPY" ]]; then
             _found=0
             for _a in "$@"; do
@@ -5770,62 +5820,22 @@ case "$VERB" in
         fi ;;
 esac
 
-case "$VERB" in
-    # Create the owner's slot on first use.
-    start)          cmd_start "$AGENT" "$@" ;;
-    attach)         require_agent "$AGENT"; cmd_attach "$AGENT" "$@" ;;
-    # Views: a user who never ran this agent just sees nothing yet.
-    status)         require_agent "$AGENT"; cmd_status "$AGENT" ;;
-    snapshot)       require_agent "$AGENT"; cmd_snapshot "$AGENT" "$@" ;;
-    show)           require_agent "$AGENT"; cmd_show "$AGENT" ;;
-    history)        require_agent "$AGENT"; cmd_history "$AGENT" "$@" ;;
-    findings)       require_agent "$AGENT"; cmd_findings "$AGENT" "$@" ;;
-    files)          require_agent "$AGENT"; cmd_files "$AGENT" "$@" ;;
-    send-list)      require_slot "$AGENT"; cmd_send_list "$AGENT" "$@" ;;
-    send)           require_agent "$AGENT"; cmd_send "$AGENT" "$@" ;;
-    inbox)          require_agent "$AGENT"; cmd_inbox "$AGENT" "$@" ;;
-    report)         require_agent "$AGENT"; cmd_report "$AGENT" "$@" ;;
-    reports)        require_agent "$AGENT"; cmd_reports "$AGENT" ;;
-    scans)          require_agent "$AGENT"; cmd_scans "$AGENT" ;;
-    audit)          require_agent "$AGENT"; cmd_audit "$AGENT" "$@" ;;
-    logs)           require_slot "$AGENT"; cmd_logs "$AGENT" "$@" ;;
-    copies)
-        require_agent "$AGENT"
-        case "${1:-}" in
-            "")       cmd_copies "$AGENT" ;;
-            remove)   shift; cmd_copy_remove "$AGENT" "$@" ;;
-            *) die "unknown 'copies' sub-verb '${1}'.
-  sudo agenti $AGENT copies                  list your runs of this agent
-  sudo agenti $AGENT copies remove <label>   delete one run and everything it holds" ;;
-        esac ;;
-    # Actions on an existing run.
-    stop)           require_slot "$AGENT"; cmd_stop "$AGENT" ;;
-    pause)          require_slot "$AGENT"; cmd_pause "$AGENT" ;;
-    resume)         require_slot "$AGENT"; cmd_resume "$AGENT" ;;
-    interrupt)      require_slot "$AGENT"; cmd_interrupt "$AGENT" ;;
-    say)            require_slot "$AGENT"; cmd_say "$AGENT" "$@" ;;
-    note)           require_slot "$AGENT"; cmd_note "$AGENT" "$@" ;;
-    set-model)      require_slot "$AGENT"; cmd_set_model "$AGENT" "$@" ;;
-    rename)         require_slot "$AGENT"; cmd_rename "$AGENT" "$@" ;;
-    acknowledge)    require_slot "$AGENT"; cmd_acknowledge "$AGENT" "$@" ;;
-    promote-output) require_slot "$AGENT"; cmd_promote_output "$AGENT" "$@" ;;
-    evidence)       require_slot "$AGENT"; cmd_evidence "$AGENT" "$@" ;;
-    verify)         require_slot "$AGENT"; cmd_verify "$AGENT" ;;
-    export)         require_slot "$AGENT"; cmd_export "$AGENT" "$@" ;;
-    purge)          require_slot "$AGENT"; cmd_purge "$AGENT" ;;
-    # Generic action-approval flow (any plugin agent that proposes actions).
-    action-pending) require_agent "$AGENT"; cmd_action_pending "$AGENT" "$@" ;;
-    action-approve) require_agent "$AGENT"; cmd_action_approve "$AGENT" "$@" ;;
-    action-reject)  require_agent "$AGENT"; cmd_action_reject "$AGENT" "$@" ;;
-    # About the agent type.
-    engagement)     require_agent "$AGENT"; cmd_engagement "$AGENT" ;;
-    controls)       require_agent "$AGENT"; cmd_controls "$AGENT" ;;
-    agent-scope)    require_agent "$AGENT"; cmd_agent_scope "$AGENT" "$@" ;;
-    tool-settings)  require_agent "$AGENT"; cmd_tool_settings "$AGENT" "$@" ;;
-    tools)          require_agent "$AGENT"; cmd_tools "$AGENT" ;;
-    approval)       require_agent "$AGENT"; cmd_approval "$AGENT" ;;
-    set-key)        require_agent "$AGENT"; cmd_setkey "$AGENT" "$@" ;;
-    provision)      require_agent_master "$AGENT"; cmd_provision "$AGENT" ;;
-    *) die "unknown verb '$VERB' for '$AGENT'. Try: agenti --help
-usage: sudo agenti <agent> <verb>, e.g. sudo agenti $AGENT status" ;;
+# `copies` has sub-verbs of its own.
+cmd_copies_verb() {
+    case "${2:-}" in
+        "")       cmd_copies "$1" ;;
+        remove)   cmd_copy_remove "$1" "${@:3}" ;;
+        *) die "unknown 'copies' sub-verb '${2}'.
+  sudo agenti $1 copies                  list your runs of this agent
+  sudo agenti $1 copies remove <label>   delete one run and everything it holds" ;;
+    esac
+}
+
+[[ -n "${V_FN[$VERB]:-}" ]] || die "unknown verb '$VERB' for '$AGENT'. Try: agenti --help
+usage: sudo agenti <agent> <verb>, e.g. sudo agenti $AGENT status"
+case "${V_NEEDS[$VERB]}" in
+    agent)  require_agent "$AGENT" ;;
+    slot)   require_slot "$AGENT" ;;
+    master) require_agent_master "$AGENT" ;;
 esac
+"${V_FN[$VERB]}" "$AGENT" "$@"

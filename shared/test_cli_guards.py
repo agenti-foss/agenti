@@ -479,7 +479,18 @@ _lg = (f'agent_dir() {{ printf %s "{_ls}"; }}\n' + func("require_int") + "\n"
 check("journalctl starts at the slot's creation", bash(_lg).strip(),
       "JOURNALCTL [-u] [agenti-enum-instance@x.service] [--since] [@1792800000] [-n] [100] [--no-pager]")
 check("logs needs the slot to exist now (a renamed user's slots moved away)",
-      'logs)           require_slot "$AGENT"; cmd_logs' in CLI, True)
+      bool(re.search(r"^logs\s+slot\s+yes\s+yes\s+no\s+cmd_logs$", CLI, re.M)), True)
+
+print("\n=== the per-agent verb table: every row has a function, and every verb the web tier may run has a row ===")
+_rows = re.findall(r"^([a-z][a-z-]*)\s+(none|agent|slot|master)\s+(yes|no)\s+(yes|no|ack)\s+(yes|no)\s+(cmd_\w+)$", CLI, re.M)
+_defined = set(re.findall(r"^(cmd_\w+)\(\) \{", CLI, re.M))
+check("the table has its 42 rows, each a unique verb", (len(_rows), len({r[0] for r in _rows})), (42, 42))
+check("every row's function exists", sorted({r[5] for r in _rows} - _defined), [])
+sys.path.insert(0, str(HERE))
+import api_bridge as _ab  # noqa: E402
+check("every verb api_bridge allows an agent is in the table", sorted(set(_ab.AGENT_VERBS) - {r[0] for r in _rows}), [])
+check("a verb that needs the run folder to exist also resolves a run slot",
+      sorted(r[0] for r in _rows if r[1] == "slot" and r[2] != "yes"), [])
 
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)
