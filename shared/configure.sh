@@ -57,9 +57,6 @@ KEYS_UNIT="$SYSTEMD_DIR/agenti-keys.service"
 # Every service unit configure_service_units writes (and cmd_remove deletes).
 SERVICE_UNIT_FILES=("$AUTHD_UNIT" "$API_UNIT" "$API_SOCKET" "$RETENTION_SERVICE" "$RETENTION_TIMER" "$RELAY_UNIT" "$RELAY_SOCKET" "$KEYS_UNIT")
 
-ok()   { printf '  [ OK ] %s\n' "$*"; }
-warn() { printf '  [WARN] %s\n' "$*"; }
-die()  { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
 step() { printf '\n%s\n' "$*"; }
 
 # capability-dropin.sh: the only code that writes an agent's unit files.

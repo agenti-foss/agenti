@@ -49,7 +49,7 @@ source "$HERE/paths.sh"
 
 # SVC_USER (the one service account every agent runs as) comes from paths.sh.
 
-die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
+# (die comes from paths.sh)
 
 ORG=0
 STDIN=0        # --stdin: the key is the first line of stdin, no questions (Settings → Platform)

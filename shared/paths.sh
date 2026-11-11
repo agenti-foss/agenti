@@ -39,6 +39,12 @@ AGENTI_RELAY_ADDR="${AGENTI_RELAY_ADDR:-127.0.0.1:8429}"
 # the environment: it reaches unit files and chown.
 SVC_USER="agenti-run"
 
+# The plain status lines the root scripts (configure.sh, vault.sh, deploy.sh)
+# print. A script that defines its own (the CLI's are coloured) keeps it.
+declare -F ok >/dev/null || ok() { printf '  [ OK ] %s\n' "$*"; }
+declare -F warn >/dev/null || warn() { printf '  [WARN] %s\n' "$*"; }
+declare -F die >/dev/null || die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
+
 # The key store (keystore.py, beside this table) and the Python its crypto
 # needs: the bundled runtime's, which carries the cryptography package.
 AGENTI_KEYSTORE_PY="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/keystore.py"

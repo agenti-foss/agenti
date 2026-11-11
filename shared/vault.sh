@@ -63,9 +63,7 @@ DEV="/dev/mapper/$MAPPER"
 # and closes with it, so one unlock opens both.
 # (agenti_keystore and agenti_json_field come from paths.sh.)
 
-ok()   { printf '  [ OK ] %s\n' "$*"; }
-warn() { printf '  [WARN] %s\n' "$*"; }
-die()  { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
+# (ok, warn and die come from paths.sh too.)
 
 usage() {
     cat <<EOF

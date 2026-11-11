@@ -28,9 +28,6 @@ REPO="$(dirname "$HERE")"
 # shellcheck source=paths.sh
 source "$HERE/paths.sh"
 
-ok()   { printf '  [ OK ] %s\n' "$*"; }
-die()  { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
-
 open_only=0
 case "${1:-}" in
     -h|--help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
