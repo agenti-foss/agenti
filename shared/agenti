@@ -54,6 +54,12 @@ _here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 [[ -f "$VAULT_SH" ]] || VAULT_SH="$_here/vault.sh"
 [[ -f "$SET_SECRET_SH" ]] || SET_SECRET_SH="$_here/set-secret.sh"
 IAM_PY="$LIBDIR/iam.py"
+# iam.py runs as an imported module, not as a script: a script never uses its
+# bytecode, so every call recompiled 4,000 lines (configure.sh precompiles the
+# code folder; the import uses that). The folder of $IAM_PY goes first on the
+# path, so this is exactly the file IAM_PY names. iam_run <args> = iam.py <args>.
+IAM_LAUNCH='import sys; sys.path.insert(0, sys.argv.pop(1)); import iam; sys.exit(iam._main())'
+iam_run() { python3 -c "$IAM_LAUNCH" "${IAM_PY%/*}" "$@"; }
 
 DRY_RUN=0
 JSON=0
@@ -583,14 +589,14 @@ invoking_user() { printf '%s' "${SUDO_USER:-$(whoami 2>/dev/null || echo unknown
 # iam.py, a malformed response, or any error at all reads as "no."
 _iam_can() {
     [[ -f "$IAM_PY" ]] || return 1
-    [[ "$(python3 "$IAM_PY" --json can "$1" "$2" 2>/dev/null | agenti_json_field allowed)" == True ]]
+    [[ "$(iam_run --json can "$1" "$2" 2>/dev/null | agenti_json_field allowed)" == True ]]
 }
 
 # True iff this user exists in the identity store. Fails closed: an unreadable
 # store reads as "no such user".
 _user_exists() {
     [[ -f "$IAM_PY" ]] || return 1
-    [[ "$(python3 "$IAM_PY" --json user-exists "$1" 2>/dev/null | agenti_json_field exists)" == True ]]
+    [[ "$(iam_run --json user-exists "$1" 2>/dev/null | agenti_json_field exists)" == True ]]
 }
 
 # Resolve OWNER/COPY into SLOT for a per-run verb. Runs are private to their
@@ -890,7 +896,7 @@ checked correctly). Nothing was $past."
     local approval; approval="$(org_dir)/approval.json"
     if [[ -e "$approval" ]]; then
         local _policy="" _approved_by=""
-        _policy=$(python3 "$IAM_PY" --json policy 2>/dev/null \
+        _policy=$(iam_run --json policy 2>/dev/null \
             | python3 -c 'import json,sys; print(json.load(sys.stdin).get("require-separate-approver","off"))' \
               2>/dev/null) || _policy=""
         [[ "$_policy" == on || "$_policy" == off ]] || die "REFUSING: the require-separate-approver policy could not be read,
@@ -1415,7 +1421,7 @@ cmd_org_engagement_show() {
 # command substitution only ends the subshell, and its message is lost.
 _consume_grant() {
     local out rc=0
-    out=$(python3 "$IAM_PY" --json "$@" 2>&1) || rc=$?
+    out=$(iam_run --json "$@" 2>&1) || rc=$?
     [[ $rc -eq 0 ]] || _die_json "$out"
     GRANT_BY=$(printf '%s' "$out" | agenti_json_field approved_by)
     [[ -n "$GRANT_BY" ]] || die "the approval was accepted but iam.py did not say who approved it, so nothing was done:
@@ -1536,7 +1542,7 @@ how it came in from sudo, never from '$2'. Nothing was changed." ;;
 _engagement_policy() {
     local out rc=0
     ENG_SECOND_APPROVER=""; ENG_APPROVERS=()
-    out=$(python3 "$IAM_PY" --json engagement-policy 2>&1) || rc=$?
+    out=$(iam_run --json engagement-policy 2>&1) || rc=$?
     if [[ $rc -ne 0 ]]; then
         [[ "${1:-}" == soft ]] && return 0
         die "could not read the engagement-second-approver policy, so nothing was changed:
@@ -1996,7 +2002,7 @@ cmd_outputs_cat() {
 reinstall it:  $REINSTALL"
     [[ -n "$by" ]] || by="$(invoking_user)"
     local result rc=0
-    result=$(python3 "$IAM_PY" --actor "$by" --json outputs-path \
+    result=$(iam_run --actor "$by" --json outputs-path \
         --user "$principal" --by "$by" "$name" 2>&1) || rc=$?
     [[ $rc -eq 0 ]] || _die_json "$result" "not found"
     local realpath
@@ -2213,7 +2219,7 @@ cmd_set_user_key() {
     [[ -n "$u" && "$u" != -* ]] || die "usage: sudo agenti admin set-user-key <user> [--provider anthropic|openai|local]
   Installs <user>'s own API key (Anthropic unless --provider says otherwise); their runs use it ahead of the agent,
   organization and shared keys. Remove it with: sudo $SET_SECRET_SH --user <user> --remove"
-    python3 "$IAM_PY" --json user-exists "$u" 2>/dev/null \
+    iam_run --json user-exists "$u" 2>/dev/null \
         | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("exists") else 1)' 2>/dev/null \
         || die "no user named '$u' — list them: sudo agenti admin user list"
     [[ -x "$SET_SECRET_SH" ]] || die "$SET_SECRET_SH missing.
@@ -3508,7 +3514,7 @@ $(setup_code_usage)" ;;
     done
     [[ -f "$IAM_PY" ]] || die "$IAM_PY is missing. reinstall it:  $REINSTALL"
     local out rc=0 code
-    out=$(python3 "$IAM_PY" --json --actor "$(invoking_user)" setup-code "${args[@]}" 2>&1) || rc=$?
+    out=$(iam_run --json --actor "$(invoking_user)" setup-code "${args[@]}" 2>&1) || rc=$?
     code=$(printf '%s' "$out" | agenti_json_field setup_code)
     if [[ $rc -ne 0 || -z "$code" ]]; then
         [[ $if_needed -eq 1 ]] && return 0
@@ -3606,7 +3612,7 @@ cmd_setup() {
     # Who can sign in already, and is there an admin an earlier setup left
     # half-made (created, then the password was refused)?
     local users ready half pw pw2
-    users=$(python3 "$IAM_PY" --json user list 2>/dev/null || echo '[]')
+    users=$(iam_run --json user list 2>/dev/null || echo '[]')
     read -r ready half < <(python3 -c '
 import json, sys
 u = [x for x in json.load(sys.stdin) if x.get("active") and x.get("role") == "admin"]
@@ -3645,7 +3651,7 @@ print(ready, half)' <<<"$users" 2>/dev/null || echo "0 -")
         ok "'$name' is an admin. If the code does not work, re-run:  sudo agenti admin user enroll-2fa $name"
     fi
     # An admin can sign in now: the browser's setup code has no more use.
-    python3 "$IAM_PY" --actor "$(invoking_user)" setup-code --clear >/dev/null 2>&1 || true
+    iam_run --actor "$(invoking_user)" setup-code --clear >/dev/null 2>&1 || true
 
     # Before the key, so a key is written straight into the vault, never to the bare disk.
     printf '\n%s2. The vault (optional)%s\n' "$c_b" "$c_0"
@@ -3883,7 +3889,7 @@ cmd_update_check() {
 reinstall it:  $REINSTALL"
     local enabled=""
     if [[ -f "$IAM_PY" ]]; then
-        enabled=$(python3 "$IAM_PY" --json policy 2>/dev/null | agenti_json_field update-check) || enabled=""
+        enabled=$(iam_run --json policy 2>/dev/null | agenti_json_field update-check) || enabled=""
     fi
     local args=()
     [[ "$enabled" == "on" ]] && args+=(--enabled)
@@ -4407,7 +4413,7 @@ cmd_admin() {
     if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
         [[ -f "$IAM_PY" ]] || die "$IAM_PY is missing.
 reinstall it:  $REINSTALL"
-        exec python3 "$IAM_PY" --help
+        exec python3 -c "$IAM_LAUNCH" "${IAM_PY%/*}" --help
     fi
     # set-policy model-price is the engagement's price list, not a platform
     # policy. Checked BEFORE the case below: as a `set-policy)` clause there
@@ -4481,7 +4487,7 @@ reinstall it:  $REINSTALL"
                 # A policy change is an authorization decision: it goes to the
                 # journal with who made it, like every other one.
                 local rc=0
-                python3 "$IAM_PY" --actor "$(invoking_user)" "${iam_args[@]}" || rc=$?
+                iam_run --actor "$(invoking_user)" "${iam_args[@]}" || rc=$?
                 [[ $rc -eq 0 ]] && logger -t agenti "POLICY_SET | ${2:-?}=${3:-?} | by=$(invoking_user)" 2>/dev/null
                 exit "$rc"
             fi
@@ -4489,7 +4495,7 @@ reinstall it:  $REINSTALL"
             # environment inside iam.py: sudo may or may not preserve it
             # depending on env_reset, and "who made this change" is not
             # something to leave to configuration.
-            exec python3 "$IAM_PY" --actor "$(invoking_user)" "${iam_args[@]}"
+            exec python3 -c "$IAM_LAUNCH" "${IAM_PY%/*}" --actor "$(invoking_user)" "${iam_args[@]}"
             ;;
         *) die "admin verbs:
   update-check                 is a newer release out? Report-only (installs nothing);

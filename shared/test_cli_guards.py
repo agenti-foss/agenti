@@ -38,6 +38,10 @@ def func(name: str) -> str:
     return m.group(0)
 
 
+# How the CLI runs iam.py (as an imported module): its two lines, for the
+# snippets below that run a function calling it.
+IAM_LAUNCHER = "\n".join(re.search(rf"^{k}.*$", CLI, re.M).group(0) for k in ("IAM_LAUNCH=", r"iam_run\(\) ")) + "\n"
+
 PRELUDE = r'''
 set -u
 die() { printf 'DIE: %s\n' "$*"; exit 3; }
@@ -413,9 +417,9 @@ for _sc in ("verify.sh", "configure.sh", "deploy.sh", "vault.sh", "set-secret.sh
 print("\n=== audit run 2: a resume is held to the same start checks ===")
 _org = Path(tempfile.mkdtemp())
 (_org / "approval.json").write_text('{"approved_by": "alice"}')
-(_org / "iam.py").write_text('import json; print(json.dumps({"require-separate-approver": "on"}))')
+(_org / "iam.py").write_text('import json\ndef _main():\n    print(json.dumps({"require-separate-approver": "on"}))\n    return 0\n')
 _asa = (f'invoking_user() {{ printf "%s" "${{SUDO_USER:-root}}"; }}; org_dir() {{ printf %s "{_org}"; }}\n'
-        f'IAM_PY="{_org}/iam.py"; _iam_can() {{ [[ "$1" != nostart ]]; }}\n'
+        f'IAM_PY="{_org}/iam.py"; _iam_can() {{ [[ "$1" != nostart ]]; }}\n' + IAM_LAUNCHER
         + func("_assert_start_authority") + '\n_assert_start_authority "$1" enum resuming; echo PASSED')
 for who, user, want in (("alice", "root", "DIE"), ("bob", "root", "PASSED"), ("nostart", "agenti-api", "DIE"),
                         ("bob", "agenti-api", "PASSED")):
@@ -423,10 +427,10 @@ for who, user, want in (("alice", "root", "DIE"), ("bob", "root", "PASSED"), ("n
                          env={**os.environ, "SUDO_USER": user}).stdout
     check(f"resume by {who} (via {user}): {want}", "DIE:" in out if want == "DIE" else "PASSED" in out, True)
 # Fails closed: an unreadable policy or approval refuses instead of reading as "off".
-(_org / "iam.py").write_text('import sys; sys.exit(1)')
+(_org / "iam.py").write_text('def _main():\n    return 1\n')
 out = subprocess.run(["bash", "-c", PRELUDE + _asa, "t", "bob"], capture_output=True, text=True).stdout
 check("the policy cannot be read: the start is refused, naming the check", "policy could not be read" in out, True)
-(_org / "iam.py").write_text('import json; print(json.dumps({"require-separate-approver": "on"}))')
+(_org / "iam.py").write_text('import json\ndef _main():\n    print(json.dumps({"require-separate-approver": "on"}))\n    return 0\n')
 (_org / "approval.json").write_text('{"approved_by": ')
 out = subprocess.run(["bash", "-c", PRELUDE + _asa, "t", "bob"], capture_output=True, text=True).stdout
 check("the policy is on and the approval cannot be read: refused", "approval record" in out, True)
