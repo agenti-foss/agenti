@@ -117,20 +117,21 @@ run_tests() {
     out_dir=$(mktemp -d)
     # A few suites at a time (each in its own temp folders); the results are
     # printed afterwards in the suites' own order, so the log reads the same.
-    # The live sandbox suites time CPU and memory ceilings: they run alone, after
-    # the others, so a busy machine cannot tip a limit.
+    # The live sandbox suites time CPU and memory ceilings, and test_authd fills a
+    # real socket's queue: they run alone, after the others, so a busy machine
+    # cannot tip a limit or a timeout.
     one() {
         AGENTI_LIBDIR=$none AGENTI_STATE=$none AGENTI_ROOT=$none/data AGENTI_ETC=$none \
         AGENTI_RUNTIME=$none timeout 300 python3 "$1" >"$out_dir/$(basename "$1").out" 2>&1
         echo $? >"$out_dir/$(basename "$1").rc"
     }
     for t in shared/test_*.py; do
-        [[ "$t" != shared/test_sandbox*.py ]] || continue
+        [[ "$t" != shared/test_sandbox*.py && "$t" != shared/test_authd.py ]] || continue
         while [[ $(jobs -rp | wc -l) -ge $jobs ]]; do wait -n || true; done
         one "$t" &
     done
     wait
-    for t in shared/test_sandbox*.py; do one "$t"; done
+    for t in shared/test_sandbox*.py shared/test_authd.py; do one "$t"; done
     for t in shared/test_*.py; do
         total=$((total + 1))
         rc=$(cat "$out_dir/$(basename "$t").rc" 2>/dev/null || echo 1)

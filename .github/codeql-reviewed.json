@@ -27,43 +27,43 @@
   },
   {
    "rule": "py/clear-text-logging-sensitive-data",
-   "path": "shared/iam.py",
+   "path": "shared/iam_cli.py",
    "line": "print(_json.dumps(public_json(obj)))",
    "reason": "Not a log: the CLI's own answer to the person who asked for it on their terminal (or, with --json, the API's reply to that person). A new API key or 2FA secret is shown exactly once, at creation, by design; nothing writes it to a log file or the journal."
   },
   {
    "rule": "py/clear-text-logging-sensitive-data",
-   "path": "shared/iam.py",
+   "path": "shared/iam_cli.py",
    "line": "print(line)",
    "reason": "Not a log: the CLI's own answer to the person who asked for it on their terminal (or, with --json, the API's reply to that person). A new API key or 2FA secret is shown exactly once, at creation, by design; nothing writes it to a log file or the journal."
   },
   {
    "rule": "py/clear-text-logging-sensitive-data",
-   "path": "shared/iam.py",
+   "path": "shared/iam_cli.py",
    "line": "print(_json.dumps(public_json({\"principal\": a.name, \"secret\": secret,",
    "reason": "Not a log: the CLI's own answer to the person who asked for it on their terminal (or, with --json, the API's reply to that person). A new API key or 2FA secret is shown exactly once, at creation, by design; nothing writes it to a log file or the journal."
   },
   {
    "rule": "py/clear-text-logging-sensitive-data",
-   "path": "shared/iam.py",
+   "path": "shared/iam_cli.py",
    "line": "print(f\"     {uri}\")",
    "reason": "Not a log: the CLI's own answer to the person who asked for it on their terminal (or, with --json, the API's reply to that person). A new API key or 2FA secret is shown exactly once, at creation, by design; nothing writes it to a log file or the journal."
   },
   {
    "rule": "py/clear-text-logging-sensitive-data",
-   "path": "shared/iam.py",
+   "path": "shared/iam_cli.py",
    "line": "print(f\"     secret: {secret}\")",
    "reason": "Not a log: the CLI's own answer to the person who asked for it on their terminal (or, with --json, the API's reply to that person). A new API key or 2FA secret is shown exactly once, at creation, by design; nothing writes it to a log file or the journal."
   },
   {
    "rule": "py/clear-text-logging-sensitive-data",
-   "path": "shared/iam.py",
+   "path": "shared/iam_cli.py",
    "line": "print(_json.dumps(public_json({\"principal\": a.principal, \"key\": full,",
    "reason": "Not a log: the CLI's own answer to the person who asked for it on their terminal (or, with --json, the API's reply to that person). A new API key or 2FA secret is shown exactly once, at creation, by design; nothing writes it to a log file or the journal."
   },
   {
    "rule": "py/clear-text-logging-sensitive-data",
-   "path": "shared/iam.py",
+   "path": "shared/iam_cli.py",
    "line": "print(f\"   {full}\")",
    "reason": "Not a log: the CLI's own answer to the person who asked for it on their terminal (or, with --json, the API's reply to that person). A new API key or 2FA secret is shown exactly once, at creation, by design; nothing writes it to a log file or the journal."
   },
@@ -240,6 +240,12 @@
    "path": "shared/run_records.py",
    "line": "fd = os.open(a.file, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o640)",
    "reason": "A run's inbox.jsonl, moved from the CLI's inline Python: root writes it (never through a link: O_NOFOLLOW) and the run reads it through the service group, so a run can see what it was sent and cannot rewrite it; the CLI then sets root:<service group> 0640. No other account can read it."
+  },
+  {
+   "rule": "py/clear-text-logging-sensitive-data",
+   "path": "shared/test_grant_actions.py",
+   "line": "print(f\"  [{'OK' if ok else 'FAIL'}] {label}\" + (\"\" if ok else f\"\\n         got  {got!r}\\n         want {want!r}\"))",
+   "reason": "The test's own pass/fail line. The values it can print are the fixed fixture dicts in this file (a made-up password string, hashes of nothing real), shown only when a check fails."
   }
  ]
 }
