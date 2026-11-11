@@ -164,13 +164,16 @@ def drift_checks(expected: dict, live: dict | None) -> list[dict]:
 
 def build(args) -> dict:
     sys.path.insert(0, args.libdir)
+    import scope_kinds
     import engagement_context as ec
     import engagement_store as es
 
     org_dir, master = Path(args.org_dir), Path(args.master_dir)
     caps = _read_json(master / "capabilities.json") or {}
     kind_label = (caps.get("scope_kind") or "").strip()
-    kind = {"CIDRScope": "cidr", "DomainScope": "domain"}.get(kind_label, "")
+    kind = scope_kinds.kind_of_label(kind_label)
+    if kind == "files":
+        kind = ""               # a file-analysis agent has no engagement scope section
 
     out: dict = {"agent": args.agent, "sections": []}
 

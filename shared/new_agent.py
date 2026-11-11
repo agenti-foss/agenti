@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import NoReturn
 
 import cli_text
+import scope_kinds
 
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,31}$")   # matches deploy.sh's own check
 
@@ -177,7 +178,7 @@ def interactive_fill(args: argparse.Namespace) -> None:
 # templates
 # ---------------------------------------------------------------------------
 def _agent_py_template(name: str, scope: str, description: str) -> str:
-    class_name = "CIDRScope" if scope == "cidr" else "DomainScope"
+    class_name = scope_kinds.CLASS_OF_KIND["cidr" if scope == "cidr" else "domain"]
     scope_module = "scope_cidr" if scope == "cidr" else "scope_domain"
 
     return f'''#!/usr/bin/env python3

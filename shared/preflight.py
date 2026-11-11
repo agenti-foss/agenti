@@ -43,6 +43,7 @@ from pathlib import Path
 # from AGENTI_INSTANCE's own directory name (this script no longer sits
 # inside the agent's own tree at all — see MASTER_DIR).
 import paths  # noqa: E402  (where Agenti's files live; beside this file)
+import scope_kinds  # noqa: E402
 
 AGENTI_ROOT = paths.data_root()
 # The organization's engagement record and its approval live in org/: one
@@ -417,9 +418,6 @@ def check_tool_settings() -> None:
     add(True, "tool-settings", f"the admin's program changes apply ({', '.join(changed) or 'none made'})")
 
 
-_SCOPE_KIND_LABELS = {"CIDRScope": "cidr", "DomainScope": "domain", "FilesScope": "files"}
-
-
 def agent_scope_kind() -> str | None:
     """This agent's scope kind, from the root-owned capabilities.json
     deploy.sh writes beside its MASTER copy — the same descriptor the
@@ -429,7 +427,7 @@ def agent_scope_kind() -> str | None:
     so, instead of guessing."""
     try:
         data = json.loads((MASTER_DIR / "capabilities.json").read_text())
-        return _SCOPE_KIND_LABELS.get(str(data.get("scope_kind") or ""))
+        return scope_kinds.LABELS.get(str(data.get("scope_kind") or ""))
     except (OSError, json.JSONDecodeError, AttributeError):
         return None
 

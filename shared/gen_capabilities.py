@@ -61,6 +61,8 @@ import json
 import sys
 from pathlib import Path
 
+import scope_kinds
+
 
 def _str_concat(node: ast.AST) -> str | None:
     """The value of a string literal, including implicit adjacent-string
@@ -255,7 +257,7 @@ def describe(source: str) -> dict:
     }
 
 
-_MANIFEST_SCOPE_LABELS = {"cidr": "CIDRScope", "domain": "DomainScope", "files": "FilesScope"}
+_MANIFEST_SCOPE_LABELS = scope_kinds.CLASS_OF_KIND
 
 
 def _manifest_supplement(agent_path: str) -> dict | None:

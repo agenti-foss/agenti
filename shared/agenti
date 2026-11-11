@@ -1731,11 +1731,7 @@ cmd_engagement() {
 _agent_scope_kind() {
     local capf; capf=$(master_dir "$1")/capabilities.json
     [[ -r "$capf" ]] || return 0
-    python3 -c '
-import json, sys
-labels = {"CIDRScope": "cidr", "DomainScope": "domain", "FilesScope": "files"}
-try: print(labels.get((json.load(open(sys.argv[1])).get("scope_kind") or "").strip(), ""))
-except Exception: print("")' "$capf" 2>/dev/null
+    python3 "$(lib_dir)/scope_kinds.py" "$capf" 2>/dev/null
 }
 
 # agenti <agent> agent-scope [show | set --in X ... --out Y ...]
