@@ -73,6 +73,7 @@ READS = [
     ("team", "alpha", "inbox", *A, J), ("team", "alpha", "inbox", *A),
     ("team", "alpha", "consensus", *A, J), ("team", "alpha", "report", *A, J), ("team", "alpha", "report", *A),
     ("team", "alpha", "files", *A, J),
+    ("enum", "snapshot", "-n", "3", *LIVE, J), ("team", "alpha", "snapshot", "-n", "200", *A, J),
     ("engagement", "show", J), ("engagement", "history", J), ("engagement", "digest", J),
     ("admin", "list-users", J), ("admin", "outputs-list", "--user", "alice", J),
     ("admin", "outputs-usage", "--user", "alice", J),
@@ -164,7 +165,7 @@ UNITS = {"agenti-enum-instance@alice.run-5c1a7e20.service": {"ActiveState": "act
          "agenti-enum-instance@bob.run-11112222.service": {"ActiveState": "failed", "FreezerState": "running"}}
 
 
-def run(root: Path, argv: tuple) -> dict:
+def run(root: Path, argv: tuple, raw: bool = False) -> dict:
     argv = tuple(done_run_id(root) if a == "<done-run-id>" else a for a in argv)
     env = {"PATH": f"{REPO / 'tests' / 'cli'}:{os.environ.get('PATH', '/usr/bin:/bin')}",
            "AGENTI_TEST_UNITS": json.dumps(UNITS), "HOME": str(root), "LANG": "C.UTF-8",
@@ -174,6 +175,8 @@ def run(root: Path, argv: tuple) -> dict:
     r = subprocess.run(["unshare", "-rm", "sh", "-c", ACCOUNTS_SH, "sh", str(ACCOUNTS / "passwd"),
                         str(ACCOUNTS / "group"), "bash", str(HERE / "agenti"), *argv], env=env,
                        capture_output=True, text=True, timeout=120)
+    if raw:
+        return {"rc": r.returncode, "stdout": r.stdout, "stderr": r.stderr}
     return {"rc": r.returncode, "stdout": normalize(r.stdout, root), "stderr": normalize(r.stderr, root)}
 
 
@@ -201,12 +204,28 @@ def changes(before: dict, after: dict, root: Path) -> dict:
     return ch
 
 
+def snapshot_parts_equal(root: Path) -> dict:
+    j = lambda *argv: json.loads(run(root, argv, raw=True)["stdout"])
+    run_snap = j("enum", "snapshot", "-n", "3", *LIVE, J)
+    team_snap = j("team", "alpha", "snapshot", "-n", "200", *A, J)
+    return {
+        "run status": run_snap["status"] == j("enum", "status", *LIVE, J),
+        "run findings": run_snap["findings"] == j("enum", "findings", "-n", "3", *LIVE, J),
+        "team show": team_snap["show"] == j("team", "alpha", "show", *A, J),
+        "team status": team_snap["status"] == j("team", "alpha", "status", *A, J),
+        "team consensus": team_snap["consensus"] == j("team", "alpha", "consensus", *A, J),
+        "team inbox": team_snap["inbox"] == j("team", "alpha", "inbox", "-n", "200", *A, J),
+    }
+
+
 def record() -> dict:
     got = {"reads": {}, "writes": {}}
     root = fresh()
     base = snapshot(root)
     for argv in READS:
         got["reads"][" ".join(argv)] = run(root, argv)
+    # The live feeds' one-call polls must equal the separate verbs they replaced.
+    got["snapshot_parts_equal"] = snapshot_parts_equal(root)
     touched = changes(base, snapshot(root), root)
     got["reads_changed_files"] = touched           # must stay {}: a read verb writes nothing
     shutil.rmtree(root.parent, ignore_errors=True)
@@ -241,6 +260,9 @@ def main() -> int:
                     if (a or {}).get(f) != (b or {}).get(f):
                         print(f"   {f}: was {json.dumps((a or {}).get(f), ensure_ascii=False)[:600]}")
                         print(f"   {' ' * len(f)}  now {json.dumps((b or {}).get(f), ensure_ascii=False)[:600]}")
+    if not all(got["snapshot_parts_equal"].values()):
+        bad += 1
+        print(f"FAIL: a snapshot differs from the verbs it replaces: {got['snapshot_parts_equal']}")
     if got["reads_changed_files"] != want.get("reads_changed_files"):
         bad += 1
         print(f"FAIL: read verbs changed files: {sorted(got['reads_changed_files'])}")

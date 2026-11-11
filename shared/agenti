@@ -659,6 +659,7 @@ agenti — control surface for scoped AI agents
   agenti team create <name> --agents a,b[,c] [--fixed]
   agenti team <name> show|add-agent|remove-agent|delete  
   agenti team <name> start [--role <agent>=<text>]...     assign roles + post kickoff
+  agenti team <name> snapshot [-n N]          record, status, consensus and chat in one call (the team page's poll)
   agenti team <name> stop|pause|resume|status
   agenti team <name> say|note|inbox            shared team chat
   agenti team <name> attach <file> | files     give every member a file
@@ -725,6 +726,7 @@ agenti — control surface for scoped AI agents
   agenti <agent> provision                    prepare this agent (install/upgrade does this;
                                               a user's own slot is made on start)
   agenti <agent> status [--json]              vault + run + last result (incl. live position)
+  agenti <agent> snapshot [-n N] [--json]     status and the last N findings in one call (the live feed's poll)
   agenti <agent> logs [-f] [-n N]             journal for this agent
   agenti <agent> audit [-n N] [--json]        the in-vault audit log (safety invariant 6)
   agenti <agent> say "<text>"                 steer a live run (seen after its current step)
@@ -1306,6 +1308,24 @@ Start a new run instead:
     ok "resumed '$agent' from persisted session ${sid:0:8}…"
     warn "the SDK drops a tool call that was in flight when the run stopped, so one"
     warn "scan's output may be missing from the resumed conversation"
+}
+
+# The live feed's poll (the API's run stream): the status object and the last
+# -n findings in one call and one process (it made two CLI calls a tick).
+cmd_snapshot() {
+    local agent="$1"; shift
+    local n=20
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            -n) [[ $# -ge 2 ]] || die "-n needs a number of entries, e.g. -n 200"; n="$2"; shift 2 ;;
+            *)  die "unknown option for snapshot: $1
+usage: sudo agenti $agent snapshot [-n N]" ;;
+        esac
+    done
+    [[ "$n" =~ ^[1-9][0-9]{0,4}$ ]] || die "-n must be a whole number from 1 to 99999, got '$n'."
+    python3 "$(lib_dir)/run_views.py" snapshot --slot "$(agent_dir "$agent")" --agent "$agent" \
+        --owner="$OWNER" --copy="$COPY" --vault "$(vault_state)" --unit "$(unit "$agent")" -n "$n" \
+        || die "could not read this run's status and findings"
 }
 
 cmd_status() {
@@ -5162,6 +5182,7 @@ list yours:  sudo agenti team list"
         pause)        cmd_team_fanout "$name" pause ;;
         resume)       cmd_team_fanout "$name" resume ;;
         status)       cmd_team_fanout "$name" status ;;
+        snapshot)     cmd_team_snapshot "$name" "$@" ;;
         say)          cmd_team_say "$name" "$@" ;;
         note)         cmd_team_note "$name" "$@" ;;
         attach)       cmd_team_attach "$name" "$@" ;;
@@ -5180,6 +5201,36 @@ available now: show | add-agent | remove-agent | delete |
 # Whether the project is complete: every current member has voted and no newer
 # message has invalidated that vote. agent_runtime.team_consensus() is the one
 # implementation, used by each agent's standby loop and by this verb.
+# The team page's poll (the API's team stream): the record, every member's
+# status, the consensus and the channel in one call (it made four CLI calls a
+# tick, plus a process per member). require_agent runs per member first, as
+# `team status` did (it also provisions a member's base folders).
+cmd_team_snapshot() {
+    local name="$1"; shift
+    local n=50
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            -n) [[ $# -ge 2 ]] || die "-n needs a value, e.g. -n 200"
+                n="$2"; require_int "$n" "-n"; shift 2 ;;
+            *)  die "unknown option for team snapshot: $1" ;;
+        esac
+    done
+    local -a failed=() member_lines=()
+    local line agent
+    mapfile -t member_lines < <(_team_members "$name")
+    [[ ${#member_lines[@]} -gt 0 ]] || die "team '$name' has no members."
+    for line in "${member_lines[@]}"; do
+        agent="${line%%$'\t'*}"
+        ( require_agent "$agent" ) >/dev/null 2>&1 || failed+=(--failed="$agent")
+    done
+    local rc=0
+    python3 "$(lib_dir)/run_views.py" team-snapshot --team "$name" --team-file "$(team_file "$name")" \
+        --channel "$(team_channel_file "$name")" --org "$(org_dir)" --slot "$SLOT" --owner="$OWNER" \
+        --copy="$COPY" --vault "$(vault_state)" -n "$n" "${failed[@]}" || rc=$?
+    [[ $rc -ne 3 ]] || die "team '$name' has no members."
+    return "$rc"
+}
+
 cmd_team_consensus() {
     local name="$1"
     local -a extra=(); [[ $JSON -eq 1 ]] && extra=(--json)
@@ -5718,7 +5769,7 @@ esac
 # `send` are left alone on purpose — they stage files for the NEXT run, which
 # has no slot until it starts. `history` and `copies` list across all runs.
 case "$VERB" in
-    status|show|findings|inbox|report|reports|scans|audit|logs|send-list|send|\
+    status|snapshot|show|findings|inbox|report|reports|scans|audit|logs|send-list|send|\
     stop|pause|resume|interrupt|say|note|set-model|promote-output|evidence|verify|export|purge|rename)
         [[ -n "$COPY" ]] || default_copy "$AGENT" ;;
     # A run id names its run: find the slot that holds it.
@@ -5741,6 +5792,7 @@ case "$VERB" in
     attach)         require_agent "$AGENT"; cmd_attach "$AGENT" "$@" ;;
     # Views: a user who never ran this agent just sees nothing yet.
     status)         require_agent "$AGENT"; cmd_status "$AGENT" ;;
+    snapshot)       require_agent "$AGENT"; cmd_snapshot "$AGENT" "$@" ;;
     show)           require_agent "$AGENT"; cmd_show "$AGENT" ;;
     history)        require_agent "$AGENT"; cmd_history "$AGENT" "$@" ;;
     findings)       require_agent "$AGENT"; cmd_findings "$AGENT" "$@" ;;

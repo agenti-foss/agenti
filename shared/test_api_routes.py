@@ -108,6 +108,11 @@ def canned(argv: list) -> str:
         return json.dumps([PENDING_ROW])
     if "context-read" not in verb and any(v.strip() in verb.split() or verb.startswith(v) for v in LIST_VERBS):
         return "[]"
+    if "snapshot" in argv:              # a live feed's one-call poll: the same parts as the separate verbs
+        part = json.loads(canned([a for a in argv if a != "snapshot"] + ["show"]))
+        if argv[0] == "team":
+            return json.dumps({"show": part, "status": part, "consensus": part, "inbox": []})
+        return json.dumps({"status": part, "findings": []})
     if verb == "engagement show":       # a change waiting, made by another admin
         return json.dumps({"pending": {"digest": "a" * 64, "author": "bob"}, "second_approver": "on"})
     return json.dumps({"spec": {"name": "webcheck"}, "entry": {"name": "nmap"}, "sha256": "a" * 64,

@@ -200,6 +200,11 @@
    "stderr": "",
    "stdout": "{\"agent\":\"enum\",\"target\":\"192.0.2.50\",\"run_config\":{\"model\":\"anthropic:claude-haiku-4-5\",\"max_turns\":20}}\n"
   },
+  "enum snapshot -n 3 --owner alice --copy run-5c1a7e20 --json": {
+   "rc": 0,
+   "stderr": "",
+   "stdout": "{\"status\": {\"agent\": \"enum\", \"owner\": \"alice\", \"copy\": \"run-5c1a7e20\", \"name\": \"\", \"vault\": \"off\", \"state\": \"active\", \"freezer\": \"running\", \"target\": \"192.0.2.0/28\", \"team\": null, \"model\": \"anthropic:claude-haiku-4-5\", \"last_report\": \"\", \"live\": {\"phase\": \"running\", \"run_id\": \"a3800f3e0000\", \"session_id\": \"sess-5c1a7e20\", \"engagement_id\": \"TEST-01\", \"target\": \"192.0.2.0/28\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 2, \"findings_count\": 2, \"started\": <epoch>, \"updated\": <epoch>, \"awaiting_operator\": {\"question\": \"Should I include UDP?\", \"asked_at\": <epoch>}}}, \"findings\": [{\"turn\": 1, \"tool\": \"agent:says\", \"verdict\": \"text\", \"summary\": \"Sweeping the /28 for live hosts.\", \"ts\": <epoch>}, {\"turn\": 2, \"tool\": \"run_scan\", \"verdict\": \"call\", \"summary\": \"nmap -sn 192.0.2.0/28\", \"ts\": <epoch>}]}\n"
+  },
   "enum status --owner alice --copy run-0d5e55a1": {
    "rc": 0,
    "stderr": "",
@@ -290,6 +295,11 @@
    "stderr": "",
    "stdout": "{\"name\": \"alpha\", \"fixed\": false, \"owner\": \"alice\", \"created_by\": \"alice\", \"created_at\": <epoch>, \"members\": [{\"agent\": \"enum\", \"scope_mode\": \"isolated\"}, {\"agent\": \"research\", \"scope_mode\": \"isolated\"}]}\n"
   },
+  "team alpha snapshot -n 200 --owner alice --json": {
+   "rc": 0,
+   "stderr": "",
+   "stdout": "{\"show\": {\"name\": \"alpha\", \"fixed\": false, \"owner\": \"alice\", \"created_by\": \"alice\", \"created_at\": <epoch>, \"members\": [{\"agent\": \"enum\", \"scope_mode\": \"isolated\"}, {\"agent\": \"research\", \"scope_mode\": \"isolated\"}]}, \"status\": {\"team\": \"alpha\", \"verb\": \"status\", \"ok\": [\"enum\", \"research\"], \"results\": [{\"agent\": \"enum\", \"owner\": \"alice\", \"copy\": \"team-alpha\", \"name\": \"\", \"vault\": \"off\", \"state\": \"inactive\", \"freezer\": \"n/a\", \"target\": \"\", \"team\": null, \"model\": \"\", \"last_report\": \"\", \"live\": {}}, {\"agent\": \"research\", \"owner\": \"alice\", \"copy\": \"team-alpha\", \"name\": \"\", \"vault\": \"off\", \"state\": \"inactive\", \"freezer\": \"n/a\", \"target\": \"example.com\", \"team\": null, \"model\": \"anthropic:claude-haiku-4-5\", \"last_report\": \"\", \"live\": {\"phase\": \"finished\", \"run_id\": \"b7a4de7c0000\", \"session_id\": \"sess-am-alpha\", \"engagement_id\": \"TEST-01\", \"target\": \"example.com\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 1, \"findings_count\": 1, \"started\": <epoch>, \"updated\": <epoch>, \"status\": \"completed\", \"reason\": null, \"ended\": <epoch>}}], \"failed\": []}, \"consensus\": {\"team\": \"alpha\", \"complete\": false, \"members\": {\"enum\": {\"voted\": false, \"stale\": false, \"vote_id\": null, \"ended\": false}, \"research\": {\"voted\": true, \"stale\": false, \"vote_id\": 3, \"ended\": false}}}, \"inbox\": [{\"id\": 1, \"ts\": <epoch>, \"author\": \"alice\", \"via\": \"api\", \"kind\": \"message\", \"body\": \"Focus on the mail server.\"}, {\"id\": 2, \"ts\": <epoch>, \"author\": \"agent:research\", \"via\": \"tool\", \"kind\": \"message\", \"body\": \"MX is mail.example.com.\", \"to\": \"enum\"}, {\"id\": 3, \"ts\": <epoch>, \"author\": \"agent:research\", \"via\": \"tool\", \"kind\": \"vote_complete\", \"body\": \"Done on my side.\"}]}\n"
+  },
   "team alpha status --owner alice --json": {
    "rc": 0,
    "stderr": "",
@@ -307,6 +317,14 @@
   }
  },
  "reads_changed_files": {},
+ "snapshot_parts_equal": {
+  "run findings": true,
+  "run status": true,
+  "team consensus": true,
+  "team inbox": true,
+  "team show": true,
+  "team status": true
+ },
  "writes": {
   "enum acknowledge --last --owner alice --json": {
    "files": {},

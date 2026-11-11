@@ -63,11 +63,11 @@ user-history web-bind web-unbind
 AGENT_VERBS = frozenset("""
 acknowledge action-approve action-reject action-pending agent-scope attach controls
 engagement files findings history interrupt note pause promote-output rename report
-reports resume say send send-list set-model start status stop tools tool-settings
+reports resume say send send-list set-model snapshot start status stop tools tool-settings
 """.split())
 TEAM_VERBS = frozenset("""
 acknowledge attach consensus files inbox note pause report resume
-say show start status stop
+say show snapshot start status stop
 """.split())
 ENGAGEMENT_VERBS = frozenset({"show", "set", "approve",
                               "approve-pending", "reject-pending", "withdraw-pending"})

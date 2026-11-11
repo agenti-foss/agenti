@@ -2329,19 +2329,9 @@
      "agenti",
      [
       "enum",
-      "findings",
+      "snapshot",
       "-n",
       "5000",
-      "--owner",
-      "alice"
-     ],
-     null
-    ],
-    [
-     "agenti",
-     [
-      "enum",
-      "status",
       "--owner",
       "alice"
      ],
@@ -3557,42 +3547,9 @@
      [
       "team",
       "alpha",
-      "consensus",
-      "--owner",
-      "alice"
-     ],
-     null
-    ],
-    [
-     "agenti",
-     [
-      "team",
-      "alpha",
-      "inbox",
+      "snapshot",
       "-n",
       "200",
-      "--owner",
-      "alice"
-     ],
-     null
-    ],
-    [
-     "agenti",
-     [
-      "team",
-      "alpha",
-      "show",
-      "--owner",
-      "alice"
-     ],
-     null
-    ],
-    [
-     "agenti",
-     [
-      "team",
-      "alpha",
-      "status",
       "--owner",
       "alice"
      ],

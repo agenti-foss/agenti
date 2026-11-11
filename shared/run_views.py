@@ -104,25 +104,27 @@ def _systemd(unit: str) -> tuple[str, str]:
     return state, frozen
 
 
+def status_obj(slot: Path, agent: str, owner: str, copy: str, vault: str, unit: str) -> dict:
+    """One run's status, the `status --json` object, keys in the CLI's order."""
+    state, frozen = _systemd(unit)
+    last_name = newest_report(slot)
+    team = _json_field(slot / "run-team", "team")
+    return {"agent": agent, "owner": owner, "copy": copy or None, "name": _marker(slot, "run-name"),
+            "vault": vault, "state": state, "freezer": frozen, "target": _marker(slot, "run-target"),
+            "team": team or None, "model": _json_field(slot / "run-config.json", "model"),
+            "last_report": f"{slot}/reports/{last_name}" if last_name else "", "live": state_json(slot)}
+
+
 def cmd_status(a) -> int:
     slot = Path(a.slot)
-    model = _json_field(slot / "run-config.json", "model")
-    state, frozen = _systemd(a.unit)
-    target = _marker(slot, "run-target")
-    run_name = _marker(slot, "run-name")
-    team = _json_field(slot / "run-team", "team")
-    last_name = newest_report(slot)
-    last = f"{slot}/reports/{last_name}" if last_name else ""
-    live = state_json(slot)
-
+    st = status_obj(slot, a.agent, a.owner, a.copy, a.vault, a.unit)
     if a.json:
-        print('{"agent":%s,"owner":%s,"copy":%s,"name":%s,"vault":%s,"state":%s,"freezer":%s,'
-              '"target":%s,"team":%s,"model":%s,"last_report":%s,"live":%s}' % (
-                  json.dumps(a.agent), json.dumps(a.owner), json.dumps(a.copy) if a.copy else "null",
-                  json.dumps(run_name), json.dumps(a.vault), json.dumps(state), json.dumps(frozen),
-                  json.dumps(target), json.dumps(team) if team else "null", json.dumps(model),
-                  json.dumps(last), json.dumps(live)))
+        # The CLI's compact object around the run's state.json as json.dumps gives it.
+        print("{" + ",".join(f"{json.dumps(k)}:{json.dumps(v)}" for k, v in st.items()) + "}")
         return 0
+    model, state, frozen, target, team = st["model"], st["state"], st["freezer"], st["target"], st["team"] or ""
+    live, last = st["live"], st["last_report"]
+    last_name = last.rsplit("/", 1)[-1] if last else ""
 
     print(f"{a.agent} — {a.owner}{f' (copy {a.copy})' if a.copy else ''}:")
     if a.vault == "unlocked":
@@ -564,6 +566,41 @@ def cmd_team_report(a) -> int:
     return 0
 
 
+def cmd_snapshot(a) -> int:
+    """What a run's live feed asks every poll, in one call: the status object
+    and the last -n findings (the API used to make one CLI call for each)."""
+    import state
+    slot = Path(a.slot)
+    print(json.dumps({"status": status_obj(slot, a.agent, a.owner, a.copy, a.vault, a.unit),
+                      "findings": state.read_findings(slot / "state", limit=a.n)}))
+    return 0
+
+
+def cmd_team_snapshot(a) -> int:
+    """What the team page's live feed asks every poll, in one call: the team
+    record (`team show`), every member's status (`team status`), the consensus
+    and the channel. A member that is not installed (the CLI checked: --failed)
+    fails the poll, as `team status` did."""
+    import team_channel
+    doc = json.load(open(a.team_file))
+    agents = [m["agent"] for m in doc.get("members", [])] if isinstance(doc, dict) else []
+    if not agents:
+        return NO_MEMBERS
+    org, failed = Path(a.org), list(a.failed)
+    ok = [x for x in agents if x not in failed]
+    results = [status_obj(org / x / "instances" / a.slot, x, a.owner, a.copy, a.vault,
+                          f"agenti-{x}-instance@{a.slot}.service") for x in ok]
+    status = {"team": a.team, "verb": "status", "ok": ok, "results": results, "failed": failed}
+    if failed:
+        print(json.dumps(status))
+        return 1
+    entries = team_channel.read_team_channel(Path(a.channel))
+    print(json.dumps({"show": doc, "status": status,
+                      "consensus": {"team": a.team, **team_channel.team_consensus(entries, agents)},
+                      "inbox": [{k: v for k, v in e.items() if not k.startswith("_")} for e in entries][-a.n:]}))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     # Bytes the CLI printed as they were (a marker that is not UTF-8) go out
     # unchanged, not as an encoding error.
@@ -615,8 +652,19 @@ def main(argv: list[str] | None = None) -> int:
         s.add_argument(f, required=True)
     s.add_argument("--json", action="store_true")
     s.add_argument("--raw", action="store_true", help="the document alone")
+    s = sub.add_parser("snapshot", allow_abbrev=False, help="a run's live-feed poll: status and findings")
+    for f in ("--slot", "--agent", "--owner", "--vault", "--unit"):
+        s.add_argument(f, required=True)
+    s.add_argument("--copy", default="")
+    s.add_argument("-n", type=int, default=20)
+    s = sub.add_parser("team-snapshot", allow_abbrev=False, help="the team page's poll: record, status, consensus, channel")
+    for f in ("--team", "--team-file", "--channel", "--org", "--slot", "--owner", "--vault"):
+        s.add_argument(f, required=True)
+    s.add_argument("--copy", default="")
+    s.add_argument("-n", type=int, default=50)
+    s.add_argument("--failed", action="append", default=[], help="a member the CLI found not installed")
     a = ap.parse_args(argv)
-    return {"team-report": cmd_team_report, "status": cmd_status, "findings": cmd_findings, "reports": cmd_reports,
+    return {"snapshot": cmd_snapshot, "team-snapshot": cmd_team_snapshot, "team-report": cmd_team_report, "status": cmd_status, "findings": cmd_findings, "reports": cmd_reports,
             "scans": cmd_scans, "inbox": cmd_inbox, "history": cmd_history, "team-show": cmd_team_show,
             "team-inbox": cmd_team_inbox, "team-consensus": cmd_team_consensus}[a.view](a)
 

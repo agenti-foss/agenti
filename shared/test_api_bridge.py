@@ -89,6 +89,9 @@ for node in ast.walk(tree):
         words = shape(node.elts)
     elif isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", None)) in CALLS | {"_call_stdin", "_attach"}:
         words = shape(node.args[1:] if getattr(node.func, "id", "") in ("_call_stdin", "_attach") else node.args)
+    elif (isinstance(node, ast.Call) and getattr(node.func, "attr", None) == "to_thread" and node.args
+          and getattr(node.args[0], "id", None) in CALLS):
+        words = shape(node.args[1:])            # asyncio.to_thread(run_agenti, agent, "snapshot", ...)
     else:
         continue
     if not words or words[0] not in ("admin", "team", "engagement", "docs", "dashboard", "agents", "models", "enum"):

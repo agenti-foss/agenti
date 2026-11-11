@@ -2587,12 +2587,15 @@ async def stream(agent: AgentName, request: Request,
                     return
                 last_auth = time.monotonic()
             try:
-                st = await asyncio.to_thread(run_agenti, agent, "status", *poll_args)
-                fx = await asyncio.to_thread(run_agenti, agent, "findings",
-                                             "-n", str(STREAM_FINDINGS_N), *poll_args)
+                # One CLI call a tick: the status object and the last findings.
+                snap_cli = await asyncio.to_thread(run_agenti, agent, "snapshot",
+                                                   "-n", str(STREAM_FINDINGS_N), *poll_args)
             except AgentiError as e:
                 yield _sse("error", {"error": e.message})
                 return
+            snap_cli = snap_cli if isinstance(snap_cli, dict) else {}
+            st = snap_cli.get("status") if isinstance(snap_cli.get("status"), dict) else {}
+            fx = snap_cli.get("findings") if isinstance(snap_cli.get("findings"), list) else []
             live = st.get("live") or {} if isinstance(st, dict) else {}
             # A new run_id means a fresh run truncated the ledger: tell the
             # client to clear its feed, and re-emit everything from the top.
@@ -2805,7 +2808,8 @@ async def team_stream(team: TeamName, request: Request,
     require() cover it; the API cannot read org files, so it polls the CLI
     itself, once per open tab, instead of every browser doing it). One event,
     "team", carries the four reads the page paints from — show, status,
-    consensus, inbox — and is sent only when the combined snapshot CHANGED.
+    consensus, inbox, all from one `team <t> snapshot` CLI call a tick — and
+    is sent only when the combined snapshot CHANGED.
     A member's live counters sit inside status, so a member working away
     changes the snapshot even when nothing is said on the channel."""
     poll_args = _slot(await asyncio.to_thread(_owner, caller, user))
@@ -2835,16 +2839,13 @@ async def team_stream(team: TeamName, request: Request,
                     return
                 last_auth = time.monotonic()
             try:
-                show, status, consensus, inbox = await asyncio.gather(
-                    asyncio.to_thread(run_agenti, "team", team, "show", *poll_args),
-                    asyncio.to_thread(run_agenti, "team", team, "status", *poll_args),
-                    asyncio.to_thread(run_agenti, "team", team, "consensus", *poll_args),
-                    asyncio.to_thread(run_agenti, "team", team, "inbox", "-n", "200", *poll_args),
-                )
+                # One CLI call a tick (team snapshot): the record, every
+                # member's status, the consensus and the channel.
+                snap = await asyncio.to_thread(run_agenti, "team", team, "snapshot", "-n", "200", *poll_args)
             except AgentiError as e:
                 yield _sse("error", {"error": e.message})
                 return
-            snap = {"show": show, "status": status, "consensus": consensus, "inbox": inbox}
+            status = snap.get("status") if isinstance(snap, dict) else None
             key = json.dumps(snap, sort_keys=True, default=str)
             if key != last:
                 last = key
