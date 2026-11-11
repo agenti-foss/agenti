@@ -219,23 +219,20 @@ WHAT YOU MUST EDIT (all marked TODO):
 """
 
 import argparse
-import asyncio
 import json
 import logging
 import os
 import sys
-import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 from agent_tools import tool
-from model_session import SessionSpec, open_session
 
 from engagement_context import (build_system_prompt, assert_in_window,
                                 load_engagement, EngagementError)
 import agent_runtime
 import paths
-import state
+import session_runner
 from agent_contract import AgentContract
 from agent_runtime import Profile
 from {scope_module} import {class_name}
@@ -430,6 +427,7 @@ CONTRACT = AgentContract(
     operational_notes=_OPERATIONAL_NOTES,
     task=TASK,
 )
+MCP_SERVER = None   # built by engine_claude, only for a run on Claude
 TOOL_ALLOWLIST_HOOK = CONTRACT.make_tool_allowlist_hook(LOG)
 
 
@@ -488,256 +486,22 @@ def write_report(profile: Profile, result, started: float, status: str,
 # ---------------------------------------------------------------------------
 # 7. RUN
 # ---------------------------------------------------------------------------
-def _summarize_tool_content(content) -> str:
-    """Same helper as enum-agent.py's — see there for the full rationale."""
-    try:
-        if isinstance(content, list):
-            parts = [b.get("text", "") for b in content if isinstance(b, dict)]
-            text = " ".join(p for p in parts if p)
-        else:
-            text = str(content)
-    except Exception:
-        text = "<unreadable tool result>"
-    text = " ".join(text.split())
-    return text[:200] + ("…" if len(text) > 200 else "")
-
-
-# Sent instead of CONTRACT.task when continuing a stopped run. Deliberately
-# terse: the conversation history the SDK reloads already contains the task,
-# the scope and everything found so far.
-RESUME_TASK = (
-    "This run was interrupted and has been resumed. Review what you have "
-    "already done in this conversation, then continue from where you stopped. "
-    "Do not repeat work that is already complete. Note that a tool call which "
-    "was in flight when the run stopped may be missing its result — if "
-    "something looks unfinished, re-run just that step."
-)
-
-
 async def run(profile: Profile) -> int:
-    print(f"[{{profile.name}}] {{ENGAGEMENT.engagement_id}} | "
-          f"scope {{SCOPE.describe(ALLOWED_TARGETS)}} | "
-          f"{{profile.model}} | <= {{profile.max_turns}} turns, "
-          f"<= ${{profile.max_budget_usd}}, <= {{profile.timeout_s}}s\\n")
-
-    # Durable live status + findings (CLAUDE.md §3d, shared/state.py). Every
-    # STATE.* call is wrapped defensively; a state-tracking bug must never
-    # abort the actual run. TODO: none — this works as-is once ENGAGEMENT
-    # and SCOPE/ALLOWED_TARGETS exist, which they already do by this point.
-    STATE = state.StateStore(profile.data_root / "state")
-    _STATE_HOLDER.state = STATE   # ask_operator's tool closure reads this
-    _used = {{"turns": 0, "cost": 0.0}}   # pump_channels' own cap accounting for this run
-    launched_by = agent_runtime.read_launched_by(AGENT_DIR)
-    launched_via = agent_runtime.read_launched_via(AGENT_DIR)
-    # A resume continues the PREVIOUS conversation (CLAUDE.md §3d): the CLI
-    # wrote the persisted SDK session id, and STATE.resume() appends to the
-    # existing findings ledger instead of truncating it. If there is no prior
-    # state, resume() returns False and this falls back to a normal start.
-    # TODO: none — this works as-is.
-    resume_session = agent_runtime.read_resume_session(AGENT_DIR)
-    try:
-        resumed = False
-        if resume_session:
-            resumed = STATE.resume(session_id=resume_session,
-                                   launched_by=launched_by, launched_via=launched_via)
-            if not resumed:
-                print(f"[warn] asked to resume {{resume_session[:8]}}… but no prior "
-                      f"state was found — starting a fresh run instead")
-                resume_session = None
-        if not resumed:
-            STATE.start(engagement_id=ENGAGEMENT.engagement_id,
-                    target=SCOPE.describe(ALLOWED_TARGETS),
-                    profile_name=profile.name,
-                    launched_by=launched_by, launched_via=launched_via)
-        agent_runtime.log_run_attribution(LOG, agent_name=AGENT_NAME,
-                                          launched_by=launched_by,
-                                          launched_via=launched_via)
-    except Exception as e:
-        print(f"[warn] state tracking unavailable: {{e}}")
-
-    # The message-stream tracker lives in the harness now (CLAUDE.md §3d):
-    # narration, tool calls and their results into the one ledger, in order.
-    _tracker = agent_runtime.StateTracker(STATE, _summarize_tool_content)
-    _track_message_for_state = _tracker.track
-
-    spec = SessionSpec(
-        model=profile.model,
-        system_prompt=SYSTEM_PROMPT,
-        contract=CONTRACT,
-        pre_tool_hook=TOOL_ALLOWLIST_HOOK,
-        post_tool_hook=agent_runtime.make_inbox_hook(AGENT_DIR, STATE, lambda: _tracker.turn, LOG),
-        max_turns=profile.max_turns,
-        max_budget_usd=profile.max_budget_usd,
-        state_dir=profile.data_root / "state",
-        resume=resume_session,
-        env=agent_runtime.cli_env(),
-        model_prices=agent_runtime.run_model_prices(ORG_DIR),
-        logger=LOG,
-    )
-
-    started = time.time()
-    result = None
-    status = "failed"
-    note = None
-    reason = None            # why it ended, for history.jsonl — see state.finished()
-    _unexpected_error = False
-    # Outer try wraps the WHOLE `async with client` statement, not just its
-    # body. Verified live in enum-agent.py (identical shape): a
-    # KeyboardInterrupt raised mid-tool-call propagates once through the
-    # inner receive_response() loop AND AGAIN separately when `async with
-    # client:` tears itself down afterward (__aexit__ reaping the
-    # still-unwinding tool-call task re-raises it). A try scoped only around
-    # the inner loop catches the first copy and lets the second escape
-    # uncaught from __aexit__ — write_report() below never runs despite the
-    # first copy having been "handled". Wrapping the whole async-with closes
-    # that gap.
-    try:
-        async with open_session(spec) as client:
-            # `agenti ... interrupt` (SIGUSR1) — a faster stop that aborts the
-            # in-flight tool call instead of waiting for it. Installed here,
-            # once `client` is live, because client.interrupt() needs the
-            # connection. See agent_runtime.install_interrupt_handler.
-            agent_runtime.install_interrupt_handler(asyncio.get_running_loop(), client, LOG)
-            # On a resume the model already has the task and its findings so
-            # far in context; re-sending the original task would restart the
-            # work from the top and pay for it twice.
-            await client.query(RESUME_TASK if resume_session else agent_runtime.KICKOFF)
-            try:
-                # Nested (not merged into the outer except*) because
-                # client.interrupt() below needs `client` still open, which
-                # it no longer is once the outer async-with has unwound.
-                async with asyncio.timeout(profile.timeout_s) as _deadline:
-                    # A wait for the operator's answer pauses this clock.
-                    agent_runtime.bind_run_deadline(_deadline)
-                    # OUTER LOOP: one pass per turn cycle (CLAUDE.md §3h).
-                    # The inbox is drained between cycles, never mid-tool-call.
-                    while True:
-                        async for message in client.receive_response():
-                            print(message)
-                            if type(message).__name__ == "ResultMessage":
-                                result = message
-                                agent_runtime.note_result(message)
-                            elif (type(message).__name__ == "SystemMessage"
-                                    and getattr(message, "subtype", None) == "init"):
-                                try:
-                                    sid = (getattr(message, "data", None) or {{}}).get(
-                                        "session_id", "")
-                                    if sid:
-                                        STATE.session_started(sid)
-                                except Exception as e:
-                                    print(f"[warn] state tracking: {{e}}")
-                            _track_message_for_state(message)
-
-                        # Operator interrupt landed during that turn (or during
-                        # the linger below, on the previous pass): the tool
-                        # call was already aborted by the signal handler; end
-                        # the run here, at the turn boundary, before spending
-                        # another turn. Cancels the handler's fallback timer —
-                        # the SDK-level interrupt did its job.
-                        if agent_runtime.interrupt_requested():
-                            agent_runtime.clear_interrupt_fallback()
-                            reason = "interrupted"
-                            note = ("Run was interrupted by the operator: the step in "
-                                    "flight was aborted and the run ended. Findings "
-                                    "are incomplete.")
-                            print("\\n[INTERRUPTED] ending the run at the turn boundary.")
-                            break
-
-                        followup = await agent_runtime.pump_channels(
-                            agent_dir=AGENT_DIR, state=STATE, profile=profile,
-                            result=result, turn=_tracker.turn, used=_used,
-                            client=client, org_dir=ORG_DIR, logger=LOG)
-                        if followup is None or agent_runtime.interrupt_requested():
-                            if followup is None and agent_runtime.operator_wait_expired():
-                                reason = "timeout"
-                                note = agent_runtime.operator_wait_note(STATE)
-                            break
-                        await client.query(followup)
-            except* asyncio.TimeoutError:
-                reason = "timeout"
-                note = f"Run hit the {{profile.timeout_s}}s wall-clock backstop and was interrupted."
-                try:
-                    await client.interrupt()
-                except Exception:
-                    pass
-    # except* (not except): must catch both a bare KeyboardInterrupt
-    # (interrupt during receive_response with no tool call in flight — the
-    # original, already-working case) and one wrapped in a
-    # BaseExceptionGroup (interrupt during a tool call, or during the
-    # client's own teardown). A plain `except` does not match a group and
-    # lets it propagate uncaught. except* matches a lone exception exactly
-    # like a plain except would, so this is a strict widening.
-    except* (KeyboardInterrupt, asyncio.CancelledError):
-        # "interrupted" here means the SIGUSR1 handler's FALLBACK fired (the
-        # SDK did not wind the turn down in time) — still the operator's
-        # interrupt, and history.jsonl should say so, not "stopped".
-        reason = "interrupted" if agent_runtime.interrupt_requested() else "stopped"
-        note = "Run was stopped before completion. Findings may be incomplete."
-    # A genuinely UNEXPECTED exception (a bug, an SDK/API error, anything
-    # not already handled above) used to have no except* clause of its
-    # own, so it propagated straight past write_report() below — the
-    # process crashed with a raw traceback and NO REPORT was written,
-    # contradicting the "a report is written on every outcome" invariant
-    # (§1 invariant 6). Found in the 2026-09-21 error-message audit
-    # (CLAUDE.md §4 item 17), missing from every scaffolded agent until now.
-    except* Exception as eg:
-        inner = eg.exceptions[0] if eg.exceptions else eg
-        reason = "error"
-        note = f"Run failed unexpectedly: {{type(inner).__name__}}: {{inner}}"
-        print(f"\\n[ERROR] {{note}}")
-        LOG.exception("run failed unexpectedly")
-        _unexpected_error = True
-
-    if result is not None:
-        clean = (result.subtype == "success" and not result.is_error)
-        # A resource cap (turns or budget) ending the run with no operator
-        # interrupt or exception is the engagement's own configured ceiling
-        # doing exactly its job (§1 invariant 7), not a crash.
-        if reason is None:
-            reason = agent_runtime.resource_cap_reason(result)
-            if reason:
-                note = note or (
-                    f"Run ended: the {{'turn' if reason == 'max_turns' else 'budget'}} "
-                    f"cap for this profile was reached before the task finished.")
-        # _unexpected_error overrides: an exception AFTER a ResultMessage
-        # already arrived must not be masked by a "clean"-looking result.
-        if _unexpected_error:
-            status = "failed"
-        elif reason in ("interrupted", "max_turns", "max_budget"):
-            # The SDK reports an interrupted turn OR a resource-cap cutoff as
-            # an error result; neither is a bug in the run — one is the
-            # operator's doing, the other is the engagement's own cap.
-            status = "incomplete"
-        else:
-            status = "completed" if (clean and not note) else ("incomplete" if clean else "failed")
-        rc = 0 if (clean and not _unexpected_error) else 1
-    else:
-        # Distinguishes "operator stopped it" (incomplete) from "it
-        # genuinely broke" (failed) — both leave result as None.
-        status = "failed" if _unexpected_error else "incomplete"
-        note = note or "The run ended before the agent produced a summary."
-        rc = 1
-
-    report = write_report(profile, result, started, status, note=note,
-                          resumed_from=resume_session)
-    # The report first, then the terminal snapshot that names it, so a
-    # history row can open ITS OWN report rather than "the latest one".
-    try:
-        STATE.finished(status=status, reason=reason,
-                       report=report.name if report else None)
-    except Exception as e:
-        print(f"[warn] state tracking: {{e}}")
-    # Tells a teammate this run is genuinely done (CLAUDE.md §4 item 47) —
-    # a no-op for a solo run. Every failure/success path reaches here.
-    agent_runtime.announce_team_member_ended(AGENT_DIR, status=status, reason=reason)
-    if report:
-        print(f"  report      : {{report}}")
-    return rc
+    """The run loop (state, resume, the turn pump, interrupt, the timeout and a
+    report on EVERY outcome) is shared with every other agent: shared/
+    session_runner.py. What is specific to this agent is handed over here."""
+    return await session_runner.run_session(session_runner.Session(
+        profile=profile, contract=CONTRACT, mcp_server=MCP_SERVER,
+        allowlist_hook=TOOL_ALLOWLIST_HOOK, system_prompt=SYSTEM_PROMPT,
+        agent_dir=AGENT_DIR, org_dir=ORG_DIR, log=LOG, state_holder=_STATE_HOLDER,
+        engagement_id=ENGAGEMENT.engagement_id,
+        target_label=SCOPE.describe(ALLOWED_TARGETS),
+        write_report=write_report))
 
 
 def main() -> int:
     agent_runtime.install_sigterm_handler()
-    ap = argparse.ArgumentParser(
+    ap = argparse.ArgumentParser(allow_abbrev=False,
         description="{description} Model and caps are set at launch "
                     "(agenti ... start --model ...), not by a flag here.")
     ap.parse_args()
