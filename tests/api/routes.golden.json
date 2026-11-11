@@ -2696,30 +2696,21 @@
   },
   "GET /docs": {
    "answer": {
-    "agents": [],
-    "csrf": "csrf-route-test",
-    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "entry": {
-     "name": "nmap"
-    },
-    "history": [],
-    "live": {},
-    "models": [],
-    "ok": true,
-    "outputs": [],
-    "principal": "alice",
-    "report_markdown": "# r",
-    "results": [],
-    "rows": [],
-    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "slots": [],
-    "spec": {
-     "name": "webcheck"
-    },
-    "state": "inactive",
-    "teams": [],
-    "text": "",
-    "user": "alice"
+    "count": 2,
+    "pages": [
+     {
+      "icon": "",
+      "page": "installing",
+      "summary": "Short page for the route test.",
+      "title": "Installing"
+     },
+     {
+      "icon": "",
+      "page": "signing-in",
+      "summary": "A passkey or a password with a code.",
+      "title": "Signing in"
+     }
+    ]
    },
    "calls": [
     [
@@ -2728,44 +2719,37 @@
      {
       "session_id": "<secret>"
      }
-    ],
-    [
-     "agenti",
-     [
-      "docs",
-      "list"
-     ],
-     null
     ]
    ],
    "status": 200
   },
   "GET /docs/search": {
    "answer": {
-    "agents": [],
-    "csrf": "csrf-route-test",
-    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "entry": {
-     "name": "nmap"
-    },
-    "history": [],
-    "live": {},
-    "models": [],
-    "ok": true,
-    "outputs": [],
-    "principal": "alice",
-    "report_markdown": "# r",
-    "results": [],
-    "rows": [],
-    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "slots": [],
-    "spec": {
-     "name": "webcheck"
-    },
-    "state": "inactive",
-    "teams": [],
-    "text": "",
-    "user": "alice"
+    "count": 2,
+    "query": "passkey",
+    "results": [
+     {
+      "anchor": "passkeys",
+      "heading": "Passkeys",
+      "icon": "",
+      "page": "signing-in",
+      "score": 9,
+      "snippet": "A passkey signs you in without a password.",
+      "title": "Signing in"
+     },
+     {
+      "anchor": "",
+      "heading": "",
+      "icon": "",
+      "page": "signing-in",
+      "score": 3,
+      "snippet": "A passkey or a password with a code.",
+      "title": "Signing in"
+     }
+    ],
+    "terms": [
+     "passkey"
+    ]
    },
    "calls": [
     [
@@ -2774,45 +2758,29 @@
      {
       "session_id": "<secret>"
      }
-    ],
-    [
-     "agenti",
-     [
-      "docs",
-      "search",
-      "--query=passkey"
-     ],
-     null
     ]
    ],
    "status": 200
   },
   "GET /docs/{page}": {
    "answer": {
-    "agents": [],
-    "csrf": "csrf-route-test",
-    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "entry": {
-     "name": "nmap"
-    },
-    "history": [],
-    "live": {},
-    "models": [],
-    "ok": true,
-    "outputs": [],
-    "principal": "alice",
-    "report_markdown": "# r",
-    "results": [],
-    "rows": [],
-    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "slots": [],
-    "spec": {
-     "name": "webcheck"
-    },
-    "state": "inactive",
-    "teams": [],
-    "text": "",
-    "user": "alice"
+    "headings": [
+     {
+      "anchor": "",
+      "level": 1,
+      "text": "Installing"
+     },
+     {
+      "anchor": "first-run",
+      "level": 2,
+      "text": "First run"
+     }
+    ],
+    "icon": "",
+    "markdown": "# Installing\n\nShort page for the route test.\n\n## First run\n\nOpen the setup page and enter the setup code.\n",
+    "page": "installing",
+    "summary": "Short page for the route test.",
+    "title": "Installing"
    },
    "calls": [
     [
@@ -2821,15 +2789,6 @@
      {
       "session_id": "<secret>"
      }
-    ],
-    [
-     "agenti",
-     [
-      "docs",
-      "show",
-      "installing"
-     ],
-     null
     ]
    ],
    "status": 200

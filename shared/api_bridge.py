@@ -71,7 +71,6 @@ say show snapshot start status stop
 """.split())
 ENGAGEMENT_VERBS = frozenset({"show", "set", "approve",
                               "approve-pending", "reject-pending", "withdraw-pending"})
-DOCS_VERBS = frozenset({"list", "show", "search"})
 
 # Options whose value is a secret: moved to the environment. Positional link
 # tokens of these admin verbs are secrets too.
@@ -151,9 +150,6 @@ def check(argv: list[str]) -> None:
         _need(len(argv) > 1 and argv[1] in ("unlock", "seal")
               and all(a.startswith("--grant=") or a == "--json" for a in rest)
               and sum(a.startswith("--grant=") for a in rest) == 1, f"keys {argv[1:2]}")
-        return
-    if first == "docs":
-        _need(len(words) > 1 and words[1] in DOCS_VERBS, f"docs {words[1:2]}")
         return
     if first == "engagement":
         _need(len(words) > 1 and words[1] in ENGAGEMENT_VERBS, f"engagement {words[1:2]}")

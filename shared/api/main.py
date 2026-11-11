@@ -65,6 +65,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from cli_bridge import (AgentiError, run_agenti, run_agenti_bytes, run_agenti_text,
                         validate_filename, validate_name)
 import docx as report_docx
+import help_docs  # stdlib-only, reads the world-readable help pages (see /docs below)
 import iam  # for constants (the permission catalog, resource grammar) ONLY — never opened here
 import proxytrust
 import sessions
@@ -823,25 +824,35 @@ def get_policy(caller: Caller = Depends(require("iam:read"))) -> dict:
     return _call("admin", "policy")
 
 
-# The help pages. Every signed-in user may read them; `agenti docs` does the
-# work, so the GUI shows exactly what the host's CLI prints.
+# The help pages. Every signed-in user may read them. The one exception to
+# "every route shells to the CLI": help_docs.py (stdlib only, world-readable
+# Markdown, nothing secret) is called in-process, the same code `agenti docs`
+# runs, so the GUI shows exactly what the CLI prints without a sudo and a
+# process per request.
 DocPage = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")]
+
+
+def _help(fn, *args) -> dict:
+    try:
+        return fn(help_docs.load(help_docs.resolve_dir(None)), *args)
+    except help_docs.DocsError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @app.get("/docs")
 def docs_list(caller: Caller = Depends(authenticated())) -> dict:
-    return _call("docs", "list")
+    return _help(help_docs.page_list)
 
 
 @app.get("/docs/search")
 def docs_search(q: Annotated[str, Query(min_length=1, max_length=200)],
                 caller: Caller = Depends(authenticated())) -> dict:
-    return _call("docs", "search", f"--query={q}")
+    return _help(help_docs.search, q)
 
 
 @app.get("/docs/{page}")
 def docs_show(page: DocPage, caller: Caller = Depends(authenticated())) -> dict:
-    return _call("docs", "show", page)
+    return _help(lambda pages, p: help_docs.page_show(help_docs.find(pages, p)), page)
 
 
 # Opt-in, report-only update check. The CLI verb does the work (and makes NO

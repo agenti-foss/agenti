@@ -94,7 +94,7 @@ for node in ast.walk(tree):
         words = shape(node.args[1:])            # asyncio.to_thread(run_agenti, agent, "snapshot", ...)
     else:
         continue
-    if not words or words[0] not in ("admin", "team", "engagement", "docs", "dashboard", "agents", "models", "enum"):
+    if not words or words[0] not in ("admin", "team", "engagement", "dashboard", "agents", "models", "enum"):
         continue
     if words[0] == "enum" and len(words) < 2:
         continue
@@ -125,7 +125,7 @@ for argv in (["enum", "export"], ["enum", "set-key"], ["enum", "purge"], ["vault
              ["new", "x"], ["enum", "logs", "--vacuum-time=1s"], ["enum", "logs", "-n", "5", "+", "_COMM=sudo"],
              ["enum", "logs", "-f"], ["admin", "create-user", "x", "--kind", "user", "--role", "admin"],
              ["admin", "create-user", "x", "--role=admin"], ["../x", "status"], ["Enum", "status"],
-             ["enum", "say", "line\nsecond"], ["engagement", "import"], ["team", "x", "purge"], [],):
+             ["enum", "say", "line\nsecond"], ["engagement", "import"], ["team", "x", "purge"], ["docs", "list"], ["docs", "search", "--query=x"], [],):
     check(f"refused: {argv}", allowed(argv) if argv else False, False)
 check("the pending-change decisions reach root (each carries its own grant)",
       [allowed(["engagement", v, "--expect-digest=" + "a" * 64, "--grant=G", "--json"])

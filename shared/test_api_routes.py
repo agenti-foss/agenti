@@ -57,9 +57,14 @@ sys.path.insert(0, str(HERE / "api"))
 sys.path.insert(0, str(HERE))
 
 import cli_bridge  # noqa: E402
+import help_docs  # noqa: E402
 import main  # noqa: E402
 import rbac  # noqa: E402
 from fastapi.routing import APIRoute  # noqa: E402
+
+# The help routes read pages in-process (no bridge call): two small fixture pages
+# keep their answers short and independent of docs/help.
+help_docs.INSTALLED_DIR = HERE.parent / "tests" / "api" / "help"
 
 CSRF = "csrf-route-test"
 ME = "alice"
@@ -290,6 +295,24 @@ def record() -> dict:
     return out
 
 
+def help_checks() -> int:
+    """The help routes answer in-process: no CLI call, and a bad page or search is a clean 400."""
+    bad = 0
+    for path, status, needle in (("/docs/installing", 200, "First run"),
+                                 ("/docs/nope", 400, "no help page called"),
+                                 ("/docs/signing", 400, "did you mean:  agenti docs signing-in"),
+                                 ("/docs/search?q=passkey", 200, "signing-in"),
+                                 ("/docs/search?q=" + "x" * 201, 422, ""),
+                                 ("/docs", 200, "signing-in")):
+        calls.clear()
+        got, raw = asyncio.run(asgi("GET", path, None))
+        text = raw.decode("utf-8", "replace")
+        if got != status or needle not in text or any(c[0] == "agenti" for c in calls):
+            bad += 1
+            print(f"FAIL: GET {path}: status {got} (want {status}), calls {calls}, body {text[:200]}")
+    return bad
+
+
 def main_() -> int:
     got = json.loads(json.dumps(record(), sort_keys=True, default=str))
     if "--update" in sys.argv:
@@ -319,6 +342,7 @@ def main_() -> int:
                 if (a or {}).get(part) != (b or {}).get(part):
                     print(f"   {part}: was {json.dumps((a or {}).get(part))[:400]}")
                     print(f"   {' ' * len(part)}  now {json.dumps((b or {}).get(part))[:400]}")
+    bad += help_checks()
     n = len(got["routes"])
     print(f"{n} route calls checked, {bad} differ" if bad else f"ok   all {n} route calls and the route table match {GOLDEN.name}")
     return 1 if bad else 0
