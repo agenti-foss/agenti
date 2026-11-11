@@ -515,6 +515,61 @@ def cmd_team_inbox(a) -> int:
     return 0
 
 
+def _team_owner_of(team_file: str) -> str:
+    """A team's owner: its `owner` field, else `created_by` (teams made before
+    private runs carry only that); "" when the file cannot be read."""
+    try:
+        d = json.load(open(team_file))
+        return d.get("owner") or d.get("created_by") or ""
+    except Exception:
+        return ""
+
+
+def cmd_team_owner(a) -> int:
+    print(_team_owner_of(a.team_file))
+    return 0
+
+
+def cmd_team_list(a) -> int:
+    """The teams (names, in the order given: the CLI sorts them in the user's
+    locale) that `--owner` owns."""
+    mine = [t for t in a.names if t and _team_owner_of(str(Path(a.teams_dir) / f"{t}.json")) == a.owner]
+    if a.json:
+        print(json.dumps({"teams": mine}))
+    elif not mine:
+        print("  (no teams yet)")
+    else:
+        for t in mine:
+            print(f"  {t}")
+    return 0
+
+
+def _as_json(raw: str):
+    try:
+        return json.loads(raw)
+    except Exception:
+        return {"raw": raw}
+
+
+def cmd_team_result(a) -> int:
+    """The one JSON document `team <name> start` and `team <name> stop|pause|
+    resume|status` print. The members arrive on stdin as NUL-separated records,
+    each a one-letter kind and its text: `S`/`K`/`F` an agent that started or
+    succeeded / was skipped / failed, `R` the JSON (or raw text) one member
+    printed."""
+    recs = [r.decode("utf-8", "surrogateescape") for r in sys.stdin.buffer.read().split(b"\0") if r]
+    ok_agents = [r[1:] for r in recs if r[0] == "S"]
+    skipped = [r[1:] for r in recs if r[0] == "K"]
+    failed = [r[1:] for r in recs if r[0] == "F"]
+    results = [_as_json(r[1:]) for r in recs if r[0] == "R"]
+    if a.verb:
+        out = {"team": a.team, "verb": a.verb, "ok": ok_agents, "results": results, "failed": failed}
+    else:
+        out = {"team": a.team, "started": ok_agents, "results": results, "skipped": skipped, "failed": failed}
+    print(json.dumps(out))
+    return 0
+
+
 NO_MEMBERS = 3      # exit status: the CLI says "team '<name>' has no members"
 NO_CHANNEL = 4      # exit status: the CLI says "no channel for team '<name>'"
 
@@ -673,10 +728,21 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--copy", default="")
     s.add_argument("-n", type=int, default=50)
     s.add_argument("--failed", action="append", default=[], help="a member the CLI found not installed")
+    s = sub.add_parser("team-owner", allow_abbrev=False, help="who owns a team")
+    s.add_argument("--team-file", required=True)
+    s = sub.add_parser("team-list", allow_abbrev=False, help="the named teams one user owns")
+    s.add_argument("--teams-dir", required=True)
+    s.add_argument("--owner", required=True)
+    s.add_argument("--json", action="store_true")
+    s.add_argument("names", nargs="*", help="team names, already sorted")
+    s = sub.add_parser("team-result", allow_abbrev=False, help="the JSON a team start or fan-out prints")
+    s.add_argument("--team", required=True)
+    s.add_argument("--verb", default="", help="stop|pause|resume|status; none = a start")
     a = ap.parse_args(argv)
     return {"snapshot": cmd_snapshot, "team-snapshot": cmd_team_snapshot, "team-report": cmd_team_report, "status": cmd_status, "findings": cmd_findings, "reports": cmd_reports,
             "scans": cmd_scans, "inbox": cmd_inbox, "history": cmd_history, "team-show": cmd_team_show,
-            "team-inbox": cmd_team_inbox, "team-consensus": cmd_team_consensus}[a.view](a)
+            "team-inbox": cmd_team_inbox, "team-consensus": cmd_team_consensus, "team-owner": cmd_team_owner,
+            "team-list": cmd_team_list, "team-result": cmd_team_result}[a.view](a)
 
 
 if __name__ == "__main__":

@@ -247,6 +247,30 @@ check("a team start waits once for all its members, not 2 s per member",
 check("...and a member whose unit failed in that wait is reported failed, with its start reasons",
       ("_start_failed" in _ts, 'failed+=("$agent")' in _ts[_ts.index("sleep 2"):]), (True, True))
 
+print("\n=== team start / fan-out results: one JSON document, whatever the members printed ===")
+def _team_result(records: bytes, *extra: str) -> dict:
+    r = subprocess.run([sys.executable, str(HERE / "run_views.py"), "team-result", "--team", "alpha", *extra],
+                       input=records, capture_output=True)
+    return json.loads(r.stdout)
+check("a start: started, results (non-JSON wrapped), skipped, failed",
+      _team_result(b'Senum\0Sresearch\0R{"agent": "enum"}\0Rplain text\nline two\0Ktrafficmon\0Fcracker\0'),
+      {"team": "alpha", "started": ["enum", "research"],
+       "results": [{"agent": "enum"}, {"raw": "plain text\nline two"}], "skipped": ["trafficmon"], "failed": ["cracker"]})
+check("a fan-out names its verb and has no skipped list",
+      _team_result(b'Senum\0R{"state": "inactive"}\0Fresearch\0', "--verb", "stop"),
+      {"team": "alpha", "verb": "stop", "ok": ["enum"], "results": [{"state": "inactive"}], "failed": ["research"]})
+check("no members at all is still a document",
+      _team_result(b"", "--verb", "status"), {"team": "alpha", "verb": "status", "ok": [], "results": [], "failed": []})
+with tempfile.TemporaryDirectory() as _td:
+    for _n, _d in (("b-team", {"owner": "alice"}), ("a_team", {"created_by": "alice"}), ("other", {"owner": "bob"}),
+                   ("broken", None)):
+        (Path(_td) / f"{_n}.json").write_text(json.dumps(_d) if _d is not None else "{not json")
+    _lst = lambda *x: subprocess.run([sys.executable, str(HERE / "run_views.py"), "team-list", "--teams-dir", _td,
+                                      "--owner", "alice", *x, "--", "b-team", "a_team", "other", "broken", "gone"],
+                                     capture_output=True, text=True).stdout
+    check("team list keeps the owner's teams (owner or created_by), in the order given, none unreadable",
+          (json.loads(_lst("--json")), _lst()), ({"teams": ["b-team", "a_team"]}, "  b-team\n  a_team\n"))
+
 print("\n=== the start lock: no sweep can remove a fence between writing it and starting ===")
 for _fn in ("cmd_start", "cmd_resume"):
     _b = func(_fn)

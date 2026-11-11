@@ -5034,28 +5034,9 @@ $(printf '%s\n' "$pre_result" | sed 's/^/  - /')"
     fi
 
     if [[ $JSON -eq 1 ]]; then
-        python3 -c '
-import json, sys
-team = sys.argv[1]
-i = 2
-n = int(sys.argv[i]); i += 1; started = sys.argv[i:i+n]; i += n
-n = int(sys.argv[i]); i += 1
-results = []
-for r in sys.argv[i:i+n]:
-    try:
-        results.append(json.loads(r))
-    except Exception:
-        results.append({"raw": r})
-i += n
-n = int(sys.argv[i]); i += 1; skipped = sys.argv[i:i+n]; i += n
-n = int(sys.argv[i]); i += 1; failed = sys.argv[i:i+n]
-print(json.dumps({"team": team, "started": started,
-                  "results": results, "skipped": skipped, "failed": failed}))
-' "$name" \
-            "${#started[@]}" "${started[@]}" \
-            "${#result_jsons[@]}" "${result_jsons[@]}" \
-            "${#skipped[@]}" "${skipped[@]}" \
-            "${#failed[@]}" "${failed[@]}"
+        { _team_records S "${started[@]}"; _team_records R "${result_jsons[@]}"
+          _team_records K "${skipped[@]}"; _team_records F "${failed[@]}"; } \
+            | python3 "$(lib_dir)/run_views.py" team-result --team "$name"
     else
         ok "team '$name': started ${#started[@]}, skipped ${#skipped[@]}, failed ${#failed[@]}"
     fi
@@ -5087,26 +5068,9 @@ cmd_team_fanout() {
     done
 
     if [[ $JSON -eq 1 ]]; then
-        python3 -c '
-import json, sys
-team, verb = sys.argv[1:3]
-i = 3
-n = int(sys.argv[i]); i += 1; ok = sys.argv[i:i+n]; i += n
-n = int(sys.argv[i]); i += 1
-results = []
-for r in sys.argv[i:i+n]:
-    try:
-        results.append(json.loads(r))
-    except Exception:
-        results.append({"raw": r})
-i += n
-n = int(sys.argv[i]); i += 1; failed = sys.argv[i:i+n]
-print(json.dumps({"team": team, "verb": verb,
-                  "ok": ok, "results": results, "failed": failed}))
-' "$name" "$verb" \
-            "${#ok_agents[@]}" "${ok_agents[@]}" \
-            "${#result_jsons[@]}" "${result_jsons[@]}" \
-            "${#fail_agents[@]}" "${fail_agents[@]}"
+        { _team_records S "${ok_agents[@]}"; _team_records R "${result_jsons[@]}"
+          _team_records F "${fail_agents[@]}"; } \
+            | python3 "$(lib_dir)/run_views.py" team-result --team "$name" --verb "$verb"
     else
         ok "team '$name' $verb: ${#ok_agents[@]} ok, ${#fail_agents[@]} failed"
     fi
@@ -5116,13 +5080,13 @@ print(json.dumps({"team": team, "verb": verb,
 # A team's owner: its `owner` field (teams created before private runs carry
 # only created_by, which the migration copies over).
 _team_owner() {
-    python3 -c '
-import json, sys
-try:
-    d = json.load(open(sys.argv[1]))
-    print(d.get("owner") or d.get("created_by") or "")
-except Exception:
-    print("")' "$(team_file "$1")"
+    python3 "$(lib_dir)/run_views.py" team-owner --team-file "$(team_file "$1")"
+}
+
+# One NUL-terminated record per argument, for run_views.py team-result: <kind> <text>...
+_team_records() {
+    local kind="$1" x; shift
+    for x in "$@"; do printf '%s%s\0' "$kind" "$x"; done
 }
 
 team_usage() {
@@ -5166,19 +5130,11 @@ cmd_team() {
             local dir t; dir=$(teams_dir)
             local -a _teams=()
             while IFS= read -r t; do
-                [[ -n "$t" && "$(_team_owner "$t")" == "$OWNER" ]] && _teams+=("$t")
+                [[ -z "$t" ]] || _teams+=("$t")      # run_views.py keeps the ones $OWNER owns
             done < <([[ -d "$dir" ]] && find "$dir" -maxdepth 1 -name '*.json' -printf '%f\n' 2>/dev/null \
                        | sed 's/\.json$//' | sort || true)
-            if [[ $JSON -eq 1 ]]; then
-                python3 -c '
-import json, sys
-print(json.dumps({"teams": sys.argv[1:]}))
-' "${_teams[@]}"
-            elif [[ ${#_teams[@]} -eq 0 ]]; then
-                printf '  (no teams yet)\n'
-            else
-                printf '  %s\n' "${_teams[@]}"
-            fi
+            local -a _jflag=(); [[ $JSON -eq 1 ]] && _jflag=(--json)
+            python3 "$(lib_dir)/run_views.py" team-list --teams-dir "$dir" --owner "$OWNER" "${_jflag[@]}" -- "${_teams[@]}"
             return 0 ;;
         create)
             shift; cmd_team_create "$@"; return 0 ;;
