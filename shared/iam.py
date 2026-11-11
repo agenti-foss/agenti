@@ -3191,15 +3191,7 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
     import getpass
     import json as _json
 
-    class _JsonAwareArgumentParser(argparse.ArgumentParser):
-        """A parse error is still one JSON object on stdout under --json
-        (argparse's own error() always prints to stderr). There is no parsed
-        namespace yet, so it looks at sys.argv. Subparsers inherit it."""
-        def error(self, message):
-            if "--json" in sys.argv:
-                print(_json.dumps({"error": message}))
-                self.exit(2)
-            super().error(message)
+    from cli_text import JsonAwareArgumentParser as _JsonAwareArgumentParser
 
     # The parser is built for the ONE command asked for (the other 60-odd
     # subparsers cost most of an admin call's time on the Pi); anything less

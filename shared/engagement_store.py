@@ -75,6 +75,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import engagement_context as ec  # noqa: E402
+import cli_text  # noqa: E402
 import fsutil  # noqa: E402
 
 __all__ = ["main", "StoreError"]
@@ -106,15 +107,9 @@ def _count(value: str) -> int:
     return n
 
 
-class _JsonAwareArgumentParser(argparse.ArgumentParser):
-    """A parse error is raised by argparse before any of this file's own
-    handling runs, so it would otherwise print usage to stderr and exit 2
-    with NOTHING on stdout — breaking the one-stream contract every caller
-    relies on (the same fix iam.py and new_agent.py already carry)."""
-
-    def error(self, message):
-        print(json.dumps({"ok": False, "error": f"invalid arguments: {message}"}))
-        sys.exit(2)
+class _JsonAwareArgumentParser(cli_text.JsonAwareArgumentParser):
+    """Always JSON, with the `ok` field this store's callers read."""
+    always_json, ok_field, prefix = True, True, "invalid arguments: "
 
 
 # ---------------------------------------------------------------------------

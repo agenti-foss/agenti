@@ -481,6 +481,24 @@ check("journalctl starts at the slot's creation", bash(_lg).strip(),
 check("logs needs the slot to exist now (a renamed user's slots moved away)",
       bool(re.search(r"^logs\s+slot\s+yes\s+yes\s+no\s+cmd_logs$", CLI, re.M)), True)
 
+print("\n=== one JSON-aware argparse class for iam, engagement and new_agent ===")
+def _parse_error(extra_argv, **cls_attrs):
+    code = ("import sys, cli_text\n"
+            "class P(cli_text.JsonAwareArgumentParser):\n"
+            + "".join(f"    {k} = {v!r}\n" for k, v in cls_attrs.items())
+            + "    pass\n"
+            "p = P(allow_abbrev=False); p.add_argument('--x', type=int)\n"
+            "p.parse_args(['--x', 'no'])\n")
+    r = subprocess.run([sys.executable, "-c", code, *extra_argv], capture_output=True, text=True, cwd=str(HERE))
+    return r.returncode, r.stdout.strip()[:60], bool(r.stderr)
+_j, _o, _e = _parse_error(["--json"])
+check("under --json a parse error is one JSON object on stdout", (_j, _o.startswith('{"error": "argument --x'), _e), (2, True, False))
+_j, _o, _e = _parse_error([])
+check("without --json it is argparse's own usage on stderr", (_j, _o, _e), (2, "", True))
+_j, _o, _e = _parse_error([], always_json=True, ok_field=True, prefix="invalid arguments: ")
+check("a store that is always JSON says so, with its ok field and prefix",
+      (_j, _o.startswith('{"ok": false, "error": "invalid arguments: argument --x')), (2, True))
+
 print("\n=== the per-agent verb table: every row has a function, and every verb the web tier may run has a row ===")
 _rows = re.findall(r"^([a-z][a-z-]*)\s+(none|agent|slot|master)\s+(yes|no)\s+(yes|no|ack)\s+(yes|no)\s+(cmd_\w+)$", CLI, re.M)
 _defined = set(re.findall(r"^(cmd_\w+)\(\) \{", CLI, re.M))

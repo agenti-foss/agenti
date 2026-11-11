@@ -34,6 +34,8 @@ import sys
 from pathlib import Path
 from typing import NoReturn
 
+import cli_text
+
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,31}$")   # matches deploy.sh's own check
 
 
@@ -828,20 +830,7 @@ def scaffold(args: argparse.Namespace) -> Path:
 
 
 # ---------------------------------------------------------------------------
-class _JsonAwareArgumentParser(argparse.ArgumentParser):
-    """Same fix, same reason, as iam.py's parser of the same name: argparse's own error() prints usage to stderr and exit(2)s
-    unconditionally, because a parse failure happens before there is a
-    namespace to read .json from. That breaks the one-stream contract for
-    every caller that asked for JSON — and `agenti new` acquired a real such
-    caller when the GUI's create-agent flow started shelling to it through
-    cli_bridge (which appends --json to EVERY call). Without this, a bad
-    field came back to the browser as an empty stdout and a 500 rather than
-    the message explaining what was wrong."""
-    def error(self, message):
-        if "--json" in sys.argv:
-            print(json.dumps({"error": message}))
-            self.exit(2)
-        super().error(message)
+_JsonAwareArgumentParser = cli_text.JsonAwareArgumentParser   # a bad field is a JSON message, not an empty stdout and a 500
 
 
 def build_parser() -> argparse.ArgumentParser:
