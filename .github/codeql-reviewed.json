@@ -246,6 +246,12 @@
    "path": "shared/run_views.py",
    "line": "print(json.dumps(result))",
    "reason": "The dashboard's answer on stdout to the CLI (moved from its heredoc): run states and, for keys, only keystore.status's state/seal/tpm words and per-provider ready flags. keystore.status never returns a key or a path (CLAUDE.md invariant 5); nothing here is a secret."
+  },
+  {
+   "rule": "py/overly-permissive-file",
+   "path": "shared/run_records.py",
+   "line": "fd = os.open(a.file, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o640)",
+   "reason": "A run's inbox.jsonl, moved from the CLI's inline Python: root writes it (never through a link: O_NOFOLLOW) and the run reads it through the service group, so a run can see what it was sent and cannot rewrite it; the CLI then sets root:<service group> 0640. No other account can read it."
   }
  ]
 }
