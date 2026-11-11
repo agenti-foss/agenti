@@ -205,6 +205,7 @@ document.addEventListener("DOMContentLoaded", async function () {
 
   // ---------- roster + status + consensus ----------
   const memberBadge = (st) => (st ? R.badge(st) : ["incomplete", "Not started"]);
+  const ledgerCache = {};   // agent -> { moved, rows }: see paint()
 
   // `pushed` is a snapshot the stream just delivered; without one (first
   // load, the fallback poll, the thinking toggle) the page reads it itself.
@@ -250,12 +251,19 @@ document.addEventListener("DOMContentLoaded", async function () {
     // since THIS project's kickoff, so an earlier solo run's narration never
     // reads as part of the team's work. A member the caller cannot read
     // simply contributes no thoughts; the channel still shows what it said.
+    // A member's ledger is read again only when its run moved on (a new run,
+    // state, turn or finding): most snapshots are a teammate's message.
     const sinceTs = lastKickoff ? Number(lastKickoff.ts || 0) - 1 : Infinity;
     const ledgers = {};
     if (thinkToggle.checked && isFinite(sinceTs)) {
       await Promise.all(members.map(async (a) => {
+        const st = statusByAgent[a] || {}, lv = st.live || {};
+        const moved = JSON.stringify([st.state, lv.run_id, lv.turn, lv.findings_count, lv.phase]);
+        const had = ledgerCache[a];
+        if (had && had.moved === moved) { ledgers[a] = had.rows; return; }
         try {
           ledgers[a] = await Agenti.get(userQ(`agents/${enc(a)}/findings?n=300&copy=team-${enc(team)}`));
+          ledgerCache[a] = { moved, rows: ledgers[a] };
         } catch (e) { ledgers[a] = []; }
       }));
     }
@@ -338,7 +346,11 @@ document.addEventListener("DOMContentLoaded", async function () {
   // their canonical copy: a member's own team_message / propose_complete call,
   // and every operator:* row (a channel message being DELIVERED to a member).
   const AX = AgentiActivity;
-  let lastChatHtml = null;   // a snapshot that changes nothing in the chat leaves it alone
+  // What the chat shows, one entry per element in it. A snapshot changes only
+  // its tail (a new message, a longer "ran N steps" line, a vote said again),
+  // so only the elements from the first difference on are replaced: the rest
+  // keep their rendering, any text selected in them and the scroll position.
+  let shownChunks = [];
   function renderChat(inbox, ledgers, sinceTs) {
     const atBottom = els.feed.scrollHeight - els.feed.scrollTop - els.feed.clientHeight < 80;
     const items = [];
@@ -412,8 +424,15 @@ document.addEventListener("DOMContentLoaded", async function () {
       else if (r.verdict === "denied") steps.refused += 1;
     });
     flushSteps();
-    const html = out.join("") || `<p class="muted" style="margin:auto;">Nothing posted yet.</p>`;
-    if (html !== lastChatHtml) { els.feed.innerHTML = html; lastChatHtml = html; }
+    if (!out.length) out.push(`<p class="muted" style="margin:auto;">Nothing posted yet.</p>`);
+    let same = 0;
+    while (same < out.length && same < shownChunks.length && out[same] === shownChunks[same]) same++;
+    if (same < out.length || same < shownChunks.length) {
+      if (els.feed.children.length !== shownChunks.length) { same = 0; els.feed.innerHTML = ""; }   // first paint
+      while (els.feed.children.length > same) els.feed.lastElementChild.remove();
+      els.feed.insertAdjacentHTML("beforeend", out.slice(same).join(""));
+      shownChunks = out;
+    }
     if (atBottom) els.feed.scrollTop = els.feed.scrollHeight;
   }
 

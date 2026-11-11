@@ -4,7 +4,7 @@
 
 window.AgentiSettings = window.AgentiSettings || {};
 AgentiSettings.engagement = function (ctx) {
-  const { esc, linesOf, me, canReadIam, canEditEngagement, canApproveEngagement, showEngagementBtn, tasks, stoppedNote } = ctx;
+  const { esc, linesOf, me, canReadIam, canEditEngagement, canApproveEngagement, showEngagementBtn, onPane, stoppedNote } = ctx;
 
   // ---------- Engagement (admin) ----------
   // The organization's ONE engagement record: client, authorization, the
@@ -240,7 +240,7 @@ AgentiSettings.engagement = function (ctx) {
         engSummary.innerHTML = `<p class="hint warn">${esc(Agenti.errorText(err))}</p>`;
       }
     }
-    tasks.push(paintEngagementSummary());
+    onPane("engagement", () => paintEngagementSummary());
 
     async function openEngagement() {
       engBanner.className = "banner";
@@ -409,10 +409,10 @@ AgentiSettings.engagement = function (ctx) {
     // The organization's own instructions (org.md): rules every agent reads,
     // e.g. report style or contacts. Guides behavior only.
     if (canReadIam) {
-      AgentiContextEditor.mount(document.getElementById("org-policy-editor"), {
+      onPane("engagement", () => AgentiContextEditor.mount(document.getElementById("org-policy-editor"), {
         url: "context/org", postUrl: "context/org",
         title: "Organization instructions", where: "everyone", reauth: true, blurb: "",
-      });
+      }));
     }
   }
 };

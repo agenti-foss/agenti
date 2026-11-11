@@ -11,7 +11,12 @@
 //   - banners keeping their marker classes, the byte and key-shape rules;
 //   - copy buttons and icons on markup added after the page loaded;
 //   - the run page following a run that ends while it is open, in place
-//     (fixtures/run-ends.json), never by reloading.
+//     (fixtures/run-ends.json), never by reloading;
+//   - the dashboard's re-read keeping the cards that did not come or go
+//     (fixtures/dashboard-cards.json);
+//   - the team chat repainting only what a new snapshot changed
+//     (fixtures/team-chat.json);
+//   - Settings reading each admin tab's data when the tab first opens.
 // Each check prints ok/FAIL; any FAIL exits 1.
 const { chromium } = require("playwright-core");
 const { spawn } = require("child_process");
@@ -246,6 +251,188 @@ async function runEndsChecks(ctx) {
   await p.close();
 }
 
+// The dashboard re-reads every few seconds (fixtures/dashboard-cards.json has every kind of card).
+// A re-read builds or removes only the cards that came or went: the rest stay, with their live
+// stream open and what was typed in them, and take what moved in place.
+async function dashboardCardChecks(ctx) {
+  const { p, errors } = await openPage(ctx, "dashboard-cards", "/dashboard.html");
+  await p.waitForSelector(".team-card [data-members] .team-member");
+  await p.evaluate(async () => {
+    window.__dash = await (await fetch("dashboard")).json();
+    window.__asked = [];
+    window.__streams = 0;
+    const RealES = window.EventSource;
+    window.EventSource = class extends RealES { constructor(...a) { super(...a); window.__streams++; } };
+    const real = window.fetch;
+    window.fetch = (url, opts) => {
+      window.__asked.push(String(url));
+      if (/(^|\/)dashboard$/.test(String(url))) return Promise.resolve(new Response(JSON.stringify(window.__dash), { status: 200, headers: { "Content-Type": "application/json" } }));
+      return real(url, opts);
+    };
+    document.querySelectorAll(".agent-card").forEach((c, i) => { c.__tag = i; });
+    window.__reread = async (change) => {
+      if (change) change(window.__dash);
+      window.__asked = [];
+      document.dispatchEvent(new Event("visibilitychange"));   // Agenti.poll re-reads at once
+      await new Promise((r) => setTimeout(r, 400));
+    };
+  });
+  const cardsNow = () => p.evaluate(() => [...document.querySelectorAll("#active-agents-grid .agent-card")]
+    .map((c) => ({ tag: c.__tag, name: (c.querySelector(".name") || {}).textContent, meta: (c.querySelector(".meta") || {}).textContent,
+                   badge: c.querySelector(".badge").textContent, feed: (c.querySelector("[data-feed]") || {}).textContent })));
+  const before = await cardsNow();
+  await p.fill(".agent-card [data-chat] input", "half a message");
+  await p.focus(".agent-card [data-chat] input");
+
+  await p.evaluate(() => window.__reread());
+  let after = await cardsNow();
+  check("dashboard: a re-read with nothing new keeps every card", JSON.stringify(after.map((c) => c.tag)) === JSON.stringify(before.map((c) => c.tag)), after.map((c) => c.tag));
+  const kept = await p.evaluate(() => {
+    const i = document.querySelector(".agent-card [data-chat] input");
+    return { value: i.value, focused: document.activeElement === i, streams: window.__streams,
+             team: window.__asked.filter((u) => u.includes("teams/")).length };
+  });
+  check("dashboard: what was typed in a card stays, and its box keeps the cursor", kept.value === "half a message" && kept.focused, kept);
+  check("dashboard: no live stream is reopened", kept.streams === 0, kept.streams);
+  check("dashboard: a team whose members did not move is not asked again", kept.team === 0, kept.team);
+
+  // The fifth running run has no live stream: the re-read is how it moves on.
+  await p.evaluate(() => window.__reread((d) => {
+    const s = d.slots.find((x) => x.copy === "run-000000a5");
+    s.live.turn = 9; s.live.findings_count = 3;
+    s.live.awaiting_operator = { question: "Shall I look at the mail server?" };
+    s.recent = [{ turn: 9, tool: "agent:says", verdict: "text", summary: "Three records found so far.", ts: 1793004090 }];
+  }));
+  after = await cardsNow();
+  const fifth = after.find((c) => c.name === "fifth-wheel");
+  check("dashboard: a card with no stream takes its turn, findings and activity from the re-read",
+    /turn 9/.test(fifth.meta) && /3 findings/.test(fifth.meta) && /Three records/.test(fifth.feed), fifth);
+  check("dashboard: …and its question, in place", fifth.badge === "Needs input" && fifth.tag === before.find((c) => c.name === "fifth-wheel").tag, fifth);
+
+  // A finished run marked complete elsewhere: its card goes, the rest stay; it is in Task History.
+  await p.evaluate(() => window.__reread((d) => { d.slots.find((x) => x.copy === "run-000000b1").history[0].acknowledged = true; }));
+  after = await cardsNow();
+  check("dashboard: a run reviewed elsewhere loses its card, and only that card",
+    after.length === before.length - 1 && !after.some((c) => c.name === "done-deal")
+    && after.every((c) => c.tag !== undefined), after.map((c) => [c.name, c.tag]));
+  check("dashboard: …and shows in Task History", await p.evaluate(() => /done-deal/.test(document.getElementById("history-tbody").textContent)));
+
+  // A new run: one card is built, with its own stream (four streams are allowed: this one has none to spare).
+  await p.evaluate(() => window.__reread((d) => {
+    d.slots.unshift({ ...JSON.parse(JSON.stringify(d.slots[0])), slot: "b-admin-run-000000e1", copy: "run-000000e1", name: "new-arrival",
+                      live: { ...d.slots[0].live, run_id: "run-000000e1", started: 1793004099 } });
+  }));
+  after = await cardsNow();
+  const fresh = after.filter((c) => c.tag === undefined).map((c) => c.name);
+  check("dashboard: a new run builds its card; the cards whose stream it took are rebuilt without one",
+    fresh.includes("new-arrival") && fresh.length === 2 && fresh.includes("enum · weekly"), fresh);
+
+  // A team member moved on: the team card asks for the chat and votes again, and is kept.
+  const teamTag = await p.evaluate(() => document.querySelector(".team-card").__tag);
+  await p.evaluate(() => window.__reread((d) => { d.slots.find((x) => x.copy === "team-alpha" && x.agent === "enum").live.turn = 6; }));
+  const t = await p.evaluate(() => ({ tag: document.querySelector(".team-card").__tag, asked: window.__asked.filter((u) => u.includes("teams/alpha")).length }));
+  check("dashboard: a team whose member moved on is asked again, in the same card", t.asked === 2 && t.tag === teamTag, t);
+  check("dashboard: re-reads made no script errors", errors.length === 0, errors);
+  await p.close();
+}
+
+// The team console: each snapshot the stream pushes repaints only the chat's changed tail
+// (fixtures/team-chat.json). The end result must be what a fresh page would show.
+async function teamChatChecks(ctx, thinking) {
+  const url = "/team.html?team=alpha";
+  const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures/team-chat.json"), "utf8")).answers;
+  const snap = (inbox) => ({ show: fixture["GET /teams/alpha"].body, status: fixture["GET /teams/alpha/status"].body,
+                             consensus: fixture["GET /teams/alpha/consensus"].body, inbox });
+  const open = async (inbox) => {
+    await ctx.clearCookies();
+    await ctx.addCookies([{ name: "gui-test", value: "team-chat", url: BASE }]);
+    const p = await ctx.newPage();
+    const errors = [];
+    p.on("pageerror", (e) => errors.push(e.message));
+    await p.addInitScript((on) => {
+      try { localStorage.setItem("agenti-team-thinking", on ? "on" : "off"); } catch (e) { /* default */ }
+      // A stream the test drives: emit(name, data) delivers one event.
+      window.EventSource = class {
+        constructor(u) { this.url = u; this.readyState = 1; this.l = {}; window.__es = this; }
+        addEventListener(n, f) { (this.l[n] = this.l[n] || []).push(f); }
+        close() { this.readyState = 2; }
+        emit(n, d) { (this.l[n] || []).forEach((f) => f({ data: JSON.stringify(d) })); }
+      };
+    }, thinking);
+    if (inbox) await p.route("**/teams/alpha/inbox?n=200", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(inbox) }));
+    await p.goto(BASE + url, { waitUntil: "networkidle" });
+    await p.waitForSelector("#tm-feed .chat-msg");
+    return { p, errors };
+  };
+  const word = thinking ? " (each agent's work shown)" : "";
+  const { p, errors } = await open(null);
+  const tagAll = () => p.evaluate(() => [...document.getElementById("tm-feed").children].forEach((c, i) => { c.__tag = `t${i}`; }));
+  const feedNow = () => p.evaluate(() => [...document.getElementById("tm-feed").children].map((c) => c.__tag || null));
+  const push = async (inbox) => { await p.evaluate((d) => window.__es.emit("team", d), snap(inbox)); await p.waitForTimeout(300); };
+  let inbox = fixture["GET /teams/alpha/inbox?n=200"].body.slice();
+
+  await tagAll();
+  const start = await feedNow();
+  const ledgerReads = [];
+  p.on("request", (r) => { if (r.url().includes("/findings?")) ledgerReads.push(r.url()); });
+  await push(inbox);
+  check(`team chat${word}: a snapshot with nothing new changes nothing`, JSON.stringify(await feedNow()) === JSON.stringify(start), await feedNow());
+  check(`team chat${word}: …and reads no member's work again`, ledgerReads.length === 0, ledgerReads);
+
+  inbox = inbox.concat([{ id: 7, ts: 1793004200, kind: "message", author: "agent:enum", to: "", body: "SMB signing is off." }]);
+  await push(inbox);
+  let now = await feedNow();
+  check(`team chat${word}: a new message is added; everything before it stays`,
+    now.length === start.length + 1 && now.slice(0, -1).join() === start.join() && now[now.length - 1] === null, now);
+
+  // The research agent votes again: its earlier vote card goes (only the latest is shown), so the
+  // chat from that card on is repainted, and what came before it stays.
+  inbox = inbox.concat([{ id: 8, ts: 1793004210, kind: "vote_complete", author: "agent:research", to: "", body: "Still done." }]);
+  await tagAll();
+  const beforeVote = await feedNow();
+  await push(inbox);
+  now = await feedNow();
+  const kept = now.filter(Boolean);
+  check(`team chat${word}: a vote said again repaints from the old card on, and keeps what came before`,
+    kept.length > 0 && kept.every((t, i) => t === beforeVote[i]) && now.length === beforeVote.length, { beforeVote, now });
+  const shown = await p.evaluate(() => document.getElementById("tm-feed").innerHTML);
+  check(`team chat${word}: no script errors`, errors.length === 0, errors);
+  await p.close();
+
+  const fresh = await open(inbox);
+  const fromScratch = await fresh.p.evaluate(() => document.getElementById("tm-feed").innerHTML);
+  check(`team chat${word}: after the updates it reads exactly as a fresh page does`, shown === fromScratch);
+  await fresh.p.close();
+}
+
+// Settings reads each admin tab's data the first time the tab opens: landing on
+// Account asks for none of it; opening a tab asks for that tab's, once.
+async function settingsPaneChecks(ctx) {
+  const tabReads = { engagement: ["/engagement", "/context/org"], users: ["/admin/users", "/admin/bindings"],
+                     platform: ["/admin/policy", "/dashboard"], agents: ["/agents"] };
+  const all = Object.values(tabReads).flat();
+  const { p, errors } = await openPage(ctx, "signed-in", "/settings.html");
+  const asked = [];
+  p.on("request", (r) => { const u = new URL(r.url()); asked.push(u.pathname); });
+  await p.waitForTimeout(500);
+  check("settings: landing on Account reads no admin tab's data", !all.some((u) => asked.includes(u)), asked);
+  for (const [tab, reads] of Object.entries(tabReads)) {
+    asked.length = 0;
+    await p.click(`#settings-tabs [data-pane="${tab}"]`);
+    await p.waitForLoadState("networkidle");
+    check(`settings: opening ${tab} reads its data`, reads.every((u) => asked.includes(u)), asked);
+    asked.length = 0;
+    await p.click('#settings-tabs [data-pane="account"]');
+    await p.click(`#settings-tabs [data-pane="${tab}"]`);
+    await p.waitForTimeout(300);
+    check(`settings: opening ${tab} again reads nothing again`, !reads.some((u) => asked.includes(u)), asked);
+  }
+  const summary = await p.evaluate(() => document.getElementById("eng-summary").textContent);
+  check("settings: the engagement card is painted", /LAB-01/.test(summary), summary.trim().slice(0, 60));
+  check("settings: no script errors", errors.length === 0, errors);
+  await p.close();
+}
+
 // A refusal's stable code (the server's X-Agenti-Code header) is on the error, so a page reacts
 // to the code and never to the words.
 async function errorCodeChecks(p) {
@@ -280,6 +467,10 @@ async function errorCodeChecks(p) {
     check("dashboard: no script errors", errors.length === 0, errors);
     await p.close();
     await runEndsChecks(ctx);
+    await dashboardCardChecks(ctx);
+    await settingsPaneChecks(ctx);
+    await teamChatChecks(ctx, false);
+    await teamChatChecks(ctx, true);
     const missed = await (await fetch(`${BASE}/__misses`)).json();
     check("every API call was recorded", missed.length === 0, missed);
     await ctx.close();

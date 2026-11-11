@@ -15,7 +15,9 @@
 // Live activity streams over SSE for up to MAX_LIVE_STREAMS running slots (a
 // browser allows ~6 connections per origin, and this page shares them with the
 // API it reads). The dashboard is re-read every SLOW_REFRESH_MS (not while the
-// tab is hidden) and redrawn when any slot's state changes.
+// tab is hidden). A re-read builds or removes only the cards that came or went:
+// every other card stays as it is (its live stream open, anything typed in it
+// kept) and takes what moved on it in place.
 const MAX_LIVE_STREAMS = 4;
 const SLOW_REFRESH_MS = 8000;
 
@@ -77,6 +79,9 @@ document.addEventListener("DOMContentLoaded", async function () {
   showView(viewFromHash());
 
   // ---------- load ----------
+  // The agent catalog (who may launch, each agent's title) is asked for at
+  // the same time as the dashboard, not after it.
+  const catalog = Agenti.agents().catch(() => null);
   const dashPath = viewUser ? `dashboard?user=${enc(viewUser)}` : "dashboard";
   let dash;
   try {
@@ -171,7 +176,7 @@ document.addEventListener("DOMContentLoaded", async function () {
 
   // The agent catalog: who may launch, and each agent's title — a card's
   // italic subtitle ("Hash cracker" under "amber-falcon").
-  const cat = await Agenti.get("agents").catch(() => null);
+  const cat = await catalog;
   const agentTitles = Object.fromEntries(((cat && cat.agents) || []).map((a) => [a.agent, a.title || a.agent]));
   const agentTitle = (a) => agentTitles[a] || a;
   // Launch: only on your own dashboard, and only if an agent is installed.
@@ -231,8 +236,12 @@ document.addEventListener("DOMContentLoaded", async function () {
   const msgInto = (el, cls, text) => Agenti.hint(el, cls === "warn", text);
 
   // ---------- cards ----------
-  const streams = [];
-  window.addEventListener("beforeunload", () => streams.forEach((s) => s.close()));
+  // Every card on the page by what it shows: a running slot, a finished run
+  // waiting for review, or a team. Each is { el, shape, update(…), close() }:
+  // `shape` is everything its markup was built from, so a card is rebuilt only
+  // when that changes; `update` takes a re-read's newer numbers in place.
+  const cards = new Map();
+  window.addEventListener("beforeunload", () => cards.forEach((c) => c.close()));
 
   function cardHead(sl, badge, href, metaText, metaTitle, run) {
     // The tooltip carries the exact date behind a relative "ended 2 h ago".
@@ -312,11 +321,12 @@ document.addEventListener("DOMContentLoaded", async function () {
         .finally(() => { stopBtn.disabled = false; });
     });
 
+    let stream = null;
     if (live) {
       // Keep the card to the last message: when a new one arrives, repaint with
       // the steps that came since the previous message, then the message.
       let sinceSay = [];
-      streams.push(Agenti.stream(`${slotBase(sl)}/stream${slotQuery(sl)}`, {
+      stream = Agenti.stream(`${slotBase(sl)}/stream${slotQuery(sl)}`, {
         reset: () => { feed.clear(); sinceSay = []; },
         finding: (f) => {
           if (String(f.tool) === "agent:says") {
@@ -336,9 +346,25 @@ document.addEventListener("DOMContentLoaded", async function () {
           paintAsk(askBox, s);
           if (R.ended(s)) refresh();   // finished writing: its review card is ready
         },
-      }));
+      });
     }
-    return card;
+    let shownRecent = JSON.stringify(sl.recent || []);
+    return {
+      el: card,
+      close() { if (stream) stream.close(); },
+      // A re-read: the line under the name moves on (turn, findings). A card
+      // with no live stream also takes its badge, question and activity from it.
+      update(next) {
+        card.querySelector(".meta").textContent = slotMeta(next);
+        if (stream) return;
+        const b = R.badge(next);
+        setBadge(card.querySelector(".badge"), b);
+        card.classList.toggle("is-running", b[0] === "running");
+        paintAsk(askBox, next.live);
+        const recent = JSON.stringify(next.recent || []);
+        if (recent !== shownRecent) { shownRecent = recent; fillFeed(feed, next.recent, "No activity recorded yet."); }
+      },
+    };
   }
 
   function reviewCard(sl, row, isLatest) {
@@ -378,11 +404,15 @@ document.addEventListener("DOMContentLoaded", async function () {
         btn.disabled = false;
       }
     });
-    return card;
+    // A re-read: "ended 2 h ago" moves on. Everything else is in the card's shape.
+    return { el: card, close() {}, update(next, nextRow) { card.querySelector(".meta").textContent = slotMeta(next, nextRow); } };
   }
 
   // A team project: one card, members folded in. No SSE for a team — it is
-  // repainted on the slow refresh. team.html is the real console.
+  // repainted on a slow refresh that found one of its members further on (a
+  // new state, turn, finding or question). team.html is the real console.
+  const teamMoved = (members) => JSON.stringify(members.map((m) => [m.agent, m.slot, m.state, m.freezer,
+    (m.live || {}).turn, (m.live || {}).findings_count, !!((m.live || {}).awaiting_operator || {}).question]));
   function teamCard(t, members) {
     const card = document.createElement("div");
     card.className = "agent-card team-card";
@@ -400,66 +430,64 @@ document.addEventListener("DOMContentLoaded", async function () {
       <div><p class="card-caption">Members</p><div class="team-members" data-members></div></div>
       <div><p class="card-caption">Latest in the chat</p><div class="console activity card-console" data-feed></div></div>`;
     const base = `teams/${enc(t.name)}`;
-    Promise.all([Agenti.get(`${base}/consensus${userQ}`),
-                 Agenti.get(`${base}/inbox${viewUser ? `?user=${enc(viewUser)}&` : "?"}n=12`).catch(() => [])])
-      .then(([consensus, inbox]) => {
-        const votes = consensus.members || {};
-        const names = Object.keys(votes).length ? Object.keys(votes) : (t.members || []).map((m) => m.agent);
-        const bySlot = Object.fromEntries(members.map((m) => [m.agent, m]));
-        const anyNeeds = members.some((m) => R.badge(m)[1] === "Needs input");
-        const anyActive = members.some((m) => m.state === "active");
-        const voted = Object.values(votes).filter((v) => v.voted && !v.stale).length;
-        setBadge(card.querySelector("[data-badge]"),
-          anyNeeds ? ["warn-soft", "Needs input"] : consensus.complete ? ["completed", "Complete"]
-          : anyActive ? ["running", "Running"] : ["incomplete", "Idle"]);
-        card.querySelector("[data-meta]").textContent = `team of ${names.length} · ${voted}/${names.length} voted complete`;
-        card.querySelector("[data-members]").innerHTML = names.map((a) => {
-          const sl = bySlot[a];
-          const [c, l, full] = sl ? R.badge(sl) : ["incomplete", "Not started", "not started"];
-          const v = votes[a] || {};
-          const note = v.ended ? "finished" : v.voted && !v.stale ? "voted complete" : v.stale ? "vote is stale" : "";
-          const href = sl ? agentHref(sl) : teamHref(t.name);
-          return `<a class="team-member" href="${href}" title="${esc(full || l)}">
+    let painted = "", asked = 0;
+    function paint(t, members) {
+      painted = teamMoved(members);
+      const mine = ++asked;   // a slower, older answer never paints over a newer one
+      Promise.all([Agenti.get(`${base}/consensus${userQ}`),
+                   Agenti.get(`${base}/inbox${viewUser ? `?user=${enc(viewUser)}&` : "?"}n=12`).catch(() => [])])
+        .then(([consensus, inbox]) => {
+          if (mine === asked) fill(t, members, consensus, inbox);
+        })
+        .catch((e) => { if (mine === asked) card.querySelector("[data-meta]").textContent = Agenti.errorText(e); });
+    }
+    function fill(t, members, consensus, inbox) {
+      const votes = consensus.members || {};
+      const names = Object.keys(votes).length ? Object.keys(votes) : (t.members || []).map((m) => m.agent);
+      const bySlot = Object.fromEntries(members.map((m) => [m.agent, m]));
+      const anyNeeds = members.some((m) => R.badge(m)[1] === "Needs input");
+      const anyActive = members.some((m) => m.state === "active");
+      const voted = Object.values(votes).filter((v) => v.voted && !v.stale).length;
+      setBadge(card.querySelector("[data-badge]"),
+        anyNeeds ? ["warn-soft", "Needs input"] : consensus.complete ? ["completed", "Complete"]
+        : anyActive ? ["running", "Running"] : ["incomplete", "Idle"]);
+      card.querySelector("[data-meta]").textContent = `team of ${names.length} · ${voted}/${names.length} voted complete`;
+      card.querySelector("[data-members]").innerHTML = names.map((a) => {
+        const sl = bySlot[a];
+        const [c, l, full] = sl ? R.badge(sl) : ["incomplete", "Not started", "not started"];
+        const v = votes[a] || {};
+        const note = v.ended ? "finished" : v.voted && !v.stale ? "voted complete" : v.stale ? "vote is stale" : "";
+        const href = sl ? agentHref(sl) : teamHref(t.name);
+        return `<a class="team-member" href="${href}" title="${esc(full || l)}">
             <span class="avatar avatar-sm">${Agenti.avatarInner(a)}</span>
             <span class="team-member-name">${esc(a)}${note ? `<small>${esc(note)}</small>` : ""}</span>
             <span class="badge ${c}">${esc(l)}</span></a>`;
-        }).join("") || `<p class="muted" style="margin:0;">No members.</p>`;
-        const feed = card.querySelector("[data-feed]");
-        // Only the last thing said, in its speaker's own color (the same hue
-        // the team page gives them). No ids, no bookkeeping entries, and no
-        // Markdown symbols are lost: the message renders as on the team page.
-        const roster = (t.members || []).map((m) => m.agent);
-        const hueOf = (a) => AgentiActivity.MEMBER_HUES[Math.max(0, roster.indexOf(a)) % AgentiActivity.MEMBER_HUES.length];
-        const last = (inbox || []).filter((e) => e.kind === "message" || e.kind === "vote_complete").slice(-1)[0];
-        if (!last) {
-          feed.innerHTML = `<div class="act-empty">Nothing said yet.</div>`;
-        } else {
-          const who = String(last.author || "?").replace(/^agent:/, "");
-          const isAgentMsg = String(last.author || "").startsWith("agent:");
-          const meta = last.kind === "vote_complete" ? `${who} says the project is complete`
-            : `${who}${last.to ? ` → ${last.to}` : ""}`;
-          feed.innerHTML = `<div class="say team-last${last.kind === "vote_complete" ? " vote" : ""}" style="--hue:${isAgentMsg ? hueOf(who) : 215}">
+      }).join("") || `<p class="muted" style="margin:0;">No members.</p>`;
+      const feed = card.querySelector("[data-feed]");
+      // Only the last thing said, in its speaker's own color (the same hue
+      // the team page gives them). No ids, no bookkeeping entries, and no
+      // Markdown symbols are lost: the message renders as on the team page.
+      const roster = (t.members || []).map((m) => m.agent);
+      const hueOf = (a) => AgentiActivity.MEMBER_HUES[Math.max(0, roster.indexOf(a)) % AgentiActivity.MEMBER_HUES.length];
+      const last = (inbox || []).filter((e) => e.kind === "message" || e.kind === "vote_complete").slice(-1)[0];
+      if (!last) {
+        feed.innerHTML = `<div class="act-empty">Nothing said yet.</div>`;
+      } else {
+        const who = String(last.author || "?").replace(/^agent:/, "");
+        const isAgentMsg = String(last.author || "").startsWith("agent:");
+        const meta = last.kind === "vote_complete" ? `${who} says the project is complete`
+          : `${who}${last.to ? ` → ${last.to}` : ""}`;
+        feed.innerHTML = `<div class="say team-last${last.kind === "vote_complete" ? " vote" : ""}" style="--hue:${isAgentMsg ? hueOf(who) : 215}">
             <div class="say-meta">${esc(meta)}</div>
             <div class="say-body md clamped">${AgentiActivity.bodyHtml(last.body)}</div></div>`;
-        }
-      })
-      .catch((e) => { card.querySelector("[data-meta]").textContent = Agenti.errorText(e); });
-    return card;
+      }
+    }
+    paint(t, members);
+    return { el: card, close() {}, update(next, nextMembers) { if (teamMoved(nextMembers) !== painted) paint(next, nextMembers); } };
   }
 
   // ---------- render ----------
   let historyRows = [];
-  let signature = "";
-  const sig = (d) => JSON.stringify([
-    // Every unacknowledged run_id, not just history[0] — otherwise marking
-    // an OLDER run complete (its review card is still on this page) never
-    // changes history[0]'s own id/ack state, so a poll tick would see no
-    // difference and leave the just-acknowledged card on screen.
-    d.slots.map((s) => [s.slot, s.state, s.freezer,
-                        s.history.filter((r) => !r.acknowledged).map((r) => r.run_id).join(","),
-                        !!(s.live.awaiting_operator && s.live.awaiting_operator.question)]),
-    d.teams.map((t) => [t.name, !!t.acknowledged]),
-  ]);
 
   // ---------- Active Agents order ----------
   // Newest launch first unless the viewer picks otherwise; the choice is a
@@ -485,22 +513,28 @@ document.addEventListener("DOMContentLoaded", async function () {
     return card;
   }
   function orderCards() {
-    const cards = Array.from(activeGrid.children).filter((c) => c.dataset.rank !== undefined);
+    const shown = Array.from(activeGrid.children).filter((c) => c.dataset.rank !== undefined);
     const key = (c) => ({ started: +c.dataset.started, kind: c.dataset.kind, name: c.dataset.name, rank: +c.dataset.rank });
-    cards.sort((x, y) => (SORTS[sortSel.value] || SORTS.newest)(key(x), key(y)));
-    cards.forEach((c) => activeGrid.appendChild(c));
-    document.getElementById("active-toolbar").hidden = cards.length < 2;
+    const sorted = shown.slice().sort((x, y) => (SORTS[sortSel.value] || SORTS.newest)(key(x), key(y)));
+    // Moved only when the order changed: moving a card takes the cursor out of its message box.
+    if (sorted.some((c, i) => c !== shown[i])) sorted.forEach((c) => activeGrid.appendChild(c));
+    document.getElementById("active-toolbar").hidden = shown.length < 2;
   }
   const rankOf = (sl) => {
     const [cls] = R.badge(sl);
     return cls === "warn-soft" ? 0 : cls === "running" ? 2 : 3;
   };
 
+  function dropCard(key) {
+    const c = cards.get(key);
+    c.close();
+    c.el.remove();
+    cards.delete(key);
+  }
   function render() {
-    streams.splice(0).forEach((s) => s.close());
-    activeGrid.innerHTML = "";
     historyRows = [];
-    signature = sig(dash);
+    // The cards this read asks for, in page order: { key, shape, build, update, sort }.
+    const want = [];
     const openTeams = dash.teams.filter((t) => !t.acknowledged);
     const openNames = new Set(openTeams.map((t) => t.name));
     const membersOf = {};
@@ -515,8 +549,10 @@ document.addEventListener("DOMContentLoaded", async function () {
       if (sl.team && openNames.has(sl.team)) {
         (membersOf[sl.team] = membersOf[sl.team] || []).push(sl);
       } else if (active) {
-        activeGrid.appendChild(stamp(activeCard(sl, liveCount++ < MAX_LIVE_STREAMS),
-          { started: (sl.live || {}).started, kind: agentTitle(sl.agent), name: slotLabel(sl), rank: rankOf(sl) }));
+        const live = liveCount++ < MAX_LIVE_STREAMS;
+        want.push({ key: `run:${sl.agent}/${sl.slot}`, shape: [live, sl.copy, sl.name, sl.target],
+          build: () => activeCard(sl, live), update: (c) => c.update(sl),
+          sort: { started: (sl.live || {}).started, kind: agentTitle(sl.agent), name: slotLabel(sl), rank: rankOf(sl) } });
       }
       // EVERY unacknowledged finished run asks for review. A start now gets
       // its own slot, so a slot normally holds one run; an older slot (made
@@ -524,8 +560,11 @@ document.addEventListener("DOMContentLoaded", async function () {
       // the operator's radar before being marked complete.
       const latest = sl.history[0];
       const unreviewed = active || sl.team ? [] : sl.history.filter((r) => !r.acknowledged);
-      unreviewed.forEach((row) => activeGrid.appendChild(stamp(reviewCard(sl, row, row === latest),
-        { started: row.started, kind: agentTitle(sl.agent), name: slotLabel(sl), rank: 1 })));
+      unreviewed.forEach((row) => want.push({ key: `review:${sl.agent}/${sl.slot}:${row.run_id}`,
+        shape: [sl.copy, sl.name, row.status, row.reason, row.target, row.report, row.ended, row === latest,
+                row === latest ? sl.recent : null],
+        build: () => reviewCard(sl, row, row === latest), update: (c) => c.update(sl, row),
+        sort: { started: row.started, kind: agentTitle(sl.agent), name: slotLabel(sl), rank: 1 } }));
       sl.history.forEach((row) => {
         if (!active && !sl.team && !row.acknowledged) return;   // it has its own card above
         historyRows.push({ ...row, slot: sl,
@@ -533,9 +572,29 @@ document.addEventListener("DOMContentLoaded", async function () {
           kind: sl.name && !sl.team ? agentTitle(sl.agent) : "" });
       });
     });
-    openTeams.forEach((t) => activeGrid.appendChild(stamp(teamCard(t, membersOf[t.name] || []),
-      { started: t.created_at, kind: "team", name: t.name,
-        rank: (membersOf[t.name] || []).some((m) => m.state === "active") ? 2 : 3 })));
+    openTeams.forEach((t) => {
+      const members = membersOf[t.name] || [];
+      want.push({ key: `team:${t.name}`, shape: [t.members],
+        build: () => teamCard(t, members), update: (c) => c.update(t, members),
+        sort: { started: t.created_at, kind: "team", name: t.name, rank: members.some((m) => m.state === "active") ? 2 : 3 } });
+    });
+    const wanted = new Set(want.map((w) => w.key));
+    [...cards.keys()].filter((key) => !wanted.has(key)).forEach(dropCard);
+    // What this view may do is part of every card (its buttons).
+    const view = [dash.owner, dash.actions];
+    for (const w of want) {
+      const shape = JSON.stringify([view, w.shape]);
+      if (cards.has(w.key) && cards.get(w.key).shape !== shape) dropCard(w.key);
+      let c = cards.get(w.key);
+      if (c) w.update(c);
+      else {
+        c = w.build();
+        c.shape = shape;
+        cards.set(w.key, c);
+        activeGrid.appendChild(c.el);
+      }
+      stamp(c.el, w.sort);
+    }
     orderCards();
     activeEmpty.hidden = activeGrid.children.length > 0;
     if (!activeEmpty.hidden && !can("chat")) {
@@ -547,15 +606,14 @@ document.addEventListener("DOMContentLoaded", async function () {
 
   async function refresh() {
     try {
-      const next = await Agenti.get(dashPath);
-      const changed = sig(next) !== signature;
-      dash = next;
-      if (changed) render();
+      dash = await Agenti.get(dashPath);
+      render();
     } catch (e) { /* keep showing what we have; the next tick retries */ }
   }
 
   // ---------- Task History ----------
   let sortKey = "ended", sortDir = -1;
+  let historyHtml = null;
   function renderHistory() {
     const filterVal = historyFilter.value;
     let rows = historyRows.slice();
@@ -566,7 +624,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       return av === bv ? 0 : (av < bv ? -1 : 1) * sortDir;
     });
     historyEmpty.hidden = rows.length > 0;
-    historyBody.innerHTML = rows.map((r) => {
+    const html = rows.map((r) => {
       const href = r.team ? teamHref(r.team) : agentHref(r.slot, r.run_id);
       const openLabel = r.team ? "Open this project" : "Open this run";
       const who = r.acknowledged_by === dash.viewer && dash.viewer !== dash.owner ? "you" : r.acknowledged_by;
@@ -580,6 +638,9 @@ document.addEventListener("DOMContentLoaded", async function () {
           pre: r.report ? [`report:${r.report}`] : [] }) + " " : ""}<a class="btn btn-sm btn-icon" href="${href}" title="${esc(openLabel)}" aria-label="${esc(openLabel)}">${Agenti.icon("open", 15)}</a></td>
       </tr>`;
     }).join("");
+    // Written only when it differs: a re-read every few seconds must not
+    // rebuild a table someone is reading (or has a row's menu open in).
+    if (html !== historyHtml) historyBody.innerHTML = historyHtml = html;
   }
   document.getElementById("history-table").querySelectorAll("button.sort").forEach((b) => {
     b.addEventListener("click", () => {
@@ -590,6 +651,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   });
   historyFilter.addEventListener("change", renderHistory);
 
+  activeGrid.innerHTML = "";   // the "Loading…" line
   render();
   Agenti.poll(refresh, SLOW_REFRESH_MS);
 });

@@ -107,7 +107,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   const renameForm = document.getElementById("ag-rename-form");
   const renameInput = document.getElementById("ag-rename-input");
   let runName = "";
-  const agentTitleP = Agenti.get("agents")
+  const agentTitleP = Agenti.agents()
     .then((c) => ((c.agents || []).find((a) => a.agent === agent) || {}).title || agent)
     .catch(() => agent);
   function paintName(name) {
@@ -147,7 +147,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   // enforce it. Loaded once; reaching this page already required agent:read.
   (async function loadTools() {
     try {
-      const t = await Agenti.get(`${base}/tools`);
+      const t = await Agenti.memo(`${base}/tools`);
       const mcp = t.mcp_tools || [];
       const cli = t.command_line_tools || { items: [] };
       const items = cli.items || [];
@@ -431,10 +431,10 @@ document.addEventListener("DOMContentLoaded", async function () {
 
   (async function loadEngagement() {
     // A file-analysis agent runs without an engagement (it touches no network
-    // or client asset), so there is nothing to show for it. Its own /tools
-    // fetch: loadTools() above is not awaited, so its answer may not be in yet.
+    // or client asset), so there is nothing to show for it. The same /tools
+    // read as loadTools() above (one request: Agenti.memo).
     try {
-      const t = await Agenti.get(`${base}/tools`);
+      const t = await Agenti.memo(`${base}/tools`);
       if (t.scope_kind === "FilesScope") return;
     } catch (err) { /* fall through: show the panel, which reports its own error */ }
     els.engPanel.hidden = false;

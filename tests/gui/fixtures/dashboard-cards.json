@@ -1,0 +1,606 @@
+{
+ "_about": "Layered over signed-in.json by serve.py (cookie gui-test=dashboard-cards): a dashboard with every kind of card: five running slots (the fifth has no live stream), a question waiting, a paused run, finished runs to review, a team. tests/gui/behaviour.js re-reads it with changes and checks which cards were kept.",
+ "base": "signed-in",
+ "answers": {
+  "GET /dashboard": {
+   "status": 200,
+   "body": {
+    "owner": "b-admin",
+    "vault": "unlocked",
+    "storage": {
+     "encrypted": true,
+     "how": "vault"
+    },
+    "api_key": "set",
+    "keys": {
+     "state": "unlocked",
+     "seal": "vault",
+     "tpm": false,
+     "needs_passphrase": false
+    },
+    "providers": {},
+    "slots": [
+     {
+      "agent": "enum",
+      "slot": "b-admin-run-000000a1",
+      "copy": "run-000000a1",
+      "state": "active",
+      "freezer": "thawed",
+      "target": "192.0.2.50",
+      "name": "amber-falcon",
+      "team": null,
+      "model": "haiku",
+      "live": {
+       "run_id": "run-000000a1",
+       "turn": 13,
+       "findings_count": 4,
+       "phase": "running",
+       "status": "running",
+       "launched_by": "b-admin",
+       "launched_via": "gui",
+       "started": 1793004050.0
+      },
+      "recent": [
+       {
+        "turn": 12,
+        "tool": "mcp__recon__run_scan",
+        "verdict": "call",
+        "summary": "nmap -sV 192.0.2.50",
+        "ts": 1793004040.0
+       },
+       {
+        "turn": 13,
+        "tool": "agent:says",
+        "verdict": "text",
+        "summary": "Port 445 is open; checking SMB signing next.",
+        "ts": 1793004045.0
+       }
+      ],
+      "history": []
+     },
+     {
+      "agent": "enum",
+      "slot": "b-admin-run-000000a2",
+      "copy": "run-000000a2",
+      "state": "active",
+      "freezer": "thawed",
+      "target": "192.0.2.50",
+      "name": null,
+      "team": null,
+      "model": "haiku",
+      "live": {
+       "run_id": "run-000000a2",
+       "turn": 3,
+       "findings_count": 1,
+       "phase": "running",
+       "status": "running",
+       "launched_by": "b-admin",
+       "launched_via": "gui",
+       "started": 1793004040.0,
+       "awaiting_operator": {
+        "question": "May I scan the second range too?"
+       }
+      },
+      "recent": [
+       {
+        "turn": 3,
+        "tool": "agent:says",
+        "verdict": "text",
+        "summary": "I need a decision before going on.",
+        "ts": 1793004030.0
+       }
+      ],
+      "history": []
+     },
+     {
+      "agent": "research",
+      "slot": "b-admin-run-000000a3",
+      "copy": "run-000000a3",
+      "state": "active",
+      "freezer": "frozen",
+      "target": "example.org",
+      "name": "quiet-heron",
+      "team": null,
+      "model": "haiku",
+      "live": {
+       "run_id": "run-000000a3",
+       "turn": 7,
+       "findings_count": 2,
+       "phase": "running",
+       "status": "running",
+       "launched_by": "b-admin",
+       "launched_via": "gui",
+       "started": 1793004030.0
+      },
+      "recent": [
+       {
+        "turn": 7,
+        "tool": "agent:says",
+        "verdict": "text",
+        "summary": "Paused while collecting DNS records.",
+        "ts": 1793004020.0
+       }
+      ],
+      "history": []
+     },
+     {
+      "agent": "enum",
+      "slot": "b-admin-weekly",
+      "copy": "weekly",
+      "state": "active",
+      "freezer": "thawed",
+      "target": "192.0.2.50",
+      "name": null,
+      "team": null,
+      "model": "haiku",
+      "live": {
+       "run_id": "run-000000a4",
+       "turn": 1,
+       "findings_count": 0,
+       "phase": "running",
+       "status": "running",
+       "launched_by": "b-admin",
+       "launched_via": "gui",
+       "started": 1793004020.0
+      },
+      "recent": [],
+      "history": []
+     },
+     {
+      "agent": "research",
+      "slot": "b-admin-run-000000a5",
+      "copy": "run-000000a5",
+      "state": "active",
+      "freezer": "thawed",
+      "target": "example.net",
+      "name": "fifth-wheel",
+      "team": null,
+      "model": "haiku",
+      "live": {
+       "run_id": "run-000000a5",
+       "turn": 2,
+       "findings_count": 0,
+       "phase": "running",
+       "status": "running",
+       "launched_by": "b-admin",
+       "launched_via": "gui",
+       "started": 1793004010.0
+      },
+      "recent": [
+       {
+        "turn": 2,
+        "tool": "agent:says",
+        "verdict": "text",
+        "summary": "Starting with the public records.",
+        "ts": 1793004005.0
+       }
+      ],
+      "history": []
+     },
+     {
+      "agent": "enum",
+      "slot": "b-admin-run-000000b1",
+      "copy": "run-000000b1",
+      "state": "inactive",
+      "freezer": "n/a",
+      "target": "192.0.2.50",
+      "name": "done-deal",
+      "team": null,
+      "model": "haiku",
+      "live": {},
+      "recent": [
+       {
+        "turn": 8,
+        "tool": "mcp__recon__run_scan",
+        "verdict": "call",
+        "summary": "smbclient -L 192.0.2.50",
+        "ts": 1793003300.0
+       },
+       {
+        "turn": 9,
+        "tool": "agent:says",
+        "verdict": "text",
+        "summary": "Finished: four findings, the report is written.",
+        "ts": 1793003350.0
+       }
+      ],
+      "history": [
+       {
+        "run_id": "run-000000b1",
+        "status": "completed",
+        "reason": "",
+        "findings_count": 4,
+        "started": 1793002800.0,
+        "ended": 1793003400.0,
+        "target": "192.0.2.50",
+        "acknowledged": false,
+        "report": "report-1.md"
+       },
+       {
+        "run_id": "run-000000b0",
+        "status": "completed",
+        "reason": "",
+        "findings_count": 4,
+        "started": 1792913400.0,
+        "ended": 1792914000.0,
+        "target": "192.0.2.50",
+        "acknowledged": true,
+        "report": "report-1.md",
+        "acknowledged_by": "b-admin"
+       }
+      ]
+     },
+     {
+      "agent": "research",
+      "slot": "b-admin-old",
+      "copy": "old",
+      "state": "inactive",
+      "freezer": "n/a",
+      "target": "example.com",
+      "name": null,
+      "team": null,
+      "model": "haiku",
+      "live": {},
+      "recent": [
+       {
+        "turn": 4,
+        "tool": "agent:says",
+        "verdict": "text",
+        "summary": "Nothing more to add.",
+        "ts": 1793000000.0
+       }
+      ],
+      "history": [
+       {
+        "run_id": "run-000000c2",
+        "status": "incomplete",
+        "reason": "max_turns",
+        "findings_count": 4,
+        "started": 1792999800.0,
+        "ended": 1793000400.0,
+        "target": "example.com",
+        "acknowledged": false,
+        "report": "report-2.md"
+       },
+       {
+        "run_id": "run-000000c1",
+        "status": "completed",
+        "reason": "",
+        "findings_count": 4,
+        "started": 1792996200.0,
+        "ended": 1792996800.0,
+        "target": "example.com",
+        "acknowledged": false,
+        "report": "report-1.md"
+       }
+      ]
+     },
+     {
+      "agent": "enum",
+      "slot": "b-admin-team-alpha",
+      "copy": "team-alpha",
+      "state": "active",
+      "freezer": "thawed",
+      "target": "192.0.2.50",
+      "name": null,
+      "team": "alpha",
+      "model": "haiku",
+      "live": {
+       "run_id": "run-000000d1",
+       "turn": 5,
+       "findings_count": 2,
+       "phase": "running",
+       "status": "running",
+       "launched_by": "b-admin",
+       "launched_via": "gui",
+       "started": 1793004000.0
+      },
+      "recent": [],
+      "history": []
+     },
+     {
+      "agent": "research",
+      "slot": "b-admin-team-alpha",
+      "copy": "team-alpha",
+      "state": "inactive",
+      "freezer": "n/a",
+      "target": "example.org",
+      "name": null,
+      "team": "alpha",
+      "model": "haiku",
+      "live": {},
+      "recent": [],
+      "history": [
+       {
+        "run_id": "run-000000d2",
+        "status": "completed",
+        "reason": "",
+        "findings_count": 4,
+        "started": 1793003300.0,
+        "ended": 1793003900.0,
+        "target": "example.org",
+        "acknowledged": false,
+        "report": "report-1.md"
+       }
+      ]
+     }
+    ],
+    "teams": [
+     {
+      "name": "alpha",
+      "members": [
+       {
+        "agent": "enum"
+       },
+       {
+        "agent": "research"
+       }
+      ],
+      "created_at": 1793003950.0,
+      "acknowledged": false,
+      "acknowledged_by": null,
+      "acknowledged_at": null
+     },
+     {
+      "name": "omega",
+      "members": [
+       {
+        "agent": "enum"
+       }
+      ],
+      "created_at": 1792804000.0,
+      "acknowledged": true,
+      "acknowledged_by": "b-admin",
+      "acknowledged_at": 1792904000.0
+     }
+    ],
+    "viewer": "b-admin",
+    "mode": "own",
+    "actions": [
+     "launch",
+     "chat",
+     "note",
+     "stop",
+     "pause",
+     "resume",
+     "acknowledge",
+     "hide",
+     "set_model",
+     "outputs_delete"
+    ]
+   }
+  },
+  "GET /teams/alpha/consensus": {
+   "status": 200,
+   "body": {
+    "complete": false,
+    "members": {
+     "enum": {
+      "voted": false,
+      "stale": false,
+      "ended": false
+     },
+     "research": {
+      "voted": true,
+      "stale": false,
+      "ended": true
+     }
+    }
+   }
+  },
+  "GET /teams/alpha/inbox?n=12": {
+   "status": 200,
+   "body": [
+    {
+     "id": 1,
+     "kind": "message",
+     "author": "b-admin",
+     "to": "enum",
+     "body": "Start with the web server.",
+     "ts": 1793003960.0
+    },
+    {
+     "id": 2,
+     "kind": "message",
+     "author": "agent:research",
+     "to": "",
+     "body": "The site runs **nginx 1.18**.",
+     "ts": 1793003980.0
+    }
+   ]
+  },
+  "GET /agents/enum/stream?copy=run-000000a1": {
+   "status": 200,
+   "sse": [
+    [
+     "reset",
+     {
+      "run_id": "run-000000a1"
+     }
+    ],
+    [
+     "status",
+     {
+      "state": "active",
+      "freezer": "thawed",
+      "target": "192.0.2.50",
+      "last_report": "",
+      "live": {
+       "run_id": "run-000000a1",
+       "turn": 13,
+       "findings_count": 4,
+       "phase": "running",
+       "status": "running",
+       "launched_by": "b-admin",
+       "launched_via": "gui",
+       "started": 1793004050.0
+      }
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 12,
+      "tool": "mcp__recon__run_scan",
+      "verdict": "call",
+      "summary": "nmap -sV 192.0.2.50",
+      "ts": 1793004040.0
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 13,
+      "tool": "agent:says",
+      "verdict": "text",
+      "summary": "Port 445 is open; checking SMB signing next.",
+      "ts": 1793004045.0
+     }
+    ]
+   ]
+  },
+  "GET /agents/enum/stream?copy=run-000000a2": {
+   "status": 200,
+   "sse": [
+    [
+     "reset",
+     {
+      "run_id": "run-000000a2"
+     }
+    ],
+    [
+     "status",
+     {
+      "state": "active",
+      "freezer": "thawed",
+      "target": "192.0.2.50",
+      "last_report": "",
+      "live": {
+       "run_id": "run-000000a2",
+       "turn": 3,
+       "findings_count": 1,
+       "phase": "running",
+       "status": "running",
+       "launched_by": "b-admin",
+       "launched_via": "gui",
+       "started": 1793004040.0,
+       "awaiting_operator": {
+        "question": "May I scan the second range too?"
+       }
+      }
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 3,
+      "tool": "agent:says",
+      "verdict": "text",
+      "summary": "I need a decision before going on.",
+      "ts": 1793004030.0
+     }
+    ]
+   ]
+  },
+  "GET /agents/research/stream?copy=run-000000a3": {
+   "status": 200,
+   "sse": [
+    [
+     "reset",
+     {
+      "run_id": "run-000000a3"
+     }
+    ],
+    [
+     "status",
+     {
+      "state": "active",
+      "freezer": "frozen",
+      "target": "example.org",
+      "last_report": "",
+      "live": {
+       "run_id": "run-000000a3",
+       "turn": 7,
+       "findings_count": 2,
+       "phase": "running",
+       "status": "running",
+       "launched_by": "b-admin",
+       "launched_via": "gui",
+       "started": 1793004030.0
+      }
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 7,
+      "tool": "agent:says",
+      "verdict": "text",
+      "summary": "Paused while collecting DNS records.",
+      "ts": 1793004020.0
+     }
+    ]
+   ]
+  },
+  "GET /agents/enum/stream?copy=weekly": {
+   "status": 200,
+   "sse": [
+    [
+     "reset",
+     {
+      "run_id": "run-000000a4"
+     }
+    ],
+    [
+     "status",
+     {
+      "state": "active",
+      "freezer": "thawed",
+      "target": "192.0.2.50",
+      "last_report": "",
+      "live": {
+       "run_id": "run-000000a4",
+       "turn": 1,
+       "findings_count": 0,
+       "phase": "running",
+       "status": "running",
+       "launched_by": "b-admin",
+       "launched_via": "gui",
+       "started": 1793004020.0
+      }
+     }
+    ]
+   ]
+  },
+  "GET /agents/enum/stream?copy=run-000000e1": {
+   "status": 200,
+   "sse": [
+    [
+     "reset",
+     {
+      "run_id": "run-000000e1"
+     }
+    ],
+    [
+     "status",
+     {
+      "state": "active",
+      "freezer": "thawed",
+      "target": "192.0.2.50",
+      "last_report": "",
+      "live": {
+       "run_id": "run-000000a1",
+       "turn": 13,
+       "findings_count": 4,
+       "phase": "running",
+       "status": "running",
+       "launched_by": "b-admin",
+       "launched_via": "gui",
+       "started": 1793004050.0
+      }
+     }
+    ]
+   ]
+  }
+ }
+}

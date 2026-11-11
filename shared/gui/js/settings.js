@@ -62,6 +62,16 @@ document.addEventListener("DOMContentLoaded", async function () {
     b.setAttribute("aria-controls", `pane-${t.id}`);
   });
   const paneOf = (id) => document.getElementById(`pane-${id}`);
+  // Each admin section reads its data the first time its tab is shown
+  // (ctx.onPane, below), so landing on Account asks for nothing it won't show.
+  const paneLoaders = {};
+  let shownPane = "";
+  const paneLoads = [];
+  function loadPane(id) {
+    const fns = paneLoaders[id] || [];
+    paneLoaders[id] = [];
+    fns.forEach((fn) => paneLoads.push(Promise.resolve(fn())));
+  }
   function visibleTab(id) {
     const b = tabs.querySelector(`[data-pane="${id}"]`);
     return b && !b.hidden;
@@ -75,6 +85,8 @@ document.addEventListener("DOMContentLoaded", async function () {
       const p = paneOf(t.id);
       if (p) p.hidden = !on;
     });
+    shownPane = id;
+    loadPane(id);
     if (push !== false) {
       const want = id === "account" ? "" : `#${id}`;
       if (location.hash !== want) {
@@ -483,10 +495,13 @@ document.addEventListener("DOMContentLoaded", async function () {
     }
   });
 
-  // Every section below loads independently; each is started here and awaited
-  // together at the end, so the slowest one (the control center) no longer
-  // holds up the Users list or the Platform cards.
-  const tasks = [];
+  // An admin section's read: now if its tab is the one shown, else the first
+  // time it is. Each loads independently, so the slowest (the control center)
+  // never holds up another.
+  function onPane(pane, fn) {
+    (paneLoaders[pane] = paneLoaders[pane] || []).push(fn);
+    if (pane === shownPane) loadPane(pane);
+  }
   // One GET /dashboard shared by the vault, key-encryption and provider cards;
   // `fresh` after a change re-reads it.
   const dashboard = (fresh) => Agenti.memo("dashboard", { fresh: !!fresh });
@@ -502,8 +517,8 @@ document.addEventListener("DOMContentLoaded", async function () {
 
   // The admin sections, each in its own file (settings-<name>.js), in this order.
   const ctx = { esc, linesOf, me, canManage, canReadIam, canEditEngagement, canApproveEngagement,
-    showEngagementBtn, tasks, dashboard, stoppedNote };
+    showEngagementBtn, onPane, dashboard, stoppedNote };
   for (const section of ["agents", "engagement", "platform", "users"]) window.AgentiSettings[section](ctx);
 
-  await Promise.allSettled([...tasks, passkeysLoading]);
+  await Promise.allSettled([...paneLoads, passkeysLoading]);
 });

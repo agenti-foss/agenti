@@ -86,7 +86,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   }
 
   try {
-    const r = await Agenti.get("agents");
+    const r = await Agenti.agents();
     catalog = r.agents || [];
   } catch (err) {
     grid.innerHTML = `<p class="hint">${esc(Agenti.errorText(err))}</p>`;

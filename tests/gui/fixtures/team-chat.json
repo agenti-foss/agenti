@@ -1,0 +1,229 @@
+{
+ "_about": "Layered over signed-in.json by serve.py (cookie gui-test=team-chat): team alpha's console with a kickoff, messages, a vote and a note. tests/gui/behaviour.js pushes newer snapshots and checks that only the chat's changed tail is repainted.",
+ "base": "signed-in",
+ "answers": {
+  "GET /teams/alpha": {
+   "status": 200,
+   "body": {
+    "name": "alpha",
+    "created_by": "b-admin",
+    "fixed": false,
+    "acknowledged": false,
+    "members": [
+     {
+      "agent": "enum",
+      "scope_mode": "shared"
+     },
+     {
+      "agent": "research",
+      "scope_mode": "shared"
+     }
+    ]
+   }
+  },
+  "GET /teams/alpha/status": {
+   "status": 200,
+   "body": {
+    "ok": [
+     "enum",
+     "research"
+    ],
+    "results": [
+     {
+      "agent": "enum",
+      "owner": "b-admin",
+      "copy": "team-alpha",
+      "state": "active",
+      "freezer": "thawed",
+      "target": "192.0.2.50",
+      "team": "alpha",
+      "model": "haiku",
+      "last_report": "",
+      "live": {
+       "run_id": "run-00000006",
+       "turn": 6,
+       "findings_count": 2,
+       "phase": "running",
+       "status": "running"
+      }
+     },
+     {
+      "agent": "research",
+      "owner": "b-admin",
+      "copy": "team-alpha",
+      "state": "active",
+      "freezer": "thawed",
+      "target": "example.org",
+      "team": "alpha",
+      "model": "haiku",
+      "last_report": "",
+      "live": {
+       "run_id": "run-00000004",
+       "turn": 4,
+       "findings_count": 2,
+       "phase": "running",
+       "status": "running"
+      }
+     }
+    ],
+    "failed": []
+   }
+  },
+  "GET /teams/alpha/consensus": {
+   "status": 200,
+   "body": {
+    "complete": false,
+    "members": {
+     "enum": {
+      "voted": false,
+      "stale": false
+     },
+     "research": {
+      "voted": true,
+      "stale": false,
+      "vote_id": 4
+     }
+    }
+   }
+  },
+  "GET /teams/alpha/inbox?n=200": {
+   "status": 200,
+   "body": [
+    {
+     "id": 1,
+     "ts": 1793004000.0,
+     "kind": "kickoff",
+     "author": "b-admin",
+     "to": "",
+     "body": "Assess the lab host and its web site.",
+     "roster": {
+      "enum": "network",
+      "research": "public records"
+     },
+     "details": {
+      "enum": {
+       "title": "Network enumeration",
+       "target": "192.0.2.50",
+       "role": "network"
+      },
+      "research": {
+       "title": "OSINT research",
+       "target": "example.org",
+       "role": "public records"
+      }
+     }
+    },
+    {
+     "id": 2,
+     "ts": 1793004060.0,
+     "kind": "message",
+     "author": "agent:enum",
+     "to": "",
+     "body": "Ports 22, 80 and 445 are open."
+    },
+    {
+     "id": 3,
+     "ts": 1793004090.0,
+     "kind": "message",
+     "author": "agent:research",
+     "to": "enum",
+     "body": "The site runs **nginx 1.18**; check `/admin`."
+    },
+    {
+     "id": 4,
+     "ts": 1793004120.0,
+     "kind": "vote_complete",
+     "author": "agent:research",
+     "to": "",
+     "body": "Public records are done."
+    },
+    {
+     "id": 5,
+     "ts": 1793004150.0,
+     "kind": "message",
+     "author": "b-admin",
+     "to": "",
+     "body": "Good. Enum, finish the SMB checks."
+    },
+    {
+     "id": 6,
+     "ts": 1793004155.0,
+     "kind": "note",
+     "author": "b-admin",
+     "to": "",
+     "body": "Client asked for a summary by Friday."
+    }
+   ]
+  },
+  "GET /teams/alpha/files": {
+   "status": 200,
+   "body": {
+    "run": [],
+    "run_dir": null,
+    "pending": [],
+    "limits": {
+     "file_bytes": 104857600,
+     "run_bytes": 524288000,
+     "run_files": 50
+    },
+    "text": "no files attached."
+   }
+  },
+  "GET /teams/alpha/stream": {
+   "status": 200,
+   "sse": []
+  },
+  "GET /agents/enum/findings?n=300&copy=team-alpha": {
+   "status": 200,
+   "body": [
+    {
+     "turn": 1,
+     "tool": "agent:says",
+     "verdict": "text",
+     "summary": "enum starting.",
+     "ts": 1793004010.0
+    },
+    {
+     "turn": 2,
+     "tool": "mcp__recon__run_scan",
+     "verdict": "call",
+     "summary": "step one",
+     "ts": 1793004020.0
+    },
+    {
+     "turn": 2,
+     "tool": "mcp__recon__run_scan",
+     "verdict": "denied",
+     "summary": "DENIED",
+     "ts": 1793004025.0
+    }
+   ]
+  },
+  "GET /agents/research/findings?n=300&copy=team-alpha": {
+   "status": 200,
+   "body": [
+    {
+     "turn": 1,
+     "tool": "agent:says",
+     "verdict": "text",
+     "summary": "research starting.",
+     "ts": 1793004010.0
+    },
+    {
+     "turn": 2,
+     "tool": "mcp__recon__run_scan",
+     "verdict": "call",
+     "summary": "step one",
+     "ts": 1793004020.0
+    },
+    {
+     "turn": 2,
+     "tool": "mcp__recon__run_scan",
+     "verdict": "denied",
+     "summary": "DENIED",
+     "ts": 1793004025.0
+    }
+   ]
+  }
+ }
+}

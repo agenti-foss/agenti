@@ -104,7 +104,7 @@ const AgentiSend = (() => {
       const q = copy ? `?copy=${encodeURIComponent(copy)}` : "";
       [src, catalog] = await Promise.all([
         Agenti.get(`agents/${encodeURIComponent(agent)}/send-list${q}`),
-        Agenti.get("agents"),
+        Agenti.agents(),
       ]);
     } catch (err) {
       itemsEl.innerHTML = "";

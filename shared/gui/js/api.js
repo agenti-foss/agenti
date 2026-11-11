@@ -1572,7 +1572,10 @@ const Agenti = (() => {
     del: (p, opts) => call("DELETE", p, undefined, opts),
     stream, poll, setCsrf, csrf, clearAuth, toLogin, messageOf, esc, when, ago, banner, okBriefly, keyProblem, hint, selectTab, size, byteLen,
     passphraseProblem, flash, showFlash, errorText, normaliseSecondFactor,
-    me: () => memoGet("auth/me"), memo: memoGet, run, takesTarget, capsInto,
+    me: () => memoGet("auth/me"), memo: memoGet,
+    // The agent catalog (GET /agents): one request per page; `fresh` asks again.
+    agents: (opts) => memoGet("agents", opts),
+    run, takesTarget, capsInto,
     copyButton, copyButtonHtml, showCopyable, qrCode,
     webauthnCreate, webauthnGet, webauthnOriginHint, webauthnConfig, passkeysUsable, passkeyCanceled,
     requireApproval, approvePost, selfCreds, ask,

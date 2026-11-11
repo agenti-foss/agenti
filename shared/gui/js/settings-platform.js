@@ -4,7 +4,7 @@
 
 window.AgentiSettings = window.AgentiSettings || {};
 AgentiSettings.platform = function (ctx) {
-  const { esc, canManage, tasks, dashboard } = ctx;
+  const { esc, canManage, onPane, dashboard } = ctx;
 
   // ---------- Domain setup wizard for passkeys (admin) ----------
   // The one step this page deliberately does NOT turn into a button:
@@ -63,7 +63,7 @@ AgentiSettings.platform = function (ctx) {
         Agenti.banner(dsBanner, "err", Agenti.errorText(err));
       }
     }
-    tasks.push(dsCheckStatus());
+    onPane("platform", () => dsCheckStatus());
     document.getElementById("ds-recheck-btn").addEventListener("click", () => dsCheckStatus(true));
     dsEnableBtn.addEventListener("click", async () => {
       dsEnableBtn.disabled = true;
@@ -136,7 +136,7 @@ AgentiSettings.platform = function (ctx) {
         policyList.innerHTML = `<p class="hint warn">${esc(Agenti.errorText(err))}</p>`;
       }
     }
-    tasks.push(paintPolicies());
+    onPane("platform", paintPolicies);
 
     // Vault (decisions 5 and 6, audit run 1): what protects the data now, and
     // the one vault action the web may take — turning it on, behind a fresh
@@ -171,7 +171,7 @@ AgentiSettings.platform = function (ctx) {
         Agenti.banner(vBanner, "err", Agenti.errorText(err));
       }
     }
-    tasks.push(paintVault());
+    onPane("platform", () => paintVault());
     vBtn.addEventListener("click", () => {
       vForm.reset(); vFormBanner.className = "banner err";
       vDlg.showModal();
@@ -253,7 +253,7 @@ AgentiSettings.platform = function (ctx) {
         Agenti.banner(kBanner, "err", Agenti.errorText(err));
       }
     }
-    tasks.push(paintKeys());
+    onPane("platform", () => paintKeys());
     kBtn.addEventListener("click", () => {
       kForm.reset(); kFormBanner.className = "banner err";
       const seal = kMode === "seal";
@@ -382,7 +382,7 @@ AgentiSettings.platform = function (ctx) {
         card.querySelector("[data-check]").disabled = !info.ready;
       }
     }
-    tasks.push(paintProviders());
+    onPane("providers", () => paintProviders());
 
     for (const p of AgentiModels.PROVIDERS) {
       const card = pList.querySelector(`[data-provider="${p.id}"]`);

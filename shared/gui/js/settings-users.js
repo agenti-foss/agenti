@@ -4,7 +4,7 @@
 
 window.AgentiSettings = window.AgentiSettings || {};
 AgentiSettings.users = function (ctx) {
-  const { esc, me, canManage, canReadIam, tasks } = ctx;
+  const { esc, me, canManage, canReadIam, onPane } = ctx;
 
   // ---------- a fixed-window pager over an already-fetched array ----------
   // Client-side only: the backend routes this page calls (list-users) return their full result set every time, unfiltered by page —
@@ -132,7 +132,7 @@ AgentiSettings.users = function (ctx) {
         document.getElementById("users-pager").innerHTML = "";
       }
     }
-    tasks.push(paintUsers());
+    onPane("users", paintUsers);
 
     // ----- "<name>'s dashboard" pop-up -----
     // An exact copy of that user's landing page: dashboard.html itself, in

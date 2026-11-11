@@ -5,7 +5,7 @@
 
 window.AgentiSettings = window.AgentiSettings || {};
 AgentiSettings.agents = function (ctx) {
-  const { esc, linesOf, canManage, canReadIam, tasks, stoppedNote } = ctx;
+  const { esc, linesOf, canManage, canReadIam, onPane, stoppedNote } = ctx;
 
   // ---------- Agents: the agent types on this server, and building one ----------
   // Hand-built agents arrive with a deploy; built agents (manifest "built")
@@ -22,7 +22,7 @@ AgentiSettings.agents = function (ctx) {
     if (!list.children.length) list.innerHTML = `<p class="hint">Loading…</p>`;
     document.getElementById("build-agent-btn").hidden = !canManage;
     try {
-      const r = await Agenti.get("agents");
+      const r = await Agenti.agents({ fresh: true });   // read again after every build or removal
       const rows = r.agents || [];
       agentCatalog = rows;
       list.innerHTML = rows.length ? rows.map((a) => {
@@ -118,34 +118,38 @@ AgentiSettings.agents = function (ctx) {
       mountContext();
       banner.className = "banner";
       controls.innerHTML = `<p class="hint">Loading…</p>`;
-      try {
-        paintControls(await Agenti.get(path("agent-controls")));
-      } catch (err) {
+      // The three reads go out together; each panel is painted as before, in order.
+      const settled = (pr) => pr.then((v) => ({ v }), (e) => ({ e }));
+      const controlsP = settled(Agenti.get(path("agent-controls")));
+      const scopeP = isScoped() ? settled(Agenti.get(path("agent-scope"))) : null;
+      const toolsP = settled(Agenti.get(path("tool-settings")));
+      const c = await controlsP;
+      if (c.e) {
         controls.innerHTML = ""; drift.className = "banner";
-        Agenti.banner(banner, "err", Agenti.errorText(err));
+        Agenti.banner(banner, "err", Agenti.errorText(c.e));
+      } else {
+        paintControls(c.v);
       }
       // The scope editor and the tool-allowlist editor are two independent
       // panels on this same agent — one's early return (no scope
       // kind, or no engagement yet) must never skip loading the other.
       editor.hidden = true;
-      if (isScoped()) {
-        try {
-          const r = await Agenti.get(path("agent-scope"));
-          if (!(r.org_in_scope || []).length) {
-            Agenti.banner(banner, "warn", "No engagement scope here yet — set it under Engagement.");
-          } else {
-            document.getElementById("agent-scope-org-in").textContent = (r.org_in_scope || []).join(", ");
-            document.getElementById("agent-scope-in").value = (r.agent_in_scope || []).join("\n");
-            document.getElementById("agent-scope-out").value = (r.agent_out_of_scope || []).join("\n");
-            document.getElementById("agent-scope-effective").textContent = (r.effective_in_scope || []).join(", ") || "NOTHING — runs are refused";
-            if (r.effective_error) Agenti.banner(banner, "err", r.effective_error);
-            editor.hidden = false;
-          }
-        } catch (err) {
-          Agenti.banner(banner, "err", Agenti.errorText(err));
+      if (scopeP) {
+        const { v: r, e } = await scopeP;
+        if (e) {
+          Agenti.banner(banner, "err", Agenti.errorText(e));
+        } else if (!(r.org_in_scope || []).length) {
+          Agenti.banner(banner, "warn", "No engagement scope here yet — set it under Engagement.");
+        } else {
+          document.getElementById("agent-scope-org-in").textContent = (r.org_in_scope || []).join(", ");
+          document.getElementById("agent-scope-in").value = (r.agent_in_scope || []).join("\n");
+          document.getElementById("agent-scope-out").value = (r.agent_out_of_scope || []).join("\n");
+          document.getElementById("agent-scope-effective").textContent = (r.effective_in_scope || []).join(", ") || "NOTHING — runs are refused";
+          if (r.effective_error) Agenti.banner(banner, "err", r.effective_error);
+          editor.hidden = false;
         }
       }
-      await loadToolSettings();
+      await loadToolSettings(toolsP);
     }
 
     // ---------- the tool allow-list override ----------
@@ -217,11 +221,13 @@ AgentiSettings.agents = function (ctx) {
       });
       const none = document.getElementById("agent-tools-none"); if (none) none.hidden = shown > 0;
     }
-    async function loadToolSettings() {
+    // `pending`: the read load() already started, settled as { v } or { e }.
+    async function loadToolSettings(pending) {
       toolsEditor.hidden = true;
       let r;
       try {
-        r = await Agenti.get(path("tool-settings"));
+        if (!pending) r = await Agenti.get(path("tool-settings"));
+        else { const got = await pending; if (got.e) throw got.e; r = got.v; }
       } catch (err) {
         // An agent with no shell allow-list at all (research, trafficmon) answers a plain, expected refusal here — hide the
         // section rather than show it as an error. Anything else (a real
@@ -330,8 +336,7 @@ AgentiSettings.agents = function (ctx) {
     const keep = selectAgent || aSel.value;
     aSel.innerHTML = agentOptions(deployed);
     if (deployed.some((a) => a.agent === keep)) aSel.value = keep;
-    await paintAgentScope(deployed);
-    if (aSel.options.length) aSel.dispatchEvent(new Event("change"));
+    await paintAgentScope(deployed);   // which loads the chosen agent's controls
     return deployed;
   }
 
@@ -393,6 +398,6 @@ AgentiSettings.agents = function (ctx) {
         },
       });
     });
-    tasks.push((async () => { await paintAgentScope(await paintDeployedAgents()); })());
+    onPane("agents", async () => { await paintAgentScope(await paintDeployedAgents()); });
   }
 };
