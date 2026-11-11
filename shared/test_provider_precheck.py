@@ -67,7 +67,8 @@ class ProviderPrecheck(unittest.TestCase):
     def test_preflight_uses_the_selected_provider(self):
         slot = Path(self.folder.name) / "slot"
         slot.mkdir()
-        with patch.object(preflight, "DATA_ROOT", slot), patch.object(preflight, "SECRETS_CANDIDATES", []):
+        with patch.object(preflight, "DATA_ROOT", slot), \
+                patch.object(preflight, "PLAIN_SHARED_KEYS", slot / "no-plain-keys"):
             for model, environment, expected in (
                 ("openai:test", {"OPENAI_API_KEY": "fixture"}, True),
                 ("openai:test", {"ANTHROPIC_API_KEY": "fixture"}, False),
