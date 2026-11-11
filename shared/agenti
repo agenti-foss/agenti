@@ -1211,12 +1211,6 @@ cmd_pause() {
 
 # Which model did the last start use? run-config.json is root-owned and is
 # rewritten on every start. Empty when nothing has run.
-run_model() {
-    local f; f="$(agent_dir "$1")/run-config.json"
-    [[ -r "$f" ]] || return 0
-    agenti_json_field model < "$f"
-}
-
 cmd_resume() {
     local agent="$1"
     local u; u=$(unit "$agent")
@@ -2953,10 +2947,6 @@ print(json.dumps(d if isinstance(d, dict) else {}))'
 # <slot dir> <folder> <suffix>: JSON {"files":[{name,bytes,mtime[,status]}]}, newest first.
 _slot_list() {
     python3 "$(lib_dir)/run_files.py" list-files --slot "$1" --folder "$2" --suffix "$3" ${4:+--status}
-}
-# <slot dir> <folder> <suffix,suffix>: the same, for every file under the folder.
-_slot_list_recursive() {
-    python3 "$(lib_dir)/run_files.py" list-files --slot "$1" --folder "$2" --suffix "$3" --recursive
 }
 # <slot dir>: the newest plain reports/*.md, or nothing.
 _slot_newest_report() {

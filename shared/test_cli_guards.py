@@ -154,9 +154,10 @@ weird = slot / "scans" / "a\n--files0-from=secret"
 weird.mkdir()
 (weird / "f.txt").write_text("y")
 (slot / "scans" / "link.txt").symlink_to("/etc/hostname")
-scans = (f'lib_dir() {{ printf %s "{HERE}"; }}; agent_dir() {{ printf %s "{slot}"; }}\n'
-         + func("_slot_list_recursive") + "\n" + func("cmd_scans") + "\ncmd_scans enum")
-out = bash(scans)
+# cmd_scans hands the slot to run_views.py (one process); the listing is there.
+out = subprocess.run([sys.executable, str(HERE / "run_views.py"), "scans", "--slot", str(slot)],
+                     capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(HERE)}).stdout
+check("cmd_scans lists through run_views.py", 'run_views.py" scans --slot' in func("cmd_scans"), True)
 check("nested evidence is listed with its size", "window-1/t.log" in out and "2.0K" in out, True)
 check("a name with a newline is ONE escaped line, not an option on its own line",
       ("a\\n--files0-from=secret/f.txt" in out, any(ln.startswith("--") for ln in out.splitlines())), (True, False))
@@ -254,7 +255,8 @@ print("\n=== findings: one reader; a bad line never empties the feed; options ch
 _fd = Path(tempfile.mkdtemp())
 (_fd / "state").mkdir()
 (_fd / "state" / "findings.jsonl").write_text('{"tool": "run_scan", "verdict": "ok"}\n{"tool": "torn\n1\n{"tool": "say", "verdict": "text"}\n')
-_fp = PRELUDE + f'JSON=1\nagent_dir() {{ printf %s "{_fd}"; }}\n' + func("cmd_findings") + '\ncmd_findings enum "$@"'
+_fp = (PRELUDE + f'JSON=1\nagent_dir() {{ printf %s "{_fd}"; }}\nlib_dir() {{ printf %s "{HERE}"; }}\n'
+       + func("cmd_findings") + '\ncmd_findings enum "$@"')
 
 
 def _findings(*a):
@@ -345,6 +347,7 @@ check("main takes no --window (a dev-only way past the window ceiling)", "--wind
 print("\n=== the operator inbox: concurrent say/note never share an id ===")
 _ib = Path(tempfile.mkdtemp())
 _ibs = (f'set -euo pipefail\nJSON=1; DRY_RUN=0\nagent_dir() {{ printf %s "{_ib}"; }}\n'
+        f'lib_dir() {{ printf %s "{HERE}"; }}\n'
         'die() { echo "DIE: $*"; exit 3; }; _root_file() { :; }\n'
         'json_str() { python3 -c "import json,sys; print(json.dumps(sys.argv[1]))" "$1"; }\n'
         + func("_inbox_append") + '\n_inbox_append enum message "hello $1" alice cli')
