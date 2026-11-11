@@ -256,16 +256,20 @@ document.addEventListener("DOMContentLoaded", async function () {
     const sinceTs = lastKickoff ? Number(lastKickoff.ts || 0) - 1 : Infinity;
     const ledgers = {};
     if (thinkToggle.checked && isFinite(sinceTs)) {
-      await Promise.all(members.map(async (a) => {
+      const rows = await Promise.all(members.map(async (a) => {
         const st = statusByAgent[a] || {}, lv = st.live || {};
         const moved = JSON.stringify([st.state, lv.run_id, lv.turn, lv.findings_count, lv.phase]);
         const had = ledgerCache[a];
-        if (had && had.moved === moved) { ledgers[a] = had.rows; return; }
+        if (had && had.moved === moved) return had.rows;
         try {
-          ledgers[a] = await Agenti.get(userQ(`agents/${enc(a)}/findings?n=300&copy=team-${enc(team)}`));
-          ledgerCache[a] = { moved, rows: ledgers[a] };
-        } catch (e) { ledgers[a] = []; }
+          const got = await Agenti.get(userQ(`agents/${enc(a)}/findings?n=300&copy=team-${enc(team)}`));
+          ledgerCache[a] = { moved, rows: got };
+          return got;
+        } catch (e) { return []; }
       }));
+      // In roster order, not the order the reads came back: rows of two members
+      // at the same moment must always interleave the same way.
+      members.forEach((a, i) => { ledgers[a] = rows[i]; });
     }
 
     // ---------- header badge: the WORST member state, roughly ----------

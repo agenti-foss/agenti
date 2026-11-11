@@ -360,6 +360,9 @@ async function teamChatChecks(ctx, thinking) {
       };
     }, thinking);
     if (inbox) await p.route("**/teams/alpha/inbox?n=200", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(inbox) }));
+    // The first member's work arrives last, as a slow read would: two members'
+    // rows at the same moment must still interleave as they do when cached.
+    await p.route("**/agents/enum/findings?*", async (r) => { await new Promise((ok) => setTimeout(ok, 300)); await r.continue(); });
     let inFlight = 0;
     p.on("request", () => inFlight++);
     p.on("requestfinished", () => inFlight--);
