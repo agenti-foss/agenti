@@ -392,7 +392,7 @@
     <iframe id="ud-frame" src="about:blank"></iframe>
   </dialog>
 
-  <dialog id="new-user-dialog">
+  <dialog id="new-user-dialog" class="agenti-modal form-modal">
     <form id="add-user-form" method="dialog" class="stack">
       <h2 style="margin-top:0;" class="ih" data-icon="plus">New user</h2>
       <div class="field">
@@ -418,7 +418,7 @@
   <!-- User security settings: every admin-authenticated action on one
        account, in one place — current access, a password or MFA reset, and a
        "Save access" action for the role. -->
-  <dialog id="grant-dialog">
+  <dialog id="grant-dialog" class="agenti-modal form-modal">
     <form id="grant-form" method="dialog" class="stack">
       <h2 style="margin-top:0;">Security settings for <span id="grant-who"></span></h2>
       <div class="field" id="grant-current-field" hidden>
@@ -474,7 +474,7 @@
        Save hidden) unless the caller also holds engagement:manage — js decides
        which on open. Save always replaces BOTH scope kinds' lists wholesale
        (what-you-see-is-what-you-get for a form), matching POST /engagement. -->
-  <dialog id="keys-dialog" aria-labelledby="keys-dialog-title">
+  <dialog id="keys-dialog" class="agenti-modal form-modal" aria-labelledby="keys-dialog-title">
     <form id="keys-form" method="dialog" class="stack">
       <h2 id="keys-dialog-title" style="margin-top:0;" class="ih" data-icon="key">Unlock the API keys</h2>
       <div id="keys-form-banner" class="banner err"></div>
@@ -495,7 +495,7 @@
     </form>
   </dialog>
 
-  <dialog id="vault-dialog" aria-labelledby="vault-dialog-title">
+  <dialog id="vault-dialog" class="agenti-modal form-modal" aria-labelledby="vault-dialog-title">
     <form id="vault-form" method="dialog" class="stack">
       <h2 id="vault-dialog-title" style="margin-top:0;" class="ih" data-icon="lock">Turn on the vault</h2>
       <div id="vault-form-banner" class="banner err"></div>
@@ -528,7 +528,7 @@
     </form>
   </dialog>
 
-  <dialog id="user-rename-dialog">
+  <dialog id="user-rename-dialog" class="agenti-modal form-modal">
     <form id="user-rename-form" method="dialog" class="stack">
       <h2 style="margin-top:0;" class="ih" data-icon="edit">Rename user</h2>
       <div id="user-rename-banner" class="banner err"></div>
@@ -544,7 +544,7 @@
     </form>
   </dialog>
 
-  <dialog id="engagement-dialog">
+  <dialog id="engagement-dialog" class="agenti-modal form-modal">
     <form id="engagement-form" method="dialog" class="stack">
       <!-- .approval-head: the dialog frame (api.js frameDialog) moves the whole
            block into the header, so the Current | Pending switch sits there. -->

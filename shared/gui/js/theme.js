@@ -7,21 +7,14 @@
 //   agenti-gui-skin   "original" | "arcade"          (absent = original)
 //   agenti-gui-theme  "light" | "dark"               (absent = follow the OS)
 //
-// They land on <html> as three attributes the stylesheets key on:
+// They land on <html> as two attributes the stylesheets key on:
 //
 //   data-skin   the theme — theme.css is the Original skin's own rules and
 //               every other skin's base; css/arcade.css is scoped under
 //               [data-skin="arcade"] and overrides tokens + a few components;
-//   data-theme  the STORED mode, kept exactly as it always was so the
-//               existing selectors in theme.css (`:root[data-theme="dark"]`,
-//               `:root:not([data-theme="light"])` under the OS media query)
-//               keep working untouched;
 //   data-mode   the RESOLVED mode ("light" or "dark" — the stored choice, or
 //               the OS preference when nothing is stored), maintained live
-//               as the OS setting changes. A skin that needs a different
-//               rule per mode (a neon glow that only makes sense on a dark
-//               background) selects on this rather than repeating the
-//               media-query dance for every rule.
+//               as the OS setting changes. Every dark rule selects on it.
 //
 // This script is loaded WITHOUT `defer`, on purpose: it touches nothing but
 // <html>'s attributes, and running it before the body is parsed is what
@@ -87,9 +80,6 @@
     return media && media.matches ? "dark" : "light";
   }
   function applyMode() {
-    const m = storedMode();
-    if (m === "system") root.removeAttribute("data-theme");
-    else root.setAttribute("data-theme", m);
     const r = resolvedMode();
     root.setAttribute("data-mode", r);
     root.style.colorScheme = r;

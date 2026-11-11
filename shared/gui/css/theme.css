@@ -3,7 +3,7 @@
  * Plain CSS, no build step, no framework — matches this project's
  * deliberate no-dependency posture elsewhere.
  * Light/dark: system preference by default, overridable per-viewer via
- * data-theme on <html>, persisted to localStorage by js/theme.js (a
+ * data-mode on <html>, persisted to localStorage by js/theme.js (a
  * per-viewer UI preference — the one thing this project's own conventions
  * say is fine to keep client-side, unlike shared/server-recorded state
  * like task completion).
@@ -72,39 +72,14 @@
 }
 
 /* ---------- skins ----------
- * <html data-skin="original|arcade"> (js/theme.js) names the THEME; the
- * light/dark MODE stays on data-theme exactly as before, with the resolved
- * mode mirrored on data-mode. This file IS the Original skin and the base
- * every other skin overrides; css/arcade.css is scoped under
- * [data-skin="arcade"] and is loaded on every page after this one. */
+ * <html data-skin="original|arcade"> (js/theme.js) names the THEME, and
+ * data-mode the light/dark MODE as resolved (the viewer's choice, else the
+ * system's, followed live). theme.js runs before the body is parsed, so the
+ * dark tokens below are in force from the first paint. This file IS the
+ * Original skin and the base every other skin overrides; css/arcade.css is
+ * scoped under [data-skin="arcade"] and is loaded on every page after this one. */
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --qr-card: #0d0f14; --qr-ink: #f5f7fa;
-    --bg: #0f1114;
-    --bg-elevated: #191c21;
-    --bg-inset: #212630;
-    --bg-hover: #272b32;
-    --text: #eceef2;
-    --text-dim: #9ba3b0;
-    --text-faint: #7c848f;
-    --border: #282d35;
-    --border-strong: #3a4049;
-    --accent: #5b8dff;
-    --accent-hover: #7aa3ff;
-    --accent-soft: rgba(91, 141, 255, 0.14);
-    --accent-text: #0b1020;
-    --ok: #3ecf8e;
-    --warn: #e5ac47;
-    --err: #ff6b6b;
-    --info: #9ba3b0;
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(0, 0, 0, 0.32);
-    --shadow-lg: 0 2px 6px rgba(0, 0, 0, 0.45), 0 16px 40px rgba(0, 0, 0, 0.45);
-  }
-}
-
-:root[data-theme="dark"] {
+:root[data-mode="dark"] {
   --qr-card: #0d0f14; --qr-ink: #f5f7fa;
   --bg: #0f1114;
   --bg-elevated: #191c21;
@@ -635,10 +610,6 @@ td .run-kind { font-size: 0.76rem; }
 .grid-toolbar { display: flex; justify-content: flex-end; margin: 0 0 var(--space-3); }
 .grid-toolbar .inline-field { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-weight: 500; }
 .grid-toolbar select { width: auto; min-width: 9.5rem; }
-@media (max-width: 480px) {
-  .grid-toolbar { margin-bottom: var(--space-2); }
-  .grid-toolbar select { min-width: 0; padding-top: 6px; padding-bottom: 6px; font-size: 0.9rem; }
-}
 
 /* status badge */
 .badge {
@@ -1045,46 +1016,6 @@ td.actions { text-align: right; white-space: nowrap; }
 .kv dt { color: var(--text-dim); }
 .kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 
-/* ---------- phone ----------
- * Everything above is already mobile-first; these are the few places a
- * narrow viewport needs different values rather than smaller ones. */
-@media (max-width: 480px) {
-  .topnav .brand { font-size: 1rem; }
-  /* Comfortable touch targets — 40px is the low end of what a thumb hits
-   * reliably, and these are destructive controls (Stop, Interrupt). */
-  button, .btn { min-height: 40px; }
-  .page-header { gap: 10px; }
-  /* Avatar + title + badge on one row leaves the title about 130px on a
-   * phone, so the meta line shreds into a narrow column: the badge goes on
-   * its own row under the title. .name and .meta truncate with an ellipsis
-   * inside a minmax(0, 1fr) track (full text on title=). */
-  .agent-card-head {
-    grid-template-columns: auto minmax(0, 1fr);
-    row-gap: var(--space-2);
-  }
-  /* Column 2, not 1/-1: a grid item spanning an `auto` track adds its
-   * min-content width to that track and widens the avatar column. Both the
-   * dashboard's bare .badge and the agent page's #ag-badge wrapper. */
-  .agent-card-head > .badge,
-  .agent-card-head > .badge-slot { grid-column: 2 / -1; justify-self: start; }
-  /* "Storage" and its picker sat shoulder to shoulder with nothing
-   * between them at 390px. A heading and its control are two things, so
-   * they get two rows. */
-  .panel-head { flex-direction: column; align-items: stretch; }
-  .panel-head .inline-field { justify-content: space-between; }
-  .panel-head .inline-field select { flex: 1; min-width: 0; }
-  .segmented { width: 100%; }
-  /* A page's primary action is easier to hit, and reads as the primary
-   * action, across the full width on a phone. */
-  .page-header > .btn-primary { width: 100%; justify-content: center; }
-  .segmented button {
-    flex: 1;
-    white-space: normal;
-    font-size: 0.8rem;
-    padding: 8px 8px;
-  }
-}
-
 /* Any touch screen, whatever its width: a finger needs a ~44px target. Small
  * icon buttons (copy, row actions) keep their small look and get the extra
  * target from an invisible ring around them instead of being drawn at 44px,
@@ -1117,21 +1048,22 @@ footer.page-footer {
   padding: 20px;
 }
 
-/* ---- the grant dialog and access chips ------------------------------------ */
-dialog:is(#grant-dialog, #new-user-dialog, #user-rename-dialog, #engagement-dialog, #keys-dialog, #vault-dialog) { border: 1px solid var(--border); border-radius: 12px; padding: 18px;
-  background: var(--bg); color: inherit; width: min(560px, calc(100vw - 32px)); }
-dialog:is(#grant-dialog, #new-user-dialog, #user-rename-dialog, #engagement-dialog, #keys-dialog, #vault-dialog)::backdrop { background: rgba(0,0,0,0.45); }
+/* ---- dialogs -----------------------------------------------------------------
+ * Every popup is a dialog.agenti-modal: the universal "admin authentication
+ * required" popup (api.js requireApproval) and the question popup look the
+ * same wherever they appear, the way a UAC prompt does. Settings' forms
+ * (grant, new user, rename, engagement, keys, vault) add .form-modal: roomier,
+ * on a lighter backdrop. (The wizard and "<name>'s dashboard" have their own.) */
+dialog.agenti-modal { border: 1px solid var(--border); border-radius: 12px; padding: 22px;
+  background: var(--bg); color: inherit; width: min(400px, calc(100vw - 32px)); }
+dialog.agenti-modal::backdrop { background: rgba(0,0,0,0.55); }
+dialog.form-modal { padding: 18px; width: min(560px, calc(100vw - 32px)); }
+dialog.form-modal::backdrop { background: rgba(0,0,0,0.45); }
 dialog#engagement-dialog { width: min(640px, calc(100vw - 32px)); }
 /* A dialog's own section heading: a quiet rule above, so a long form reads
  * as a few groups instead of one column of fields. */
 dialog h3.dlg-section { margin: var(--space-3) 0 var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--border); font-size: 0.9rem; }
 dialog h3.dlg-section:first-of-type { border-top: 0; padding-top: 0; }
-/* ---- the universal "admin authentication required" popup (api.js
- * requireApproval) — one look, wherever the site asks for it, the same way
- * a UAC prompt looks the same regardless of which program triggered it. */
-dialog.agenti-modal { border: 1px solid var(--border); border-radius: 12px; padding: 22px;
-  background: var(--bg); color: inherit; width: min(400px, calc(100vw - 32px)); }
-dialog.agenti-modal::backdrop { background: rgba(0,0,0,0.55); }
 .approval-head { display: flex; align-items: center; gap: 10px; }
 .approval-head svg { flex: 0 0 auto; color: var(--accent); }
 .approval-title { margin: 0; font-size: 1.05rem; }
@@ -1142,7 +1074,7 @@ dialog.agenti-modal::backdrop { background: rgba(0,0,0,0.55); }
 /* ---- the one popup frame (api.js frameDialog) ------------------------------
  * Header (title + X) and footer (the button row) stay put; only the middle
  * scrolls — so Save / Cancel / X are on screen however long the form is. */
-/* !important: the per-dialog rules set padding by #id and overflow on .send-modal. */
+/* !important: .agenti-modal and .form-modal set padding, .send-modal overflow. */
 dialog.dlg-framed { padding: 0 !important; overflow: hidden !important; max-height: calc(100dvh - 32px); }
 dialog.dlg-framed[open] { display: flex; flex-direction: column; }
 dialog.dlg-framed > form { display: flex; flex-direction: column; gap: 0; min-height: 0; width: 100%; flex: 1 1 auto; }
@@ -1191,7 +1123,6 @@ dialog.send-modal textarea { width: 100%; }
 dialog.send-modal .field-row { flex-wrap: nowrap; gap: var(--space-2); }
 dialog.send-modal .field-row .field { min-width: 0; flex: 1 1 0; }
 dialog.send-modal .field-row input { width: 100%; min-width: 0; }
-@media (max-width: 480px) { dialog.send-modal .field-row { flex-wrap: wrap; } dialog.send-modal .field-row .field { flex: 1 1 100%; } }
 .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px;
   border: 1px solid var(--border); font-size: 0.8rem; margin: 2px 2px 2px 0; white-space: nowrap; max-width: 100%; }
 .chip-locked { opacity: 0.75; }
@@ -1340,7 +1271,6 @@ code.value {
 
 .qr-row { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
 .qr-row .qr-side { flex: 1; min-width: 200px; }
-@media (max-width: 480px) { .qr-row > div:first-child { margin: 0 auto; } }
 
 /* The 2FA secret: one box, its copy button tucked inside on the right. */
 .secret-box {
@@ -1461,7 +1391,6 @@ code.value {
   border-color: var(--warn);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 22%, transparent);
 }
-@media (max-width: 480px) { .chat { max-height: 70vh; } }
 
 /* ---- Rendered Markdown inside chat bubbles and console messages ----------
  * Agents write Markdown. It is rendered (markdown.js), but small: the text
@@ -1694,7 +1623,6 @@ code.value {
 .report-actions { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; margin-left: auto; min-width: 0; }
 .report-toolbar select { max-width: 100%; }
 .report-actions select { max-width: 16rem; }
-@media (max-width: 480px) { .report-actions { margin-left: 0; width: 100%; } .report-actions select { flex: 1 1 100%; max-width: none; } }
 /* The report's Markdown source. */
 .raw-source {
   background: var(--bg-inset); border: 1px solid var(--border);
@@ -1704,7 +1632,6 @@ code.value {
   max-height: 70vh; overflow-y: auto; margin: 0;
 }
 .report-page article.report { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 24px; }
-@media (max-width: 480px) { .report-page article.report { padding: 14px; } }
 
 /* ---- print: the report page as a document ------------------------------ */
 @media print {
@@ -1878,9 +1805,6 @@ details.tools-panel h3 { margin: 12px 0 4px; }
 }
 .list-pager .pager-nav { display: flex; align-items: center; gap: 8px; }
 .list-pager .pager-page { white-space: nowrap; }
-@media (max-width: 480px) {
-  .list-pager { justify-content: center; text-align: center; }
-}
 
 /* ---------- Settings: tabs on a phone, a sidebar on a desktop ----------
  * The same list of sections, laid out two ways. Each section is a pane
@@ -1993,76 +1917,6 @@ svg.av-sprite { display: block; width: 100%; height: 100%; }
 .view-only svg { flex: 0 0 auto; }
 .chatbox .chat-actions .btn-icon { min-height: 34px; }
 
-/* =====================================================================
- * ---------- phone, second pass: fit more in the view ----------
- * Everything is mobile-first already; this scales the chrome down so a
- * 390px screen shows a card and a half instead of one. Body text goes to
- * 15px (inputs stay 16px — under that iOS zooms the page on focus),
- * headings and panels lose a step of padding, cards lose their desktop
- * floor, feeds get shorter, tables denser. Nothing is hidden, only
- * tighter; the untruncated values stay on title= tooltips as before.
- * ===================================================================== */
-@media (max-width: 480px) {
-  :root { --space-4: 14px; --space-5: 18px; --space-6: 26px; --radius-lg: 14px; --radius: 12px; }
-  body { font-size: 15px; }
-  h1 { font-size: 1.32rem; }
-  h2 { font-size: 1.02rem; }
-  h3 { font-size: 0.9rem; }
-  p { line-height: 1.5; }
-  main { padding: 12px 12px 26px; padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
-  .topnav { padding: 6px 10px; padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); gap: 6px; }
-  .topnav .nav-icon-btn, #theme-toggle { width: 44px; height: 44px; }
-  .topnav .whoami { font-size: 0.82rem; }
-  .panel { padding: 14px; margin-bottom: 12px; border-radius: var(--radius); }
-  .agent-card { min-height: 0; padding: 12px; gap: 10px; border-radius: var(--radius); }
-  .avatar { width: 34px; height: 34px; font-size: 0.78rem; }
-  .agent-card-title .meta { font-size: 0.76rem; }
-  .card-caption { margin-bottom: 3px; }
-  .feed { max-height: 96px; font-size: 0.7rem; padding: 6px 8px; }
-  .badge { padding: 2px 8px; font-size: 0.7rem; }
-  .badge.running::after { left: 8px; }
-  table { font-size: 0.82rem; }
-  th, td { padding: 8px 6px; }
-  .table-scroll table { min-width: 30rem; }
-  .kv { font-size: 0.86rem; gap: 4px 12px; }
-  .console { height: 46vh; min-height: 220px; }
-  .composer { padding: 6px; gap: 6px; }
-  .composer input[type=text] { flex: 1 1 100%; }
-  details.disclosure > summary, details.tools-panel > summary { min-height: 44px; }
-  .list-pager .pager-size select { min-height: 40px; padding: 6px 8px; }
-  .back-link { min-height: 40px; }
-  /* A two-column dialog row (Engagement ID | Client) is two half-width boxes
-   * that truncate their values at 390px: one per line instead. */
-  dialog .field-row > .field { flex-basis: 100%; }
-  .chat-msg { max-width: 96%; }
-  .chat-bubble { font-size: 0.88rem; padding: 6px 10px; }
-  .empty-state { padding: 22px 12px; }
-  .empty-state .empty-icon { width: 38px; height: 38px; }
-  .field { margin-bottom: 12px; }
-  .hint { font-size: 0.8rem; }
-  .btn, button { padding: 8px 13px; }
-  .btn-sm { min-height: 40px; padding: 5px 10px; font-size: 0.78rem; }
-  /* Icon-only controls stay in proportion with the text (the tap target is
-   * widened invisibly, above); labeled ones get a 40px line. After .btn and
-   * .btn-sm, which would make them 34x40. */
-  .icon-btn, .btn-icon { width: 34px; height: 34px; min-height: 34px; padding: 0; }
-  button.copy-btn { width: 30px; height: 30px; min-height: 30px; }
-  .console.activity { padding: var(--space-3); font-size: 0.9rem; }
-  .say { max-width: 100%; }
-  .chat-steps { margin-left: 8px; }
-  /* A labeled button in a crowded row keeps its icon and drops its word;
-   * the name stays on title/aria-label. */
-  .compact .btn-label { display: none; }
-  /* Icon-only on a phone, so the same 44px floor as every other icon control. */
-  .compact.btn { padding-left: 9px; padding-right: 9px; min-width: 44px; min-height: 44px; }
-  .settings-tab { min-height: 44px; padding: 7px 12px; font-size: 0.84rem; }
-  .theme-preview { min-height: 80px; }
-  .list-row { padding: 9px 12px; gap: 10px; }
-  .report { font-size: 0.9rem; }
-  .login-wrap { padding: 16px; }
-  .login-card .sub { margin-bottom: 14px; }
-}
-
 /* A dashboard shown inside the "<name>'s dashboard" pop-up (Settings → Users,
  * dashboard.html?user=…&embed=1): the dialog supplies the title and the frame,
  * so the page drops its own header and footer. */
@@ -2087,31 +1941,6 @@ dialog#user-dashboard-dialog::backdrop { background: rgba(0,0,0,0.55); }
 #user-dashboard-dialog iframe { flex: 1; width: 100%; border: 0; background: var(--bg); }
 /* "View dashboard" is short and fixed: keep it on one line. */
 #users-table td.dashboard-cell .row-glyph { white-space: nowrap; }
-@media (max-width: 480px) {
-  dialog#user-dashboard-dialog { width: 100vw; height: 100vh; border-radius: 0; border: 0; }
-  /* On a phone the Dashboard button is its icon alone (the name is in the
-   * row's first column, and on the button's tooltip and accessible label),
-   * and the Status column — a colored dot — drops its header word, which
-   * is wider than the column. Both keep the word on their tooltip. */
-  #users-table .lbl-full { display: none; }
-
-  /* "Kind" (almost always "user") gives its width to the Dashboard and
-   * action buttons on a phone. */
-  #users-table th:nth-child(2), #users-table td:nth-child(2) { display: none; }
-  /* Fixed proportions so every column — including the buttons — fits the
-   * screen, and long text wraps inside its own column instead. */
-  #users-table { table-layout: fixed; width: 100%; min-width: 0; }
-  #users-table th:nth-child(1) { width: 35%; }
-  #users-table th:nth-child(3) { width: 14%; }
-  #users-table th:nth-child(4) { width: 21%; }
-  #users-table th:nth-child(5) { width: 9%; }
-  #users-table th:nth-child(6) { width: 21%; }
-  #users-table td.actions { padding-left: 0; padding-right: 4px; }
-  #users-table .actions-wrap { gap: 2px; }
-  #users-table td { overflow-wrap: anywhere; }
-  #users-table td:first-child, #users-table td.actions { min-width: 0; }
-  #users-table .name-cell .row-glyph, #users-table .status-cell .row-glyph { margin-left: 4px; }
-}
 
 /* ---- instruction-file editor (js/context-editor.js) ---- */
 .ctx-editor .ctx-text {
@@ -2405,7 +2234,7 @@ mark.docs-mark {
 .provider-choice.not-ready .cat-icon { background: var(--bg-inset); color: var(--text-faint); }
 .provider-choice.not-ready .pc-state { color: var(--text-faint); }
 .provider-choice.not-ready:has(input:checked) { border-style: solid; }
-.provider-model { margin: 0; }
+.field.provider-model { margin: 0; }   /* .field: it beats the phone block's .field margin too */
 .input-with-button { display: flex; gap: var(--space-2); align-items: stretch; }
 .input-with-button input, .input-with-button select { flex: 1 1 auto; min-width: 0; width: auto; }
 .provider-other { margin-top: var(--space-2); }
@@ -2580,17 +2409,11 @@ mark.docs-mark {
 .slash-label { font-family: var(--report-mono); font-size: 0.84rem; color: var(--text); flex: 0 0 auto; }
 .slash-item.active .slash-label { color: var(--accent); }
 .slash-hint { color: var(--text-dim); font-size: 0.8rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 480px) {
-  .slash-item { flex-direction: column; gap: 1px; }
-  .slash-hint { white-space: normal; }
-  .model-chip { margin-left: 0; }
-}
 
 /* ---- The sign-up page: "Welcome, <name>" is the headline ------------------ */
 .enrol-card h1 { font-size: 2rem; letter-spacing: -0.026em; overflow-wrap: anywhere; }
 .enrol-card .sub { font-size: 0.95rem; }
 .enrol-card .qr-row { margin-bottom: var(--space-4); }
-@media (max-width: 480px) { .enrol-card h1 { font-size: 1.7rem; } }
 
 /* ---- The password box (password-gen.js): icons inside, a small panel ------ */
 .pw-box { position: relative; }
@@ -2673,7 +2496,6 @@ mark.docs-mark {
 }
 .model-chip-wrap:hover > .model-chip { border-color: var(--accent); color: var(--accent); }
 .model-chip-wrap:focus-within > .model-chip { outline: 2px solid var(--accent); outline-offset: 2px; }
-@media (max-width: 480px) { .model-chip-wrap { margin-left: 0; } }
 
 /* ---- The engagement window and card (settings.js) ---------------------------- */
 /* Title + subtitle: a short title, a quieter line under it. */
@@ -2710,12 +2532,6 @@ dialog .dlg-section-head h3.dlg-section { margin: 0; padding: 0; border: 0; }
 .eng-edit-note { margin: 0; font-size: 0.8rem; color: var(--warn); text-align: right; line-height: 1.35; }
 .ok-text { color: var(--ok); }
 .warn-text { color: var(--warn); }
-@media (max-width: 480px) {
-  .eng-card .panel-head { flex-direction: column; align-items: stretch; }
-  .eng-edit-col { align-items: stretch; max-width: none; }
-  .eng-edit-note { text-align: left; }
-  .eng-head .eng-view { margin-left: 0; }
-}
 
 /* ---- (i) flyouts (api.js tip) -------------------------------------------- */
 /* A small circled "i" beside a title; the explanation lives in the bubble. */
@@ -2780,3 +2596,170 @@ dialog .dlg-section-head h3.dlg-section { margin: 0; padding: 0; border: 0; }
   background: color-mix(in srgb, var(--accent) 4%, var(--bg-elevated));
 }
 .launch-name-box input::placeholder { font-weight: 400; }
+
+/* ---------- phones (max-width: 480px): every phone rule, in one block ----------
+ * Last in the file, so each one comes after the rule it adjusts, whatever its
+ * specificity. In the order the rules appear above. */
+@media (max-width: 480px) {
+  .grid-toolbar { margin-bottom: var(--space-2); }
+  .grid-toolbar select { min-width: 0; padding-top: 6px; padding-bottom: 6px; font-size: 0.9rem; }
+
+  /* ---------- phone ----------
+   * Everything above is already mobile-first; these are the few places a
+   * narrow viewport needs different values rather than smaller ones. */
+  .topnav .brand { font-size: 1rem; }
+  /* Comfortable touch targets — 40px is the low end of what a thumb hits
+   * reliably, and these are destructive controls (Stop, Interrupt). */
+  button, .btn { min-height: 40px; }
+  .page-header { gap: 10px; }
+  /* Avatar + title + badge on one row leaves the title about 130px on a
+   * phone, so the meta line shreds into a narrow column: the badge goes on
+   * its own row under the title. .name and .meta truncate with an ellipsis
+   * inside a minmax(0, 1fr) track (full text on title=). */
+  .agent-card-head {
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: var(--space-2);
+  }
+  /* Column 2, not 1/-1: a grid item spanning an `auto` track adds its
+   * min-content width to that track and widens the avatar column. Both the
+   * dashboard's bare .badge and the agent page's #ag-badge wrapper. */
+  .agent-card-head > .badge,
+  .agent-card-head > .badge-slot { grid-column: 2 / -1; justify-self: start; }
+  /* "Storage" and its picker sat shoulder to shoulder with nothing
+   * between them at 390px. A heading and its control are two things, so
+   * they get two rows. */
+  .panel-head { flex-direction: column; align-items: stretch; }
+  .panel-head .inline-field { justify-content: space-between; }
+  .panel-head .inline-field select { flex: 1; min-width: 0; }
+  .segmented { width: 100%; }
+  /* A page's primary action is easier to hit, and reads as the primary
+   * action, across the full width on a phone. */
+  .page-header > .btn-primary { width: 100%; justify-content: center; }
+  .segmented button {
+    flex: 1;
+    white-space: normal;
+    font-size: 0.8rem;
+    padding: 8px 8px;
+  }
+  /* The engagement dialog's Current | Pending switch keeps its own padding. */
+  .eng-view button { padding: 5px 14px; }
+
+  dialog.send-modal .field-row { flex-wrap: wrap; }
+  dialog.send-modal .field-row .field { flex: 1 1 100%; }
+
+  .qr-row > div:first-child { margin: 0 auto; }
+
+  .chat { max-height: 70vh; }
+
+  .report-actions { margin-left: 0; width: 100%; }
+  .report-actions select { flex: 1 1 100%; max-width: none; }
+
+  .report-page article.report { padding: 14px; }
+
+  .list-pager { justify-content: center; text-align: center; }
+
+  /* =====================================================================
+   * ---------- phone, second pass: fit more in the view ----------
+   * Everything is mobile-first already; this scales the chrome down so a
+   * 390px screen shows a card and a half instead of one. Body text goes to
+   * 15px (inputs stay 16px — under that iOS zooms the page on focus),
+   * headings and panels lose a step of padding, cards lose their desktop
+   * floor, feeds get shorter, tables denser. Nothing is hidden, only
+   * tighter; the untruncated values stay on title= tooltips as before.
+   * ===================================================================== */
+  :root { --space-4: 14px; --space-5: 18px; --space-6: 26px; --radius-lg: 14px; --radius: 12px; }
+  body { font-size: 15px; }
+  h1 { font-size: 1.32rem; }
+  h2 { font-size: 1.02rem; }
+  h3 { font-size: 0.9rem; }
+  p { line-height: 1.5; }
+  main { padding: 12px 12px 26px; padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
+  .topnav { padding: 6px 10px; padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); gap: 6px; }
+  .topnav .nav-icon-btn, #theme-toggle { width: 44px; height: 44px; }
+  .topnav .whoami { font-size: 0.82rem; }
+  .panel { padding: 14px; margin-bottom: 12px; border-radius: var(--radius); }
+  .agent-card { min-height: 0; padding: 12px; gap: 10px; border-radius: var(--radius); }
+  .avatar { width: 34px; height: 34px; font-size: 0.78rem; }
+  .agent-card-title .meta { font-size: 0.76rem; }
+  .card-caption { margin-bottom: 3px; }
+  .feed { max-height: 96px; font-size: 0.7rem; padding: 6px 8px; }
+  .badge { padding: 2px 8px; font-size: 0.7rem; }
+  .badge.running::after { left: 8px; }
+  table { font-size: 0.82rem; }
+  th, td { padding: 8px 6px; }
+  .table-scroll table { min-width: 30rem; }
+  .kv { font-size: 0.86rem; gap: 4px 12px; }
+  .console { height: 46vh; min-height: 220px; }
+  .composer { padding: 6px; gap: 6px; }
+  .composer input[type=text] { flex: 1 1 100%; }
+  details.disclosure > summary, details.tools-panel > summary { min-height: 44px; }
+  .list-pager .pager-size select { min-height: 40px; padding: 6px 8px; }
+  .back-link { min-height: 40px; }
+  /* A two-column dialog row (Engagement ID | Client) is two half-width boxes
+   * that truncate their values at 390px: one per line instead. */
+  dialog .field-row > .field { flex-basis: 100%; }
+  .chat-msg { max-width: 96%; }
+  .chat-bubble { font-size: 0.88rem; padding: 6px 10px; }
+  .empty-state { padding: 22px 12px; }
+  .empty-state .empty-icon { width: 38px; height: 38px; }
+  .field { margin-bottom: 12px; }
+  .hint { font-size: 0.8rem; }
+  .btn, button { padding: 8px 13px; }
+  .btn-sm { min-height: 40px; padding: 5px 10px; font-size: 0.78rem; }
+  /* Icon-only controls stay in proportion with the text (the tap target is
+   * widened invisibly, above); labeled ones get a 40px line. After .btn and
+   * .btn-sm, which would make them 34x40. */
+  .icon-btn, .btn-icon { width: 34px; height: 34px; min-height: 34px; padding: 0; }
+  button.copy-btn { width: 30px; height: 30px; min-height: 30px; }
+  .console.activity { padding: var(--space-3); font-size: 0.9rem; }
+  .say { max-width: 100%; }
+  .chat-steps { margin-left: 8px; }
+  /* A labeled button in a crowded row keeps its icon and drops its word;
+   * the name stays on title/aria-label. */
+  .compact .btn-label { display: none; }
+  /* Icon-only on a phone, so the same 44px floor as every other icon control. */
+  .compact.btn { padding-left: 9px; padding-right: 9px; min-width: 44px; min-height: 44px; }
+  .settings-tab { min-height: 44px; padding: 7px 12px; font-size: 0.84rem; }
+  .theme-preview { min-height: 80px; }
+  .list-row { padding: 9px 12px; gap: 10px; }
+  .report { font-size: 0.9rem; }
+  .login-wrap { padding: 16px; }
+  .login-card .sub { margin-bottom: 14px; }
+
+  dialog#user-dashboard-dialog { width: 100vw; height: 100vh; border-radius: 0; border: 0; }
+  /* On a phone the Dashboard button is its icon alone (the name is in the
+   * row's first column, and on the button's tooltip and accessible label),
+   * and the Status column — a colored dot — drops its header word, which
+   * is wider than the column. Both keep the word on their tooltip. */
+  #users-table .lbl-full { display: none; }
+
+  /* "Kind" (almost always "user") gives its width to the Dashboard and
+   * action buttons on a phone. */
+  #users-table th:nth-child(2), #users-table td:nth-child(2) { display: none; }
+  /* Fixed proportions so every column — including the buttons — fits the
+   * screen, and long text wraps inside its own column instead. */
+  #users-table { table-layout: fixed; width: 100%; min-width: 0; }
+  #users-table th:nth-child(1) { width: 35%; }
+  #users-table th:nth-child(3) { width: 14%; }
+  #users-table th:nth-child(4) { width: 21%; }
+  #users-table th:nth-child(5) { width: 9%; }
+  #users-table th:nth-child(6) { width: 21%; }
+  #users-table td.actions { padding-left: 0; padding-right: 4px; }
+  #users-table .actions-wrap { gap: 2px; }
+  #users-table td { overflow-wrap: anywhere; }
+  #users-table td:first-child, #users-table td.actions { min-width: 0; }
+  #users-table .name-cell .row-glyph, #users-table .status-cell .row-glyph { margin-left: 4px; }
+
+  .slash-item { flex-direction: column; gap: 1px; }
+  .slash-hint { white-space: normal; }
+  .model-chip { margin-left: 0; }
+
+  .enrol-card h1 { font-size: 1.7rem; }
+
+  .model-chip-wrap { margin-left: 0; }
+
+  .eng-card .panel-head { flex-direction: column; align-items: stretch; }
+  .eng-edit-col { align-items: stretch; max-width: none; }
+  .eng-edit-note { text-align: left; }
+  .eng-head .eng-view { margin-left: 0; }
+}

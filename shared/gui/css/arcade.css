@@ -341,11 +341,9 @@
 [data-skin="arcade"] .back-link { border-radius: var(--radius-sm); font-weight: 600; }
 [data-skin="arcade"] .theme-card { border-color: var(--border-strong); box-shadow: var(--shadow-sm); }
 [data-skin="arcade"] .theme-card.active { border-color: var(--accent); box-shadow: 3px 3px 0 var(--accent); }
-[data-skin="arcade"] dialog.agenti-modal, [data-skin="arcade"] dialog:is(#grant-dialog, #new-user-dialog, #user-rename-dialog,
-  #engagement-dialog, #keys-dialog, #vault-dialog, #user-dashboard-dialog) {
+[data-skin="arcade"] dialog.agenti-modal, [data-skin="arcade"] #user-dashboard-dialog {
   border-width: 2px; border-radius: var(--radius); box-shadow: var(--shadow-lg); }
-[data-skin="arcade"] dialog.agenti-modal:not(.danger-modal), [data-skin="arcade"] dialog:is(#grant-dialog, #new-user-dialog,
-  #user-rename-dialog, #engagement-dialog, #keys-dialog, #vault-dialog, #user-dashboard-dialog) { border-color: var(--border-strong); }
+[data-skin="arcade"] dialog.agenti-modal:not(.danger-modal), [data-skin="arcade"] #user-dashboard-dialog { border-color: var(--border-strong); }
 /* Popovers take the skin's hard ink shadow, not theme.css's soft blur. */
 [data-skin="arcade"] .slash-menu, [data-skin="arcade"] .pw-panel, [data-skin="arcade"] .qr-card { box-shadow: var(--shadow); }
 [data-skin="arcade"] details.tools-panel > summary::after { border-width: 0 3px 3px 0; }
