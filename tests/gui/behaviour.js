@@ -360,15 +360,32 @@ async function teamChatChecks(ctx, thinking) {
       };
     }, thinking);
     if (inbox) await p.route("**/teams/alpha/inbox?n=200", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(inbox) }));
+    let inFlight = 0;
+    p.on("request", () => inFlight++);
+    p.on("requestfinished", () => inFlight--);
+    p.on("requestfailed", () => inFlight--);
+    // A paint may fetch ledgers and finish later on a busy machine: wait until
+    // nothing is in flight and the chat reads the same twice, not a fixed time.
+    p.settle = async () => {
+      let last = null;
+      for (let i = 0; i < 100; i++) {
+        await p.waitForTimeout(100);
+        const now = await p.evaluate(() => document.getElementById("tm-feed").innerHTML);
+        if (inFlight === 0 && now === last) return;
+        last = now;
+      }
+      throw new Error("team page never settled");
+    };
     await p.goto(BASE + url, { waitUntil: "networkidle" });
     await p.waitForSelector("#tm-feed .chat-msg");
+    await p.settle();
     return { p, errors };
   };
   const word = thinking ? " (each agent's work shown)" : "";
   const { p, errors } = await open(null);
   const tagAll = () => p.evaluate(() => [...document.getElementById("tm-feed").children].forEach((c, i) => { c.__tag = `t${i}`; }));
   const feedNow = () => p.evaluate(() => [...document.getElementById("tm-feed").children].map((c) => c.__tag || null));
-  const push = async (inbox) => { await p.evaluate((d) => window.__es.emit("team", d), snap(inbox)); await p.waitForTimeout(300); };
+  const push = async (inbox) => { await p.evaluate((d) => window.__es.emit("team", d), snap(inbox)); await p.settle(); };
   let inbox = fixture["GET /teams/alpha/inbox?n=200"].body.slice();
 
   await tagAll();

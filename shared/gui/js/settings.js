@@ -64,12 +64,12 @@ document.addEventListener("DOMContentLoaded", async function () {
   const paneOf = (id) => document.getElementById(`pane-${id}`);
   // Each admin section reads its data the first time its tab is shown
   // (ctx.onPane, below), so landing on Account asks for nothing it won't show.
-  const paneLoaders = {};
+  const paneLoaders = new Map();
   let shownPane = "";
   const paneLoads = [];
   function loadPane(id) {
-    const fns = paneLoaders[id] || [];
-    paneLoaders[id] = [];
+    const fns = paneLoaders.get(id) || [];
+    paneLoaders.delete(id);
     fns.forEach((fn) => paneLoads.push(Promise.resolve(fn())));
   }
   function visibleTab(id) {
@@ -499,7 +499,8 @@ document.addEventListener("DOMContentLoaded", async function () {
   // time it is. Each loads independently, so the slowest (the control center)
   // never holds up another.
   function onPane(pane, fn) {
-    (paneLoaders[pane] = paneLoaders[pane] || []).push(fn);
+    if (!paneLoaders.has(pane)) paneLoaders.set(pane, []);
+    paneLoaders.get(pane).push(fn);
     if (pane === shownPane) loadPane(pane);
   }
   // One GET /dashboard shared by the vault, key-encryption and provider cards;
