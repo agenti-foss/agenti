@@ -319,11 +319,19 @@ _hold_start_lock() {
     flock -x "$_START_LOCK_FD"
 }
 
+# The fences are up to three drop-ins; systemd reloads once, and only if one of
+# them changed (capability-dropin.sh notes a change in AGENTI_DEFER_RELOAD's
+# file), after the last write and so before the caller starts the unit.
 prepare_run_fences() {
+    local AGENTI_DEFER_RELOAD; AGENTI_DEFER_RELOAD=$(mktemp -u)
     ensure_slot_team_dropin "$1"
     ensure_slot_scope_dropin "$1" "$2"
     record_run_exclusions "$1" "$2"
     ensure_slot_userkey_dropin "$1"
+    if [[ -e "$AGENTI_DEFER_RELOAD" ]]; then
+        rm -f "$AGENTI_DEFER_RELOAD"
+        AGENTI_DEFER_RELOAD='' _unit_lib _reload_systemd
+    fi
 }
 
 # The slot owner's own API key tier (capability-dropin.sh userkey_dropin).

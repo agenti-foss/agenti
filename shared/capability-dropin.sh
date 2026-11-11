@@ -78,7 +78,11 @@ slot_template_unit() { printf 'agenti-%s-instance@.service' "$1"; }
 
 # _reload_systemd: daemon-reload, only where systemd is actually running (a
 # build container has systemctl but no systemd). configure.sh's reload too.
+# A caller that writes several units at once sets AGENTI_DEFER_RELOAD to a file
+# name: a change is then only noted (the file is created) and the caller reloads
+# once, after the last write and before anything starts.
 _reload_systemd() {
+    if [[ -n "${AGENTI_DEFER_RELOAD-}" ]]; then : > "$AGENTI_DEFER_RELOAD"; return 0; fi
     [[ -d /run/systemd/system ]] && command -v systemctl >/dev/null 2>&1 && systemctl daemon-reload 2>/dev/null || true
 }
 

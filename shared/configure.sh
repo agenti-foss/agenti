@@ -322,6 +322,8 @@ configure_keys() {
 configure_agent_units() {
     step "agent run units:"
     local src="$AGENTI_LIBDIR/agenti-instance@.service" a capf n=0
+    # One daemon-reload at the end covers every unit written below.
+    local AGENTI_DEFER_RELOAD; AGENTI_DEFER_RELOAD=$(mktemp -u)
     [[ -f "$src" ]] || die "$src is missing. Reinstall: sudo apt install --reinstall agenti"
     while read -r a; do
         [[ -n "$a" ]] || continue
@@ -348,7 +350,8 @@ configure_agent_units() {
             ok "removed the unit of $agent (no longer installed)"
         done
     fi
-    reload
+    rm -f "$AGENTI_DEFER_RELOAD"
+    AGENTI_DEFER_RELOAD='' reload
     ok "$n agent run unit(s): rendered, never enabled (a run starts only when someone starts it)"
 }
 

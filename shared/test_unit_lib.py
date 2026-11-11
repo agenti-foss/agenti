@@ -238,5 +238,21 @@ with tempfile.TemporaryDirectory() as td:
         check(f"{name}: a file-analysis agent's capfile actually grants CAP_SYS_ADMIN (bounding set)",
               r.returncode == 0 and "CapabilityBoundingSet=CAP_SYS_ADMIN" in text, r.stdout + r.stderr + text)
 
+    print("deferred daemon-reload: a batch of writes reloads once, and only if one changed")
+    flag = sd / "reload.flag"
+    r = sh(sd, f'AGENTI_DEFER_RELOAD={flag}; write_dropin agenti-x-instance@s.service scope "[Service]"; '
+               f'write_dropin agenti-x-instance@s.service userkey "[Service]"')
+    check("a changed drop-in notes that a reload is due (and does not reload by itself)",
+          (r.returncode, flag.exists()), (0, True))
+    flag.unlink()
+    r = sh(sd, f'AGENTI_DEFER_RELOAD={flag}; write_dropin agenti-x-instance@s.service scope "[Service]"; '
+               f'write_dropin agenti-x-instance@s.service userkey "[Service]"')
+    check("an unchanged batch notes nothing", (r.returncode, flag.exists()), (0, False))
+    r = sh(sd, f'AGENTI_DEFER_RELOAD={flag}; remove_dropin agenti-x-instance@s.service scope')
+    check("a removal notes it too", (r.returncode, flag.exists()), (0, True))
+    flag.unlink()
+    r = sh(sd, f'AGENTI_DEFER_RELOAD=""; _reload_systemd')
+    check("with no deferral the reload goes ahead (nothing is noted)", (r.returncode, flag.exists()), (0, False))
+
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)
