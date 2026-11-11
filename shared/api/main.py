@@ -2595,9 +2595,17 @@ async def stream(agent: AgentName, request: Request,
                     return
                 last_auth = time.monotonic()
             try:
-                # One CLI call a tick: the status object and the last findings.
+                # One CLI call a tick: the status object and the findings
+                # newer than the last one sent (the whole ledger the first time).
+                since = [f"--since={last_ts!r}"] if last_ts else []
                 snap_cli = await asyncio.to_thread(run_agenti, agent, "snapshot",
-                                                   "-n", str(STREAM_FINDINGS_N), *poll_args)
+                                                   "-n", str(STREAM_FINDINGS_N), *since, *poll_args)
+                if since and isinstance(snap_cli, dict) and isinstance(snap_cli.get("status"), dict) \
+                        and (snap_cli["status"].get("live") or {}).get("run_id") != run_id:
+                    # A new run truncated the ledger: its entries are all new,
+                    # whatever their time says. Ask again for all of them.
+                    snap_cli = await asyncio.to_thread(run_agenti, agent, "snapshot",
+                                                       "-n", str(STREAM_FINDINGS_N), *poll_args)
             except AgentiError as e:
                 yield _sse("error", {"error": e.message})
                 return

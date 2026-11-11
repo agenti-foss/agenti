@@ -726,7 +726,7 @@ agenti — control surface for scoped AI agents
   agenti <agent> provision                    prepare this agent (install/upgrade does this;
                                               a user's own slot is made on start)
   agenti <agent> status [--json]              vault + run + last result (incl. live position)
-  agenti <agent> snapshot [-n N] [--json]     status and the last N findings in one call (the live feed's poll)
+  agenti <agent> snapshot [-n N] [--since=T]  status and the last N findings (newer than T) in one call (the live feed's poll)
   agenti <agent> logs [-f] [-n N]             journal for this agent
   agenti <agent> audit [-n N] [--json]        the in-vault audit log (safety invariant 6)
   agenti <agent> say "<text>"                 steer a live run (seen after its current step)
@@ -742,7 +742,7 @@ agenti — control surface for scoped AI agents
                                               become files attached to your next run of it
   agenti <agent> send-list [--json]           what this run could hand over, and the model and
                                               limits it ran with
-  agenti <agent> findings [-n N] [--json]     per-turn findings ledger, live or finished
+  agenti <agent> findings [-n N] [--since=T]  per-turn findings ledger, live or finished
   agenti <agent> report [--last|<file>]       read a findings report
   agenti <agent> reports | scans              list outputs
   agenti <agent> engagement [--json]          this agent's VIEW of the engagement
@@ -1315,17 +1315,19 @@ Start a new run instead:
 # -n findings in one call and one process (it made two CLI calls a tick).
 cmd_snapshot() {
     local agent="$1"; shift
-    local n=20
+    local n=20 since=0
     while [[ $# -gt 0 ]]; do
         case "$1" in
             -n) [[ $# -ge 2 ]] || die "-n needs a number of entries, e.g. -n 200"; n="$2"; shift 2 ;;
+            --since=*) since="${1#*=}"; shift ;;
             *)  die "unknown option for snapshot: $1
-usage: sudo agenti $agent snapshot [-n N]" ;;
+usage: sudo agenti $agent snapshot [-n N] [--since=EPOCH]" ;;
         esac
     done
     [[ "$n" =~ ^[1-9][0-9]{0,4}$ ]] || die "-n must be a whole number from 1 to 99999, got '$n'."
+    [[ "$since" =~ ^[0-9]{1,12}(\.[0-9]{1,9})?$ ]] || die "--since must be a time in epoch seconds, e.g. --since=1731284345.5, got '$since'."
     python3 "$(lib_dir)/run_views.py" snapshot --slot "$(agent_dir "$agent")" --agent "$agent" \
-        --owner="$OWNER" --copy="$COPY" --vault "$(vault_state)" --unit "$(unit "$agent")" -n "$n" \
+        --owner="$OWNER" --copy="$COPY" --vault "$(vault_state)" --unit "$(unit "$agent")" -n "$n" --since "$since" \
         || die "could not read this run's status and findings"
 }
 
@@ -2101,20 +2103,22 @@ cmd_findings() {
     # The per-turn findings ledger (shared/state.py): an index into scans and
     # reports (tool, verdict, short summary), the last 20 entries unless -n.
     local agent="$1"; shift
-    local n=20
+    local n=20 since=0
     while [[ $# -gt 0 ]]; do
         case "$1" in
             -n) [[ $# -ge 2 ]] || die "-n needs a number of entries, e.g. -n 50"; n="$2"; shift 2 ;;
+            --since=*) since="${1#*=}"; shift ;;
             *)  die "unknown option for findings: $1
-usage: sudo agenti $agent findings [-n N]" ;;
+usage: sudo agenti $agent findings [-n N] [--since=EPOCH]" ;;
         esac
     done
     [[ "$n" =~ ^[1-9][0-9]{0,4}$ ]] || die "-n must be a whole number from 1 to 99999, got '$n'."
+    [[ "$since" =~ ^[0-9]{1,12}(\.[0-9]{1,9})?$ ]] || die "--since must be a time in epoch seconds, e.g. --since=1731284345.5, got '$since'."
     # state.read_findings, like the dashboard: read link-safe, the ledger's
     # END when it is past the read cap, and a torn or non-row line skipped
     # (one bad line used to empty the whole JSON feed).
     local -a extra=(); [[ $JSON -eq 1 ]] && extra=(--json)
-    python3 "$(lib_dir)/run_views.py" findings --slot "$(agent_dir "$agent")" -n "$n" "${extra[@]}" \
+    python3 "$(lib_dir)/run_views.py" findings --slot "$(agent_dir "$agent")" -n "$n" --since "$since" "${extra[@]}" \
         || die "could not read this run's findings"
 }
 

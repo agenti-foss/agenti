@@ -313,6 +313,39 @@ def help_checks() -> int:
     return bad
 
 
+def stream_checks() -> int:
+    """The run feed asks only for findings newer than the last one it sent, and asks
+    for the whole ledger again when a new run replaced it."""
+    asked: list = []
+    run = lambda rid, *ts: {"status": {"state": "active", "live": {"run_id": rid}}, "findings": [{"ts": t} for t in ts]}
+    script = [run("A", 10.0, 20.0),          # call 1, first tick: everything
+              run("A", 30.0),                # call 2: only what is newer than 20.0
+              run("B"),                      # call 3: a new run: this since-answer is thrown away...
+              run("B", 5.0, 6.0),            # call 4: ...and its whole ledger is read (older times, all new)
+              run("B")]                      # call 5: since=6.0, nothing newer
+
+    def fake_run(*args, **kw):
+        asked.append([a for a in args if a.startswith("--since")])
+        if len(asked) > len(script):
+            raise cli_bridge.AgentiError("script over", 400)
+        return script[len(asked) - 1]
+
+    old = (main.run_agenti, main.STREAM_POLL_S)
+    main.run_agenti, main.STREAM_POLL_S = fake_run, 0.01
+    try:
+        _status, raw = asyncio.run(asgi("GET", "/agents/enum/stream?copy=run-0123abcd", None))
+    finally:
+        main.run_agenti, main.STREAM_POLL_S = old
+    text = raw.decode("utf-8", "replace")
+    sent = [json.loads(line[6:])["ts"] for line in text.splitlines() if line.startswith("data: {\"ts\"")]
+    want_asked = [[], ["--since=20.0"], ["--since=30.0"], [], ["--since=6.0"]]
+    bad = 0
+    if sent != [10.0, 20.0, 30.0, 5.0, 6.0] or asked[:5] != want_asked or "event: reset" not in text:
+        bad = 1
+        print(f"FAIL: the run feed's --since use: sent {sent}, asked {asked[:6]}")
+    return bad
+
+
 def main_() -> int:
     got = json.loads(json.dumps(record(), sort_keys=True, default=str))
     if "--update" in sys.argv:
@@ -342,7 +375,7 @@ def main_() -> int:
                 if (a or {}).get(part) != (b or {}).get(part):
                     print(f"   {part}: was {json.dumps((a or {}).get(part))[:400]}")
                     print(f"   {' ' * len(part)}  now {json.dumps((b or {}).get(part))[:400]}")
-    bad += help_checks()
+    bad += help_checks() + stream_checks()
     n = len(got["routes"])
     print(f"{n} route calls checked, {bad} differ" if bad else f"ok   all {n} route calls and the route table match {GOLDEN.name}")
     return 1 if bad else 0

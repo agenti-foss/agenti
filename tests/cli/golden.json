@@ -125,6 +125,21 @@
    "stderr": "",
    "stdout": "[{\"turn\": 1, \"tool\": \"agent:says\", \"verdict\": \"text\", \"summary\": \"I'll start with a TCP connect scan of the top ports.\", \"ts\": <epoch>}, {\"turn\": 2, \"tool\": \"run_scan\", \"verdict\": \"call\", \"summary\": \"nmap -sT --top-ports 10 -Pn 192.0.2.50\", \"ts\": <epoch>}, {\"turn\": 3, \"tool\": \"run_scan\", \"verdict\": \"ok\", \"summary\": \"22/tcp open ssh\\n25/tcp open smtp\\n80/tcp open http\", \"ts\": <epoch>}, {\"turn\": 4, \"tool\": \"run_scan\", \"verdict\": \"call\", \"summary\": \"nc -zv 192.0.2.50 22\", \"ts\": <epoch>}, {\"turn\": 5, \"tool\": \"run_scan\", \"verdict\": \"denied\", \"summary\": \"DENIED: Binary 'nc' is not in the allow-list\", \"ts\": <epoch>}, {\"turn\": 6, \"tool\": \"agent:says\", \"verdict\": \"text\", \"summary\": \"Three services are open; SMTP allows VRFY.\", \"ts\": <epoch>}]\n"
   },
+  "enum findings --since=0 --owner alice --copy run-0d5e55a1 --json": {
+   "rc": 0,
+   "stderr": "",
+   "stdout": "[{\"turn\": 1, \"tool\": \"agent:says\", \"verdict\": \"text\", \"summary\": \"I'll start with a TCP connect scan of the top ports.\", \"ts\": <epoch>}, {\"turn\": 2, \"tool\": \"run_scan\", \"verdict\": \"call\", \"summary\": \"nmap -sT --top-ports 10 -Pn 192.0.2.50\", \"ts\": <epoch>}, {\"turn\": 3, \"tool\": \"run_scan\", \"verdict\": \"ok\", \"summary\": \"22/tcp open ssh\\n25/tcp open smtp\\n80/tcp open http\", \"ts\": <epoch>}, {\"turn\": 4, \"tool\": \"run_scan\", \"verdict\": \"call\", \"summary\": \"nc -zv 192.0.2.50 22\", \"ts\": <epoch>}, {\"turn\": 5, \"tool\": \"run_scan\", \"verdict\": \"denied\", \"summary\": \"DENIED: Binary 'nc' is not in the allow-list\", \"ts\": <epoch>}, {\"turn\": 6, \"tool\": \"agent:says\", \"verdict\": \"text\", \"summary\": \"Three services are open; SMTP allows VRFY.\", \"ts\": <epoch>}]\n"
+  },
+  "enum findings --since=99999999999 --owner alice --copy run-0d5e55a1 --json": {
+   "rc": 0,
+   "stderr": "",
+   "stdout": "[]\n"
+  },
+  "enum findings --since=abc --owner alice --copy run-0d5e55a1 --json": {
+   "rc": 1,
+   "stderr": "",
+   "stdout": "{\"error\":\"--since must be a time in epoch seconds, e.g. --since=<epoch>, got 'abc'.\"}\n"
+  },
   "enum findings -n 2 --owner alice --copy run-0d5e55a1 --json": {
    "rc": 0,
    "stderr": "",
@@ -204,6 +219,11 @@
    "rc": 0,
    "stderr": "",
    "stdout": "{\"agent\":\"enum\",\"target\":\"192.0.2.50\",\"run_config\":{\"model\":\"anthropic:claude-haiku-4-5\",\"max_turns\":20}}\n"
+  },
+  "enum snapshot --since=99999999999 --owner alice --copy run-5c1a7e20 --json": {
+   "rc": 0,
+   "stderr": "",
+   "stdout": "{\"status\": {\"agent\": \"enum\", \"owner\": \"alice\", \"copy\": \"run-5c1a7e20\", \"name\": \"\", \"vault\": \"off\", \"state\": \"active\", \"freezer\": \"running\", \"target\": \"192.0.2.0/28\", \"team\": null, \"model\": \"anthropic:claude-haiku-4-5\", \"last_report\": \"\", \"live\": {\"phase\": \"running\", \"run_id\": \"a3800f3e0000\", \"session_id\": \"sess-5c1a7e20\", \"engagement_id\": \"TEST-01\", \"target\": \"192.0.2.0/28\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 2, \"findings_count\": 2, \"started\": <epoch>, \"updated\": <epoch>, \"awaiting_operator\": {\"question\": \"Should I include UDP?\", \"asked_at\": <epoch>}}}, \"findings\": []}\n"
   },
   "enum snapshot -n 3 --owner alice --copy run-5c1a7e20 --json": {
    "rc": 0,

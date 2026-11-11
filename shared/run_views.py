@@ -197,11 +197,18 @@ def _live_lines(st: dict) -> None:
         pass
 
 
+def _newer(rows: list, since: float) -> list:
+    """The rows recorded after `since` (the live feed asks only for what it has not seen)."""
+    if not since:
+        return rows
+    return [e for e in rows if isinstance(e, dict) and float(e.get("ts") or 0) > since]
+
+
 def cmd_findings(a) -> int:
     """The per-turn findings ledger: state.read_findings (link-safe, the END of
     an oversized ledger, a torn line skipped), the last -n entries."""
     import state
-    rows = state.read_findings(Path(a.slot) / "state", limit=a.n)
+    rows = _newer(state.read_findings(Path(a.slot) / "state", limit=a.n), a.since)
     if a.json:
         print(json.dumps(rows))
         return 0
@@ -572,7 +579,7 @@ def cmd_snapshot(a) -> int:
     import state
     slot = Path(a.slot)
     print(json.dumps({"status": status_obj(slot, a.agent, a.owner, a.copy, a.vault, a.unit),
-                      "findings": state.read_findings(slot / "state", limit=a.n)}))
+                      "findings": _newer(state.read_findings(slot / "state", limit=a.n), a.since)}))
     return 0
 
 
@@ -624,6 +631,8 @@ def main(argv: list[str] | None = None) -> int:
         s.add_argument("--json", action="store_true")
         if n_default:
             s.add_argument("-n", type=int, default=n_default)
+        if name == "findings":
+            s.add_argument("--since", type=float, default=0.0, help="only entries recorded after this time (epoch seconds)")
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["dashboard"]:
         # Positional, as the CLI's heredoc took them: owner, lib dir (unused
@@ -657,6 +666,7 @@ def main(argv: list[str] | None = None) -> int:
         s.add_argument(f, required=True)
     s.add_argument("--copy", default="")
     s.add_argument("-n", type=int, default=20)
+    s.add_argument("--since", type=float, default=0.0, help="only findings recorded after this time (epoch seconds)")
     s = sub.add_parser("team-snapshot", allow_abbrev=False, help="the team page's poll: record, status, consensus, channel")
     for f in ("--team", "--team-file", "--channel", "--org", "--slot", "--owner", "--vault"):
         s.add_argument(f, required=True)

@@ -53,6 +53,8 @@ READS = [
     ("enum", "status", *LIVE), ("enum", "status", "--owner", "bob", "--copy", "run-11112222"),
     ("enum", "status", "--owner", "bob", "--copy", "run-11112222", J),
     ("enum", "findings", *DONE, J), ("enum", "findings", "-n", "2", *DONE, J), ("enum", "findings", *DONE),
+    ("enum", "findings", "--since=0", *DONE, J), ("enum", "findings", "--since=99999999999", *DONE, J),
+    ("enum", "findings", "--since=abc", *DONE, J), ("enum", "snapshot", "--since=99999999999", *LIVE, J),
     ("enum", "history", *DONE, J), ("enum", "history", *DONE), ("enum", "history", "-n", "1", *A, J),
     ("enum", "history", "--all", *A), ("enum", "history", "--all", *A, J), ("enum", "history", "--owner", "bob"),
     ("enum", "copies", *A, J), ("enum", "copies", *A),
