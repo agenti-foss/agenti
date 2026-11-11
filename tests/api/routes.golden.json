@@ -1,0 +1,8301 @@
+{
+ "route_table": [
+  [
+   "/auth/login",
+   [
+    "POST"
+   ],
+   "login"
+  ],
+  [
+   "/auth/totp",
+   [
+    "POST"
+   ],
+   "totp"
+  ],
+  [
+   "/auth/logout",
+   [
+    "POST"
+   ],
+   "logout"
+  ],
+  [
+   "/auth/me",
+   [
+    "GET"
+   ],
+   "me"
+  ],
+  [
+   "/auth/password/start",
+   [
+    "POST"
+   ],
+   "change_password_start"
+  ],
+  [
+   "/auth/password",
+   [
+    "POST"
+   ],
+   "change_password"
+  ],
+  [
+   "/auth/mfa/enrol/start",
+   [
+    "POST"
+   ],
+   "mfa_enrol_start"
+  ],
+  [
+   "/auth/mfa/enrol/confirm",
+   [
+    "POST"
+   ],
+   "mfa_enrol_confirm"
+  ],
+  [
+   "/auth/reauth/webauthn/begin",
+   [
+    "POST"
+   ],
+   "reauth_webauthn_begin"
+  ],
+  [
+   "/auth/reauth/webauthn/finish",
+   [
+    "POST"
+   ],
+   "reauth_webauthn_finish"
+  ],
+  [
+   "/auth/setup-status",
+   [
+    "GET"
+   ],
+   "setup_status"
+  ],
+  [
+   "/setup/admin",
+   [
+    "POST"
+   ],
+   "setup_first_admin"
+  ],
+  [
+   "/auth/webauthn/config",
+   [
+    "GET"
+   ],
+   "webauthn_config"
+  ],
+  [
+   "/auth/webauthn/register/start",
+   [
+    "POST"
+   ],
+   "webauthn_register_start"
+  ],
+  [
+   "/auth/webauthn/register/finish",
+   [
+    "POST"
+   ],
+   "webauthn_register_finish"
+  ],
+  [
+   "/auth/webauthn/login/start",
+   [
+    "POST"
+   ],
+   "webauthn_login_start"
+  ],
+  [
+   "/auth/webauthn/login/finish",
+   [
+    "POST"
+   ],
+   "webauthn_login_finish"
+  ],
+  [
+   "/auth/webauthn/passkeys",
+   [
+    "GET"
+   ],
+   "webauthn_list_passkeys"
+  ],
+  [
+   "/auth/webauthn/passkeys/{credential_id}/remove",
+   [
+    "POST"
+   ],
+   "webauthn_remove_passkey"
+  ],
+  [
+   "/admin/webauthn",
+   [
+    "POST"
+   ],
+   "set_webauthn"
+  ],
+  [
+   "/dashboard",
+   [
+    "GET"
+   ],
+   "dashboard"
+  ],
+  [
+   "/agents",
+   [
+    "GET"
+   ],
+   "list_agent_types"
+  ],
+  [
+   "/admin/policy",
+   [
+    "GET"
+   ],
+   "get_policy"
+  ],
+  [
+   "/docs",
+   [
+    "GET"
+   ],
+   "docs_list"
+  ],
+  [
+   "/docs/search",
+   [
+    "GET"
+   ],
+   "docs_search"
+  ],
+  [
+   "/docs/{page}",
+   [
+    "GET"
+   ],
+   "docs_show"
+  ],
+  [
+   "/admin/update-check",
+   [
+    "GET"
+   ],
+   "get_update_check"
+  ],
+  [
+   "/admin/users",
+   [
+    "GET"
+   ],
+   "list_principals"
+  ],
+  [
+   "/admin/users",
+   [
+    "POST"
+   ],
+   "create_principal"
+  ],
+  [
+   "/admin/users/{name}/disable",
+   [
+    "POST"
+   ],
+   "disable_principal"
+  ],
+  [
+   "/admin/users/{name}/enrolment-link",
+   [
+    "POST"
+   ],
+   "reissue_enrolment_link"
+  ],
+  [
+   "/admin/users/{name}/access",
+   [
+    "POST"
+   ],
+   "grant_access"
+  ],
+  [
+   "/admin/users/{name}/access/remove",
+   [
+    "POST"
+   ],
+   "remove_access"
+  ],
+  [
+   "/admin/bindings",
+   [
+    "GET"
+   ],
+   "list_bindings"
+  ],
+  [
+   "/admin/users/{name}/rename",
+   [
+    "POST"
+   ],
+   "rename_principal_route"
+  ],
+  [
+   "/admin/users/{name}/delete",
+   [
+    "POST"
+   ],
+   "delete_principal_route"
+  ],
+  [
+   "/admin/users/{name}/enable",
+   [
+    "POST"
+   ],
+   "enable_principal_route"
+  ],
+  [
+   "/admin/users/{name}/reset-password",
+   [
+    "POST"
+   ],
+   "reset_principal_password_route"
+  ],
+  [
+   "/admin/users/{name}/reset-mfa",
+   [
+    "POST"
+   ],
+   "reset_principal_mfa_route"
+  ],
+  [
+   "/admin/principal-history",
+   [
+    "GET"
+   ],
+   "principal_history"
+  ],
+  [
+   "/admin/user-history",
+   [
+    "GET"
+   ],
+   "principal_history"
+  ],
+  [
+   "/enrol/{token}",
+   [
+    "GET"
+   ],
+   "check_enrolment"
+  ],
+  [
+   "/enrol/{token}",
+   [
+    "POST"
+   ],
+   "consume_enrolment"
+  ],
+  [
+   "/password-reset/{token}",
+   [
+    "GET"
+   ],
+   "check_password_reset"
+  ],
+  [
+   "/password-reset/{token}",
+   [
+    "POST"
+   ],
+   "consume_password_reset"
+  ],
+  [
+   "/outputs",
+   [
+    "GET"
+   ],
+   "list_outputs"
+  ],
+  [
+   "/outputs/{principal}/{name}",
+   [
+    "GET"
+   ],
+   "download_output"
+  ],
+  [
+   "/agents/{agent}/promote-output",
+   [
+    "POST"
+   ],
+   "promote_output_route"
+  ],
+  [
+   "/outputs/{principal}/{name}",
+   [
+    "DELETE"
+   ],
+   "delete_output_route"
+  ],
+  [
+   "/outputs/{principal}/delete",
+   [
+    "POST"
+   ],
+   "delete_outputs_route"
+  ],
+  [
+   "/agents/{agent}/status",
+   [
+    "GET"
+   ],
+   "status"
+  ],
+  [
+   "/agents/{agent}/engagement",
+   [
+    "GET"
+   ],
+   "engagement"
+  ],
+  [
+   "/admin/agent-scope/{scope_agent}",
+   [
+    "GET"
+   ],
+   "get_agent_scope"
+  ],
+  [
+   "/admin/agent-scope/{scope_agent}",
+   [
+    "POST"
+   ],
+   "set_agent_scope"
+  ],
+  [
+   "/admin/tool-settings/{scope_agent}",
+   [
+    "GET"
+   ],
+   "get_tool_settings"
+  ],
+  [
+   "/admin/tool-settings/{scope_agent}",
+   [
+    "POST"
+   ],
+   "set_tool_settings"
+  ],
+  [
+   "/admin/agent-controls/{scope_agent}",
+   [
+    "GET"
+   ],
+   "get_agent_controls"
+  ],
+  [
+   "/admin/context/{ctx_kind}",
+   [
+    "GET"
+   ],
+   "get_context"
+  ],
+  [
+   "/admin/context/{ctx_kind}",
+   [
+    "POST"
+   ],
+   "edit_context"
+  ],
+  [
+   "/context/org",
+   [
+    "GET"
+   ],
+   "get_org_context"
+  ],
+  [
+   "/context/org",
+   [
+    "POST"
+   ],
+   "edit_org_context"
+  ],
+  [
+   "/models",
+   [
+    "GET"
+   ],
+   "list_provider_models"
+  ],
+  [
+   "/admin/api-key",
+   [
+    "POST"
+   ],
+   "set_api_key"
+  ],
+  [
+   "/admin/keys/unlock",
+   [
+    "POST"
+   ],
+   "keys_unlock"
+  ],
+  [
+   "/admin/keys/seal",
+   [
+    "POST"
+   ],
+   "keys_seal"
+  ],
+  [
+   "/admin/vault/enable",
+   [
+    "POST"
+   ],
+   "vault_enable"
+  ],
+  [
+   "/admin/agent-builder/catalog",
+   [
+    "GET"
+   ],
+   "agent_builder_catalog"
+  ],
+  [
+   "/admin/agent-builder/check",
+   [
+    "POST"
+   ],
+   "agent_builder_check"
+  ],
+  [
+   "/admin/agent-builder/create",
+   [
+    "POST"
+   ],
+   "agent_builder_create"
+  ],
+  [
+   "/admin/agent-builder/check-update",
+   [
+    "POST"
+   ],
+   "agent_builder_check_update"
+  ],
+  [
+   "/admin/agent-builder/update",
+   [
+    "POST"
+   ],
+   "agent_builder_update"
+  ],
+  [
+   "/admin/agent-builder/{built_name}/remove-preview",
+   [
+    "GET"
+   ],
+   "agent_builder_remove_preview"
+  ],
+  [
+   "/admin/agent-builder/{built_name}/remove",
+   [
+    "POST"
+   ],
+   "agent_builder_remove"
+  ],
+  [
+   "/admin/catalog/check",
+   [
+    "POST"
+   ],
+   "catalog_check"
+  ],
+  [
+   "/admin/catalog/check-update",
+   [
+    "POST"
+   ],
+   "catalog_check_update"
+  ],
+  [
+   "/admin/catalog/add",
+   [
+    "POST"
+   ],
+   "catalog_add"
+  ],
+  [
+   "/admin/catalog/update",
+   [
+    "POST"
+   ],
+   "catalog_update"
+  ],
+  [
+   "/admin/catalog/{program}/remove",
+   [
+    "POST"
+   ],
+   "catalog_remove"
+  ],
+  [
+   "/agents/{agent}/memory",
+   [
+    "GET"
+   ],
+   "get_memory"
+  ],
+  [
+   "/agents/{agent}/memory",
+   [
+    "POST"
+   ],
+   "set_memory"
+  ],
+  [
+   "/agents/{agent}/memory/proposals",
+   [
+    "GET"
+   ],
+   "list_memory_proposals"
+  ],
+  [
+   "/agents/{agent}/memory/proposals/{proposal_id}",
+   [
+    "POST"
+   ],
+   "decide_memory_proposal"
+  ],
+  [
+   "/agents/{agent}/tool-approvals",
+   [
+    "GET"
+   ],
+   "list_tool_approvals"
+  ],
+  [
+   "/agents/{agent}/tool-approvals/{approval_id}",
+   [
+    "POST"
+   ],
+   "decide_tool_approval"
+  ],
+  [
+   "/agents/{agent}/action-pending",
+   [
+    "GET"
+   ],
+   "list_action_pending"
+  ],
+  [
+   "/agents/{agent}/action-pending/{request_id}",
+   [
+    "POST"
+   ],
+   "decide_action_pending"
+  ],
+  [
+   "/engagement",
+   [
+    "GET"
+   ],
+   "get_engagement"
+  ],
+  [
+   "/engagement",
+   [
+    "POST"
+   ],
+   "set_engagement"
+  ],
+  [
+   "/engagement/approve",
+   [
+    "POST"
+   ],
+   "approve_engagement"
+  ],
+  [
+   "/engagement/pending/approve",
+   [
+    "POST"
+   ],
+   "approve_pending_engagement"
+  ],
+  [
+   "/engagement/pending/reject",
+   [
+    "POST"
+   ],
+   "reject_pending_engagement"
+  ],
+  [
+   "/engagement/pending/withdraw",
+   [
+    "POST"
+   ],
+   "withdraw_pending_engagement"
+  ],
+  [
+   "/agents/{agent}/tools",
+   [
+    "GET"
+   ],
+   "tools"
+  ],
+  [
+   "/agents/{agent}/reports",
+   [
+    "GET"
+   ],
+   "reports"
+  ],
+  [
+   "/agents/{agent}/report",
+   [
+    "GET"
+   ],
+   "report"
+  ],
+  [
+   "/agents/{agent}/report.docx",
+   [
+    "GET"
+   ],
+   "report_docx_route"
+  ],
+  [
+   "/agents/{agent}/findings",
+   [
+    "GET"
+   ],
+   "findings"
+  ],
+  [
+   "/agents/{agent}/start",
+   [
+    "POST"
+   ],
+   "start"
+  ],
+  [
+   "/agents/{agent}/stop",
+   [
+    "POST"
+   ],
+   "stop"
+  ],
+  [
+   "/agents/{agent}/pause",
+   [
+    "POST"
+   ],
+   "pause"
+  ],
+  [
+   "/agents/{agent}/resume",
+   [
+    "POST"
+   ],
+   "resume"
+  ],
+  [
+   "/agents/{agent}/say",
+   [
+    "POST"
+   ],
+   "say"
+  ],
+  [
+   "/agents/{agent}/note",
+   [
+    "POST"
+   ],
+   "note"
+  ],
+  [
+   "/agents/{agent}/rename",
+   [
+    "POST"
+   ],
+   "rename"
+  ],
+  [
+   "/agents/{agent}/set-model",
+   [
+    "POST"
+   ],
+   "set_model"
+  ],
+  [
+   "/agents/{agent}/files",
+   [
+    "POST"
+   ],
+   "attach_file"
+  ],
+  [
+   "/agents/{agent}/files",
+   [
+    "GET"
+   ],
+   "list_files"
+  ],
+  [
+   "/agents/{agent}/send-list",
+   [
+    "GET"
+   ],
+   "send_list"
+  ],
+  [
+   "/agents/{agent}/send",
+   [
+    "POST"
+   ],
+   "send_output"
+  ],
+  [
+   "/agents/{agent}/files/{fname}",
+   [
+    "DELETE"
+   ],
+   "remove_file"
+  ],
+  [
+   "/agents/{agent}/interrupt",
+   [
+    "POST"
+   ],
+   "interrupt"
+  ],
+  [
+   "/agents/{agent}/acknowledge",
+   [
+    "POST"
+   ],
+   "acknowledge"
+  ],
+  [
+   "/agents/{agent}/history",
+   [
+    "GET"
+   ],
+   "history"
+  ],
+  [
+   "/agents/{agent}/stream",
+   [
+    "GET"
+   ],
+   "stream"
+  ],
+  [
+   "/teams",
+   [
+    "GET"
+   ],
+   "list_teams_route"
+  ],
+  [
+   "/teams",
+   [
+    "POST"
+   ],
+   "create_team"
+  ],
+  [
+   "/teams/{team}",
+   [
+    "GET"
+   ],
+   "show_team"
+  ],
+  [
+   "/teams/{team}/start",
+   [
+    "POST"
+   ],
+   "start_team"
+  ],
+  [
+   "/teams/{team}/stop",
+   [
+    "POST"
+   ],
+   "stop_team"
+  ],
+  [
+   "/teams/{team}/pause",
+   [
+    "POST"
+   ],
+   "pause_team"
+  ],
+  [
+   "/teams/{team}/resume",
+   [
+    "POST"
+   ],
+   "resume_team"
+  ],
+  [
+   "/teams/{team}/status",
+   [
+    "GET"
+   ],
+   "status_team"
+  ],
+  [
+   "/teams/{team}/say",
+   [
+    "POST"
+   ],
+   "say_team"
+  ],
+  [
+   "/teams/{team}/files",
+   [
+    "POST"
+   ],
+   "attach_team_file"
+  ],
+  [
+   "/teams/{team}/files",
+   [
+    "GET"
+   ],
+   "list_team_files"
+  ],
+  [
+   "/teams/{team}/files/{fname}",
+   [
+    "DELETE"
+   ],
+   "remove_team_file"
+  ],
+  [
+   "/teams/{team}/note",
+   [
+    "POST"
+   ],
+   "note_team"
+  ],
+  [
+   "/teams/{team}/inbox",
+   [
+    "GET"
+   ],
+   "inbox_team"
+  ],
+  [
+   "/teams/{team}/acknowledge",
+   [
+    "POST"
+   ],
+   "acknowledge_team"
+  ],
+  [
+   "/teams/{team}/consensus",
+   [
+    "GET"
+   ],
+   "team_consensus_route"
+  ],
+  [
+   "/teams/{team}/stream",
+   [
+    "GET"
+   ],
+   "team_stream"
+  ],
+  [
+   "/teams/{team}/report",
+   [
+    "GET"
+   ],
+   "team_report"
+  ],
+  [
+   "/teams/{team}/report.docx",
+   [
+    "GET"
+   ],
+   "team_report_docx"
+  ]
+ ],
+ "routes": {
+  "DELETE /agents/{agent}/files/{fname}": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:start",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "files",
+      "remove",
+      "notes.txt",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "DELETE /outputs/{principal}/{name}": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "output:delete",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "authd",
+     "dashboard_access",
+     {
+      "target": "bob",
+      "viewer": "alice"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "outputs-delete",
+      "bob",
+      "--user",
+      "bob",
+      "--by",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "DELETE /teams/{team}/files/{fname}": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:start",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "team",
+      "alpha",
+      "files",
+      "remove",
+      "notes.txt",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /admin/agent-builder/catalog": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "agent-build",
+      "tools"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /admin/agent-builder/{built_name}/remove-preview": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "agent-build",
+      "preview",
+      "webcheck"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /admin/agent-controls/{scope_agent}": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "controls"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /admin/agent-scope/{scope_agent}": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "agent-scope",
+      "show"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /admin/bindings": {
+   "answer": [],
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "bindings"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /admin/context/{ctx_kind}": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "context-read",
+      "show",
+      "system-prompt",
+      "--agent=enum"
+     ],
+     null
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "context-read",
+      "history",
+      "system-prompt",
+      "--agent=enum",
+      "-n",
+      "30"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /admin/policy": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "policy"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /admin/principal-history": {
+   "answer": [],
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "user-history"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /admin/tool-settings/{scope_agent}": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "tool-settings",
+      "show"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /admin/update-check": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "update-check"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /admin/user-history": {
+   "answer": [],
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "user-history"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /admin/users": {
+   "answer": [],
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "list-users"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /agents": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "agents"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /agents/{agent}/action-pending": {
+   "answer": [
+    {
+     "module": "exploit/x",
+     "options": {},
+     "options_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "reason": "test",
+     "request_id": "0123456789abcdef",
+     "slot": "alice.run-0123abcd"
+    }
+   ],
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:chat",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "action-pending",
+      "--user",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /agents/{agent}/engagement": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "engagement"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /agents/{agent}/files": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "files",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /agents/{agent}/findings": {
+   "answer": [],
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "findings",
+      "-n",
+      "20",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /agents/{agent}/history": {
+   "answer": [],
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "history",
+      "-n",
+      "50",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /agents/{agent}/memory": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "editable": true,
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "owner": "alice",
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "context-read",
+      "show",
+      "memory",
+      "--agent=enum",
+      "--user=alice"
+     ],
+     null
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "context-read",
+      "history",
+      "memory",
+      "--agent=enum",
+      "--user=alice",
+      "-n",
+      "30"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /agents/{agent}/memory/proposals": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:start",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "context-memory",
+      "proposals",
+      "memory",
+      "--agent=enum",
+      "--user=alice",
+      "--by=alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /agents/{agent}/report": {
+   "answer": {
+    "agent": "enum",
+    "report_markdown": "{\"spec\": {\"name\": \"webcheck\"}, \"entry\": {\"name\": \"nmap\"}, \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"digest\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"history\": [], \"text\": \"\", \"ok\": true, \"agents\": [], \"teams\": [], \"slots\": [], \"rows\": [], \"results\": [], \"outputs\": [], \"models\": [], \"report_markdown\": \"# r\", \"state\": \"inactive\", \"live\": {}, \"csrf\": \"csrf-route-test\", \"user\": \"alice\", \"principal\": \"alice\"}"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "report",
+      "--owner",
+      "alice",
+      "--last"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /agents/{agent}/report.docx": {
+   "answer": {
+    "docx_body_sha256": "240a8fe7620f914f03d90fae632ce5e2e0bc3e5f986578e95f309048f0a310d5"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "report",
+      "--owner",
+      "alice",
+      "--last"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /agents/{agent}/reports": {
+   "answer": {
+    "agent": "enum",
+    "reports": []
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "reports",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /agents/{agent}/send-list": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:start",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "send-list",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /agents/{agent}/status": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "status",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /agents/{agent}/stream": {
+   "answer": ": connected\n\nevent: status\ndata: {\"state\": \"inactive\", \"freezer\": null, \"target\": null, \"last_report\": null, \"live\": {}}\n\n: ping\n\n",
+   "calls": [
+    [
+     "agenti",
+     [
+      "enum",
+      "findings",
+      "-n",
+      "5000",
+      "--owner",
+      "alice"
+     ],
+     null
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "status",
+      "--owner",
+      "alice"
+     ],
+     null
+    ],
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ]
+   ],
+   "status": 200
+  },
+  "GET /agents/{agent}/tool-approvals": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:chat",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "tool-approvals",
+      "pending",
+      "--agent=enum",
+      "--user=alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /agents/{agent}/tools": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "tools"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /auth/me": {
+   "answer": {
+    "authenticated_via": "session",
+    "mfa_setup_required": false,
+    "permissions": [
+     "*"
+    ],
+    "role": "admin",
+    "totp_enrolled": true,
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "permissions",
+     {
+      "principal": "alice"
+     }
+    ]
+   ],
+   "status": 200
+  },
+  "GET /auth/setup-status": {
+   "answer": {
+    "reachable": true,
+    "setup_needed": false
+   },
+   "calls": [
+    [
+     "authd",
+     "setup_status",
+     {}
+    ]
+   ],
+   "status": 200
+  },
+  "GET /auth/webauthn/config": {
+   "answer": {
+    "alg": -7,
+    "allowed": true,
+    "approved_by": "alice",
+    "credential_id": "Y3JlZGVudGlhbC0x",
+    "csrf": "csrf-route-test",
+    "expires": 4102444800,
+    "grant": "ggggggggggggggggggggggggggggggggggggggggggg",
+    "must_change_password": false,
+    "name": "Test key",
+    "ok": true,
+    "pending": false,
+    "principal": "alice",
+    "session_id": "sssssssssssssssssssssssssssssssssssssssssss",
+    "sign_count": 0,
+    "totp_required": false,
+    "user": "alice",
+    "x": "eA",
+    "y": "eQ"
+   },
+   "calls": [
+    [
+     "authd",
+     "webauthn_config",
+     {}
+    ]
+   ],
+   "status": 200
+  },
+  "GET /auth/webauthn/passkeys": {
+   "answer": [],
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "passkey-list",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /context/org": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "context-read",
+      "show",
+      "org"
+     ],
+     null
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "context-read",
+      "history",
+      "org",
+      "-n",
+      "30"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /dashboard": {
+   "answer": {
+    "actions": [
+     "launch",
+     "chat",
+     "note",
+     "stop",
+     "pause",
+     "resume",
+     "acknowledge",
+     "set_model",
+     "outputs_delete"
+    ],
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "mode": "own",
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "owner": "alice",
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice",
+    "viewer": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "dashboard",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /docs": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "docs",
+      "list"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /docs/search": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "docs",
+      "search",
+      "--query=passkey"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /docs/{page}": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "docs",
+      "show",
+      "installing"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /engagement": {
+   "answer": {
+    "pending": {
+     "author": "bob",
+     "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "second_approver": "on"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "engagement",
+      "show"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /enrol/{token}": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "agenti",
+     [
+      "admin",
+      "enrol-check",
+      "tttttttttttttttttttttttttttttttt"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /models": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "models",
+      "--provider",
+      "anthropic",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /outputs": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "owner": "alice",
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "outputs-list",
+      "--user",
+      "alice"
+     ],
+     null
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "outputs-usage",
+      "--user",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /outputs/{principal}/{name}": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "authd",
+     "dashboard_access",
+     {
+      "target": "bob",
+      "viewer": "alice"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "outputs-cat",
+      "--user",
+      "bob",
+      "--by",
+      "alice",
+      "bob"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /password-reset/{token}": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "agenti",
+     [
+      "admin",
+      "password-reset-check",
+      "tttttttttttttttttttttttttttttttt"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /teams": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "team",
+      "list",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /teams/{team}": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "team",
+      "alpha",
+      "show",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /teams/{team}/consensus": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "team",
+      "alpha",
+      "consensus",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /teams/{team}/files": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "team",
+      "alpha",
+      "files",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /teams/{team}/inbox": {
+   "answer": [],
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "team",
+      "alpha",
+      "inbox",
+      "-n",
+      "50",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /teams/{team}/report": {
+   "answer": {
+    "report_markdown": "# r",
+    "team": "alpha"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "team",
+      "alpha",
+      "report",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /teams/{team}/report.docx": {
+   "answer": {
+    "docx_body_sha256": "14b149a5a677a0576702e8fa8031da45fe8a1e3c40fab5d865d03b30d29a4283"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "team",
+      "alpha",
+      "report",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /teams/{team}/status": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "team",
+      "alpha",
+      "status",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "GET /teams/{team}/stream": {
+   "answer": ": connected\n\nevent: team\ndata: {\"show\": {\"spec\": {\"name\": \"webcheck\"}, \"entry\": {\"name\": \"nmap\"}, \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"digest\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"history\": [], \"text\": \"\", \"ok\": true, \"agents",
+   "calls": [
+    [
+     "agenti",
+     [
+      "team",
+      "alpha",
+      "consensus",
+      "--owner",
+      "alice"
+     ],
+     null
+    ],
+    [
+     "agenti",
+     [
+      "team",
+      "alpha",
+      "inbox",
+      "-n",
+      "200",
+      "--owner",
+      "alice"
+     ],
+     null
+    ],
+    [
+     "agenti",
+     [
+      "team",
+      "alpha",
+      "show",
+      "--owner",
+      "alice"
+     ],
+     null
+    ],
+    [
+     "agenti",
+     [
+      "team",
+      "alpha",
+      "status",
+      "--owner",
+      "alice"
+     ],
+     null
+    ],
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:read",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/agent-builder/check": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "agent-build",
+      "check"
+     ],
+     "{\"kind\": \"recon\", \"name\": \"bob\", \"title\": \"Web check\", \"description\": \"A test agent.\", \"programs\": [\"x\"], \"system_prompt\": \"x\"}"
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/agent-builder/check-update": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "agent-build",
+      "check-update"
+     ],
+     "{\"name\": \"bob\", \"title\": \"Web check\", \"description\": \"A test agent.\", \"programs\": [\"x\"]}"
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/agent-builder/create": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "agent-build",
+      "check"
+     ],
+     "{\"kind\": \"recon\", \"name\": \"bob\", \"title\": \"Web check\", \"description\": \"A test agent.\", \"programs\": [\"x\"], \"system_prompt\": \"x\"}"
+    ],
+    [
+     "authd",
+     "approve_action",
+     {
+      "action": {
+       "name": "webcheck",
+       "op": "build-agent",
+       "resource": "org",
+       "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "agent-build",
+      "create",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     "{\"kind\": \"recon\", \"name\": \"bob\", \"title\": \"Web check\", \"description\": \"A test agent.\", \"programs\": [\"x\"], \"system_prompt\": \"x\"}"
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/agent-builder/update": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "agent-build",
+      "check-update"
+     ],
+     "{\"name\": \"bob\", \"title\": \"Web check\", \"description\": \"A test agent.\", \"programs\": [\"x\"]}"
+    ],
+    [
+     "authd",
+     "approve_action",
+     {
+      "action": {
+       "name": "webcheck",
+       "op": "update-agent",
+       "resource": "org",
+       "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "agent-build",
+      "update",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     "{\"name\": \"bob\", \"title\": \"Web check\", \"description\": \"A test agent.\", \"programs\": [\"x\"]}"
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/agent-builder/{built_name}/remove": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "agent-build",
+      "preview",
+      "webcheck"
+     ],
+     null
+    ],
+    [
+     "authd",
+     "approve_action",
+     {
+      "action": {
+       "name": "webcheck",
+       "op": "remove-agent",
+       "resource": "org"
+      },
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "agent-build",
+      "remove",
+      "webcheck",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/agent-scope/{scope_agent}": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "agent-scope",
+      "set",
+      "--by",
+      "alice",
+      "--via",
+      "api"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/api-key": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "authd",
+     "approve_action",
+     {
+      "action": {
+       "op": "set-api-key",
+       "resource": "org",
+       "sha256": "6aa2d955aaf0408ab2bb17edeb3d3075b188dceffacbc6ab74c528eed249e1cf"
+      },
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "set-api-key",
+      "--provider=anthropic",
+      "--base-url=",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     "sk-ant-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/catalog/add": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "catalog",
+      "check"
+     ],
+     "{\"name\": \"bob\", \"group\": \"other\", \"purpose\": \"x\", \"extra_denied\": []}"
+    ],
+    [
+     "authd",
+     "approve_action",
+     {
+      "action": {
+       "change": "add",
+       "name": "nmap",
+       "op": "edit-catalog",
+       "resource": "org",
+       "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "catalog",
+      "add",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     "{\"name\": \"bob\", \"group\": \"other\", \"purpose\": \"x\", \"extra_denied\": []}"
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/catalog/check": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "catalog",
+      "check"
+     ],
+     "{\"name\": \"bob\", \"group\": \"other\", \"purpose\": \"x\", \"extra_denied\": []}"
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/catalog/check-update": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "catalog",
+      "check-update"
+     ],
+     "{\"name\": \"bob\", \"group\": \"other\", \"purpose\": \"x\", \"extra_denied\": []}"
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/catalog/update": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "catalog",
+      "check-update"
+     ],
+     "{\"name\": \"bob\", \"group\": \"other\", \"purpose\": \"x\", \"extra_denied\": []}"
+    ],
+    [
+     "authd",
+     "approve_action",
+     {
+      "action": {
+       "change": "update",
+       "name": "nmap",
+       "op": "edit-catalog",
+       "resource": "org",
+       "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "catalog",
+      "update",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     "{\"name\": \"bob\", \"group\": \"other\", \"purpose\": \"x\", \"extra_denied\": []}"
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/catalog/{program}/remove": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "authd",
+     "approve_action",
+     {
+      "action": {
+       "change": "remove",
+       "name": "nmap",
+       "op": "edit-catalog",
+       "resource": "org"
+      },
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "catalog",
+      "remove",
+      "nmap",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/context/{ctx_kind}": {
+   "answer": {
+    "agents": [],
+    "approved_by": "alice",
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "authd",
+     "approve_action",
+     {
+      "action": {
+       "agent": "enum",
+       "change": "set",
+       "kind": "system-prompt",
+       "op": "edit-context",
+       "resource": "org",
+       "sha256": "213c22ed7234eb11116e1e88f314c73cb3a019b5c87fe224b6ce5665bd9ec50e"
+      },
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "context-web",
+      "set",
+      "system-prompt",
+      "--agent=enum",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     "Be brief."
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/keys/seal": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "authd",
+     "approve_action",
+     {
+      "action": {
+       "op": "keys-seal",
+       "resource": "org"
+      },
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "keys",
+      "seal",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     "a long test passphrase\n"
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/keys/unlock": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "authd",
+     "approve_action",
+     {
+      "action": {
+       "op": "keys-unlock",
+       "resource": "org"
+      },
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "keys",
+      "unlock",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     "a long test passphrase\n"
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/tool-settings/{scope_agent}": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "tool-settings",
+      "set",
+      "--by",
+      "alice",
+      "--via",
+      "api"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/users": {
+   "answer": {
+    "agents": [],
+    "by": "alice",
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "authd",
+     "approve_action",
+     {
+      "action": {
+       "kind": "user",
+       "op": "create-user",
+       "principal": "bob",
+       "resource": "org",
+       "role": "operator"
+      },
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "create-user",
+      "bob",
+      "--kind",
+      "user",
+      "--role",
+      "operator",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/users/{name}/access": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "authd",
+     "approve_action",
+     {
+      "action": {
+       "op": "bind",
+       "principal": "bob",
+       "resource": "org",
+       "role": "operator"
+      },
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "web-bind",
+      "bob",
+      "--role",
+      "operator",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/users/{name}/access/remove": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "web-unbind",
+      "bob",
+      "--role",
+      "operator",
+      "--by",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/users/{name}/delete": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "authd",
+     "approve_action",
+     {
+      "action": {
+       "op": "delete-principal",
+       "principal": "bob",
+       "resource": "org"
+      },
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "delete-user",
+      "bob",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/users/{name}/disable": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "authd",
+     "approve_action",
+     {
+      "action": {
+       "op": "disable-principal",
+       "principal": "bob",
+       "resource": "org"
+      },
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "disable-user",
+      "bob",
+      "--by",
+      "alice",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/users/{name}/enable": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "authd",
+     "approve_action",
+     {
+      "action": {
+       "op": "enable-principal",
+       "principal": "bob",
+       "resource": "org"
+      },
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "enable-user",
+      "bob",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/users/{name}/enrolment-link": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "mint-enrolment-link",
+      "bob"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/users/{name}/rename": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "authd",
+     "approve_action",
+     {
+      "action": {
+       "new_name": "carol",
+       "op": "rename-principal",
+       "principal": "bob",
+       "resource": "org"
+      },
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "rename-user",
+      "bob",
+      "carol",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/users/{name}/reset-mfa": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "authd",
+     "approve_action",
+     {
+      "action": {
+       "op": "reset-mfa",
+       "principal": "bob",
+       "resource": "org"
+      },
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "reset-user-mfa",
+      "bob",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/users/{name}/reset-password": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "authd",
+     "approve_action",
+     {
+      "action": {
+       "mode": "link",
+       "op": "reset-password",
+       "principal": "bob",
+       "resource": "org"
+      },
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "reset-user-password",
+      "bob",
+      "--link",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/vault/enable": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "authd",
+     "approve_action",
+     {
+      "action": {
+       "op": "vault-enable",
+       "resource": "org",
+       "size": "8G"
+      },
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "vault",
+      "enable",
+      "--size=8G",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     "a long test passphrase\n"
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/webauthn": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "set-webauthn",
+      "on"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /agents/{agent}/acknowledge": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:note",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "acknowledge",
+      "run-0123abcd",
+      "--author",
+      "alice",
+      "--via",
+      "api",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /agents/{agent}/action-pending/{request_id}": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:chat",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "action-pending",
+      "--user",
+      "alice"
+     ],
+     null
+    ],
+    [
+     "authd",
+     "approve_action",
+     {
+      "action": {
+       "agent": "enum",
+       "op": "action-approve",
+       "options_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "owner": "alice",
+       "request_id": "0123456789abcdef",
+       "resource": "org"
+      },
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "action-approve",
+      "0123456789abcdef",
+      "--owner=alice",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /agents/{agent}/files": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:start",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "attach",
+      "-",
+      "--name=notes.txt",
+      "--owner",
+      "alice"
+     ],
+     "a small attached file\n"
+    ]
+   ],
+   "status": 200
+  },
+  "POST /agents/{agent}/interrupt": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:stop",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "interrupt",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /agents/{agent}/memory": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:start",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "context-memory",
+      "set",
+      "memory",
+      "--agent=enum",
+      "--user=alice",
+      "--by=alice"
+     ],
+     "Prefer quiet scans."
+    ]
+   ],
+   "status": 200
+  },
+  "POST /agents/{agent}/memory/proposals/{proposal_id}": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:start",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "context-memory",
+      "decide",
+      "memory",
+      "--agent=enum",
+      "--user=alice",
+      "--by=alice",
+      "--id=0123456789ab",
+      "--decision=approve"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /agents/{agent}/note": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:note",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "note",
+      "hello",
+      "--author",
+      "alice",
+      "--via",
+      "api",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /agents/{agent}/pause": {
+   "answer": {
+    "agent": "enum",
+    "by": "alice",
+    "copy": null,
+    "paused": true
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:pause",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "pause",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /agents/{agent}/promote-output": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "output:promote",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "promote-output",
+      "report-1.md",
+      "--owner",
+      "alice",
+      "--copy",
+      "run-0123abcd",
+      "--by",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /agents/{agent}/rename": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:start",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "rename",
+      "bob",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /agents/{agent}/resume": {
+   "answer": {
+    "agent": "enum",
+    "by": "alice",
+    "copy": null,
+    "resumed": true
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:resume",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "resume",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /agents/{agent}/say": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:chat",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "say",
+      "hello",
+      "--author",
+      "alice",
+      "--via",
+      "api",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /agents/{agent}/send": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:start",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "send",
+      "--to",
+      "research",
+      "--item=report:report-1.md",
+      "--owner",
+      "alice",
+      "--copy",
+      "run-0123abcd"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /agents/{agent}/set-model": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:chat",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "set-model",
+      "anthropic:claude-haiku-4-5",
+      "--author",
+      "alice",
+      "--via",
+      "api",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /agents/{agent}/start": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:start",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "start",
+      "--owner",
+      "alice",
+      "--copy",
+      "run-0123abcd",
+      "-t",
+      "10.0.0.5",
+      "--model",
+      "anthropic:claude-haiku-4-5"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /agents/{agent}/stop": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:stop",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "stop",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /agents/{agent}/tool-approvals/{approval_id}": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:chat",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "tool-approvals",
+      "decide",
+      "--agent=enum",
+      "--user=alice",
+      "--slot=x",
+      "--id=0123456789ab",
+      "--decision=approve",
+      "--by=alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /auth/login": {
+   "answer": {
+    "csrf": "csrf-route-test",
+    "mfa_setup_required": false,
+    "must_change_password": false,
+    "totp_required": false,
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "login",
+     {
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "principal": "alice"
+     }
+    ]
+   ],
+   "status": 200
+  },
+  "POST /auth/logout": {
+   "answer": {
+    "logged_out": true
+   },
+   "calls": [
+    [
+     "authd",
+     "logout",
+     {
+      "session_id": "<secret>"
+     }
+    ]
+   ],
+   "status": 200
+  },
+  "POST /auth/mfa/enrol/confirm": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "self",
+      "mfa-confirm",
+      "alice",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg",
+      "--secret",
+      "SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS",
+      "--code",
+      "123456"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /auth/mfa/enrol/start": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "self",
+      "mfa-start",
+      "alice",
+      "--current=",
+      "--addr",
+      "127.0.0.1"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /auth/password": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "self",
+      "password",
+      "alice",
+      "--current=",
+      "--new=Correct-Horse-Battery-9",
+      "--addr",
+      "127.0.0.1"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /auth/password/start": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "self",
+      "password-start",
+      "alice",
+      "--current=",
+      "--addr",
+      "127.0.0.1"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /auth/reauth/webauthn/begin": {
+   "answer": {
+    "alg": -7,
+    "allowed": true,
+    "approved_by": "alice",
+    "credential_id": "Y3JlZGVudGlhbC0x",
+    "csrf": "csrf-route-test",
+    "expires": 4102444800,
+    "grant": "ggggggggggggggggggggggggggggggggggggggggggg",
+    "must_change_password": false,
+    "name": "Test key",
+    "ok": true,
+    "pending": false,
+    "principal": "alice",
+    "session_id": "sssssssssssssssssssssssssssssssssssssssssss",
+    "sign_count": 0,
+    "totp_required": false,
+    "user": "alice",
+    "x": "eA",
+    "y": "eQ"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "reauth_webauthn_begin",
+     {
+      "session_id": "<secret>"
+     }
+    ]
+   ],
+   "status": 200
+  },
+  "POST /auth/reauth/webauthn/finish": {
+   "answer": {
+    "alg": -7,
+    "allowed": true,
+    "approved_by": "alice",
+    "credential_id": "Y3JlZGVudGlhbC0x",
+    "csrf": "csrf-route-test",
+    "expires": 4102444800,
+    "grant": "ggggggggggggggggggggggggggggggggggggggggggg",
+    "must_change_password": false,
+    "name": "Test key",
+    "ok": true,
+    "pending": false,
+    "principal": "alice",
+    "session_id": "sssssssssssssssssssssssssssssssssssssssssss",
+    "sign_count": 0,
+    "totp_required": false,
+    "user": "alice",
+    "x": "eA",
+    "y": "eQ"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "reauth_webauthn_finish",
+     {
+      "credential": "<secret>",
+      "session_id": "<secret>"
+     }
+    ]
+   ],
+   "status": 200
+  },
+  "POST /auth/totp": {
+   "answer": {
+    "authenticated": true,
+    "csrf": "csrf-route-test",
+    "note": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "totp",
+     {
+      "addr": "127.0.0.1",
+      "code": "123456",
+      "session_id": "<secret>"
+     }
+    ]
+   ],
+   "status": 200
+  },
+  "POST /auth/webauthn/login/finish": {
+   "answer": {
+    "authenticated": true,
+    "csrf": "csrf-route-test",
+    "mfa_setup_required": false,
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "webauthn_login_finish",
+     {
+      "addr": "127.0.0.1",
+      "credential": "<secret>"
+     }
+    ]
+   ],
+   "status": 200
+  },
+  "POST /auth/webauthn/login/start": {
+   "answer": {
+    "alg": -7,
+    "allowed": true,
+    "approved_by": "alice",
+    "credential_id": "Y3JlZGVudGlhbC0x",
+    "csrf": "csrf-route-test",
+    "expires": 4102444800,
+    "grant": "ggggggggggggggggggggggggggggggggggggggggggg",
+    "must_change_password": false,
+    "name": "Test key",
+    "ok": true,
+    "pending": false,
+    "principal": "alice",
+    "session_id": "sssssssssssssssssssssssssssssssssssssssssss",
+    "sign_count": 0,
+    "totp_required": false,
+    "user": "alice",
+    "x": "eA",
+    "y": "eQ"
+   },
+   "calls": [
+    [
+     "authd",
+     "webauthn_login_begin",
+     {
+      "addr": "127.0.0.1"
+     }
+    ]
+   ],
+   "status": 200
+  },
+  "POST /auth/webauthn/passkeys/{credential_id}/remove": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "self",
+      "passkey-remove",
+      "alice",
+      "--current=",
+      "--credential-id=Y3JlZGVudGlhbC0x",
+      "--addr",
+      "127.0.0.1"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /auth/webauthn/register/finish": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "webauthn_register_finish",
+     {
+      "addr": "127.0.0.1",
+      "credential": "<secret>",
+      "name": "",
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "passkey-commit",
+      "alice",
+      "--credential-id=Y3JlZGVudGlhbC0x",
+      "--alg=-7",
+      "--x=eA",
+      "--y=eQ",
+      "--sign-count",
+      "0",
+      "--name=Test key",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /auth/webauthn/register/start": {
+   "answer": {
+    "alg": -7,
+    "allowed": true,
+    "approved_by": "alice",
+    "credential_id": "Y3JlZGVudGlhbC0x",
+    "csrf": "csrf-route-test",
+    "expires": 4102444800,
+    "grant": "ggggggggggggggggggggggggggggggggggggggggggg",
+    "must_change_password": false,
+    "name": "Test key",
+    "ok": true,
+    "pending": false,
+    "principal": "alice",
+    "session_id": "sssssssssssssssssssssssssssssssssssssssssss",
+    "sign_count": 0,
+    "totp_required": false,
+    "user": "alice",
+    "x": "eA",
+    "y": "eQ"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "webauthn_register_begin",
+     {
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ]
+   ],
+   "status": 200
+  },
+  "POST /context/org": {
+   "answer": {
+    "agents": [],
+    "approved_by": "alice",
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "iam:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "authd",
+     "approve_action",
+     {
+      "action": {
+       "change": "set",
+       "kind": "org",
+       "op": "edit-context",
+       "resource": "org",
+       "sha256": "213c22ed7234eb11116e1e88f314c73cb3a019b5c87fe224b6ce5665bd9ec50e"
+      },
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "context-web",
+      "set",
+      "org",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     "Be brief."
+    ]
+   ],
+   "status": 200
+  },
+  "POST /engagement": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "engagement:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "authd",
+     "approve_action",
+     {
+      "action": {
+       "op": "engagement-set",
+       "resource": "org",
+       "sha256": "9ac54b944d422246bcccdd3f9d36c96230bd5188d861ae64ee04474c6b51901e"
+      },
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "engagement",
+      "set",
+      "--engagement-id",
+      "x",
+      "--client",
+      "x",
+      "--authorizing-party",
+      "x",
+      "--authorizing-title",
+      "x",
+      "--valid-from",
+      "x",
+      "--valid-until",
+      "x",
+      "--replace-scope",
+      "cidr",
+      "--replace-scope",
+      "domain",
+      "--emergency-contact",
+      "",
+      "--notes",
+      "",
+      "--no-capture-payloads",
+      "--retention-days",
+      "0",
+      "--disable-capability",
+      "exploit",
+      "--clear-redact",
+      "--clear-allowed-models",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /engagement/approve": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "engagement:approve",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "authd",
+     "approve_action",
+     {
+      "action": {
+       "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "op": "engagement-approve",
+       "resource": "org"
+      },
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "engagement",
+      "approve",
+      "--expect-digest=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /engagement/pending/approve": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "engagement:approve",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "engagement",
+      "show"
+     ],
+     null
+    ],
+    [
+     "authd",
+     "approve_action",
+     {
+      "action": {
+       "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "op": "engagement-approve-pending",
+       "resource": "org"
+      },
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "engagement",
+      "approve-pending",
+      "--expect-digest=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /engagement/pending/reject": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "engagement:approve",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "engagement",
+      "show"
+     ],
+     null
+    ],
+    [
+     "authd",
+     "approve_action",
+     {
+      "action": {
+       "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "op": "engagement-reject-pending",
+       "resource": "org"
+      },
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "engagement",
+      "reject-pending",
+      "--expect-digest=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /engagement/pending/withdraw": {
+   "answer": {
+    "detail": "only bob, who made this change, can withdraw it \u2014 another admin rejects it instead"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "engagement:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "engagement",
+      "show"
+     ],
+     null
+    ]
+   ],
+   "status": 403
+  },
+  "POST /enrol/{token}": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "agenti",
+     [
+      "admin",
+      "enrol-consume",
+      "tttttttttttttttttttttttttttttttt",
+      "--new",
+      "Correct-Horse-Battery-9"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /outputs/{principal}/delete": {
+   "answer": {
+    "results": [],
+    "user": "bob"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "output:delete",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "authd",
+     "dashboard_access",
+     {
+      "target": "bob",
+      "viewer": "alice"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "outputs-delete",
+      "report-1.md",
+      "--user",
+      "bob",
+      "--by",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /password-reset/{token}": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "agenti",
+     [
+      "admin",
+      "password-reset-consume",
+      "tttttttttttttttttttttttttttttttt",
+      "--new=x"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /setup/admin": {
+   "answer": {
+    "enrolment_token": null,
+    "user": "bob"
+   },
+   "calls": [
+    [
+     "authd",
+     "setup_begin",
+     {
+      "code": "123456",
+      "principal": "bob"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "admin",
+      "setup-first-admin",
+      "bob",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /teams": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "team:manage",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "team",
+      "create",
+      "alpha",
+      "--agents",
+      "enum,research",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /teams/{team}/acknowledge": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:stop",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "team",
+      "alpha",
+      "acknowledge",
+      "--author",
+      "alice",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /teams/{team}/files": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:start",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "team",
+      "alpha",
+      "attach",
+      "-",
+      "--name=notes.txt",
+      "--owner",
+      "alice"
+     ],
+     "a small attached file\n"
+    ]
+   ],
+   "status": 200
+  },
+  "POST /teams/{team}/note": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:note",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "team",
+      "alpha",
+      "note",
+      "hello",
+      "--author",
+      "alice",
+      "--via",
+      "api",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /teams/{team}/pause": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:pause",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "team",
+      "alpha",
+      "pause",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /teams/{team}/resume": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:resume",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "team",
+      "alpha",
+      "resume",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /teams/{team}/say": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:chat",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "team",
+      "alpha",
+      "say",
+      "hello",
+      "--author",
+      "alice",
+      "--via",
+      "api",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /teams/{team}/start": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:start",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "team",
+      "alpha",
+      "start",
+      "--owner",
+      "alice",
+      "--model",
+      "anthropic:claude-haiku-4-5"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /teams/{team}/stop": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "permission": "agent:stop",
+      "principal": "alice",
+      "via": "api:session"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "team",
+      "alpha",
+      "stop",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  }
+ }
+}

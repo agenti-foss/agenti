@@ -51,7 +51,13 @@ jobs:
       # The one third-party package any suite imports, at the version
       # agenti-runtime pins for authd (packaging/runtime/authd.lock).
       - run: pip install cryptography==50.0.1
-      - run: shared/ci.sh test
+      # The web API's own packages, hash-checked from the runtime's lock, in a
+      # venv of their own: test_api_routes.py calls every route through the
+      # real FastAPI app (it re-runs itself under AGENTI_API_PYTHON).
+      - run: |
+          python -m venv "$RUNNER_TEMP/api-venv"
+          "$RUNNER_TEMP/api-venv/bin/pip" install --require-hashes --no-deps -r packaging/runtime/api.lock
+      - run: AGENTI_API_PYTHON="$RUNNER_TEMP/api-venv/bin/python" shared/ci.sh test
 
   gui:
     name: GUI views (every page, phone and desktop, both skins)

@@ -1,0 +1,323 @@
+#!/usr/bin/env python3
+"""test_api_routes.py — every web route called once, and what it asked for, pinned.
+
+    python3 shared/test_api_routes.py            compare with tests/api/routes.golden.json
+    python3 shared/test_api_routes.py --update   write it (after an INTENDED change)
+
+The web tier is a thin layer over the CLI (CLAUDE.md, standing rule 1): a route
+checks the caller, then shells to `agenti … --json` through cli_bridge. So what a
+route DOES is: which argv (and stdin) it hands the bridge, which questions it asks
+agenti-authd, and what it answers. This test calls every route in shared/api/main.py
+through the real FastAPI app (an in-process ASGI call, no server, no httpx) with:
+  - authd stubbed: a signed-in admin, every permission allowed, grants approved;
+  - the bridge stubbed: argv/stdin recorded, a small canned answer returned;
+and compares, route by route, the status, the answer, the argv list and the authd
+operations with the golden file, plus the route table itself (paths, methods,
+order). A refactor of main.py (routers, helpers) must leave it identical; a
+behaviour change shows up here as a diff to read and then --update.
+
+It needs FastAPI and pydantic, which only the API runtime has: when this Python
+lacks them it re-runs itself under $AGENTI_API_PYTHON (CI sets it to a venv built
+from packaging/runtime/api.lock) or ~/.local/agenti-tools/api-venv. With neither,
+it is SKIPPED loudly on a laptop and FAILS on CI.
+"""
+import asyncio
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+GOLDEN = HERE.parent / "tests" / "api" / "routes.golden.json"
+
+try:
+    import fastapi  # noqa: F401
+except ImportError:
+    for py in (os.environ.get("AGENTI_API_PYTHON", ""), str(Path.home() / ".local/agenti-tools/api-venv/bin/python")):
+        if py and Path(py).is_file() and os.environ.get("_AGENTI_ROUTES_REEXEC") != "1":
+            os.environ["_AGENTI_ROUTES_REEXEC"] = "1"
+            os.execv(py, [py, __file__, *sys.argv[1:]])
+    if os.environ.get("CI") == "true":
+        print("FAIL: FastAPI is not installed; set AGENTI_API_PYTHON to a venv built from packaging/runtime/api.lock")
+        sys.exit(1)
+    print("SKIP: FastAPI is not installed (python3 -m venv ~/.local/agenti-tools/api-venv && "
+          "~/.local/agenti-tools/api-venv/bin/pip install --require-hashes --no-deps -r packaging/runtime/api.lock)")
+    sys.exit(0)
+
+import warnings  # noqa: E402
+
+warnings.filterwarnings("ignore", message='Field name "copy"')
+# Every default path points at a folder that does not exist (ci.sh does the same),
+# so nothing here can read or touch a real install.
+for k in ("AGENTI_LIBDIR", "AGENTI_STATE", "AGENTI_ETC", "AGENTI_RUNTIME"):
+    os.environ.setdefault(k, "/nonexistent/agenti-routes")
+os.environ.setdefault("AGENTI_ROOT", "/nonexistent/agenti-routes/data")
+sys.path.insert(0, str(HERE / "api"))
+sys.path.insert(0, str(HERE))
+
+import cli_bridge  # noqa: E402
+import main  # noqa: E402
+import rbac  # noqa: E402
+from fastapi.routing import APIRoute  # noqa: E402
+
+CSRF = "csrf-route-test"
+ME = "alice"
+calls: list = []          # what the route under test asked for, in order
+
+
+# ---- authd: a signed-in admin; every question answered yes --------------------
+def fake_authd(op: str, **fields) -> dict:
+    shown = {k: ("<secret>" if k in ("password", "totp", "key", "new", "current", "reauth", "credential",
+                                      "recovery_code", "passphrase", "token", "session_id") else v)
+             for k, v in sorted(fields.items())}
+    calls.append(["authd", op, shown])
+    if op == "authenticate":
+        return {"principal": ME, "csrf": CSRF, "totp_enrolled": True}
+    if op == "authenticate_key":
+        return {"principal": ME}
+    if op == "authorize":
+        return {"allowed": True, "reason": "test"}
+    if op == "permissions":
+        return {"principal": ME, "role": "admin", "permissions": ["*"]}
+    # Approvals, sessions, passkeys, setup, access: a plausible "yes" with a grant.
+    return {"ok": True, "allowed": True, "grant": "g" * 43, "principal": ME, "user": ME, "csrf": CSRF,
+            "session_id": "s" * 43, "approved_by": ME, "expires": 4102444800,
+            "credential_id": "Y3JlZGVudGlhbC0x", "alg": -7, "x": "eA", "y": "eQ", "sign_count": 0,
+            "pending": False, "totp_required": False, "must_change_password": False, "name": "Test key"}
+
+
+rbac.authd_call = fake_authd
+main.authd_call = fake_authd
+
+
+# ---- the bridge: argv recorded, a small canned answer ---------------------------
+# Verbs whose answer is a JSON list (the rest answer an object).
+LIST_VERBS = ("admin bindings", "admin user-history", "admin list-users", "action-pending",
+              "admin passkey-list", " inbox", " history", " findings",
+              "admin keys", "admin list-keys")
+PENDING_ROW = {"request_id": "0123456789abcdef", "options_hash": "a" * 64, "module": "exploit/x",
+               "options": {}, "reason": "test", "slot": "alice.run-0123abcd"}
+
+
+def canned(argv: list) -> str:
+    """Enough shape for a route to finish: most routes pass the CLI's JSON
+    through; a few index into it."""
+    verb = " ".join(a for a in argv[:4] if not a.startswith("-"))
+    if "action-pending" in verb:
+        return json.dumps([PENDING_ROW])
+    if "context-read" not in verb and any(v.strip() in verb.split() or verb.startswith(v) for v in LIST_VERBS):
+        return "[]"
+    if verb == "engagement show":       # a change waiting, made by another admin
+        return json.dumps({"pending": {"digest": "a" * 64, "author": "bob"}, "second_approver": "on"})
+    return json.dumps({"spec": {"name": "webcheck"}, "entry": {"name": "nmap"}, "sha256": "a" * 64,
+                       "digest": "a" * 64, "history": [], "text": "", "ok": True, "agents": [], "teams": [], "slots": [], "rows": [], "results": [],
+                       "outputs": [], "models": [], "report_markdown": "# r", "state": "inactive",
+                       "live": {}, "csrf": CSRF, "user": ME, "principal": ME})
+
+
+def fake_bridge(args: tuple, *, timeout: float, text: bool, stdin_text=None, stdin_file=None):
+    stdin = stdin_text if stdin_text is not None else (stdin_file.read().decode("utf-8", "replace")
+                                                       if stdin_file is not None else None)
+    calls.append(["agenti", list(args), stdin])
+    out = canned(list(args))
+    return subprocess.CompletedProcess(["agenti"], 0, out if text else out.encode(), "" if text else b"")
+
+
+cli_bridge._bridge = fake_bridge
+cli_bridge._read_cache.clear()
+
+
+# ---- sample requests --------------------------------------------------------------
+PATH_VALUES = {
+    "agent": "enum", "team": "alpha", "name": "bob", "principal": "bob", "fname": "notes.txt",
+    "page": "installing", "built_name": "webcheck", "scope_agent": "enum", "program": "nmap",
+    "ctx_kind": "system-prompt", "request_id": "0123456789abcdef", "proposal_id": "0123456789ab",
+    "approval_id": "0123456789ab", "credential_id": "Y3JlZGVudGlhbC0x", "token": "t" * 32,
+}
+GRANT = "g" * 43
+# Bodies the schema walk below cannot guess (strict validators), by model name.
+BODY_OVERRIDES = {
+    "StartRequest": {"target": "10.0.0.5", "model": "anthropic:claude-haiku-4-5", "copy": "run-0123abcd"},
+    "TeamStartRequest": {"model": "anthropic:claude-haiku-4-5"},
+    "SetModelRequest": {"model": "anthropic:claude-haiku-4-5"},
+    "CreateTeamRequest": {"name": "alpha", "agents": ["enum", "research"]},
+    "CreatePrincipalRequest": {"name": "bob", "role": "operator", "grant": GRANT},
+    "ApiKeyRequest": {"provider": "anthropic", "key": "sk-ant-" + "a" * 40, "grant": GRANT},
+    "LoginRequest": {"user": ME, "password": "correct horse battery"},
+    "PromoteOutputBody": {"file": "report-1.md", "copy": "run-0123abcd"},
+    "MemoryRequest": {"text": "Prefer quiet scans."},
+    "ContextEditRequest": {"change": "set", "text": "Be brief.", "agent": "enum",
+                           "password": "correct horse battery", "totp": "123456"},
+    "ResetPasswordRequest": {"mode": "link", "password": "correct horse battery", "totp": "123456"},
+    "SendBody": {"to": "research", "items": ["report:report-1.md"], "copy": "run-0123abcd"},
+    "DeleteOutputsBody": {"names": ["report-1.md"]},
+    "EngagementApproveRequest": {"digest": "a" * 64, "password": "correct horse battery", "totp": "123456"},
+}
+STR_SAMPLES = {"digest": "a" * 64, "grant": GRANT, "reauth": GRANT, "sha256": "a" * 64, "model": "anthropic:claude-haiku-4-5",
+               "copy": "run-0123abcd", "role": "operator", "user": "bob", "name": "bob", "new_name": "carol",
+               "password": "correct horse battery", "new": "Correct-Horse-Battery-9", "current": "correct horse battery",
+               "totp": "123456", "code": "123456", "decision": "approve", "provider": "anthropic",
+               "passphrase": "a long test passphrase", "body": "hello", "text": "hello", "reason": "test",
+               "target": "10.0.0.5", "run_id": "run-0123abcd", "kind": "recon", "title": "Web check",
+               "description": "A test agent.", "prompt": "Check the web servers.", "secret": "S" * 32}
+
+
+def sample(schema: dict, defs: dict, key: str = ""):
+    if "$ref" in schema:
+        return sample(defs[schema["$ref"].split("/")[-1]], defs)
+    for alt in ("anyOf", "oneOf"):
+        if alt in schema:
+            opts = [s for s in schema[alt] if s.get("type") != "null"]
+            return sample(opts[0], defs, key) if opts else None
+    if "enum" in schema:
+        return schema["enum"][0]
+    if "const" in schema:
+        return schema["const"]
+    t = schema.get("type")
+    if t == "object" or "properties" in schema:
+        req = set(schema.get("required", []))
+        return {k: sample(v, defs, k) for k, v in schema.get("properties", {}).items() if k in req}
+    if t == "array":
+        return [sample(schema.get("items", {}), defs, key)]
+    if t == "integer":
+        return max(1, schema.get("minimum", 1))
+    if t == "number":
+        return 1.0
+    if t == "boolean":
+        return True
+    s = STR_SAMPLES.get(key, "x")
+    lo = schema.get("minLength", 0)
+    return s if len(s) >= lo else s + "x" * (lo - len(s))
+
+
+UPLOADS = {"/agents/{agent}/files", "/teams/{team}/files"}     # the body is the file itself
+
+
+def body_for(route: APIRoute):
+    if route.path in UPLOADS:
+        return b"a small attached file\n"
+    if route.body_field is None:
+        return None
+    model = route.body_field.field_info.annotation
+    name = getattr(model, "__name__", "")
+    if name in BODY_OVERRIDES:
+        return BODY_OVERRIDES[name]
+    schema = model.model_json_schema()
+    return sample(schema, schema.get("$defs", {}))
+
+
+# ---- an in-process ASGI call --------------------------------------------------------
+async def asgi(method: str, path: str, body):
+    raw = body if isinstance(body, bytes) else b"" if body is None else json.dumps(body).encode()
+    headers = [(b"host", b"127.0.0.1:8420"), (b"cookie", b"agenti_session=" + b"s" * 43),
+               (b"x-agenti-csrf", CSRF.encode()), (b"content-type", b"application/json"),
+               (b"content-length", str(len(raw)).encode())]
+    path_only, _, query = path.partition("?")
+    scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": method,
+             "scheme": "http", "path": path_only, "raw_path": path_only.encode(), "query_string": query.encode(),
+             "root_path": "", "headers": headers, "client": ("127.0.0.1", 50000), "server": ("127.0.0.1", 8420)}
+    sent = {"status": None, "body": b""}
+    messages = [{"type": "http.request", "body": raw, "more_body": False}]
+
+    async def receive():
+        if messages:
+            return messages.pop(0)
+        await asyncio.sleep(0.05)      # a stream asking again: tell it the client left
+        return {"type": "http.disconnect"}
+
+    async def send(msg):
+        if msg["type"] == "http.response.start":
+            sent["status"] = msg["status"]
+        elif msg["type"] == "http.response.body":
+            sent["body"] += msg.get("body", b"")
+            if len(sent["body"]) > 4000:          # a stream: its first events are enough
+                raise asyncio.CancelledError
+
+    try:
+        await asyncio.wait_for(main.app(scope, receive, send), timeout=5)
+    except (asyncio.CancelledError, asyncio.TimeoutError):
+        pass
+    except Exception as e:     # the 500 was sent; Starlette re-raises the cause
+        sent["body"] = json.dumps({"exception": f"{type(e).__name__}: {e}"}).encode()
+    return sent["status"], sent["body"]
+
+
+def answer_of(raw: bytes):
+    if raw.startswith(b"PK"):          # a Word file: its metadata carries a timestamp, the body does not
+        import hashlib
+        import io
+        import zipfile
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            return {"docx_body_sha256": hashlib.sha256(z.read("word/document.xml")).hexdigest()}
+    try:
+        return json.loads(raw)
+    except ValueError:
+        text = raw.decode("utf-8", "replace")
+        return text[:300]
+
+
+# Query strings a route needs to get past its own checks.
+QUERIES = {"/admin/context/{ctx_kind}": "agent=enum", "/docs/search": "q=passkey",
+           "/agents/{agent}/files": "name=notes.txt", "/teams/{team}/files": "name=notes.txt"}
+
+
+def fill(path: str) -> str:
+    q = QUERIES.get(path, "")
+    for k, v in PATH_VALUES.items():
+        path = path.replace("{" + k + "}", v)
+    return f"{path}?{q}" if q else path
+
+
+def record() -> dict:
+    routes = [r for r in main.app.routes if isinstance(r, APIRoute)]
+    out = {"route_table": [[r.path, sorted(r.methods), r.name] for r in routes], "routes": {}}
+    for r in routes:
+        for method in sorted(r.methods):
+            calls.clear()
+            cli_bridge._read_cache.clear()
+            path = fill(r.path)
+            status, raw = asyncio.run(asgi(method, path, body_for(r)))
+            got = list(calls)
+            if r.path.endswith("/stream"):  # a stream's reads run concurrently: their order is not fixed
+                got.sort(key=lambda c: json.dumps(c, sort_keys=True, default=str))
+            out["routes"][f"{method} {r.path}"] = {"status": status, "answer": answer_of(raw), "calls": got}
+    return out
+
+
+def main_() -> int:
+    got = json.loads(json.dumps(record(), sort_keys=True, default=str))
+    if "--update" in sys.argv:
+        GOLDEN.parent.mkdir(parents=True, exist_ok=True)
+        GOLDEN.write_text(json.dumps(got, indent=1, sort_keys=True) + "\n")
+        print(f"wrote {GOLDEN} ({len(got['routes'])} route calls)")
+        return 0
+    if not GOLDEN.exists():
+        print(f"FAIL: no {GOLDEN}; run with --update once")
+        return 1
+    want = json.loads(GOLDEN.read_text())
+    bad = 0
+    if got["route_table"] != want["route_table"]:
+        bad += 1
+        print("FAIL: the route table changed (paths, methods, order or endpoint names)")
+        g, w = {tuple(x[:2]) if False else json.dumps(x) for x in got["route_table"]}, {json.dumps(x) for x in want["route_table"]}
+        for x in sorted(w - g):
+            print(f"   - {x}")
+        for x in sorted(g - w):
+            print(f"   + {x}")
+    for key in sorted(set(want["routes"]) | set(got["routes"])):
+        a, b = want["routes"].get(key), got["routes"].get(key)
+        if a != b:
+            bad += 1
+            print(f"FAIL: {key}")
+            for part in ("status", "calls", "answer"):
+                if (a or {}).get(part) != (b or {}).get(part):
+                    print(f"   {part}: was {json.dumps((a or {}).get(part))[:400]}")
+                    print(f"   {' ' * len(part)}  now {json.dumps((b or {}).get(part))[:400]}")
+    n = len(got["routes"])
+    print(f"{n} route calls checked, {bad} differ" if bad else f"ok   all {n} route calls and the route table match {GOLDEN.name}")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main_())
