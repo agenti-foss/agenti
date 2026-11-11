@@ -107,23 +107,41 @@ run_tests() {
     note "Tests: every shared/test_*.py (no root, vault or network needed)"
     python3 -c 'import cryptography' 2>/dev/null \
         || { fail "tests need the 'cryptography' package (pip install cryptography)"; return; }
-    local t out rc total=0 bad=0
+    local t rc total=0 bad=0 jobs
+    jobs=$(nproc 2>/dev/null || echo 2); [[ $jobs -le 4 ]] || jobs=4
     # The suites test THIS checkout, never an installed copy: every default
     # path (paths.sh / paths.py) points at a folder that does not exist, so
     # each lookup falls back to the source tree, and nothing can touch the
     # box's real data, user database or settings.
-    local none=/nonexistent/agenti-ci
+    local none=/nonexistent/agenti-ci out_dir
+    out_dir=$(mktemp -d)
+    # A few suites at a time (each in its own temp folders); the results are
+    # printed afterwards in the suites' own order, so the log reads the same.
+    # The live sandbox suites time CPU and memory ceilings: they run alone, after
+    # the others, so a busy machine cannot tip a limit.
+    one() {
+        AGENTI_LIBDIR=$none AGENTI_STATE=$none AGENTI_ROOT=$none/data AGENTI_ETC=$none \
+        AGENTI_RUNTIME=$none timeout 300 python3 "$1" >"$out_dir/$(basename "$1").out" 2>&1
+        echo $? >"$out_dir/$(basename "$1").rc"
+    }
+    for t in shared/test_*.py; do
+        [[ "$t" != shared/test_sandbox*.py ]] || continue
+        while [[ $(jobs -rp | wc -l) -ge $jobs ]]; do wait -n || true; done
+        one "$t" &
+    done
+    wait
+    for t in shared/test_sandbox*.py; do one "$t"; done
     for t in shared/test_*.py; do
         total=$((total + 1))
-        out=$(AGENTI_LIBDIR=$none AGENTI_STATE=$none AGENTI_ROOT=$none/data AGENTI_ETC=$none \
-              AGENTI_RUNTIME=$none timeout 300 python3 "$t" 2>&1); rc=$?
+        rc=$(cat "$out_dir/$(basename "$t").rc" 2>/dev/null || echo 1)
         if [[ $rc -eq 0 ]]; then
             ok "$t"
         else
             bad=$((bad + 1)); fail "$t (exit $rc)"
-            printf '%s\n' "$out" | tail -25 | sed 's/^/        /'
+            tail -25 "$out_dir/$(basename "$t").out" | sed 's/^/        /'
         fi
     done
+    rm -rf "$out_dir"
     printf '  %d suites, %d failed\n' "$total" "$bad"
 }
 
