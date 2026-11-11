@@ -88,6 +88,13 @@ async function visit(ctx, list, answers) {
   await browser.close();
 
   for (const who of Object.keys(out)) {
+    // The link pages (enrol, password reset) need a real one-time token, so
+    // their answers are written by hand under a placeholder token and are
+    // never recorded: keep them, or a re-record would silently drop them.
+    try {
+      const kept = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", `${who}.json`), "utf8")).answers || {};
+      for (const [k, v] of Object.entries(kept)) if (k.includes("gui-check-link-token-") && !(k in out[who])) out[who][k] = v;
+    } catch { /* no fixture yet */ }
     let text = JSON.stringify(Object.fromEntries(Object.keys(out[who]).sort().map((k) => [k, out[who][k]])));
     for (const [from, to] of scrubs) text = text.split(from).join(to);
     // An address the shipped docs or code already use as an example is fine;
