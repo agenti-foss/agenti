@@ -2440,27 +2440,8 @@ cmd_team_inbox() {
     # consumed-id in its own state dir), so "delivered" is a per-member
     # question, not a per-entry one. `team show` names the members if you
     # need to check one member's own progress via its state directly.
-    JSON=$JSON python3 -c '
-import json, sys, time
-from pathlib import Path
-path, n, as_json = sys.argv[1], int(sys.argv[2]), sys.argv[3] == "1"
-sys.path.insert(0, sys.argv[4])
-import agent_runtime as ar
-# Every writer'"'"'s file, merged; a member line'"'"'s author is its file'"'"'s (N02).
-entries = [{k: v for k, v in e.items() if not k.startswith("_")}
-           for e in ar.read_team_channel(Path(path))]
-shown = entries[-n:]
-if as_json:
-    print(json.dumps(shown))
-else:
-    if not shown:
-        print("  (nothing posted to this team yet)")
-    else:
-        for e in shown:
-            when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(e["ts"]))
-            print("  #%-3s %s  %-7s %s" % (e["id"], when, e["kind"], e["author"]))
-            print("       %s" % e["body"])
-' "$cf" "$n" "$JSON" "$(lib_dir)"
+    local -a extra=(); [[ $JSON -eq 1 ]] && extra=(--json)
+    python3 "$(lib_dir)/run_views.py" team-inbox --channel "$cf" -n "$n" "${extra[@]}"
 }
 
 cmd_say() {
@@ -4880,24 +4861,7 @@ cmd_team_show() {
     if [[ $JSON -eq 1 ]]; then
         cat "$tf"
     else
-        python3 -c '
-# This script sits in bash single quotes, so it uses only double quotes, and
-# f-string expressions are plain names (a backslash or a nested double quote
-# there is a SyntaxError before Python 3.12).
-import json, sys
-d = json.load(open(sys.argv[1]))
-name = d["name"]; created_by = d["created_by"]; acked_by = d.get("acknowledged_by")
-fixed_word = "yes" if d["fixed"] else "no"
-print(f"  team: {name}")
-print(f"  fixed membership: {fixed_word}")
-print(f"  created by {created_by}")
-if d.get("acknowledged"):
-    print(f"  status: COMPLETE — marked by {acked_by}")
-print("  members:")
-for m in d["members"]:
-    agent = m["agent"]; scope_mode = m["scope_mode"]
-    print(f"    {agent:<20} scope_mode={scope_mode}")
-' "$tf"
+        python3 "$(lib_dir)/run_views.py" team-show --team-file "$tf"
     fi
 }
 
@@ -5402,43 +5366,13 @@ available now: show | add-agent | remove-agent | delete |
 # implementation, used by each agent's standby loop and by this verb.
 cmd_team_consensus() {
     local name="$1"
-    mapfile -t member_lines < <(_team_members "$name")
-    [[ ${#member_lines[@]} -gt 0 ]] || die "team '$name' has no members"
-    local cf; cf=$(team_channel_file "$name")
-
-    local -a agents=()
-    local line
-    for line in "${member_lines[@]}"; do
-        agents+=("${line%%$'\t'*}")
-    done
-
-    local out
-    out=$(python3 -c '
-import json, sys
-from pathlib import Path
-sys.path.insert(0, sys.argv[1])
-import agent_runtime as ar
-
-channel_path = sys.argv[2]
-agents = sys.argv[3:]
-entries = ar.read_team_channel(Path(channel_path))
-result = ar.team_consensus(entries, agents)
-print(json.dumps(result))
-' "$(lib_dir)" "$cf" "${agents[@]}") || die "could not compute consensus for team '$name'"
-
-    if [[ $JSON -eq 1 ]]; then
-        python3 -c 'import json, sys; d = json.loads(sys.argv[1]); print(json.dumps({"team": sys.argv[2], **d}))' \
-            "$out" "$name"
-    else
-        python3 -c '
-import json, sys
-d = json.loads(sys.argv[1])
-print("complete:", d["complete"])
-for agent, m in d["members"].items():
-    state = "voted" if m["voted"] and not m["stale"] else ("stale vote" if m["stale"] else "no vote yet")
-    print(f"  {agent}: {state}")
-' "$out"
-    fi
+    local -a extra=(); [[ $JSON -eq 1 ]] && extra=(--json)
+    local out rc=0
+    out=$(python3 "$(lib_dir)/run_views.py" team-consensus --team "$name" --team-file "$(team_file "$name")" \
+          --channel "$(team_channel_file "$name")" "${extra[@]}") || rc=$?
+    [[ $rc -ne 3 ]] || die "team '$name' has no members"
+    [[ $rc -eq 0 ]] || die "could not compute consensus for team '$name'"
+    printf '%s\n' "$out"
 }
 
 # The teams plan gave a team a way to VOTE itself complete

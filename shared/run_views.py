@@ -464,6 +464,72 @@ def cmd_history(a) -> int:
     return 0
 
 
+def cmd_team_show(a) -> int:
+    """A team's record as text (--json is the CLI's plain `cat` of the file)."""
+    d = json.load(open(a.team_file))
+    name = d["name"]
+    created_by = d["created_by"]
+    acked_by = d.get("acknowledged_by")
+    fixed_word = "yes" if d["fixed"] else "no"
+    print(f"  team: {name}")
+    print(f"  fixed membership: {fixed_word}")
+    print(f"  created by {created_by}")
+    if d.get("acknowledged"):
+        print(f"  status: COMPLETE — marked by {acked_by}")
+    print("  members:")
+    for m in d["members"]:
+        agent = m["agent"]
+        scope_mode = m["scope_mode"]
+        print(f"    {agent:<20} scope_mode={scope_mode}")
+    return 0
+
+
+def cmd_team_inbox(a) -> int:
+    """The team channel, every writer's file merged (a member line's author is
+    its file's, N02), the last -n entries. No per-entry "delivered" mark: each
+    member keeps its own consumed marks."""
+    import time
+
+    import team_channel
+    entries = [{k: v for k, v in e.items() if not k.startswith("_")}
+               for e in team_channel.read_team_channel(Path(a.channel))]
+    shown = entries[-a.n:]
+    if a.json:
+        print(json.dumps(shown))
+    elif not shown:
+        print("  (nothing posted to this team yet)")
+    else:
+        for e in shown:
+            when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(e["ts"]))
+            print("  #%-3s %s  %-7s %s" % (e["id"], when, e["kind"], e["author"]))
+            print("       %s" % e["body"])
+    return 0
+
+
+NO_MEMBERS = 3      # exit status: the CLI says "team '<name>' has no members"
+
+
+def cmd_team_consensus(a) -> int:
+    """Whether every member agrees the project is complete
+    (team_channel.team_consensus), from the team's membership file."""
+    import team_channel
+    try:
+        agents = [m["agent"] for m in json.load(open(a.team_file))["members"]]
+    except Exception:
+        agents = []
+    if not agents:
+        return NO_MEMBERS
+    d = team_channel.team_consensus(team_channel.read_team_channel(Path(a.channel)), agents)
+    if a.json:
+        print(json.dumps({"team": a.team, **d}))
+        return 0
+    print("complete:", d["complete"])
+    for agent, m in d["members"].items():
+        state = "voted" if m["voted"] and not m["stale"] else ("stale vote" if m["stale"] else "no vote yet")
+        print(f"  {agent}: {state}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     # Bytes the CLI printed as they were (a marker that is not UTF-8) go out
     # unchanged, not as an encoding error.
@@ -499,9 +565,21 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--all", action="store_true", help="hidden rows too")
     s.add_argument("--json", action="store_true")
     s.add_argument("dirs", nargs="*", help="the run slots")
+    s = sub.add_parser("team-show", allow_abbrev=False, help="a team's record, as text")
+    s.add_argument("--team-file", required=True)
+    s = sub.add_parser("team-inbox", allow_abbrev=False, help="the team channel")
+    s.add_argument("--channel", required=True)
+    s.add_argument("-n", type=int, default=50)
+    s.add_argument("--json", action="store_true")
+    s = sub.add_parser("team-consensus", allow_abbrev=False, help="has every member voted the project complete")
+    s.add_argument("--team", required=True)
+    s.add_argument("--team-file", required=True)
+    s.add_argument("--channel", required=True)
+    s.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     return {"status": cmd_status, "findings": cmd_findings, "reports": cmd_reports,
-            "scans": cmd_scans, "inbox": cmd_inbox, "history": cmd_history}[a.view](a)
+            "scans": cmd_scans, "inbox": cmd_inbox, "history": cmd_history, "team-show": cmd_team_show,
+            "team-inbox": cmd_team_inbox, "team-consensus": cmd_team_consensus}[a.view](a)
 
 
 if __name__ == "__main__":

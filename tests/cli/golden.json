@@ -245,6 +245,11 @@
    "stderr": "",
    "stdout": "{\"agent\":\"research\",\"owner\":\"alice\",\"copy\":\"team-alpha\",\"name\":\"\",\"vault\":\"off\",\"state\":\"inactive\",\"freezer\":\"n/a\",\"target\":\"example.com\",\"team\":null,\"model\":\"anthropic:claude-haiku-4-5\",\"last_report\":\"\",\"live\":{\"phase\": \"finished\", \"run_id\": \"b7a4de7c0000\", \"session_id\": \"sess-am-alpha\", \"engagement_id\": \"TEST-01\", \"target\": \"example.com\", \"profile\": \"default\", \"launched_by\": \"alice\", \"launched_via\": \"api\", \"turn\": 1, \"findings_count\": 1, \"started\": <epoch>, \"updated\": <epoch>, \"status\": \"completed\", \"reason\": null, \"ended\": <epoch>}}\n"
   },
+  "team alpha consensus --owner alice": {
+   "rc": 0,
+   "stderr": "",
+   "stdout": "complete: False\n  enum: no vote yet\n  research: voted\n"
+  },
   "team alpha consensus --owner alice --json": {
    "rc": 0,
    "stderr": "",
@@ -269,6 +274,11 @@
    "rc": 0,
    "stderr": "",
    "stdout": "{\"team\": \"alpha\", \"report_markdown\": \"# alpha\\n\\n_Project report \\u00b7 prepared <time> UTC \\u00b7 started by alice_\\n\\n## Summary\\n\\n2 agents worked on this project: **enum** (its work) and **research** (its work).\\nNot every agent ran to completion: enum (no report yet), research (no report yet).\\nThey exchanged 1 message, 1 of them addressed to a specific teammate.\\n\\n**In brief**\\n\\n- **research:** Done on my side.\\n\\n## The team\\n\\n- **enum** \\u2014 enum \\u00b7 no report yet\\n- **research** \\u2014 research \\u00b7 no report yet\\n\\n## What each agent found\\n\\n### enum\\n\\n_No report yet \\u2014 this agent has not finished a run._\\n\\n### research\\n\\n_No report yet \\u2014 this agent has not finished a run._\\n\\n## How the team worked together\\n\\n**08:06** \\u00b7 **alice** (operator)\\n\\n> Focus on the mail server.\\n\\n**08:06** \\u00b7 **research** \\u2192 **enum**\\n\\n> MX is mail.example.com.\\n\\n**08:07** \\u00b7 **research** said the project is complete:\\n\\n> Done on my side.\\n\\n---\\n\\n_Each agent's complete report (commands, pages, raw output) is on that agent's page._\"}\n"
+  },
+  "team alpha show --owner alice": {
+   "rc": 0,
+   "stderr": "",
+   "stdout": "  team: alpha\n  fixed membership: no\n  created by alice\n  members:\n    enum                 scope_mode=isolated\n    research             scope_mode=isolated\n"
   },
   "team alpha show --owner alice --json": {
    "rc": 0,
