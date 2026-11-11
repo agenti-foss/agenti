@@ -87,6 +87,10 @@ IO_TIMEOUT_S = 10.0
 # lifetime — and it does NOT slide, so polling cannot keep it alive.
 SESSION_TTL_S = 8 * 60 * 60
 PENDING_TTL_S = 5 * 60
+# A session's expiry slides at most once a minute: the GUI polls several times
+# a second and each slide is a write and a commit. The expiry is never later
+# than a strict slide would give, only up to this much earlier.
+SLIDE_EVERY_S = 60
 
 # Bounds on every string field a caller may send. Generous for real use,
 # tight enough that a hostile API process cannot make this daemon chew on
@@ -159,9 +163,10 @@ def lookup_session(runtime: sqlite3.Connection, sid: str) -> dict | None:
     if row["revoked_at"] or row["expires_at"] < time.time():
         revoke_session(runtime, sid)
         return None
-    if not row["pending_totp"]:
+    now = time.time()
+    if not row["pending_totp"] and now - (row["last_seen"] or 0) >= SLIDE_EVERY_S:
         runtime.execute("UPDATE sessions SET last_seen=?, expires_at=? WHERE id=?",
-                        (time.time(), time.time() + SESSION_TTL_S, sid))
+                        (now, now + SESSION_TTL_S, sid))
         runtime.commit()
     return {"session_id": row["id"], "principal": row["principal"],
             "csrf": row["csrf"], "pending": bool(row["pending_totp"])}

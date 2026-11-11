@@ -169,11 +169,15 @@ check("valid session -> principal", r.get("principal"), "alice")
 check("...csrf matches", r.get("csrf"), alice_csrf)
 check("garbage session id -> 401", H({"op": "authenticate", "session_id": "nope"})["status"], 401)
 rt = iam.open_runtime(rt_path)
-before = rt.execute("SELECT expires_at FROM sessions WHERE id=?", (alice_sid,)).fetchone()[0]
-rt.execute("UPDATE sessions SET expires_at=? WHERE id=?", (before - 100, alice_sid)); rt.commit()
+row = lambda: rt.execute("SELECT expires_at, last_seen FROM sessions WHERE id=?", (alice_sid,)).fetchone()
+before = row()[0]
 H({"op": "authenticate", "session_id": alice_sid})
-after = rt.execute("SELECT expires_at FROM sessions WHERE id=?", (alice_sid,)).fetchone()[0]
-check("a use slides the expiry forward", after > before - 100, True)
+check("a use within a minute of the last slide writes nothing", row()[0], before)
+rt.execute("UPDATE sessions SET expires_at=?, last_seen=? WHERE id=?",
+           (before - 100, time.time() - authd.SLIDE_EVERY_S - 1, alice_sid)); rt.commit()
+H({"op": "authenticate", "session_id": alice_sid})
+after = row()[0]
+check("a use after a minute slides the expiry forward", after > before - 100, True)
 rt.close()
 conn = iam.open_iam(readonly=False, path=iam_path)
 iam.set_principal_active(conn, "alice", False)
