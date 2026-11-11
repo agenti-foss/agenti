@@ -3201,382 +3201,464 @@ def _main() -> int:  # pragma: no cover - exercised via the CLI
                 self.exit(2)
             super().error(message)
 
-    ap = _JsonAwareArgumentParser(allow_abbrev=False, 
-        prog="agenti admin",
-        description="Identity and access management for Agenti.\n\n"
-                    "Users are WHO acts. Each user has one of two roles, operator\n"
-                    "or admin (bind sets it). Nothing else grants access.",
-        formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--json", action="store_true", help="machine-readable output")
-    ap.add_argument("--actor", default=os.environ.get("SUDO_USER", "root"),
-                    help="who is making this change (recorded in the store)")
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    # The parser is built for the ONE command asked for (the other 60-odd
+    # subparsers cost most of an admin call's time on the Pi); anything less
+    # certain (no command, an unknown one, top-level --help) builds them all.
+    # The top-level usage still lists every command: argparse prints its
+    # choices as {a,b,...}, and that exact string is given as the metavar.
+    def _chosen_command(args):
+        i = 0
+        while i < len(args):
+            tok = args[i]
+            if tok == "--json" or tok.startswith("--actor="):
+                i += 1
+            elif tok == "--actor":
+                i += 2
+            elif tok.startswith("-"):
+                return None
+            else:
+                return tok
+        return None
 
-    def add(name, help_):
-        return sub.add_parser(name, allow_abbrev=False, help=help_)
+    def _build(selected):
+        ap = _JsonAwareArgumentParser(allow_abbrev=False, 
+            prog="agenti admin",
+            description="Identity and access management for Agenti.\n\n"
+                        "Users are WHO acts. Each user has one of two roles, operator\n"
+                        "or admin (bind sets it). Nothing else grants access.",
+            formatter_class=argparse.RawDescriptionHelpFormatter)
+        ap.add_argument("--json", action="store_true", help="machine-readable output")
+        ap.add_argument("--actor", default=os.environ.get("SUDO_USER", "root"),
+                        help="who is making this change (recorded in the store)")
+        sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p = add("user", "create and manage identities")
-    ps = p.add_subparsers(dest="sub", required=True)
-    q = ps.add_parser("add", allow_abbrev=False); q.add_argument("name")
-    q.add_argument("--kind", choices=("user", "service"), default="user")
-    ps.add_parser("list", allow_abbrev=False)
-    for verb in ("disable", "enable", "set-password", "enroll-2fa", "reset-2fa",
-                 "reset-passkeys"):
-        q = ps.add_parser(verb, allow_abbrev=False); q.add_argument("name")
-        if verb == "set-password":
-            # setup checks the password first, then hands it over here: on
-            # stdin, never in argv (sudo logs argv; /proc shows it).
-            q.add_argument("--password-stdin", action="store_true",
-                           help="read the password (one line) from standard input")
+        def add(name, help_):
+            return sub.add_parser(name, allow_abbrev=False, help=help_)
+        names = []
 
-    q = add("bind", "set a user's role (operator or admin)")
-    q.add_argument("subject_kind", choices=("user",), help="always 'user'")
-    q.add_argument("subject", metavar="user")
-    q.add_argument("--role", required=True, choices=WEB_GRANTABLE_ROLES)
+        def _want(name):
+            names.append(name)
+            return selected is None or name == selected
 
-    q = add("bindings", "list users and their roles")
-    q.add_argument("--user", dest="principal", metavar="USER")
 
-    # ---- the bounded web grant --------------------------------------------
-    q = add("web-bind", "set operator or admin on a user via an approval grant "
-            "that agenti-authd minted after the approving admin re-entered their "
-            "password and 2FA code.")
-    q.add_argument("principal", metavar="user")
-    q.add_argument("--role", required=True, choices=WEB_GRANTABLE_ROLES)
-    q.add_argument("--grant", required=True, help="the approval grant id from agenti-authd")
-    q = add("web-unbind", "demote a user back to operator. No grant needed — "
-            "removing authority is fail-safe.")
-    q.add_argument("principal", metavar="user")
-    q.add_argument("--role", required=True, choices=WEB_GRANTABLE_ROLES)
-    q.add_argument("--by", help="the signed-in admin who asked (for the account history)")
+        if _want("user"):
+            p = add("user", "create and manage identities")
+            ps = p.add_subparsers(dest="sub", required=True)
+            q = ps.add_parser("add", allow_abbrev=False); q.add_argument("name")
+            q.add_argument("--kind", choices=("user", "service"), default="user")
+            ps.add_parser("list", allow_abbrev=False)
+            for verb in ("disable", "enable", "set-password", "enroll-2fa", "reset-2fa",
+                         "reset-passkeys"):
+                q = ps.add_parser(verb, allow_abbrev=False); q.add_argument("name")
+                if verb == "set-password":
+                    # setup checks the password first, then hands it over here: on
+                    # stdin, never in argv (sudo logs argv; /proc shows it).
+                    q.add_argument("--password-stdin", action="store_true",
+                                   help="read the password (one line) from standard input")
 
-    # ---- WebAuthn / passkeys: authd verifies, root commits. passkey-commit's
-    # grant comes from authd's op_webauthn_register_finish (after real
-    # cryptographic verification), bound to the exact verified fields.
-    q = add("passkey-commit", "record a newly-verified passkey credential. Only "
-            "callable with a valid, unspent registration grant from agenti-authd "
-            "— the API's own claims about the credential are never trusted.")
-    q.add_argument("principal", metavar="user")
-    q.add_argument("--credential-id", required=True)
-    q.add_argument("--alg", required=True)
-    q.add_argument("--x", required=True, help="base64url public key x-coordinate")
-    q.add_argument("--y", required=True, help="base64url public key y-coordinate")
-    q.add_argument("--sign-count", type=int, required=True)
-    q.add_argument("--name", default="", help="a friendly label ('iPhone', "
-                   "'MacBook Pro') — not cryptographically verified, purely cosmetic")
-    q.add_argument("--grant", required=True, help="the registration grant id from agenti-authd")
+        if _want("bind"):
+            q = add("bind", "set a user's role (operator or admin)")
+            q.add_argument("subject_kind", choices=("user",), help="always 'user'")
+            q.add_argument("subject", metavar="user")
+            q.add_argument("--role", required=True, choices=WEB_GRANTABLE_ROLES)
 
-    q = add("passkey-list", "list a user's registered passkeys (read-only "
-            "twin of the self-service list — see list-users' comment for "
-            "why this is its own top-level verb)")
-    q.add_argument("principal", metavar="user")
+        if _want("bindings"):
+            q = add("bindings", "list users and their roles")
+            q.add_argument("--user", dest="principal", metavar="USER")
 
-    q = add("issue-key", "mint an API key (printed once, never recoverable)")
-    q.add_argument("--user", dest="principal", metavar="USER", required=True)
-    q.add_argument("--expires-days", type=int)
-    q = add("revoke-key", "revoke a key by prefix"); q.add_argument("prefix")
-    q = add("list-keys", "list keys and when they were last used")
-    q.add_argument("--user", dest="principal", metavar="USER")
+        # ---- the bounded web grant --------------------------------------------
+        if _want("web-bind"):
+            q = add("web-bind", "set operator or admin on a user via an approval grant "
+                    "that agenti-authd minted after the approving admin re-entered their "
+                    "password and 2FA code.")
+            q.add_argument("principal", metavar="user")
+            q.add_argument("--role", required=True, choices=WEB_GRANTABLE_ROLES)
+            q.add_argument("--grant", required=True, help="the approval grant id from agenti-authd")
+        if _want("web-unbind"):
+            q = add("web-unbind", "demote a user back to operator. No grant needed — "
+                    "removing authority is fail-safe.")
+            q.add_argument("principal", metavar="user")
+            q.add_argument("--role", required=True, choices=WEB_GRANTABLE_ROLES)
+            q.add_argument("--by", help="the signed-in admin who asked (for the account history)")
 
-    # A read-only top-level twin of `user list`: refuse_iam_writes_from_api
-    # matches the top-level verb, and `user` is refused to the API whatever
-    # its sub-verb.
-    q = add("list-users", "list users (read-only twin of "
-        "`user list`, callable by the API — see the comment above)")
+        # ---- WebAuthn / passkeys: authd verifies, root commits. passkey-commit's
+        # grant comes from authd's op_webauthn_register_finish (after real
+        # cryptographic verification), bound to the exact verified fields.
+        if _want("passkey-commit"):
+            q = add("passkey-commit", "record a newly-verified passkey credential. Only "
+                    "callable with a valid, unspent registration grant from agenti-authd "
+                    "— the API's own claims about the credential are never trusted.")
+            q.add_argument("principal", metavar="user")
+            q.add_argument("--credential-id", required=True)
+            q.add_argument("--alg", required=True)
+            q.add_argument("--x", required=True, help="base64url public key x-coordinate")
+            q.add_argument("--y", required=True, help="base64url public key y-coordinate")
+            q.add_argument("--sign-count", type=int, required=True)
+            q.add_argument("--name", default="", help="a friendly label ('iPhone', "
+                           "'MacBook Pro') — not cryptographically verified, purely cosmetic")
+            q.add_argument("--grant", required=True, help="the registration grant id from agenti-authd")
 
-    # ---- self-service: its own verb, NOT in shared/agenti's IAM_WRITE_VERBS,
-    # so the web GUI can offer it. Every subcommand re-proves the CURRENT
-    # credential (reauthenticate_self) before touching anything: the web tier
-    # can invoke it, but cannot forge what only the person holds.
-    p = add("self", "change your OWN password or 2FA — requires proving the "
-            "current credential first; used by the web GUI's self-service "
-            "account page")
-    ss = p.add_subparsers(dest="sub", required=True)
+        if _want("passkey-list"):
+            q = add("passkey-list", "list a user's registered passkeys (read-only "
+                    "twin of the self-service list — see list-users' comment for "
+                    "why this is its own top-level verb)")
+            q.add_argument("principal", metavar="user")
 
-    q = ss.add_parser("password-start", allow_abbrev=False, help="prove it's you before choosing a "
-                      "new password: writes NOTHING, returns a single-use grant "
-                      f"(valid {ACTION_GRANT_TTL_S}s) that 'self password --grant' spends")
-    q.add_argument("name")
-    q.add_argument("--current", default="", help="your CURRENT password (or --reauth)")
-    q.add_argument("--reauth", default="", help="a passkey re-authentication token (instead of --current/--totp)")
-    q.add_argument("--totp", help="a current 2FA code (or recovery code) — required if 2FA is enrolled")
-    q.add_argument("--addr", default="")
+        if _want("issue-key"):
+            q = add("issue-key", "mint an API key (printed once, never recoverable)")
+            q.add_argument("--user", dest="principal", metavar="USER", required=True)
+            q.add_argument("--expires-days", type=int)
+        if _want("revoke-key"):
+            q = add("revoke-key", "revoke a key by prefix"); q.add_argument("prefix")
+        if _want("list-keys"):
+            q = add("list-keys", "list keys and when they were last used")
+            q.add_argument("--user", dest="principal", metavar="USER")
 
-    q = ss.add_parser("password", allow_abbrev=False, help="change your own password")
-    q.add_argument("name")
-    q.add_argument("--grant", default="", help="the grant 'self password-start' returned "
-                   "(instead of --current/--totp/--reauth)")
-    q.add_argument("--current", default="", help="your CURRENT password (or --reauth)")
-    q.add_argument("--reauth", default="", help="a passkey re-authentication token (instead of --current/--totp)")
-    q.add_argument("--new", required=True)
-    q.add_argument("--totp", help="a current 2FA code (or recovery code) — "
-                   "required if 2FA is enrolled")
-    q.add_argument("--addr", default="", help="caller's source address, for "
-                   "the same throttling a real login gets")
+        # A read-only top-level twin of `user list`: refuse_iam_writes_from_api
+        # matches the top-level verb, and `user` is refused to the API whatever
+        # its sub-verb.
+        if _want("list-users"):
+            q = add("list-users", "list users (read-only twin of "
+                "`user list`, callable by the API — see the comment above)")
 
-    q = ss.add_parser("mfa-start", allow_abbrev=False, help="begin enrolling/re-enrolling 2FA. "
-                      "Writes NOTHING — returns a candidate secret; call "
-                      "mfa-confirm with a code generated from it to actually "
-                      "turn it on")
-    q.add_argument("name")
-    q.add_argument("--current", default="")
-    q.add_argument("--reauth", default="", help="a passkey re-authentication token (instead of --current/--totp)")
-    q.add_argument("--totp", help="a current 2FA code (or recovery code) — "
-                   "required if 2FA is ALREADY enrolled, so re-enrolling "
-                   "needs proof of the OLD factor, not just the password")
-    q.add_argument("--addr", default="")
+        # ---- self-service: its own verb, NOT in shared/agenti's IAM_WRITE_VERBS,
+        # so the web GUI can offer it. Every subcommand re-proves the CURRENT
+        # credential (reauthenticate_self) before touching anything: the web tier
+        # can invoke it, but cannot forge what only the person holds.
+        if _want("self"):
+            p = add("self", "change your OWN password or 2FA — requires proving the "
+                    "current credential first; used by the web GUI's self-service "
+                    "account page")
+            ss = p.add_subparsers(dest="sub", required=True)
 
-    q = ss.add_parser("mfa-confirm", allow_abbrev=False, help="finish 2FA enrollment: consumes the "
-                      "single-use grant mfa-start minted (proof the "
-                      "re-authentication already happened there) and proves "
-                      "the secret from mfa-start was actually captured "
-                      "correctly before it takes effect")
-    q.add_argument("name")
-    q.add_argument("--grant", required=True, help="the grant id mfa-start returned")
-    q.add_argument("--secret", required=True, help="the secret mfa-start returned")
-    q.add_argument("--code", required=True, help="a CURRENT code generated "
-                   "from that secret")
+            q = ss.add_parser("password-start", allow_abbrev=False, help="prove it's you before choosing a "
+                              "new password: writes NOTHING, returns a single-use grant "
+                              f"(valid {ACTION_GRANT_TTL_S}s) that 'self password --grant' spends")
+            q.add_argument("name")
+            q.add_argument("--current", default="", help="your CURRENT password (or --reauth)")
+            q.add_argument("--reauth", default="", help="a passkey re-authentication token (instead of --current/--totp)")
+            q.add_argument("--totp", help="a current 2FA code (or recovery code) — required if 2FA is enrolled")
+            q.add_argument("--addr", default="")
 
-    q = ss.add_parser("passkey-remove", allow_abbrev=False, help="remove one of your own registered "
-                      "passkeys. Registering a NEW one is not here — that goes "
-                      "through agenti-authd (a real cryptographic ceremony, not "
-                      "a password-gated write) and lands via `passkey-commit`.")
-    q.add_argument("name")
-    q.add_argument("--current", default="")
-    q.add_argument("--reauth", default="", help="a passkey re-authentication token (instead of --current/--totp)")
-    q.add_argument("--totp", help="a current 2FA code (or recovery code) — "
-                   "required if 2FA is enrolled")
-    q.add_argument("--credential-id", required=True)
-    q.add_argument("--addr", default="")
+            q = ss.add_parser("password", allow_abbrev=False, help="change your own password")
+            q.add_argument("name")
+            q.add_argument("--grant", default="", help="the grant 'self password-start' returned "
+                           "(instead of --current/--totp/--reauth)")
+            q.add_argument("--current", default="", help="your CURRENT password (or --reauth)")
+            q.add_argument("--reauth", default="", help="a passkey re-authentication token (instead of --current/--totp)")
+            q.add_argument("--new", required=True)
+            q.add_argument("--totp", help="a current 2FA code (or recovery code) — "
+                           "required if 2FA is enrolled")
+            q.add_argument("--addr", default="", help="caller's source address, for "
+                           "the same throttling a real login gets")
 
-    # ---- admin actions the web GUI may take: each its own top-level verb (not
-    # a subcommand of the refused `user`), each either grant-gated from the
-    # web (create-user, disable-user, the approve-* verbs) or granting nothing.
-    q = add("approve-engagement", "consume a web grant to set or approve the engagement "
-            "(called by the CLI, never directly)")
-    q.add_argument("change", choices=("set", "approve", "approve-pending", "reject-pending",
-                                      "withdraw-pending"))
-    q.add_argument("bound", help="the change's SHA-256 (set) or the reviewed digest (the others)")
-    q.add_argument("--grant", required=True)
+            q = ss.add_parser("mfa-start", allow_abbrev=False, help="begin enrolling/re-enrolling 2FA. "
+                              "Writes NOTHING — returns a candidate secret; call "
+                              "mfa-confirm with a code generated from it to actually "
+                              "turn it on")
+            q.add_argument("name")
+            q.add_argument("--current", default="")
+            q.add_argument("--reauth", default="", help="a passkey re-authentication token (instead of --current/--totp)")
+            q.add_argument("--totp", help="a current 2FA code (or recovery code) — "
+                           "required if 2FA is ALREADY enrolled, so re-enrolling "
+                           "needs proof of the OLD factor, not just the password")
+            q.add_argument("--addr", default="")
 
-    q = add("create-user", "create a new user account")
-    q.add_argument("name")
-    q.add_argument("--role", choices=WEB_GRANTABLE_ROLES, default="operator",
-                   help="initial role (default: operator)")
-    q.add_argument("--kind", choices=("user", "service"), default="user")
-    q.add_argument("--no-link", action="store_true",
-                   help="skip minting an enrollment link (e.g. for a service "
-                        "user, which authenticates with a key, not a "
-                        "password)")
-    q.add_argument("--grant", help="from the web: the re-authenticated approval "
-                                   "(op create-user) for exactly this name, kind and role")
+            q = ss.add_parser("mfa-confirm", allow_abbrev=False, help="finish 2FA enrollment: consumes the "
+                              "single-use grant mfa-start minted (proof the "
+                              "re-authentication already happened there) and proves "
+                              "the secret from mfa-start was actually captured "
+                              "correctly before it takes effect")
+            q.add_argument("name")
+            q.add_argument("--grant", required=True, help="the grant id mfa-start returned")
+            q.add_argument("--secret", required=True, help="the secret mfa-start returned")
+            q.add_argument("--code", required=True, help="a CURRENT code generated "
+                           "from that secret")
 
-    q = add("disable-user", "disable one user (fail-safe: only "
-            "removes authority)")
-    q.add_argument("name")
-    q.add_argument("--by", help="the account performing this (refuses disabling yourself)")
-    q.add_argument("--grant", help="from the web (required there): the re-authenticated "
-                                   "approval (op disable-principal) for exactly this account")
+            q = ss.add_parser("passkey-remove", allow_abbrev=False, help="remove one of your own registered "
+                              "passkeys. Registering a NEW one is not here — that goes "
+                              "through agenti-authd (a real cryptographic ceremony, not "
+                              "a password-gated write) and lands via `passkey-commit`.")
+            q.add_argument("name")
+            q.add_argument("--current", default="")
+            q.add_argument("--reauth", default="", help="a passkey re-authentication token (instead of --current/--totp)")
+            q.add_argument("--totp", help="a current 2FA code (or recovery code) — "
+                           "required if 2FA is enrolled")
+            q.add_argument("--credential-id", required=True)
+            q.add_argument("--addr", default="")
 
-    q = add("mint-enrolment-link", "issue a fresh one-time enrollment link "
-            "for an existing user with no password yet (e.g. a link "
-            "that expired before they used it)")
-    q.add_argument("name")
+        # ---- admin actions the web GUI may take: each its own top-level verb (not
+        # a subcommand of the refused `user`), each either grant-gated from the
+        # web (create-user, disable-user, the approve-* verbs) or granting nothing.
+        if _want("approve-engagement"):
+            q = add("approve-engagement", "consume a web grant to set or approve the engagement "
+                    "(called by the CLI, never directly)")
+            q.add_argument("change", choices=("set", "approve", "approve-pending", "reject-pending",
+                                              "withdraw-pending"))
+            q.add_argument("bound", help="the change's SHA-256 (set) or the reviewed digest (the others)")
+            q.add_argument("--grant", required=True)
 
-    # ---- rename/delete a user: grant-gated ONLY, with no grant-less root form
-    # (a rename re-points an identity every record refers to; a delete is
-    # irreversible).
-    q = add("rename-user", "rename a user's real login name — "
-            "every binding, key, passkey and per-user setting moves "
-            "with it — on the strength of an approval grant agenti-authd "
-            "minted after the approving admin re-entered their password "
-            "and 2FA code")
-    q.add_argument("old_name"); q.add_argument("new_name")
-    q.add_argument("--grant", required=True, help="the approval grant id from agenti-authd")
+        if _want("create-user"):
+            q = add("create-user", "create a new user account")
+            q.add_argument("name")
+            q.add_argument("--role", choices=WEB_GRANTABLE_ROLES, default="operator",
+                           help="initial role (default: operator)")
+            q.add_argument("--kind", choices=("user", "service"), default="user")
+            q.add_argument("--no-link", action="store_true",
+                           help="skip minting an enrollment link (e.g. for a service "
+                                "user, which authenticates with a key, not a "
+                                "password)")
+            q.add_argument("--grant", help="from the web: the re-authenticated approval "
+                                           "(op create-user) for exactly this name, kind and role")
 
-    q = add("delete-user", "PERMANENTLY delete a user — every "
-            "credential, key and setting of theirs, genuinely gone. Audit "
-            "logs, run history, team chat and reports keep the name they "
-            "recorded; a tombstone is left so it can never be reissued. "
-            "Same grant requirement as rename-user above.")
-    q.add_argument("name")
-    q.add_argument("--grant", required=True, help="the approval grant id from agenti-authd")
+        if _want("disable-user"):
+            q = add("disable-user", "disable one user (fail-safe: only "
+                    "removes authority)")
+            q.add_argument("name")
+            q.add_argument("--by", help="the account performing this (refuses disabling yourself)")
+            q.add_argument("--grant", help="from the web (required there): the re-authenticated "
+                                           "approval (op disable-principal) for exactly this account")
 
-    q = add("enable-user", "re-enable a disabled user — grant-gated "
-            "ONLY (enabling restores whatever access the account kept). Same "
-            "grant requirement as delete-user above. From a terminal "
-            "as root, `user enable <name>` still works directly.")
-    q.add_argument("name")
-    q.add_argument("--grant", required=True, help="the approval grant id from agenti-authd")
+        if _want("mint-enrolment-link"):
+            q = add("mint-enrolment-link", "issue a fresh one-time enrollment link "
+                    "for an existing user with no password yet (e.g. a link "
+                    "that expired before they used it)")
+            q.add_argument("name")
 
-    q = add("user-history", "read-only: every user rename/hard-"
-            "delete ever recorded, for the (deleted)/(now <new>) annotation")
+        # ---- rename/delete a user: grant-gated ONLY, with no grant-less root form
+        # (a rename re-points an identity every record refers to; a delete is
+        # irreversible).
+        if _want("rename-user"):
+            q = add("rename-user", "rename a user's real login name — "
+                    "every binding, key, passkey and per-user setting moves "
+                    "with it — on the strength of an approval grant agenti-authd "
+                    "minted after the approving admin re-entered their password "
+                    "and 2FA code")
+            q.add_argument("old_name"); q.add_argument("new_name")
+            q.add_argument("--grant", required=True, help="the approval grant id from agenti-authd")
 
-    # ---- reset a DIFFERENT user's password or MFA: grant-gated ONLY, admin
-    # only, two separate verbs (resetting one never touches the other).
-    q = add("reset-user-password", "reset a DIFFERENT user's "
-            "password — either set an exact new value directly (--new), or "
-            "mint a one-time link for them to set their own (--link, valid "
-            f"{PASSWORD_RESET_TOKEN_TTL_S // 3600}h) — on the strength of an "
-            "approval grant agenti-authd minted after the approving admin "
-            "re-entered their own password and 2FA code. Admin only. "
-            "See reset-user-mfa "
-            "for the separate 2FA/passkey reset.")
-    q.add_argument("name")
-    q.add_argument("--new", help="set this exact password directly")
-    q.add_argument("--link", action="store_true", help="mint a one-time "
-                   "reset link instead — pass exactly one of --new/--link")
-    q.add_argument("--grant", required=True, help="the approval grant id from agenti-authd")
+        if _want("delete-user"):
+            q = add("delete-user", "PERMANENTLY delete a user — every "
+                    "credential, key and setting of theirs, genuinely gone. Audit "
+                    "logs, run history, team chat and reports keep the name they "
+                    "recorded; a tombstone is left so it can never be reissued. "
+                    "Same grant requirement as rename-user above.")
+            q.add_argument("name")
+            q.add_argument("--grant", required=True, help="the approval grant id from agenti-authd")
 
-    q = add("reset-user-mfa", "clear a DIFFERENT user's 2FA "
-            "entirely — every TOTP secret and passkey — forcing them to "
-            "re-register at their next login if the require-2fa policy "
-            "applies to them. Deliberately separate from "
-            "reset-user-password above; same grant requirement, "
-            "global-admin only.")
-    q.add_argument("name")
-    q.add_argument("--grant", required=True, help="the approval grant id from agenti-authd")
+        if _want("enable-user"):
+            q = add("enable-user", "re-enable a disabled user — grant-gated "
+                    "ONLY (enabling restores whatever access the account kept). Same "
+                    "grant requirement as delete-user above. From a terminal "
+                    "as root, `user enable <name>` still works directly.")
+            q.add_argument("name")
+            q.add_argument("--grant", required=True, help="the approval grant id from agenti-authd")
 
-    q = add("password-reset-check", "is this password reset token still "
-            "valid, and for whom? Mirrors enrol-check.")
-    q.add_argument("token")
+        if _want("user-history"):
+            q = add("user-history", "read-only: every user rename/hard-"
+                    "delete ever recorded, for the (deleted)/(now <new>) annotation")
 
-    q = add("password-reset-consume", "set a new password using a one-time "
-            "reset token, then burn it — the target account's OWN action, "
-            "no existing credential required. Mirrors enrol-consume, but "
-            "for an already-enrolled account and password only.")
-    q.add_argument("token")
-    q.add_argument("--new", required=True, help="the new password")
+        # ---- reset a DIFFERENT user's password or MFA: grant-gated ONLY, admin
+        # only, two separate verbs (resetting one never touches the other).
+        if _want("reset-user-password"):
+            q = add("reset-user-password", "reset a DIFFERENT user's "
+                    "password — either set an exact new value directly (--new), or "
+                    "mint a one-time link for them to set their own (--link, valid "
+                    f"{PASSWORD_RESET_TOKEN_TTL_S // 3600}h) — on the strength of an "
+                    "approval grant agenti-authd minted after the approving admin "
+                    "re-entered their own password and 2FA code. Admin only. "
+                    "See reset-user-mfa "
+                    "for the separate 2FA/passkey reset.")
+            q.add_argument("name")
+            q.add_argument("--new", help="set this exact password directly")
+            q.add_argument("--link", action="store_true", help="mint a one-time "
+                           "reset link instead — pass exactly one of --new/--link")
+            q.add_argument("--grant", required=True, help="the approval grant id from agenti-authd")
 
-    q = add("user-exists", "read-only: does this user exist? (what the CLI checks "
-            "before acting on a user's runs)")
-    q.add_argument("name")
+        if _want("reset-user-mfa"):
+            q = add("reset-user-mfa", "clear a DIFFERENT user's 2FA "
+                    "entirely — every TOTP secret and passkey — forcing them to "
+                    "re-register at their next login if the require-2fa policy "
+                    "applies to them. Deliberately separate from "
+                    "reset-user-password above; same grant requirement, "
+                    "global-admin only.")
+            q.add_argument("name")
+            q.add_argument("--grant", required=True, help="the approval grant id from agenti-authd")
 
-    q = add("dashboard-access", "read-only: may VIEWER open TARGET's dashboard "
-            "(see their runs, stop / mark complete, manage their kept files)?")
-    q.add_argument("viewer"); q.add_argument("target")
+        if _want("password-reset-check"):
+            q = add("password-reset-check", "is this password reset token still "
+                    "valid, and for whom? Mirrors enrol-check.")
+            q.add_argument("token")
 
-    q = add("approve-context-edit", "consume an edit-context approval grant for "
-            "exactly this change and return who approved it — does not write the "
-            "file itself (agenti admin context-web does, after this succeeds)")
-    q.add_argument("change", choices=("set", "reset", "revert"))
-    q.add_argument("kind", choices=("system-prompt", "skills", "platform-skills", "org"))
-    q.add_argument("--agent", default=None)
-    q.add_argument("--text-file", default=None, help="the new text (set only); its hash must match the grant")
-    q.add_argument("--version", default=None, help="the version id (revert only)")
-    q.add_argument("--grant", required=True)
+        if _want("password-reset-consume"):
+            q = add("password-reset-consume", "set a new password using a one-time "
+                    "reset token, then burn it — the target account's OWN action, "
+                    "no existing credential required. Mirrors enrol-consume, but "
+                    "for an already-enrolled account and password only.")
+            q.add_argument("token")
+            q.add_argument("--new", required=True, help="the new password")
 
-    q = add("approve-agent-build", "consume a build/update/remove-agent or edit-catalog approval "
-            "grant for exactly this agent or program (and this spec's SHA-256) and return "
-            "who approved it — agenti admin agent-build / catalog do the work")
-    q.add_argument("change", choices=("build", "update", "remove", "catalog-add", "catalog-update", "catalog-remove"))
-    q.add_argument("name")
-    q.add_argument("--sha256", default=None)
-    q.add_argument("--grant", required=True)
+        if _want("user-exists"):
+            q = add("user-exists", "read-only: does this user exist? (what the CLI checks "
+                    "before acting on a user's runs)")
+            q.add_argument("name")
 
-    q = add("approve-vault-enable", "consume a vault-enable approval grant for exactly this "
-            "container size and return who approved it — agenti vault enable does the work")
-    q.add_argument("--size", required=True)
-    q.add_argument("--grant", required=True)
+        if _want("dashboard-access"):
+            q = add("dashboard-access", "read-only: may VIEWER open TARGET's dashboard "
+                    "(see their runs, stop / mark complete, manage their kept files)?")
+            q.add_argument("viewer"); q.add_argument("target")
 
-    q = add("approve-keys", "consume a keys-unlock or keys-seal approval grant and return who "
-            "approved it — agenti keys does the work")
-    q.add_argument("--op", required=True, choices=KEYS_OPS)
-    q.add_argument("--grant", required=True)
+        if _want("approve-context-edit"):
+            q = add("approve-context-edit", "consume an edit-context approval grant for "
+                    "exactly this change and return who approved it — does not write the "
+                    "file itself (agenti admin context-web does, after this succeeds)")
+            q.add_argument("change", choices=("set", "reset", "revert"))
+            q.add_argument("kind", choices=("system-prompt", "skills", "platform-skills", "org"))
+            q.add_argument("--agent", default=None)
+            q.add_argument("--text-file", default=None, help="the new text (set only); its hash must match the grant")
+            q.add_argument("--version", default=None, help="the version id (revert only)")
+            q.add_argument("--grant", required=True)
 
-    q = add("approve-api-key", "consume a set-api-key approval grant for exactly this key "
-            "(its SHA-256) and return who approved it — agenti admin set-api-key does the work")
-    q.add_argument("--sha256", required=True)
-    q.add_argument("--grant", required=True)
+        if _want("approve-agent-build"):
+            q = add("approve-agent-build", "consume a build/update/remove-agent or edit-catalog approval "
+                    "grant for exactly this agent or program (and this spec's SHA-256) and return "
+                    "who approved it — agenti admin agent-build / catalog do the work")
+            q.add_argument("change", choices=("build", "update", "remove", "catalog-add", "catalog-update", "catalog-remove"))
+            q.add_argument("name")
+            q.add_argument("--sha256", default=None)
+            q.add_argument("--grant", required=True)
 
-    q = add("setup-code", "show the first-run setup code the GUI's setup page asks for "
-            "(made if there is none); refused once an admin can sign in")
-    q.add_argument("--new", action="store_true", help="replace it with a fresh code")
-    q.add_argument("--clear", action="store_true",
-                   help="delete it (done by itself once an admin can sign in)")
+        if _want("approve-vault-enable"):
+            q = add("approve-vault-enable", "consume a vault-enable approval grant for exactly this "
+                    "container size and return who approved it — agenti vault enable does the work")
+            q.add_argument("--size", required=True)
+            q.add_argument("--grant", required=True)
 
-    q = add("setup-first-admin", "from the GUI's setup page: spend a setup-code grant to "
-            "create the first admin and return its one-time enrollment link")
-    q.add_argument("name")
-    q.add_argument("--grant", required=True)
+        if _want("approve-keys"):
+            q = add("approve-keys", "consume a keys-unlock or keys-seal approval grant and return who "
+                    "approved it — agenti keys does the work")
+            q.add_argument("--op", required=True, choices=KEYS_OPS)
+            q.add_argument("--grant", required=True)
 
-    q = add("approve-exploit-action", "consume an action-approve/action-reject approval "
-            "grant for exactly this pending request "
-            "and return who approved it — agenti <agent> action-approve / action-reject do the work")
-    q.add_argument("decision", choices=("approve", "reject"))
-    q.add_argument("agent")
-    q.add_argument("request_id")
-    q.add_argument("options_hash")
-    q.add_argument("--owner", required=True, help="the user whose run holds the request")
-    q.add_argument("--grant", required=True)
+        if _want("approve-api-key"):
+            q = add("approve-api-key", "consume a set-api-key approval grant for exactly this key "
+                    "(its SHA-256) and return who approved it — agenti admin set-api-key does the work")
+            q.add_argument("--sha256", required=True)
+            q.add_argument("--grant", required=True)
 
-    # ---- enrollment link consumption: no existing credential to prove, only
-    # the link itself (single-use, short-lived, high-entropy; generic failures).
-    q = add("enrol-check", "is this enrollment token still valid, and for whom?")
-    q.add_argument("token")
+        if _want("setup-code"):
+            q = add("setup-code", "show the first-run setup code the GUI's setup page asks for "
+                    "(made if there is none); refused once an admin can sign in")
+            q.add_argument("--new", action="store_true", help="replace it with a fresh code")
+            q.add_argument("--clear", action="store_true",
+                           help="delete it (done by itself once an admin can sign in)")
 
-    q = add("enrol-consume", "set the initial password (and, optionally, "
-            "first 2FA factor) an enrollment token names, then burn it")
-    q.add_argument("token")
-    q.add_argument("--new", required=True, help="the new account's first password")
-    q.add_argument("--totp-secret", help="enroll 2FA in the same step — the "
-                   "secret shown to the user (see 'self mfa-start')")
-    q.add_argument("--totp-code", help="a current code generated from --totp-secret")
+        if _want("setup-first-admin"):
+            q = add("setup-first-admin", "from the GUI's setup page: spend a setup-code grant to "
+                    "create the first admin and return its one-time enrollment link")
+            q.add_argument("name")
+            q.add_argument("--grant", required=True)
 
-    # ---- numeric limits ---------------------------------------------------
-    # set-limit is not in shared/agenti's IAM_WRITE_VERBS: it changes a
-    # numeric quota, never a permission.
-    q = add("set-limit", "set a numeric limit: "
-            "outputs-bytes-total or outputs-bytes-per-operator (each a "
-            "platform default), optionally suffixed :<name> for one person's "
-            "override. The value 'default' removes the row — that person "
-            "follows the platform value again, or the platform falls back to the "
-            "built-in default")
-    q.add_argument("key"); q.add_argument("value", type=limit_value,
-                                          help="a whole number, or 'default'")
-    q = add("set-webauthn", "turn WebAuthn/passkey sign-in on or off, platform-wide. "
-            "A feature flag, not a permission grant — same carve-out reasoning as "
-            "set-limit, which is why this is API-reachable while set-policy is not. "
-            "Passkeys also need a real domain "
-            "(sudo agenti gui configure --hostname <domain>); this toggle does nothing without one.")
-    q.add_argument("value", choices=("on", "off"))
-    q = add("outputs-usage", "the permanent Outputs store's two-level quota: "
-            "the organization's total usage, and optionally one "
-            "operator's own share of it")
-    q.add_argument("--user", dest="principal", metavar="USER", help="also show this operator's own usage/limit")
-    q = add("outputs-list", "promoted outputs in the permanent store")
-    q.add_argument("--user", dest="principal", metavar="USER", help="only this operator's own (default: everyone's)")
-    q = add("outputs-delete", "delete one or more promoted outputs — the owner's, "
-            "or anyone's with iam:manage (CLAUDE.md decision 5: the Outputs page's "
-            "multi-select is one call, not N)")
-    q.add_argument("--user", dest="principal", metavar="USER", required=True)
-    q.add_argument("name", nargs="+", help="one or more output names")
-    q.add_argument("--by", required=True, help="the user asking")
-    q = add("outputs-path", "resolve ONE promoted output's real path, without "
-            "touching it — same ownership check as outputs-delete, read-only "
-            "(phase 7 of the generic-launcher arc: what a download route resolves "
-            "before shared/agenti cats the file)")
-    q.add_argument("--user", dest="principal", metavar="USER", required=True)
-    q.add_argument("name"); q.add_argument("--by", required=True,
-                                           help="the user asking")
+        if _want("approve-exploit-action"):
+            q = add("approve-exploit-action", "consume an action-approve/action-reject approval "
+                    "grant for exactly this pending request "
+                    "and return who approved it — agenti <agent> action-approve / action-reject do the work")
+            q.add_argument("decision", choices=("approve", "reject"))
+            q.add_argument("agent")
+            q.add_argument("request_id")
+            q.add_argument("options_hash")
+            q.add_argument("--owner", required=True, help="the user whose run holds the request")
+            q.add_argument("--grant", required=True)
 
-    q = add("can", "explain an authorization decision")
-    q.add_argument("principal", metavar="user"); q.add_argument("permission")
-    q = add("bootstrap", "first-run setup: roles, an admin user, its first key")
-    q.add_argument("--user", dest="principal", metavar="USER", required=True)
-    q = add("set-policy", "change a platform policy")
-    q.add_argument("key"); q.add_argument("value", choices=("on", "off"))
-    add("permissions", "list the permission catalog")
-    add("policy", "show current platform policies")
-    add("engagement-policy", "the engagement-second-approver policy and who could approve "
-        "(read-only; the root CLI asks before an engagement write)")
-    q = add("authz-log", "recent authorization decisions, allows AND denies")
-    q.add_argument("-n", type=int, default=50)
-    q.add_argument("--user", dest="principal", metavar="USER")
-    q.add_argument("--denied-only", action="store_true",
-                   help="only refusals — the signal that a binding is wrong or "
-                        "someone is probing")
+        # ---- enrollment link consumption: no existing credential to prove, only
+        # the link itself (single-use, short-lived, high-entropy; generic failures).
+        if _want("enrol-check"):
+            q = add("enrol-check", "is this enrollment token still valid, and for whom?")
+            q.add_argument("token")
 
+        if _want("enrol-consume"):
+            q = add("enrol-consume", "set the initial password (and, optionally, "
+                    "first 2FA factor) an enrollment token names, then burn it")
+            q.add_argument("token")
+            q.add_argument("--new", required=True, help="the new account's first password")
+            q.add_argument("--totp-secret", help="enroll 2FA in the same step — the "
+                           "secret shown to the user (see 'self mfa-start')")
+            q.add_argument("--totp-code", help="a current code generated from --totp-secret")
+
+        # ---- numeric limits ---------------------------------------------------
+        # set-limit is not in shared/agenti's IAM_WRITE_VERBS: it changes a
+        # numeric quota, never a permission.
+        if _want("set-limit"):
+            q = add("set-limit", "set a numeric limit: "
+                    "outputs-bytes-total or outputs-bytes-per-operator (each a "
+                    "platform default), optionally suffixed :<name> for one person's "
+                    "override. The value 'default' removes the row — that person "
+                    "follows the platform value again, or the platform falls back to the "
+                    "built-in default")
+            q.add_argument("key"); q.add_argument("value", type=limit_value,
+                                                  help="a whole number, or 'default'")
+        if _want("set-webauthn"):
+            q = add("set-webauthn", "turn WebAuthn/passkey sign-in on or off, platform-wide. "
+                    "A feature flag, not a permission grant — same carve-out reasoning as "
+                    "set-limit, which is why this is API-reachable while set-policy is not. "
+                    "Passkeys also need a real domain "
+                    "(sudo agenti gui configure --hostname <domain>); this toggle does nothing without one.")
+            q.add_argument("value", choices=("on", "off"))
+        if _want("outputs-usage"):
+            q = add("outputs-usage", "the permanent Outputs store's two-level quota: "
+                    "the organization's total usage, and optionally one "
+                    "operator's own share of it")
+            q.add_argument("--user", dest="principal", metavar="USER", help="also show this operator's own usage/limit")
+        if _want("outputs-list"):
+            q = add("outputs-list", "promoted outputs in the permanent store")
+            q.add_argument("--user", dest="principal", metavar="USER", help="only this operator's own (default: everyone's)")
+        if _want("outputs-delete"):
+            q = add("outputs-delete", "delete one or more promoted outputs — the owner's, "
+                    "or anyone's with iam:manage (CLAUDE.md decision 5: the Outputs page's "
+                    "multi-select is one call, not N)")
+            q.add_argument("--user", dest="principal", metavar="USER", required=True)
+            q.add_argument("name", nargs="+", help="one or more output names")
+            q.add_argument("--by", required=True, help="the user asking")
+        if _want("outputs-path"):
+            q = add("outputs-path", "resolve ONE promoted output's real path, without "
+                    "touching it — same ownership check as outputs-delete, read-only "
+                    "(phase 7 of the generic-launcher arc: what a download route resolves "
+                    "before shared/agenti cats the file)")
+            q.add_argument("--user", dest="principal", metavar="USER", required=True)
+            q.add_argument("name"); q.add_argument("--by", required=True,
+                                                   help="the user asking")
+
+        if _want("can"):
+            q = add("can", "explain an authorization decision")
+            q.add_argument("principal", metavar="user"); q.add_argument("permission")
+        if _want("bootstrap"):
+            q = add("bootstrap", "first-run setup: roles, an admin user, its first key")
+            q.add_argument("--user", dest="principal", metavar="USER", required=True)
+        if _want("set-policy"):
+            q = add("set-policy", "change a platform policy")
+            q.add_argument("key"); q.add_argument("value", choices=("on", "off"))
+        if _want("permissions"):
+            add("permissions", "list the permission catalog")
+        if _want("policy"):
+            add("policy", "show current platform policies")
+        if _want("engagement-policy"):
+            add("engagement-policy", "the engagement-second-approver policy and who could approve "
+                "(read-only; the root CLI asks before an engagement write)")
+        if _want("authz-log"):
+            q = add("authz-log", "recent authorization decisions, allows AND denies")
+            q.add_argument("-n", type=int, default=50)
+            q.add_argument("--user", dest="principal", metavar="USER")
+            q.add_argument("--denied-only", action="store_true",
+                           help="only refusals — the signal that a binding is wrong or "
+                                "someone is probing")
+
+        if selected is not None:
+            if selected not in names:
+                return _build(None)
+            sub.metavar = "{" + ",".join(names) + "}"
+        return ap
+
+    ap = _build(_chosen_command(resolve_env_args(sys.argv[1:])))
     a = ap.parse_args(resolve_env_args(sys.argv[1:]))
 
     def emit(obj, lines: Iterable[str] = ()) -> int:
