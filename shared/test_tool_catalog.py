@@ -165,6 +165,7 @@ try:
     (tmp / "lib").mkdir()
     (tmp / "lib" / "tool-catalog.json").write_text(json.dumps(CATALOG))
     env = {**os.environ, "AGENTI_LIBDIR": str(tmp / "lib")}
+    (shared_dir / "agents" / "enum" / "manifest.json").write_text(json.dumps({"name": "enum", "kind": "recon"}))
     (shared_dir / "agents" / "enum" / "capabilities.json").write_text(json.dumps({
         "agent": "enum", "command_line_tools": {"enforced": True, "items": [
             {"name": "nmap", "purpose": "scanner"}, {"name": "ping", "purpose": "reachability"},
