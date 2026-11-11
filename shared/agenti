@@ -4432,98 +4432,45 @@ cmd_admin_context_api() {
     printf '%s\n' "$cout"
 }
 
-cmd_admin() {
-    # Same dispatch-before-the-generic-usage reasoning as `new --help`: iam.py's
-    # argparse help documents a dozen subcommands and the resource grammar,
-    # which is far more useful here than this script's usage() banner.
-    if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
-        [[ -f "$IAM_PY" ]] || die "$IAM_PY is missing.
-reinstall it:  $REINSTALL"
-        exec python3 -c "$IAM_LAUNCH" "${IAM_PY%/*}" --help
-    fi
-    # set-policy model-price is the engagement's price list, not a platform
-    # policy. Checked BEFORE the case below: as a `set-policy)` clause there
-    # its `;;` ended the case for EVERY set-policy, so the real handler further
-    # down never ran and each policy change was a silent no-op (found
-    # 2026-11-06; broken since the model-price alias came in).
-    if [[ "${1:-}" == set-policy && ( "${2:-}" == model-price || "${2:-}" == model_prices ) ]]; then
-        console_only "admin set-policy model-price"
-        [[ $# -eq 3 ]] || die "usage: sudo agenti admin set-policy model-price provider:model=INPUT,OUTPUT
-Prices are USD per million tokens; this uses the organization's engagement policy."
-        cmd_org_engagement set --model-price "$3"
-        return
-    fi
-    case "${1:-}" in
-        relay)
-            console_only "admin relay"
-            [[ "${2:-}" == allow && $# -eq 3 ]] || die "usage: sudo agenti admin relay allow host:port
+# admin relay allow host:port
+_admin_relay() {
+    console_only "admin relay"
+    [[ "${1:-}" == allow && $# -eq 2 ]] || die "usage: sudo agenti admin relay allow host:port
 Adds a model endpoint while keeping the existing destinations (or the cloud defaults).
 Restarts the active relay to apply it; wait for current model requests to finish first."
-            python3 "$LIBDIR/egress_relay.py" --add-allowed "$3" || die "the relay destination was not saved"
-            systemctl try-restart agenti-relay.service || die "saved, but could not restart the relay; run: sudo systemctl restart agenti-relay.service"
-            return ;;
-        set-user-key) shift; cmd_set_user_key "$@"; return ;;
-        set-api-key) shift; cmd_set_api_key_web "$@"; return ;;
-        context)        cmd_admin_context "$@" ;;
-        tool-approvals) cmd_admin_tool_approvals "$@" ;;
-        catalog)        cmd_admin_catalog "$@" ;;
-        agent-build)    cmd_admin_agent_build "$@" ;;
-        context-read|context-web|context-memory) cmd_admin_context_api "$@" ;;
-        retention-sweep)
-            shift
-            cmd_retention_sweep "$@"
-            ;;
-        update-check)
-            shift
-            cmd_update_check "$@"
-            ;;
-        outputs-cat)
-            # Deliberately its OWN case, not forwarded to iam.py like the
-            # verbs below: its success output is raw file bytes, never JSON
-            # — see cmd_outputs_cat's own docstring. refuse_iam_writes_from_api
-            # is irrelevant here (this isn't an identity-store write at all).
-            shift
-            cmd_outputs_cat "$@"
-            ;;
-        # ---- identity & access management -----------------------------------
-        # Forwarded to shared/iam.py, which owns the argument parsing, the
-        # schema and the rules. Root-gated: the web tier changes nothing here
-        # except through authd's grants (refuse_iam_writes_from_api).
-        user|bind|bindings|issue-key|revoke-key|list-keys|\
-        can|bootstrap|set-policy|policy|permissions|authz-log|self|web-bind|web-unbind|\
-        create-user|disable-user|\
-        rename-user|delete-user|enable-user|user-history|\
-        reset-user-password|reset-user-mfa|\
-        password-reset-check|password-reset-consume|\
-        user-exists|dashboard-access|\
-        mint-enrolment-link|enrol-check|enrol-consume|list-users|\
-        setup-code|setup-first-admin|\
-        set-limit|\
-        outputs-usage|outputs-list|outputs-view|outputs-delete|outputs-path|\
-        passkey-commit|passkey-list|set-webauthn)
-            refuse_iam_writes_from_api "$1"
-            [[ -f "$IAM_PY" ]] || die "$IAM_PY is missing, so identity management is unavailable.
+    python3 "$LIBDIR/egress_relay.py" --add-allowed "$2" || die "the relay destination was not saved"
+    systemctl try-restart agenti-relay.service || die "saved, but could not restart the relay; run: sudo systemctl restart agenti-relay.service"
+}
+
+# The identity and access verbs: forwarded to shared/iam.py, which owns the
+# argument parsing, the schema and the rules. Root-gated: the web tier changes
+# nothing here except through authd's grants (refuse_iam_writes_from_api).
+_admin_iam() {
+    refuse_iam_writes_from_api "$1"
+    [[ -f "$IAM_PY" ]] || die "$IAM_PY is missing, so identity management is unavailable.
 reinstall it:  $REINSTALL"
-            # --json goes FIRST: the global loop stripped it, and iam.py declares
-            # it on the top-level parser, before the subcommand.
-            local iam_args=()
-            [[ $JSON -eq 1 ]] && iam_args+=(--json)
-            iam_args+=("$@")
-            if [[ "$1" == set-policy ]]; then
-                # A policy change is an authorization decision: it goes to the
-                # journal with who made it, like every other one.
-                local rc=0
-                iam_run --actor "$(invoking_user)" "${iam_args[@]}" || rc=$?
-                [[ $rc -eq 0 ]] && logger -t agenti "POLICY_SET | ${2:-?}=${3:-?} | by=$(invoking_user)" 2>/dev/null
-                exit "$rc"
-            fi
-            # SUDO_USER is passed explicitly rather than read from the
-            # environment inside iam.py: sudo may or may not preserve it
-            # depending on env_reset, and "who made this change" is not
-            # something to leave to configuration.
-            exec python3 -c "$IAM_LAUNCH" "${IAM_PY%/*}" --actor "$(invoking_user)" "${iam_args[@]}"
-            ;;
-        *) die "admin verbs:
+    # --json goes FIRST: the global loop stripped it, and iam.py declares
+    # it on the top-level parser, before the subcommand.
+    local iam_args=()
+    [[ $JSON -eq 1 ]] && iam_args+=(--json)
+    iam_args+=("$@")
+    if [[ "$1" == set-policy ]]; then
+        # A policy change is an authorization decision: it goes to the
+        # journal with who made it, like every other one.
+        local rc=0
+        iam_run --actor "$(invoking_user)" "${iam_args[@]}" || rc=$?
+        [[ $rc -eq 0 ]] && logger -t agenti "POLICY_SET | ${2:-?}=${3:-?} | by=$(invoking_user)" 2>/dev/null
+        exit "$rc"
+    fi
+    # SUDO_USER is passed explicitly rather than read from the
+    # environment inside iam.py: sudo may or may not preserve it
+    # depending on env_reset, and "who made this change" is not
+    # something to leave to configuration.
+    exec python3 -c "$IAM_LAUNCH" "${IAM_PY%/*}" --actor "$(invoking_user)" "${iam_args[@]}"
+}
+
+_admin_usage() {
+    die "admin verbs:
   update-check                 is a newer release out? Report-only (installs nothing);
                                 off by default: allow it with
                                   sudo agenti admin set-policy update-check on
@@ -4566,7 +4513,74 @@ identity & access (CLAUDE.md §3g):
   user reset-passkeys <name>   root break-glass: remove every passkey
                                 for someone who lost every device
 
-full help:  sudo agenti admin --help" ;;
+full help:  sudo agenti admin --help"
+}
+
+cmd_admin() {
+    # Same dispatch-before-the-generic-usage reasoning as `new --help`: iam.py's
+    # argparse help documents a dozen subcommands and the resource grammar,
+    # which is far more useful here than this script's usage() banner.
+    if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
+        [[ -f "$IAM_PY" ]] || die "$IAM_PY is missing.
+reinstall it:  $REINSTALL"
+        exec python3 -c "$IAM_LAUNCH" "${IAM_PY%/*}" --help
+    fi
+    # set-policy model-price is the engagement's price list, not a platform
+    # policy. Checked BEFORE the case below: as a `set-policy)` clause there
+    # its `;;` ended the case for EVERY set-policy, so the real handler further
+    # down never ran and each policy change was a silent no-op (found
+    # 2026-11-06; broken since the model-price alias came in).
+    if [[ "${1:-}" == set-policy && ( "${2:-}" == model-price || "${2:-}" == model_prices ) ]]; then
+        console_only "admin set-policy model-price"
+        [[ $# -eq 3 ]] || die "usage: sudo agenti admin set-policy model-price provider:model=INPUT,OUTPUT
+Prices are USD per million tokens; this uses the organization's engagement policy."
+        cmd_org_engagement set --model-price "$3"
+        return
+    fi
+    case "${1:-}" in
+        relay)          _admin_relay "${@:2}"; return ;;
+        set-user-key) shift; cmd_set_user_key "$@"; return ;;
+        set-api-key) shift; cmd_set_api_key_web "$@"; return ;;
+        context)        cmd_admin_context "$@" ;;
+        tool-approvals) cmd_admin_tool_approvals "$@" ;;
+        catalog)        cmd_admin_catalog "$@" ;;
+        agent-build)    cmd_admin_agent_build "$@" ;;
+        context-read|context-web|context-memory) cmd_admin_context_api "$@" ;;
+        retention-sweep)
+            shift
+            cmd_retention_sweep "$@"
+            ;;
+        update-check)
+            shift
+            cmd_update_check "$@"
+            ;;
+        outputs-cat)
+            # Deliberately its OWN case, not forwarded to iam.py like the
+            # verbs below: its success output is raw file bytes, never JSON
+            # — see cmd_outputs_cat's own docstring. refuse_iam_writes_from_api
+            # is irrelevant here (this isn't an identity-store write at all).
+            shift
+            cmd_outputs_cat "$@"
+            ;;
+        # ---- identity & access management -----------------------------------
+        # Forwarded to shared/iam.py, which owns the argument parsing, the
+        # schema and the rules. Root-gated: the web tier changes nothing here
+        # except through authd's grants (refuse_iam_writes_from_api).
+        user|bind|bindings|issue-key|revoke-key|list-keys|\
+        can|bootstrap|set-policy|policy|permissions|authz-log|self|web-bind|web-unbind|\
+        create-user|disable-user|\
+        rename-user|delete-user|enable-user|user-history|\
+        reset-user-password|reset-user-mfa|\
+        password-reset-check|password-reset-consume|\
+        user-exists|dashboard-access|\
+        mint-enrolment-link|enrol-check|enrol-consume|list-users|\
+        setup-code|setup-first-admin|\
+        set-limit|\
+        outputs-usage|outputs-list|outputs-view|outputs-delete|outputs-path|\
+        passkey-commit|passkey-list|set-webauthn)
+            _admin_iam "$@"
+            ;;
+        *) _admin_usage ;;
     esac
 }
 

@@ -1,5 +1,10 @@
 {
  "reads": {
+  "admin bogus": {
+   "rc": 1,
+   "stderr": "\nerror: admin verbs:\n  update-check                 is a newer release out? Report-only (installs nothing);\n                                off by default: allow it with\n                                  sudo agenti admin set-policy update-check on\n  retention-sweep [--dry-run] [--days N] [--agent A]\n                                delete run working data + task history older\n                                than N days (default 30) — CLAUDE.md decision 7.\n                                Never touches reports/ (outputs are kept\n                                indefinitely — see: <agent> promote-output)\n  outputs-usage [--user U]                     the Outputs store's two-level quota\n  outputs-list [--user U]                      promoted outputs in the permanent store\n  outputs-view --user U                        one user's outputs and quota together (the GUI's read)\n  outputs-delete <name>... --user U --by <who>   delete one or more\n  outputs-cat <name> --user U                  print one's raw bytes (a download route's source)\n\nidentity & access (CLAUDE.md §3g):\n  bootstrap --user <name>      first-run setup: an admin user and its first key\n  user add|list|disable|enable|set-password\n  bind user <name> --role <operator|admin>   set a user's role\n  bindings [--user <name>]     list users and their roles\n  issue-key --user <name> [--expires-days N]\n  revoke-key <prefix> | list-keys [--user <name>]\n  can <user> <permission>                    explain a decision\n  permissions | policy | set-policy <key> on|off\n  authz-log [-n N] [--user <name>] [--denied-only]   the authz audit trail\n  self password|mfa-start|mfa-confirm|passkey-remove <name> --current <pw> [...]\n                                change YOUR OWN credentials; re-proves the\n                                current password (+2FA code if enrolled)\n                                first — this is what the web GUI's account\n                                page uses, not something a human normally\n                                types by hand\n  passkey-commit <name> --credential-id=<id> --alg=ES256 --x=<b64> --y=<b64>\n                  --sign-count N --name '<label>' --grant=<id>\n                                record a passkey agenti-authd has already\n                                cryptographically verified (the grant proves\n                                it — this call trusts nothing else)\n  passkey-list <name>          a user's registered passkeys (read-only)\n  set-webauthn on|off          turn WebAuthn/passkey sign-in on platform-wide\n                                (needs a domain: sudo agenti gui configure\n                                --hostname <domain>)\n  user reset-passkeys <name>   root break-glass: remove every passkey\n                                for someone who lost every device\n\nfull help:  sudo agenti admin --help\n",
+   "stdout": ""
+  },
   "admin list-users --json": {
    "rc": 0,
    "stderr": "",
@@ -20,10 +25,20 @@
    "stderr": "",
    "stdout": "{\"outputs\": [{\"user\": \"alice\", \"name\": \"kept-report.md\", \"bytes\": 23, \"promoted_at\": <epoch>}], \"total_used\": 23, \"total_limit\": 5368709120, \"user\": \"alice\", \"operator_used\": 23, \"operator_limit\": 1073741824}\n"
   },
+  "admin relay allow": {
+   "rc": 1,
+   "stderr": "\nerror: usage: sudo agenti admin relay allow host:port\nAdds a model endpoint while keeping the existing destinations (or the cloud defaults).\nRestarts the active relay to apply it; wait for current model requests to finish first.\n",
+   "stdout": ""
+  },
   "admin retention-sweep --dry-run --json": {
    "rc": 0,
    "stderr": "",
    "stdout": "{\"dry_run\": true, \"retention_days\": 30, \"totals\": {\"files_removed\": 0, \"bytes_freed\": 0, \"history_pruned\": 0, \"runs_archived\": 0, \"dropins_removed\": 0}, \"agents\": [{\"agent\": \"enum/alice.run-0d5e55a1\", \"files_removed\": 0, \"bytes_freed\": 0, \"history_pruned\": 0, \"archived\": null, \"dropins_removed\": false}, {\"agent\": \"enum/alice.run-5c1a7e20\", \"files_removed\": 0, \"bytes_freed\": 0, \"history_pruned\": 0, \"archived\": null, \"dropins_removed\": false}, {\"agent\": \"enum/bob.run-11112222\", \"files_removed\": 0, \"bytes_freed\": 0, \"history_pruned\": 0, \"archived\": null, \"dropins_removed\": false}, {\"agent\": \"research/alice.team-alpha\", \"files_removed\": 0, \"bytes_freed\": 0, \"history_pruned\": 0, \"archived\": null, \"dropins_removed\": false}]}\n"
+  },
+  "admin set-policy model-price": {
+   "rc": 1,
+   "stderr": "\nerror: usage: sudo agenti admin set-policy model-price provider:model=INPUT,OUTPUT\nPrices are USD per million tokens; this uses the organization's engagement policy.\n",
+   "stdout": ""
   },
   "agents": {
    "rc": 0,
