@@ -39,8 +39,8 @@ def read_channel(path: Path) -> list[dict]:
     """The whole channel: the operator's file and every member's, merged in
     time order, a member line's author taken from its file (audit run 1, N02).
     One reader for the agents, the CLI and this report: agent_runtime's."""
-    import agent_runtime as ar
-    return [{k: v for k, v in e.items() if not k.startswith("_")} for e in ar.read_team_channel(Path(path))]
+    import team_channel
+    return [{k: v for k, v in e.items() if not k.startswith("_")} for e in team_channel.read_team_channel(Path(path))]
 
 
 def report_field(text: str, name: str) -> str:

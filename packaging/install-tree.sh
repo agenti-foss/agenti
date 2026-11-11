@@ -70,7 +70,7 @@ CORE_FILES=(
     recon_programs.py
     recon_runner.py
     retention.py run_coverage.py run_files.py run_records.py run_views.py sandbox.py sandbox_seccomp.py scope_cidr.py scope_domain.py
-    scope_files.py session_runner.py state.py suricata_offline.py team_report.py
+    scope_files.py session_runner.py state.py suricata_offline.py team_channel.py team_report.py
     tool_approvals.py tool_catalog.py tool_registry.py tool_settings_store.py
     update_check.py webauthn_lite.py
     paths.sh capability-dropin.sh configure.sh verify.sh vault.sh set-secret.sh
