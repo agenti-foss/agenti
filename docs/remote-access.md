@@ -121,3 +121,4 @@ and `gui start` and `sudo agenti verify` refuse while any other program listens 
 | login works, then you are signed out at once | cookie not `Secure`-eligible: you are on `http://`, not `https://` |
 | passkey says the domain is wrong | opened via IP or a different hostname than `--hostname` |
 | everyone gets locked out together | the client-address header is not reaching Agenti. Check `--client-ip-header` matches your proxy |
+| an upload fails at the proxy (413 from nginx) | the proxy's own body limit is lower than Agenti's 100 MB upload limit: nginx `client_max_body_size 100m;`. Agenti itself caps every other request at 1 MB before reading it |

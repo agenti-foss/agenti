@@ -489,6 +489,13 @@ RestartSec=5
 # vault and preflight gate with it and logs every use.
 ProtectHome=yes
 PrivateTmp=yes
+# A ceiling, so whatever reaches the API cannot take the host's memory with it
+# (audit run 3, N02: before the body cap, one unauthenticated request grew it
+# to 7 GB). It covers everything in this cgroup: the API, its upload spools in
+# the private /tmp (3 x 100 MB at most) and the root 'agenti' children the
+# bridge starts. Over it, the kernel ends this service alone; systemd restarts it.
+MemoryMax=1G
+TasksMax=512
 
 # [Install] on purpose (unlike an agent's run unit): this serves pages and
 # scans nothing. An agent run still needs someone to start it.

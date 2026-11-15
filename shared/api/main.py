@@ -51,6 +51,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from routes_common import BEHIND_PROXY
+from bodylimit import BodyLimit
 import proxytrust
 import routes_common  # noqa: F401  (sets up the import path first)
 
@@ -124,6 +125,11 @@ async def _gui_cache_policy(request: Request, call_next):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "same-origin")
     return response
+
+
+# Added last, so it runs first: an oversized body is refused before any other
+# middleware, the sign-in check or a parse sees it (bodylimit.py, audit run 3 N02).
+app.add_middleware(BodyLimit)
 
 
 @app.exception_handler(RequestValidationError)

@@ -43,9 +43,12 @@ router = APIRouter()
 # comes back is a session id for the cookie. (This process does see the
 # password in flight, since it terminates TLS: authd.py's docstring says so.)
 # ---------------------------------------------------------------------------
+# Field caps refuse an oversized sign-in with a 422 before agenti-authd sees it:
+# authd reads at most 64 KB per request and dropped the connection on more,
+# which surfaced as a 500 (audit run 3, N02). 1024 = iam.MAX_PASSWORD_LENGTH.
 class LoginRequest(BaseModel):
-    user: str
-    password: str
+    user: str = Field(max_length=128)
+    password: str = Field(max_length=1024)
 
 
 @router.post("/auth/login")
@@ -66,7 +69,7 @@ def login(body: LoginRequest, request: Request, response: Response) -> dict:
 
 
 class TotpRequest(BaseModel):
-    code: str
+    code: str = Field(max_length=64)
 
 
 @router.post("/auth/totp")
@@ -246,11 +249,16 @@ def mfa_enrol_confirm(body: MfaConfirmRequest, request: Request,
 # value that merely LOOKS like another option — verified directly against
 # argparse before relying on it.
 # ---------------------------------------------------------------------------
+# A real passkey's fields are a few KB at most (an attestation with its
+# certificates included); four fields at this cap stay under authd's 64 KB.
+_WEBAUTHN_MAX = 12_000
+
+
 class WebauthnCredentialResponse(BaseModel):
-    clientDataJSON: str
-    attestationObject: Optional[str] = None
-    authenticatorData: Optional[str] = None
-    signature: Optional[str] = None
+    clientDataJSON: str = Field(max_length=_WEBAUTHN_MAX)
+    attestationObject: Optional[str] = Field(default=None, max_length=_WEBAUTHN_MAX)
+    authenticatorData: Optional[str] = Field(default=None, max_length=_WEBAUTHN_MAX)
+    signature: Optional[str] = Field(default=None, max_length=_WEBAUTHN_MAX)
 
 
 class WebauthnCredential(BaseModel):

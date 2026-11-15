@@ -76,3 +76,4 @@ one (first-time set-up, a reset link, and Settings → Security).
 | "2FA code can't be used more than once · new code in 12 s" | A 2FA code works once, so two confirmations within 30 seconds (or signing in and confirming straight away) need two codes. | Type the next code when your app shows it: the popup confirms by itself. Or use a passkey. |
 | "Enter one of your recovery codes (xxxxx-xxxxx)." | What you typed isn't a recovery code. | Check for a missing character; the dash is optional. |
 | "Passkeys need the real domain…" | You opened the site by its IP address or an old bookmark. | Open the address shown in the message and try again. |
+| "the request body is larger than the 1024 KB limit…" | Every request except a file upload is capped at 1 MB, checked before anything is read, signed in or not. A normal page never sends that much. | Attach files with the attach button (up to 100 MB each). A script calling the API: send smaller requests. |

@@ -556,6 +556,12 @@ PROBES
     # assume the file looks right" standard deploy.sh's capability check uses.
     if systemctl is-active --quiet agenti-api.service; then
         ok "agenti-api.service is active"
+        local memmax; memmax=$(systemctl show agenti-api.service -p MemoryMax --value 2>/dev/null || true)
+        if [[ "$memmax" =~ ^[0-9]+$ ]]; then
+            ok "agenti-api.service has a memory ceiling ($((memmax / 1024 / 1024)) MB): it cannot take the host's memory"
+        else
+            fail "agenti-api.service has no memory ceiling (MemoryMax=${memmax:-unset}) — re-render it: sudo dpkg-reconfigure agenti"; rc=1
+        fi
 
         local listen; listen=$(ss -ltnp 2>/dev/null | grep ":$BIND_PORT " || true)
         if [[ -z "$listen" ]]; then
