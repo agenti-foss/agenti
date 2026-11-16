@@ -242,6 +242,12 @@
    "reason": "A run's inbox.jsonl, moved from the CLI's inline Python: root writes it (never through a link: O_NOFOLLOW) and the run reads it through the service group, so a run can see what it was sent and cannot rewrite it; the CLI then sets root:<service group> 0640. No other account can read it."
   },
   {
+   "rule": "py/overly-permissive-file",
+   "path": "shared/team_channel.py",
+   "line": "fd = os.open(channel_path, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o640)",
+   "reason": "A team channel file (channel.jsonl, member-<agent>.jsonl): every member run reads the channel through the service group, so it must be group-readable; until audit run 3 (F08) Python's \"a\" mode created it 0666 minus umask. O_NOFOLLOW: a link planted as a member file is never followed. No other account can read it (the teams folder is not world-readable)."
+  },
+  {
    "rule": "py/clear-text-logging-sensitive-data",
    "path": "shared/test_grant_actions.py",
    "line": "print(f\"  [{'OK' if ok else 'FAIL'}] {label}\" + (\"\" if ok else f\"\\n         got  {got!r}\\n         want {want!r}\"))",
