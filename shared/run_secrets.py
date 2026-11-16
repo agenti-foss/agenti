@@ -54,6 +54,27 @@ def secrets_path_list(
     ]
 
 
+# What a program a run starts may see of the run's environment. The run holds
+# every provider key from every tier (systemd's EnvironmentFile= and
+# load_secrets put them there), and the programs it starts parse hostile input
+# (a target's replies, live packets): a copy of the keys in such a program is
+# one crash dump, or one parser bug, away from leaving (audit run 3, N09). So a
+# child gets this allow-list and nothing else; HOME is set by the caller.
+CHILD_ENV_KEYS = ("PATH", "LANG", "LANGUAGE", "TZ", "TERM", "TMPDIR")
+
+
+def child_env(home: str | None = None, environ=None) -> dict[str, str]:
+    """The environment for a program a run starts: PATH, locale, time zone,
+    terminal and temp folder from this process, HOME as given (or this
+    process's), and never a key, AGENTI_* or PYTHONPATH."""
+    src = os.environ if environ is None else environ
+    env = {k: v for k, v in src.items() if k in CHILD_ENV_KEYS or k.startswith("LC_")}
+    env.setdefault("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+    if home is not None or "HOME" in src:
+        env["HOME"] = home if home is not None else src["HOME"]
+    return env
+
+
 def load_secrets(paths: list[Path | None]) -> None:
     """Apply per-key tier resolution without overriding exported values."""
     os.environ.update(read_secrets(paths, os.environ))

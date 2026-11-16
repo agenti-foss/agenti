@@ -42,6 +42,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
@@ -51,6 +52,7 @@ from engagement_context import (build_system_prompt, outside_window,
                                 load_engagement, EngagementError)
 import agent_runtime
 import paths
+import run_secrets
 import session_runner
 from agent_contract import AgentContract
 from scope_cidr import CIDRScope
@@ -234,7 +236,11 @@ def _run_split(cmd: list[str], timeout: int, cwd: Path | None = None) -> tuple[i
     budget, and shipped in a client deliverable.
     """
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=cwd)
+        # An allow-listed environment: tcpdump and the parsers read live,
+        # attacker-controlled packets and must hold no provider key (audit
+        # run 3, N09).
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=cwd,
+                           env=run_secrets.child_env())
         return p.returncode, p.stdout or "", p.stderr or ""
     except subprocess.TimeoutExpired:
         return 124, "", "timed out"
@@ -308,9 +314,17 @@ def run_zeek(pcap: Path, workdir: Path) -> list[Path]:
     if shutil.which("zeek") is None:
         return []
     workdir.mkdir(parents=True, exist_ok=True)
-    # zeek writes its logs into the folder it runs in: run it in workdir.
-    rc, out = _run(["zeek", "-C", "-r", str(pcap), "LogAscii::use_json=F"], timeout=600, cwd=workdir)
-    logs = sorted(workdir.glob("*.log"))
+    # zeek writes its logs into the folder it runs in: a private temp folder,
+    # never the evidence folder, because its default logs carry credentials
+    # (ftp.log's arguments, http.log's username, snmp.log's community). Only
+    # the allow-listed logs come across, scrubbed (audit run 3, F03).
+    raw = Path(tempfile.mkdtemp(prefix="zeek-"))
+    try:
+        rc, out = _run(["zeek", "-C", "-r", str(pcap), "LogAscii::use_json=F"], timeout=600, cwd=raw)
+        logs = [p for p in (_scrub_zeek_log(src, workdir / src.name) for src in sorted(raw.glob("*.log")))
+                if p is not None]
+    finally:
+        shutil.rmtree(raw, ignore_errors=True)
     LOG.info("ZEEK | rc=%s | %d log(s)", rc, len(logs))
     return logs
 
@@ -320,10 +334,149 @@ def run_suricata(pcap: Path, workdir: Path) -> list[Path]:
     if shutil.which("suricata") is None:
         return []
     workdir.mkdir(parents=True, exist_ok=True)
-    rc, out = _run(["suricata", "-r", str(pcap), "-l", str(workdir)], timeout=600)
-    logs = [p for p in (workdir / "eve.json", workdir / "fast.log") if p.exists()]
+    # The host's suricata.yaml logs FTP/SMTP/SNMP... events WITH their
+    # arguments (an FTP PASS value) and can attach payloads to alerts. So
+    # Suricata writes into a private temp folder, and only an allow-listed
+    # copy of eve.json (event types and fields that are metadata) and the
+    # alert lines of fast.log reach the evidence the model reads (audit run 3,
+    # F03). suricata.log and stats.log stay behind and are deleted.
+    raw = Path(tempfile.mkdtemp(prefix="suricata-"))
+    try:
+        rc, out = _run(["suricata", "-r", str(pcap), "-l", str(raw)], timeout=600, cwd=raw)
+        logs = []
+        if (raw / "eve.json").exists():
+            logs.append(_filter_eve(raw / "eve.json", workdir / "eve.json"))
+        if (raw / "fast.log").exists():
+            shutil.copyfile(raw / "fast.log", workdir / "fast.log")
+            logs.append(workdir / "fast.log")
+    finally:
+        shutil.rmtree(raw, ignore_errors=True)
     LOG.info("SURICATA | rc=%s | %d log(s)", rc, len(logs))
     return logs
+
+
+# ---------------------------------------------------------------------------
+# What may leave a parser's raw output for the evidence folder. Allow-lists,
+# never deny-lists: a protocol or field a new Suricata or Zeek release adds
+# stays out until it is reviewed here. The same rule as tshark_evidence's
+# field lists: what is not extracted cannot reach the model or the report.
+# ---------------------------------------------------------------------------
+_TOKENISH = re.compile(r"[^/]*\d[^/]*")
+
+
+def _scrub_uri(uri: str) -> str:
+    """A request URI with its secrets taken out: user:password@ dropped, the
+    query reduced to its parameter NAMES, the fragment dropped, and any path
+    segment that looks like a token (8+ characters with a digit, or 32+ of
+    anything) replaced. "/account/reset/a1b2c3d4e5?token=x&next=/" becomes
+    "/account/reset/{redacted}?token=&next=". The page and the parameter names
+    are what identify a service; the values only ever add a liability (audit
+    run 3, F20)."""
+    if not uri or uri == "-":
+        return uri
+    head = ""
+    m = re.match(r"(?i)^([a-z][a-z0-9+.-]*://)([^/?#]*)(.*)$", uri)
+    if m:                                    # absolute form (a proxy request)
+        authority = m.group(2).rsplit("@", 1)[-1]
+        head, uri = m.group(1) + authority, m.group(3)
+    uri = uri.split("#", 1)[0]
+    path, sep, query = uri.partition("?")
+    segs = ["{redacted}" if (len(seg) >= 8 and _TOKENISH.fullmatch(seg)) or len(seg) >= 32 else seg
+            for seg in path.split("/")]
+    out = head + "/".join(segs)
+    if sep:
+        names = [part.split("=", 1)[0] for part in query.split("&") if part]
+        out += "?" + "&".join(n[:40] + "=" for n in names)
+    return out
+
+
+# event_type -> the fields of its own object that may be kept (None = the
+# whole object: these carry names, versions, counters, never a credential).
+_EVE_EVENTS = {
+    "alert": ("action", "gid", "signature_id", "rev", "signature", "category", "severity"),
+    "anomaly": None, "flow": None, "dns": None, "tls": None, "ssh": None,
+    "http": ("hostname", "http_port", "url", "http_user_agent", "http_content_type",
+             "http_method", "protocol", "status", "length", "redirect"),
+}
+_EVE_TOP = ("timestamp", "flow_id", "event_type", "src_ip", "src_port", "dest_ip", "dest_port",
+            "proto", "app_proto", "direction", "pkt_src", "in_iface", "vlan", "icmp_type",
+            "icmp_code", "tx_id")
+
+
+def _eve_event(ev: dict) -> dict | None:
+    """One eve.json event cut to the allow-list, or None to drop it. An alert
+    keeps its own fields plus the flow and the metadata of the allow-listed
+    protocols, never `payload`, `packet` or another protocol's object (FTP's
+    alert metadata carries the command's argument)."""
+    kind = ev.get("event_type")
+    if kind not in _EVE_EVENTS:
+        return None
+    out = {k: ev[k] for k in _EVE_TOP if k in ev}
+    keep = ("alert", "flow", "dns", "tls", "ssh", "http") if kind == "alert" else (kind,)
+    for name in keep:
+        obj = ev.get(name)
+        if not isinstance(obj, dict):
+            continue
+        fields = _EVE_EVENTS.get(name) if name != "flow" else None
+        obj = dict(obj) if fields is None else {k: obj[k] for k in fields if k in obj}
+        if name == "http":
+            for k in ("url", "redirect"):
+                if isinstance(obj.get(k), str):
+                    obj[k] = _scrub_uri(obj[k])
+        out[name] = obj
+    return out
+
+
+def _filter_eve(src: Path, dst: Path) -> Path:
+    """Copy Suricata's eve.json line by line through the allow-list."""
+    with open(src, encoding="utf-8", errors="replace") as fin, open(dst, "w") as fout:
+        for line in fin:
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            kept = _eve_event(ev) if isinstance(ev, dict) else None
+            if kept is not None:
+                fout.write(json.dumps(kept, separators=(",", ":")) + "\n")
+    return dst
+
+
+# Zeek log -> the columns blanked ("-", Zeek's own empty value) and the
+# columns whose URI is scrubbed. A log not named here is not copied at all.
+_ZEEK_LOGS = {
+    "conn.log": ((), ()), "dns.log": ((), ()), "ssl.log": ((), ()), "x509.log": ((), ()),
+    "ssh.log": ((), ()), "notice.log": ((), ()), "weird.log": ((), ()),
+    "http.log": (("username", "password", "cookie_vars", "uri_vars", "client_header_names",
+                  "server_header_names", "proxied", "orig_filenames", "resp_filenames"),
+                 ("uri", "referrer")),
+}
+
+
+def _scrub_zeek_log(src: Path, dst: Path) -> Path | None:
+    """Copy an allow-listed Zeek ASCII log, blanking and scrubbing columns by
+    the names its #fields header gives. None for a log that is not copied."""
+    rule = _ZEEK_LOGS.get(src.name)
+    if rule is None:
+        return None
+    blank, uris = rule
+    cols: list[str] = []
+    with open(src, encoding="utf-8", errors="replace") as fin, open(dst, "w") as fout:
+        for line in fin:
+            if line.startswith("#"):
+                if line.startswith("#fields\t"):
+                    cols = line.rstrip("\n").split("\t")[1:]
+                fout.write(line)
+                continue
+            row = line.rstrip("\n").split("\t")
+            if len(row) != len(cols):
+                continue                 # a row the header does not describe is not guessed at
+            for i, name in enumerate(cols):
+                if name in blank:
+                    row[i] = "-"
+                elif name in uris:
+                    row[i] = _scrub_uri(row[i])
+            fout.write("\t".join(row) + "\n")
+    return dst
 
 
 def tshark_evidence(pcap: Path, base: Path) -> list[Path]:
@@ -348,7 +501,7 @@ def tshark_evidence(pcap: Path, base: Path) -> list[Path]:
     base.mkdir(parents=True, exist_ok=True)
     produced: list[Path] = []
 
-    def extract(name: str, args: list[str], header: str) -> None:
+    def extract(name: str, args: list[str], header: str, column_filters: dict | None = None) -> None:
         """Run one extraction, distinguishing 'no matches' from 'filter broken'.
 
         These are completely different outcomes and used to be indistinguishable:
@@ -373,6 +526,13 @@ def tshark_evidence(pcap: Path, base: Path) -> list[Path]:
         if not body:
             LOG.info("TSHARK | %s — no matches (detector ran, found nothing)", name)
             return
+        if column_filters:
+            rows = [r.split("\t") for r in body.split("\n")]
+            for row in rows:
+                for i, fn in column_filters.items():
+                    if i < len(row):
+                        row[i] = fn(row[i])
+            body = "\n".join("\t".join(r) for r in rows)
         out = base / name
         out.write_text(header + "\n" + body + "\n")
         produced.append(out)
@@ -403,13 +563,16 @@ def tshark_evidence(pcap: Path, base: Path) -> list[Path]:
             "#frame\tsrc\tdst\tquery\tanswer\trcode")
 
     # HTTP request metadata. Host/URI/User-Agent are how you identify a service;
-    # bodies and Authorization values are deliberately absent.
+    # bodies and Authorization values are deliberately absent, and the URI
+    # loses its query values and token-like path parts (audit run 3, F20:
+    # ?token=... and /reset/<token> survive the no-payload snaplen).
     extract("http.log",
             ["-Y", "http.request", *F,
              "-e", "frame.number", "-e", "ip.src", "-e", "ip.dst",
              "-e", "http.host", "-e", "http.request.method",
              "-e", "http.request.uri", "-e", "http.user_agent"],
-            "#frame\tsrc\tdst\thost\tmethod\turi\tuser_agent")
+            "#frame\tsrc\tdst\thost\tmethod\turi (values removed)\tuser_agent",
+            column_filters={5: _scrub_uri})
 
     # TLS ClientHello/ServerHello — SNI and negotiated version, which is what
     # weak-crypto findings are actually built from.

@@ -374,8 +374,8 @@ import ast as _ast  # noqa: E402
 _tm = (HERE.parent / "trafficmon-agent" / "trafficmon-agent.py").read_text()
 _tmt = _ast.parse(_tm)
 _fn = {n.name: _ast.get_source_segment(_tm, n) for n in _ast.walk(_tmt) if isinstance(n, _ast.FunctionDef)}
-check("zeek runs in its log folder (it writes its logs into the folder it runs in)",
-      "cwd=workdir" in _fn["run_zeek"], True)
+check("zeek runs in a private temp folder; only allow-listed, scrubbed logs reach the evidence (F03)",
+      ("cwd=raw" in _fn["run_zeek"], "_scrub_zeek_log" in _fn["run_zeek"]), (True, True))
 check("the capture window is capped to half the run's timeout", "profile.timeout_s // 2" in _fn["configure"], True)
 check("main takes no --window (a dev-only way past the window ceiling)", "--window" in _fn["main"], False)
 

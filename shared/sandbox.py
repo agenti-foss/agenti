@@ -416,8 +416,16 @@ def run(command: list[str], profile: SandboxProfile | str = "light", *,
     err_f = tempfile.TemporaryFile()
     try:
         try:
+            # An EMPTY environment for prlimit and bubblewrap themselves.
+            # --clearenv cleans only the program's environment; bubblewrap's
+            # own process stays the sandbox's pid 1 and kept a copy of this
+            # process's, provider keys included, readable from inside as
+            # /proc/1/environ (audit run 3, F09). Only the descriptors the
+            # sandbox needs are passed, and stdin is empty unless data is given.
             proc = subprocess.run(limited, input=stdin_data, timeout=profile.wall_clock_s,
-                                  close_fds=False, stdout=out_f, stderr=err_f)
+                                  env={}, close_fds=True, pass_fds=tuple(pass_fds),
+                                  stdin=None if stdin_data is not None else subprocess.DEVNULL,
+                                  stdout=out_f, stderr=err_f)
             code = proc.returncode
         except subprocess.TimeoutExpired:
             # Killing bubblewrap tears down the PID namespace, which reaps

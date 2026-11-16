@@ -256,10 +256,16 @@ from `/proc/<pid>/mountinfo`.
   brackets; credential values literal; cwd and HOME = a fresh empty temp dir; stderr kept.
   `scope_cidr.network()` is the one IP parser (IPv4-mapped → IPv4). No table, no run.
 - **Sandbox (file-analysis only):** bubblewrap tmpfs root, files read-only at
-  `/in`, no network, empty env, no caps, PID namespace, rlimits, wall clock,
+  `/in`, no network, empty env (bwrap itself too: it is pid 1 inside, F09), no caps,
+  PID namespace, rlimits, wall clock,
   **seccomp deny-list on by default** (no libseccomp → refuses to run);
   `analysis_programs.py` is a getopt-style option allow-list per program
   (`-r` required, no writing/capturing options exist in the table).
+- **Child processes and evidence (run-3 F03/F20/F68/N09):** every program a run starts
+  gets `run_secrets.child_env()` (allow-list: no keys, AGENTI_*, PYTHONPATH); run units
+  `LimitCORE=0`. trafficmon's suricata/zeek write to a temp dir; only allow-listed eve
+  events/fields and zeek logs/columns reach evidence; URIs go through `_scrub_uri`.
+  A forbidden pcap is deleted in a `finally`, also from capture_host's worker thread.
 - **Retention:** run working data, history rows, files and analysis output age
   out after 30 days (`agenti-retention.timer`); reports stay; kept outputs are
   permanent and quota-gated (`output:promote`, Keep this report).

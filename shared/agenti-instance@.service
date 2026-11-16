@@ -86,6 +86,12 @@ ExecStart=__PYTHON__ __MASTER__/__AGENT__-agent.py
 AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
 CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
 NoNewPrivileges=yes
+# No crash dumps: a run's process holds its provider keys, and a core file (or
+# systemd-coredump's journal copy of the environment) would put them on disk
+# outside the key store. Soft AND hard limit 0, so no child can raise it again
+# (Suricata asks for unlimited dumps); systemd-coredump honours it too (audit
+# run 3, N09).
+LimitCORE=0
 
 # --- Filesystem: whole system read-only; of the organization directory, only
 # what this run needs exists at all (see "ISOLATION BETWEEN USERS" above).

@@ -439,8 +439,11 @@ def _build_run_scan(ctx: ToolContext, *, allowed_binaries: set, denied_patterns:
         left = agent_runtime.run_seconds_left()
         limit = min(timeout_s, max(1.0, left - 2)) if left else timeout_s   # done before the run's clock
         try:
+            # An allow-listed environment: the run's provider keys stay out
+            # of a program that parses a target's replies (audit run 3, N09).
+            import run_secrets
             proc = await _run_program(_installed(argv), timeout=limit, cwd=run_cwd,
-                                      env={**os.environ, "HOME": run_cwd})
+                                      env=run_secrets.child_env(run_cwd))
         except subprocess.TimeoutExpired:
             ctx.actions.append({"command": ran, "verdict": "timed out", "output": None})
             why = ("the run's own time limit is reached" if left and left < timeout_s
@@ -919,23 +922,37 @@ def _build_capture_host(ctx: ToolContext, *, default_iface: Callable, bpf_from_s
         base = ctx.workdir / f"followup-{host.replace('/', '_')}-{stamp}"
         base.mkdir(parents=True, exist_ok=True)
         pcap = base / "capture.pcap"
-
-        good, detail = await asyncio.to_thread(capture_window, bpf, iface, seconds, pcap)
-        if not good:
-            ctx.actions.append({"action": f"capture_host {host} {seconds}s",
-                                "verdict": f"no packets ({detail})"})
-            return reply(f"Captured nothing for {host} in {seconds}s. On a switched network this "
-                         f"host's traffic may not reach this interface.")
-
-        logs = await asyncio.to_thread(tshark_evidence, pcap, base)
         # Read at CALL time, not baked in at build() time: capture_host is
         # built (via build_tools(), at import/CONTRACT-construction time)
         # BEFORE configure() has loaded ENGAGEMENT, so a fixed kwarg here
         # would always see the pre-configure default. ctx.extra is filled
         # once configure() knows the real value — the same "value not fixed
         # until the first real call" property TOOL_CTX exists for.
-        if not ctx.extra.get(capture_payloads_key, False):
-            pcap.unlink(missing_ok=True)
+        keep_pcap = ctx.extra.get(capture_payloads_key, False)
+
+        def capture_and_derive():
+            """Capture, then derive the records, in ONE worker thread whose
+            own `finally` drops a pcap the engagement does not allow. That
+            cleanup runs even when the awaiting call was cancelled (the run
+            stopped, its clock ran out) while tcpdump or tshark still worked:
+            a cancelled await does not stop the thread (audit run 3, F68)."""
+            try:
+                good, detail = capture_window(bpf, iface, seconds, pcap)
+                return good, detail, (tshark_evidence(pcap, base) if good else [])
+            finally:
+                if not keep_pcap:
+                    pcap.unlink(missing_ok=True)
+
+        try:
+            good, detail, logs = await asyncio.to_thread(capture_and_derive)
+        finally:
+            if not keep_pcap:                    # the awaiting side too, at once
+                pcap.unlink(missing_ok=True)
+        if not good:
+            ctx.actions.append({"action": f"capture_host {host} {seconds}s",
+                                "verdict": f"no packets ({detail})"})
+            return reply(f"Captured nothing for {host} in {seconds}s. On a switched network this "
+                         f"host's traffic may not reach this interface.")
         ctx.actions.append({"action": f"capture_host {host} {seconds}s", "verdict": "ok"})
         if not logs:
             return reply("Captured, but tshark is absent so no records could be derived.")

@@ -7,8 +7,10 @@
 - Your AI provider keys (Claude, OpenAI, a self-hosted server's) are **always
   stored encrypted** on the server's disk, whether the vault is on or off.
 - **Unlocked**, the keys exist only in the server's memory, in a folder only
-  Agenti's own system can read. Agents' tools never see them, and nothing
-  writes them back to disk.
+  Agenti's own system can read. Agents' tools never see them: the programs a
+  run starts (scanners, packet parsers, the file sandbox) get none of them, and
+  a run never writes a crash dump that could hold them. Nothing writes them
+  back to disk.
 - **Locked or powered off**, they can't be read, not even from a stolen disk.
 - How they unlock depends on the machine:
 

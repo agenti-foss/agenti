@@ -67,6 +67,19 @@ A run keeps working as long as the engagement still covers it. A change that
 takes away its cover stops it straight away, and it writes its partial report.
 The confirmation after saving names every run that was stopped and why.
 
+## Payload capture off (the default)
+
+With payload capture off, the Traffic monitor keeps what it saw, not what was
+said: who talked to whom, names, services and alerts. Before anything reaches
+the AI model or a report:
+
+- the capture file itself is deleted, also when a run is stopped mid-capture;
+- passwords, community strings and mail details from cleartext protocols (FTP,
+  SMTP, SNMP...) are left out; the report says *that* a password crossed the
+  network in clear, and where, never the password;
+- web addresses keep the page and the names of their parameters, but not the
+  values: `/reset/a1b2c3d4e5?token=...` is kept as `/reset/{redacted}?token=`.
+
 ## Messages
 
 | Message | What it means | What to do |

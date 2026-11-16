@@ -840,6 +840,14 @@ verify_agent_data() {
         else
             fail "processes: runs of $AGENT share one PID namespace (PrivatePIDs=$ppids) — re-render it: sudo dpkg-reconfigure agenti"; rc=1
         fi
+        # No crash dumps: a core file would copy the run's provider keys to
+        # disk (audit run 3, N09).
+        local core; core=$(systemctl show "$instance_unit" -p LimitCORE -p LimitCORESoft --value 2>/dev/null | tr '\n' ' ')
+        if [[ "$core" == "0 0 " ]]; then
+            ok "crash dumps: runs of $AGENT never write one (their keys stay off disk)"
+        else
+            fail "crash dumps: runs of $AGENT may write core files holding their keys (LimitCORE=${core% }) — re-render it: sudo dpkg-reconfigure agenti"; rc=1
+        fi
     fi
 
     return $rc
