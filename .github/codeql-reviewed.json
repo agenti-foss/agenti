@@ -1,251 +1,257 @@
 {
- "_about": "CodeQL findings reviewed as intended (audit run 1, item 9). .github/scripts/codeql_gate.py fails on anything not listed here; an entry matches its rule, file and the exact trimmed source line.",
- "reviewed": [
-  {
-   "rule": "js/xss",
-   "path": "shared/gui/js/login.js",
-   "line": "setTimeout(() => { location.href = dest; }, 2500);",
-   "reason": "dest is the ?next= value only if it matches ^[a-z]+\\.html(\\?.*)?$ (js/login.js): a page of this same site, never a scheme, host or javascript: URL; anything else becomes dashboard.html."
-  },
-  {
-   "rule": "js/xss",
-   "path": "shared/gui/js/login.js",
-   "line": "location.href = dest;",
-   "reason": "dest is the ?next= value only if it matches ^[a-z]+\\.html(\\?.*)?$ (js/login.js): a page of this same site, never a scheme, host or javascript: URL; anything else becomes dashboard.html."
-  },
-  {
-   "rule": "js/client-side-unvalidated-url-redirection",
-   "path": "shared/gui/js/login.js",
-   "line": "setTimeout(() => { location.href = dest; }, 2500);",
-   "reason": "Same restriction as the xss entry: the redirect target is a same-origin page name matched by ^[a-z]+\\.html(\\?.*)?$, else dashboard.html."
-  },
-  {
-   "rule": "js/client-side-unvalidated-url-redirection",
-   "path": "shared/gui/js/login.js",
-   "line": "location.href = dest;",
-   "reason": "Same restriction as the xss entry: the redirect target is a same-origin page name matched by ^[a-z]+\\.html(\\?.*)?$, else dashboard.html."
-  },
-  {
-   "rule": "py/clear-text-logging-sensitive-data",
-   "path": "shared/iam_cli.py",
-   "line": "print(_json.dumps(public_json(obj)))",
-   "reason": "Not a log: the CLI's own answer to the person who asked for it on their terminal (or, with --json, the API's reply to that person). A new API key or 2FA secret is shown exactly once, at creation, by design; nothing writes it to a log file or the journal."
-  },
-  {
-   "rule": "py/clear-text-logging-sensitive-data",
-   "path": "shared/iam_cli.py",
-   "line": "print(line)",
-   "reason": "Not a log: the CLI's own answer to the person who asked for it on their terminal (or, with --json, the API's reply to that person). A new API key or 2FA secret is shown exactly once, at creation, by design; nothing writes it to a log file or the journal."
-  },
-  {
-   "rule": "py/clear-text-logging-sensitive-data",
-   "path": "shared/iam_cli.py",
-   "line": "print(_json.dumps(public_json({\"principal\": a.name, \"secret\": secret,",
-   "reason": "Not a log: the CLI's own answer to the person who asked for it on their terminal (or, with --json, the API's reply to that person). A new API key or 2FA secret is shown exactly once, at creation, by design; nothing writes it to a log file or the journal."
-  },
-  {
-   "rule": "py/clear-text-logging-sensitive-data",
-   "path": "shared/iam_cli.py",
-   "line": "print(f\"     {uri}\")",
-   "reason": "Not a log: the CLI's own answer to the person who asked for it on their terminal (or, with --json, the API's reply to that person). A new API key or 2FA secret is shown exactly once, at creation, by design; nothing writes it to a log file or the journal."
-  },
-  {
-   "rule": "py/clear-text-logging-sensitive-data",
-   "path": "shared/iam_cli.py",
-   "line": "print(f\"     secret: {secret}\")",
-   "reason": "Not a log: the CLI's own answer to the person who asked for it on their terminal (or, with --json, the API's reply to that person). A new API key or 2FA secret is shown exactly once, at creation, by design; nothing writes it to a log file or the journal."
-  },
-  {
-   "rule": "py/clear-text-logging-sensitive-data",
-   "path": "shared/iam_cli.py",
-   "line": "print(_json.dumps(public_json({\"principal\": a.principal, \"key\": full,",
-   "reason": "Not a log: the CLI's own answer to the person who asked for it on their terminal (or, with --json, the API's reply to that person). A new API key or 2FA secret is shown exactly once, at creation, by design; nothing writes it to a log file or the journal."
-  },
-  {
-   "rule": "py/clear-text-logging-sensitive-data",
-   "path": "shared/iam_cli.py",
-   "line": "print(f\"   {full}\")",
-   "reason": "Not a log: the CLI's own answer to the person who asked for it on their terminal (or, with --json, the API's reply to that person). A new API key or 2FA secret is shown exactly once, at creation, by design; nothing writes it to a log file or the journal."
-  },
-  {
-   "rule": "py/clear-text-logging-sensitive-data",
-   "path": "shared/test_api_bridge.py",
-   "line": "FAIL += 1; print(f\"  [FAIL] {label}\\n         got  {got!r}\\n         want {want!r}\")",
-   "reason": "Test helper printing a check's label and values; the values are test fixtures, never real secrets."
-  },
-  {
-   "rule": "py/clear-text-logging-sensitive-data",
-   "path": "shared/test_authd.py",
-   "line": "FAIL += 1; print(f\"  [FAIL] {label}\\n         got  {got!r}\\n         want {want!r}\")",
-   "reason": "Test helper printing fixture values (test passwords), never real secrets."
-  },
-  {
-   "rule": "py/clear-text-logging-sensitive-data",
-   "path": "shared/test_iam.py",
-   "line": "FAIL += 1; print(f\"  [FAIL] {label}\\n         got  {got!r}\\n         want {want!r}\")",
-   "reason": "Test helper printing fixture values (test passwords), never real secrets."
-  },
-  {
-   "rule": "py/weak-sensitive-data-hashing",
-   "path": "shared/iam.py",
-   "line": "return hashlib.sha256(secret.encode()).hexdigest()",
-   "reason": "hash_key() hashes high-entropy random secrets (API keys, link tokens, recovery-code lookups are scrypt): SHA-256 is the right tool for those; passwords go through scrypt (hash_password)."
-  },
-  {
-   "rule": "py/incomplete-url-substring-sanitization",
-   "path": "shared/test_proxytrust.py",
-   "line": "check(\"hosts: public domain allowed\", \"agenti.example.com\" in ah)",
-   "reason": "A test assertion on a fixed string, not a URL check that guards anything."
-  },
-  {
-   "rule": "py/incomplete-url-substring-sanitization",
-   "path": "shared/test_team_collab.py",
-   "line": "\"research\" in b and \"OSINT research\" in b and \"example.com\" in b, True)",
-   "reason": "A test assertion on a fixed string, not a URL check that guards anything."
-  },
-  {
-   "rule": "py/overly-permissive-file",
-   "path": "shared/agent_builder.py",
-   "line": "os.chmod(path, 0o644)",
-   "reason": "A built agent is code-like data under the code-owner's rules: root-owned, read-only to every account (0644 files, 0755 folders), the same as /usr/lib/agenti. Nothing secret is in it."
-  },
-  {
-   "rule": "py/overly-permissive-file",
-   "path": "shared/agent_builder.py",
-   "line": "os.chown(p, 0, gid); os.chmod(p, 0o640)",
-   "reason": "A built agent is code-like data under the code-owner's rules: root-owned, read-only to every account (0644 files, 0755 folders), the same as /usr/lib/agenti. Nothing secret is in it."
-  },
-  {
-   "rule": "py/overly-permissive-file",
-   "path": "shared/agent_builder.py",
-   "line": "os.chown(tmp / \"capabilities.json\", 0, 0); os.chmod(tmp / \"capabilities.json\", 0o644)",
-   "reason": "A built agent is code-like data under the code-owner's rules: root-owned, read-only to every account (0644 files, 0755 folders), the same as /usr/lib/agenti. Nothing secret is in it."
-  },
-  {
-   "rule": "py/overly-permissive-file",
-   "path": "shared/agent_builder.py",
-   "line": "os.chown(tmp, 0, gid); os.chmod(tmp, 0o751)",
-   "reason": "A built agent is code-like data under the code-owner's rules: root-owned, read-only to every account (0644 files, 0755 folders), the same as /usr/lib/agenti. Nothing secret is in it."
-  },
-  {
-   "rule": "py/overly-permissive-file",
-   "path": "shared/agent_builder.py",
-   "line": "os.chown(tmp / \"manifest.json\", 0, gid); os.chmod(tmp / \"manifest.json\", 0o640)",
-   "reason": "A built agent is code-like data under the code-owner's rules: root-owned, read-only to every account (0644 files, 0755 folders), the same as /usr/lib/agenti. Nothing secret is in it."
-  },
-  {
-   "rule": "py/overly-permissive-file",
-   "path": "shared/authd.py",
-   "line": "os.chmod(path, 0o660)",
-   "reason": "The authd socket is 0660 agenti-authd:agenti-sock on purpose: the group is how agenti-api reaches it, and authd also checks the peer uid on every connection."
-  },
-  {
-   "rule": "py/overly-permissive-file",
-   "path": "shared/catalog_admin.py",
-   "line": "os.chmod(tmp, 0o644)",
-   "reason": "The admin's program-catalog additions are root-owned and read by every run (a list of program names and rules, nothing secret); writable by root only."
-  },
-  {
-   "rule": "py/overly-permissive-file",
-   "path": "shared/catalog_admin.py",
-   "line": "os.chmod(p, 0o644)",
-   "reason": "The admin's program-catalog additions are root-owned and read by every run (a list of program names and rules, nothing secret); writable by root only."
-  },
-  {
-   "rule": "py/overly-permissive-file",
-   "path": "shared/context_store.py",
-   "line": "os.chmod(out_dir, 0o750)",
-   "reason": "Root-owned and readable by the service account's group on purpose (0640 root:agenti-run or the API's group): the account that must read it can, nobody else can, and only root can change it."
-  },
-  {
-   "rule": "py/overly-permissive-file",
-   "path": "shared/context_store.py",
-   "line": "os.chmod(tmp, 0o640)",
-   "reason": "Root-owned and readable by the service account's group on purpose (0640 root:agenti-run or the API's group): the account that must read it can, nobody else can, and only root can change it."
-  },
-  {
-   "rule": "py/overly-permissive-file",
-   "path": "shared/fsutil.py",
-   "line": "os.chmod(path, 0o640)",
-   "reason": "Root-owned and readable by the service account's group on purpose (0640 root:agenti-run or the API's group): the account that must read it can, nobody else can, and only root can change it. (fsutil.own_root_group: the one place the engagement, tool-settings and tool-approval stores set it.)"
-  },
-  {
-   "rule": "py/overly-permissive-file",
-   "path": "shared/iam.py",
-   "line": "os.chmod(path, 0o640)",
-   "reason": "Root-owned and readable by the service account's group on purpose (0640 root:agenti-run or the API's group): the account that must read it can, nobody else can, and only root can change it."
-  },
-  {
-   "rule": "py/overly-permissive-file",
-   "path": "shared/outputs.py",
-   "line": "fd = os.open(dest, flags, 0o640)",
-   "reason": "Root-owned and readable by the service account's group on purpose (0640 root:agenti-run or the API's group): the account that must read it can, nobody else can, and only root can change it."
-  },
-  {
-   "rule": "py/overly-permissive-file",
-   "path": "shared/run_files.py",
-   "line": "os.chmod(path, mode)",
-   "reason": "Root-owned and readable by the service account's group on purpose (0640 root:agenti-run or the API's group): the account that must read it can, nobody else can, and only root can change it."
-  },
-  {
-   "rule": "py/weak-sensitive-data-hashing",
-   "path": "shared/iam.py",
-   "line": "json.dumps(material, sort_keys=True, separators=(\",\", \":\")).encode()).hexdigest()",
-   "reason": "action_hash(): any password in the action is first replaced by its scrypt derivation (n=2^14), then the action is SHA-256'd for the grant binding; the binding is wiped once the grant is spent. CodeQL cannot see through the scrypt step."
-  },
-  {
-   "rule": "py/clear-text-logging-sensitive-data",
-   "path": "shared/test_api_bridge.py",
-   "line": "PASS += 1; print(f\"  [ OK ] {label}\")",
-   "reason": "A test's pass line prints the check's label, a fixed description written in the test; no credential reaches it."
-  },
-  {
-   "rule": "py/overly-permissive-file",
-   "path": "shared/tool_registry.py",
-   "line": "fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o640)",
-   "reason": "A sandboxed program's output in the run's own slot (agenti-run:agenti-run). Group read is what the slot's other files have, so root's link-safe reader and the run can use it; it replaced open('w'), which made it 0644."
-  },
-  {
-   "rule": "py/clear-text-logging-sensitive-data",
-   "path": "shared/keystore.py",
-   "line": "print(json.dumps(out))",
-   "reason": "out is a verb's result: ok/state/seal/counts, has()'s yes/no per variable. No verb puts a passphrase or key in it (get writes the tier to stdout itself, root-only, by design); the passphrase only taints the call chain."
-  },
-  {
-   "rule": "py/overly-permissive-file",
-   "path": "shared/keystore.py",
-   "line": "fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)",
-   "reason": "mode defaults to 0600; only a pre-0.1.4 shared plain key file (no seal yet) is written 0640 root:agenti-shared, its long-standing layout, so an upgraded box keeps working until a passphrase is set (operator decision 2026-11-08)."
-  },
-  {
-   "rule": "py/overly-permissive-file",
-   "path": "shared/keystore.py",
-   "line": "os.chmod(tmp, mode)",
-   "reason": "Same as the os.open above: 0600 except the legacy shared plain file (0640 root:agenti-shared) on an unsealed upgraded box."
-  },
-  {
-   "rule": "py/overly-permissive-file",
-   "path": "shared/run_records.py",
-   "line": "os.chmod(path, 0o640)",
-   "reason": "The CLI's _root_file, moved from bash: a run's root-owned ledgers (acks.jsonl, hidden.jsonl, the team record) are root:<service group> 0640 so the run can read them and cannot write them (the non-forgeability rule, like inbox.jsonl). No other account can read them."
-  },
-  {
-   "rule": "py/clear-text-logging-sensitive-data",
-   "path": "shared/run_views.py",
-   "line": "print(json.dumps(result))",
-   "reason": "The dashboard's answer on stdout to the CLI (moved from its heredoc): run states and, for keys, only keystore.status's state/seal/tpm words and per-provider ready flags. keystore.status never returns a key or a path (CLAUDE.md invariant 5); nothing here is a secret."
-  },
-  {
-   "rule": "py/overly-permissive-file",
-   "path": "shared/run_records.py",
-   "line": "fd = os.open(a.file, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o640)",
-   "reason": "A run's inbox.jsonl, moved from the CLI's inline Python: root writes it (never through a link: O_NOFOLLOW) and the run reads it through the service group, so a run can see what it was sent and cannot rewrite it; the CLI then sets root:<service group> 0640. No other account can read it."
-  },
-  {
-   "rule": "py/clear-text-logging-sensitive-data",
-   "path": "shared/test_grant_actions.py",
-   "line": "print(f\"  [{'OK' if ok else 'FAIL'}] {label}\" + (\"\" if ok else f\"\\n         got  {got!r}\\n         want {want!r}\"))",
-   "reason": "The test's own pass/fail line. The values it can print are the fixed fixture dicts in this file (a made-up password string, hashes of nothing real), shown only when a check fails."
-  }
- ]
+  "_about": "CodeQL findings reviewed as intended (audit run 1, item 9). .github/scripts/codeql_gate.py fails on anything not listed here; an entry matches its rule, file and the exact trimmed source line.",
+  "reviewed": [
+    {
+      "rule": "js/xss",
+      "path": "shared/gui/js/login.js",
+      "line": "setTimeout(() => { location.href = dest; }, 2500);",
+      "reason": "dest is the ?next= value only if it matches ^[a-z]+\\.html(\\?.*)?$ (js/login.js): a page of this same site, never a scheme, host or javascript: URL; anything else becomes dashboard.html."
+    },
+    {
+      "rule": "js/xss",
+      "path": "shared/gui/js/login.js",
+      "line": "location.href = dest;",
+      "reason": "dest is the ?next= value only if it matches ^[a-z]+\\.html(\\?.*)?$ (js/login.js): a page of this same site, never a scheme, host or javascript: URL; anything else becomes dashboard.html."
+    },
+    {
+      "rule": "js/client-side-unvalidated-url-redirection",
+      "path": "shared/gui/js/login.js",
+      "line": "setTimeout(() => { location.href = dest; }, 2500);",
+      "reason": "Same restriction as the xss entry: the redirect target is a same-origin page name matched by ^[a-z]+\\.html(\\?.*)?$, else dashboard.html."
+    },
+    {
+      "rule": "js/client-side-unvalidated-url-redirection",
+      "path": "shared/gui/js/login.js",
+      "line": "location.href = dest;",
+      "reason": "Same restriction as the xss entry: the redirect target is a same-origin page name matched by ^[a-z]+\\.html(\\?.*)?$, else dashboard.html."
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "shared/iam_cli.py",
+      "line": "print(_json.dumps(public_json(obj)))",
+      "reason": "Not a log: the CLI's own answer to the person who asked for it on their terminal (or, with --json, the API's reply to that person). A new API key or 2FA secret is shown exactly once, at creation, by design; nothing writes it to a log file or the journal."
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "shared/iam_cli.py",
+      "line": "print(line)",
+      "reason": "Not a log: the CLI's own answer to the person who asked for it on their terminal (or, with --json, the API's reply to that person). A new API key or 2FA secret is shown exactly once, at creation, by design; nothing writes it to a log file or the journal."
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "shared/iam_cli.py",
+      "line": "print(_json.dumps(public_json({\"principal\": a.name, \"secret\": secret,",
+      "reason": "Not a log: the CLI's own answer to the person who asked for it on their terminal (or, with --json, the API's reply to that person). A new API key or 2FA secret is shown exactly once, at creation, by design; nothing writes it to a log file or the journal."
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "shared/iam_cli.py",
+      "line": "print(f\"     {uri}\")",
+      "reason": "Not a log: the CLI's own answer to the person who asked for it on their terminal (or, with --json, the API's reply to that person). A new API key or 2FA secret is shown exactly once, at creation, by design; nothing writes it to a log file or the journal."
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "shared/iam_cli.py",
+      "line": "print(f\"     secret: {secret}\")",
+      "reason": "Not a log: the CLI's own answer to the person who asked for it on their terminal (or, with --json, the API's reply to that person). A new API key or 2FA secret is shown exactly once, at creation, by design; nothing writes it to a log file or the journal."
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "shared/iam_cli.py",
+      "line": "print(_json.dumps(public_json({\"principal\": a.principal, \"key\": full,",
+      "reason": "Not a log: the CLI's own answer to the person who asked for it on their terminal (or, with --json, the API's reply to that person). A new API key or 2FA secret is shown exactly once, at creation, by design; nothing writes it to a log file or the journal."
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "shared/iam_cli.py",
+      "line": "print(f\"   {full}\")",
+      "reason": "Not a log: the CLI's own answer to the person who asked for it on their terminal (or, with --json, the API's reply to that person). A new API key or 2FA secret is shown exactly once, at creation, by design; nothing writes it to a log file or the journal."
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "shared/test_api_bridge.py",
+      "line": "FAIL += 1; print(f\"  [FAIL] {label}\\n         got  {got!r}\\n         want {want!r}\")",
+      "reason": "Test helper printing a check's label and values; the values are test fixtures, never real secrets."
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "shared/test_authd.py",
+      "line": "FAIL += 1; print(f\"  [FAIL] {label}\\n         got  {got!r}\\n         want {want!r}\")",
+      "reason": "Test helper printing fixture values (test passwords), never real secrets."
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "shared/test_iam.py",
+      "line": "FAIL += 1; print(f\"  [FAIL] {label}\\n         got  {got!r}\\n         want {want!r}\")",
+      "reason": "Test helper printing fixture values (test passwords), never real secrets."
+    },
+    {
+      "rule": "py/weak-sensitive-data-hashing",
+      "path": "shared/iam.py",
+      "line": "return hashlib.sha256(secret.encode()).hexdigest()",
+      "reason": "hash_key() hashes high-entropy random secrets (API keys, link tokens, recovery-code lookups are scrypt): SHA-256 is the right tool for those; passwords go through scrypt (hash_password)."
+    },
+    {
+      "rule": "py/incomplete-url-substring-sanitization",
+      "path": "shared/test_proxytrust.py",
+      "line": "check(\"hosts: public domain allowed\", \"agenti.example.com\" in ah)",
+      "reason": "A test assertion on a fixed string, not a URL check that guards anything."
+    },
+    {
+      "rule": "py/incomplete-url-substring-sanitization",
+      "path": "shared/test_team_collab.py",
+      "line": "\"research\" in b and \"OSINT research\" in b and \"example.com\" in b, True)",
+      "reason": "A test assertion on a fixed string, not a URL check that guards anything."
+    },
+    {
+      "rule": "py/overly-permissive-file",
+      "path": "shared/agent_builder.py",
+      "line": "os.chmod(path, 0o644)",
+      "reason": "A built agent is code-like data under the code-owner's rules: root-owned, read-only to every account (0644 files, 0755 folders), the same as /usr/lib/agenti. Nothing secret is in it."
+    },
+    {
+      "rule": "py/overly-permissive-file",
+      "path": "shared/agent_builder.py",
+      "line": "os.chown(p, 0, gid); os.chmod(p, 0o640)",
+      "reason": "A built agent is code-like data under the code-owner's rules: root-owned, read-only to every account (0644 files, 0755 folders), the same as /usr/lib/agenti. Nothing secret is in it."
+    },
+    {
+      "rule": "py/overly-permissive-file",
+      "path": "shared/agent_builder.py",
+      "line": "os.chown(tmp / \"capabilities.json\", 0, 0); os.chmod(tmp / \"capabilities.json\", 0o644)",
+      "reason": "A built agent is code-like data under the code-owner's rules: root-owned, read-only to every account (0644 files, 0755 folders), the same as /usr/lib/agenti. Nothing secret is in it."
+    },
+    {
+      "rule": "py/overly-permissive-file",
+      "path": "shared/agent_builder.py",
+      "line": "os.chown(tmp, 0, gid); os.chmod(tmp, 0o751)",
+      "reason": "A built agent is code-like data under the code-owner's rules: root-owned, read-only to every account (0644 files, 0755 folders), the same as /usr/lib/agenti. Nothing secret is in it."
+    },
+    {
+      "rule": "py/overly-permissive-file",
+      "path": "shared/agent_builder.py",
+      "line": "os.chown(tmp / \"manifest.json\", 0, gid); os.chmod(tmp / \"manifest.json\", 0o640)",
+      "reason": "A built agent is code-like data under the code-owner's rules: root-owned, read-only to every account (0644 files, 0755 folders), the same as /usr/lib/agenti. Nothing secret is in it."
+    },
+    {
+      "rule": "py/overly-permissive-file",
+      "path": "shared/authd.py",
+      "line": "os.chmod(path, 0o660)",
+      "reason": "The authd socket is 0660 agenti-authd:agenti-sock on purpose: the group is how agenti-api reaches it, and authd also checks the peer uid on every connection."
+    },
+    {
+      "rule": "py/overly-permissive-file",
+      "path": "shared/catalog_admin.py",
+      "line": "os.chmod(tmp, 0o644)",
+      "reason": "The admin's program-catalog additions are root-owned and read by every run (a list of program names and rules, nothing secret); writable by root only."
+    },
+    {
+      "rule": "py/overly-permissive-file",
+      "path": "shared/catalog_admin.py",
+      "line": "os.chmod(p, 0o644)",
+      "reason": "The admin's program-catalog additions are root-owned and read by every run (a list of program names and rules, nothing secret); writable by root only."
+    },
+    {
+      "rule": "py/overly-permissive-file",
+      "path": "shared/context_store.py",
+      "line": "os.chmod(out_dir, 0o750)",
+      "reason": "Root-owned and readable by the service account's group on purpose (0640 root:agenti-run or the API's group): the account that must read it can, nobody else can, and only root can change it."
+    },
+    {
+      "rule": "py/overly-permissive-file",
+      "path": "shared/context_store.py",
+      "line": "os.chmod(tmp, 0o640)",
+      "reason": "Root-owned and readable by the service account's group on purpose (0640 root:agenti-run or the API's group): the account that must read it can, nobody else can, and only root can change it."
+    },
+    {
+      "rule": "py/overly-permissive-file",
+      "path": "shared/fsutil.py",
+      "line": "os.chmod(path, 0o640)",
+      "reason": "Root-owned and readable by the service account's group on purpose (0640 root:agenti-run or the API's group): the account that must read it can, nobody else can, and only root can change it. (fsutil.own_root_group: the one place the engagement, tool-settings and tool-approval stores set it.)"
+    },
+    {
+      "rule": "py/overly-permissive-file",
+      "path": "shared/iam.py",
+      "line": "os.chmod(path, 0o640)",
+      "reason": "Root-owned and readable by the service account's group on purpose (0640 root:agenti-run or the API's group): the account that must read it can, nobody else can, and only root can change it."
+    },
+    {
+      "rule": "py/overly-permissive-file",
+      "path": "shared/outputs.py",
+      "line": "fd = os.open(dest, flags, 0o640)",
+      "reason": "Root-owned and readable by the service account's group on purpose (0640 root:agenti-run or the API's group): the account that must read it can, nobody else can, and only root can change it."
+    },
+    {
+      "rule": "py/overly-permissive-file",
+      "path": "shared/run_files.py",
+      "line": "os.chmod(path, mode)",
+      "reason": "Root-owned and readable by the service account's group on purpose (0640 root:agenti-run or the API's group): the account that must read it can, nobody else can, and only root can change it."
+    },
+    {
+      "rule": "py/weak-sensitive-data-hashing",
+      "path": "shared/iam.py",
+      "line": "json.dumps(material, sort_keys=True, separators=(\",\", \":\")).encode()).hexdigest()",
+      "reason": "action_hash(): any password in the action is first replaced by its scrypt derivation (n=2^14), then the action is SHA-256'd for the grant binding; the binding is wiped once the grant is spent. CodeQL cannot see through the scrypt step."
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "shared/test_api_bridge.py",
+      "line": "PASS += 1; print(f\"  [ OK ] {label}\")",
+      "reason": "A test's pass line prints the check's label, a fixed description written in the test; no credential reaches it."
+    },
+    {
+      "rule": "py/overly-permissive-file",
+      "path": "shared/tool_registry.py",
+      "line": "fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o640)",
+      "reason": "A sandboxed program's output in the run's own slot (agenti-run:agenti-run). Group read is what the slot's other files have, so root's link-safe reader and the run can use it; it replaced open('w'), which made it 0644."
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "shared/keystore.py",
+      "line": "print(json.dumps(out))",
+      "reason": "out is a verb's result: ok/state/seal/counts, has()'s yes/no per variable. No verb puts a passphrase or key in it (get writes the tier to stdout itself, root-only, by design); the passphrase only taints the call chain."
+    },
+    {
+      "rule": "py/overly-permissive-file",
+      "path": "shared/keystore.py",
+      "line": "fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)",
+      "reason": "mode defaults to 0600; only a pre-0.1.4 shared plain key file (no seal yet) is written 0640 root:agenti-shared, its long-standing layout, so an upgraded box keeps working until a passphrase is set (operator decision 2026-11-08)."
+    },
+    {
+      "rule": "py/overly-permissive-file",
+      "path": "shared/keystore.py",
+      "line": "os.chmod(tmp, mode)",
+      "reason": "Same as the os.open above: 0600 except the legacy shared plain file (0640 root:agenti-shared) on an unsealed upgraded box."
+    },
+    {
+      "rule": "py/overly-permissive-file",
+      "path": "shared/run_records.py",
+      "line": "os.chmod(path, 0o640)",
+      "reason": "The CLI's _root_file, moved from bash: a run's root-owned ledgers (acks.jsonl, hidden.jsonl, the team record) are root:<service group> 0640 so the run can read them and cannot write them (the non-forgeability rule, like inbox.jsonl). No other account can read them."
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "shared/run_views.py",
+      "line": "print(json.dumps(result))",
+      "reason": "The dashboard's answer on stdout to the CLI (moved from its heredoc): run states and, for keys, only keystore.status's state/seal/tpm words and per-provider ready flags. keystore.status never returns a key or a path (CLAUDE.md invariant 5); nothing here is a secret."
+    },
+    {
+      "rule": "py/overly-permissive-file",
+      "path": "shared/run_records.py",
+      "line": "fd = os.open(a.file, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o640)",
+      "reason": "A run's inbox.jsonl, moved from the CLI's inline Python: root writes it (never through a link: O_NOFOLLOW) and the run reads it through the service group, so a run can see what it was sent and cannot rewrite it; the CLI then sets root:<service group> 0640. No other account can read it."
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "shared/test_grant_actions.py",
+      "line": "print(f\"  [{'OK' if ok else 'FAIL'}] {label}\" + (\"\" if ok else f\"\\n         got  {got!r}\\n         want {want!r}\"))",
+      "reason": "The test's own pass/fail line. The values it can print are the fixed fixture dicts in this file (a made-up password string, hashes of nothing real), shown only when a check fails."
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "shared/test_account_takeover.py",
+      "line": "print(f\"  [FAIL] {label}\\n         got  {got!r}\\n         want {want!r}\")",
+      "reason": "Test helper printing a check's label and values; the values are test fixtures, never real secrets."
+    }
+  ]
 }
