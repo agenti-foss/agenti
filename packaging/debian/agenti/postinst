@@ -15,7 +15,9 @@ case "$1" in
   Agenti is installed and its GUI is running.
 MSG
             # The one-time code the GUI's setup page asks for (and where to go).
-            /usr/bin/agenti setup-code --if-needed || true
+            # Never the code itself: apt keeps this output in term.log, which
+            # group adm can read (audit run 3, F07). It says how to see it.
+            /usr/bin/agenti setup-code --hint || true
             cat <<'MSG'
   Check the installation any time:  sudo agenti verify
 
@@ -26,8 +28,9 @@ MSG
             # run uses the new code. (A reinstall after `apt remove` finds no
             # units, so configure.sh starts and enables the GUI again.)
             /usr/lib/agenti/configure.sh install
-            # Upgraded before anyone finished setup: say how, again.
-            /usr/bin/agenti setup-code --if-needed || true
+            # Upgraded before anyone finished setup: say how, again (never the
+            # code: see above). Once setup is done this also retires the code.
+            /usr/bin/agenti setup-code --hint || true
         fi
         ;;
     abort-upgrade|abort-remove|abort-deconfigure)

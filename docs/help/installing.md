@@ -86,8 +86,10 @@ restored virtual machine or a dual-boot PC often has the wrong time.
    internet can reach it; on your network, only someone with the setup code
    can claim the server.
 2. Enter the **setup code** the installer printed. To see it again:
-   `sudo agenti setup-code`. Twenty wrong tries cancel the code; make a new
-   one with `sudo agenti setup-code --new`.
+   `sudo agenti setup-code`. (Installed with plain `apt install`? The package
+   prints only that command, never the code: apt keeps its output in a log
+   other accounts can read.) A code lasts 24 hours and works once; twenty
+   wrong tries cancel it. `sudo agenti setup-code` makes a new one.
 3. Choose the admin's username, then a password, and scan the QR code with an
    authenticator app. **Save the recovery codes** it shows.
 4. Sign in. Setup then offers two optional steps, both also in
@@ -103,7 +105,10 @@ Both can wait: until a key is saved, the dashboard and the Launch page say
 *No model provider is configured yet*, with a link to add one. Closing
 the dashboard's notice hides it until you next sign in.
 
-The setup code stops working as soon as an admin can sign in.
+The setup code stops working as soon as an admin can sign in, and from then on
+setup never opens in the browser again. If every admin is ever locked out, make
+a new one at the terminal with `sudo agenti setup`. For the same reason Agenti
+refuses to demote, disable or delete the last admin who can sign in.
 
 ## First-run setup in a terminal: `sudo agenti setup`
 
@@ -229,7 +234,8 @@ commands to delete it yourself. A script can answer yes in advance:
 | The browser can't reach the address at all | Check the GUI listens on the network: `agenti gui status`. If it shows `127.0.0.1`, run `sudo agenti gui configure --bind 0.0.0.0 --tls`. A firewall on the machine must allow TCP port 8420. |
 | The browser says the connection is *not private* | Expected the first time: Agenti made its own certificate. Compare the fingerprint (`sudo agenti setup-code` while setup is pending, or `openssl x509 -in /var/lib/agenti/tls/api.crt -noout -fingerprint -sha256`), then accept. |
 | *that setup code is not right* | `sudo agenti setup-code` shows the current one. |
-| *there is no setup code right now* | Too many wrong tries canceled it: `sudo agenti setup-code --new`. |
+| *there is no setup code right now* | Too many wrong tries canceled it, or it was used: `sudo agenti setup-code --new`. |
+| *the setup code expired* | A code lasts 24 hours: `sudo agenti setup-code` shows a new one. |
 | *this machine's clock is wrong* (installer) | `sudo timedatectl set-ntp true`, check with `date -u`, then run the installer again. |
 | *this identity store is from an older Agenti (schema v1…)* | Agenti supports fresh installs only. Move the old store aside (the message gives the exact command) and run `sudo agenti setup`. |
 | *no Anthropic API key reached this run* | No key is set at any level. **Settings → AI providers**, or `sudo agenti setup`, or set one for the agent or the user (above). |

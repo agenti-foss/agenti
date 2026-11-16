@@ -54,7 +54,8 @@ nobody can sign in yet. Keep it on this machine instead:
 
 **In the browser.** Open the address the installer printed (`agenti gui
 status` shows it again). Enter the
-setup code (`sudo agenti setup-code` shows it again), choose the admin's name, a
+setup code (`sudo agenti setup-code` shows it again; a code lasts 24 hours and
+works once), choose the admin's name, a
 password and an authenticator app. After you sign in, setup offers the API key
 and the vault; both are optional and also in Settings → Platform. The setup page
 answers any browser that reaches the GUI directly, never a tunnel or proxy, and

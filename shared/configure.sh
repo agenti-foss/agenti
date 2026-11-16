@@ -220,9 +220,13 @@ configure_state() {
     # cannot open it at all. Created empty: no user exists until
     # `agenti setup` makes the first admin, so every request fails closed.
     if [[ ! -f "$AGENTI_IAM_DB" ]]; then
-        AGENTI_IAM_DB="$AGENTI_IAM_DB" python3 -c "
+        # Its final owner and mode from the first byte, and SQLite's own files
+        # under umask 077: created 0644 and tightened a moment later, a local
+        # account could open it in between and keep reading it (audit run 3, F10).
+        install -o root -g "$AUTHD_USER" -m 0640 /dev/null "$AGENTI_IAM_DB"
+        ( umask 077; AGENTI_IAM_DB="$AGENTI_IAM_DB" python3 -c "
 import sys; sys.path.insert(0, sys.argv[1])
-import iam; iam.open_iam(readonly=False).close()" "$AGENTI_LIBDIR" \
+import iam; iam.open_iam(readonly=False).close()" "$AGENTI_LIBDIR" ) \
             || die "could not create the user database at $AGENTI_IAM_DB"
         ok "created an empty user database (no users yet: run  sudo agenti setup)"
     fi

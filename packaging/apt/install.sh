@@ -72,8 +72,9 @@ cat "$tmp/update.log"
 apt-get install -y agenti || die "installing agenti failed; see the messages above. Try again with: sudo apt install agenti"
 echo
 echo "Agenti is installed. Updates arrive with the usual: sudo apt update && sudo apt upgrade"
-# apt may set up other packages after Agenti's own message, scrolling the
-# setup code away: say what to do next again, as the very last thing.
+# The package's own scripts never print the setup code (apt keeps their output
+# in term.log, which group adm can read). This script runs outside dpkg and
+# shows it once, as the very last thing, on the installer's own terminal.
 next=$(/usr/bin/agenti setup-code --if-needed 2>/dev/null || true)
 if [ -n "$next" ]; then
     printf '%s\n\n' "$next"

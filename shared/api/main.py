@@ -67,15 +67,22 @@ import routes_teams
 
 # uvicorn's access log goes to the journal, and an unused enrollment or reset
 # link in it is a working credential (audit run 2, confirmed live): the token
-# part of those paths is blanked before the line is written.
+# part of those paths is blanked before the line is written. The pages' own
+# links carry it after "#", which never reaches the server; a ?token= (a link
+# sent before that, audit run 3 F05) is blanked too.
 _LINK_PATH = re.compile(r"^(/(?:enrol|password-reset)/)[^/?#\s]+")
+_TOKEN_QUERY = re.compile(r"([?&]token=)[^&#\s]*")
+
+
+def redact_link_tokens(path: str) -> str:
+    return _TOKEN_QUERY.sub(r"\1<token>", _LINK_PATH.sub(r"\1<token>", path))
 
 
 class _RedactLinkTokens(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         args = record.args
         if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
-            record.args = (*args[:2], _LINK_PATH.sub(r"\1<token>", args[2]), *args[3:])
+            record.args = (*args[:2], redact_link_tokens(args[2]), *args[3:])
         return True
 
 
@@ -151,7 +158,7 @@ async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSON
     never internal paths or logic."""
     ref = uuid.uuid4().hex[:12]
     print(f"[agenti-api] unhandled exception [ref={ref}] on "
-          f"{request.method} {request.url.path}", file=sys.stderr)
+          f"{request.method} {redact_link_tokens(request.url.path)}", file=sys.stderr)
     traceback.print_exc(file=sys.stderr)
     return JSONResponse(
         status_code=500,

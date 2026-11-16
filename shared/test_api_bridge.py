@@ -265,12 +265,24 @@ _ns = {"re": __import__("re"), "logging": _lg}
 exec(_snip, _ns)
 _f = _ns["_RedactLinkTokens"]()
 for path, want in (("/enrol/AbC-123_xyz", "/enrol/<token>"), ("/password-reset/T0k3n?x=1", "/password-reset/<token>?x=1"),
-                   ("/agents/enum/status", "/agents/enum/status")):
+                   ("/agents/enum/status", "/agents/enum/status"),
+                   # audit run 3, F05: the pages' own URLs, from links sent before the "#" form
+                   ("/enrol.html?token=AbC-123_xyz", "/enrol.html?token=<token>"),
+                   ("/enrol.html?setup=1&token=AbC", "/enrol.html?setup=1&token=<token>"),
+                   ("/reset-password.html?token=T0k3n&x=1", "/reset-password.html?token=<token>&x=1")):
     _rec = _lg.LogRecord("uvicorn.access", _lg.INFO, "", 0, '%s - "%s %s HTTP/%s" %d',
                          ("10.0.0.1:5", "GET", path, "1.1", 200), None)
     _f.filter(_rec)
     check(f"access log line for {path}", _rec.getMessage(), f'10.0.0.1:5 - "GET {want} HTTP/1.1" 200')
 check("the filter is installed on uvicorn's access logger", 'logging.getLogger("uvicorn.access").addFilter(_RedactLinkTokens())' in _main_src, True)
+check("a crash report names the path with its token blanked",
+      "redact_link_tokens(request.url.path)" in _main_src, True)
+_gui = HERE / "gui" / "js"
+_link_js = "\n".join((_gui / f).read_text() for f in ("settings-users.js", "setup.js"))
+check("the GUI hands out links with the token after '#' (never sent to the server)",
+      ("?token=" in _link_js, _link_js.count("Agenti.linkUrl(") >= 4), (False, True))
+check("the link pages read it from there", all("Agenti.linkToken()" in (_gui / f).read_text()
+                                               for f in ("enrol.js", "reset-password.js")), True)
 
 section("a refused field is never repeated back (found 2026-11-06: a password on screen)")
 _snip = _common_src[_common_src.index("def _no_leading_dash"):_common_src.index("ArgValue = Annotated")]

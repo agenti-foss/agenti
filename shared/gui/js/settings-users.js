@@ -291,7 +291,7 @@ AgentiSettings.users = function (ctx) {
       try {
         const r = await resetPasswordWithApproval(name, "link");
         if (!r) return; // canceled
-        Agenti.showCopyable(resetPasswordLinkValue, `${location.origin}/reset-password.html?token=${encodeURIComponent(r.reset_token)}`, "Copy link");
+        Agenti.showCopyable(resetPasswordLinkValue, Agenti.linkUrl("reset-password.html", r.reset_token), "Copy link");
         resetPasswordLinkResult.hidden = false;
       } finally {
         resetPasswordLinkBtn.disabled = false;
@@ -316,7 +316,7 @@ AgentiSettings.users = function (ctx) {
         // Required 2FA comes back only through this one-time link (F11).
         if (r.enrolment_token) {
           Agenti.showCopyable(document.getElementById("reset-mfa-link-value"),
-            `${location.origin}/enrol.html?token=${encodeURIComponent(r.enrolment_token)}`, "Copy link");
+            Agenti.linkUrl("enrol.html", r.enrolment_token), "Copy link");
           document.getElementById("reset-mfa-link-result").hidden = false;
         }
       } finally {
@@ -471,7 +471,7 @@ AgentiSettings.users = function (ctx) {
     const linkPanel = document.getElementById("new-user-link-panel");
     const linkCode = document.getElementById("new-user-link");
     function showEnrolmentLink(name, token, lead) {
-      const url = `${location.origin}/enrol.html?token=${encodeURIComponent(token)}`;
+      const url = Agenti.linkUrl("enrol.html", token);
       document.getElementById("new-user-link-lead").textContent = lead;
       Agenti.showCopyable(linkCode, url, "Copy link");
       linkPanel.hidden = false;

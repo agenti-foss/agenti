@@ -18,7 +18,7 @@
 // sets up 2FA again instead: it asks for the CURRENT password, which it
 // never changes, and the authenticator is not optional.
 document.addEventListener("DOMContentLoaded", async () => {
-  const token = new URLSearchParams(location.search).get("token") || "";
+  const token = Agenti.linkToken();
   const title = document.getElementById("enrol-title");
   const sub = document.getElementById("enrol-sub");
   const banner = document.getElementById("enrol-banner");

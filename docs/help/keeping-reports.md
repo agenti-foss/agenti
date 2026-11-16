@@ -33,5 +33,5 @@ renames the account.
 | Message | Why |
 |---|---|
 | "you cannot disable the account you are currently using" | Ask another admin. |
-| "…is the only active admin" | Give someone else global admin first. |
+| "…is the only active admin who can sign in" | Give someone else admin first, and let them finish their set-up link. |
 | "password must be at least 8 characters" | Applies everywhere a password is set. |

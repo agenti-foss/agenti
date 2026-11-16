@@ -6,7 +6,7 @@
 // 2FA/passkeys are a deliberately separate admin action (reset MFA),
 // never something this link can reach.
 document.addEventListener("DOMContentLoaded", async () => {
-  const token = new URLSearchParams(location.search).get("token") || "";
+  const token = Agenti.linkToken();
   const sub = document.getElementById("reset-sub");
   const banner = document.getElementById("reset-banner");
   const form = document.getElementById("reset-form");

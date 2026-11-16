@@ -236,8 +236,9 @@ from `/proc/<pid>/mountinfo`.
   a new factor end sessions; demoting takes a grant (run 3).
   **First run:** `setup.html`, direct browsers only (`_setup_reachable`: no proxy
   headers or cross-site requests) + the setup code (`agenti setup-code`; hash in
-  runtime.db, 20 tries) → authd `setup_begin` grant → `admin setup-first-admin` →
-  enrollment link. Org API key from the web: `admin/api-key`, grant on its SHA-256.
+  runtime.db, 20 tries, 24 h, one use; never printed by postinst) → authd `setup_begin` grant → `admin setup-first-admin` →
+  enrollment link; `setup-done` latches once an admin can sign in (setup never reopens).
+  Link tokens travel after `#` (`Agenti.linkUrl`/`linkToken`). Org API key: `admin/api-key`.
 - **Agent controls (Settings → Agents):** system prompt / skills / org
   instructions / per-user memory with history and revert; per-agent scope that
   can only narrow; a reviewed **program catalog** (`tool-catalog.json` +

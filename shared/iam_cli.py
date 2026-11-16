@@ -71,6 +71,8 @@ from iam import (
     remove_own_passkey,
     reset_passkeys,
     reset_totp,
+    note_setup_done,
+    setup_code_file,
     _mark_reenrol,
     reenrol_required,
     resolve_env_args,
@@ -459,6 +461,9 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
             q.add_argument("--new", action="store_true", help="replace it with a fresh code")
             q.add_argument("--clear", action="store_true",
                            help="delete it (done by itself once an admin can sign in)")
+            q.add_argument("--check", action="store_true",
+                           help="only say whether setup is still needed; makes no code (the "
+                                "package scripts use it, so no code reaches apt's log)")
 
         if _want("setup-first-admin"):
             q = add("setup-first-admin", "from the GUI's setup page: spend a setup-code grant to "
@@ -572,7 +577,17 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
     ap = _build(_chosen_command(resolve_env_args(sys.argv[1:])))
     a = ap.parse_args(resolve_env_args(sys.argv[1:]))
 
+    writable = {}   # the iam.db connection, once a verb opened it for writing
+
     def emit(obj, lines: Iterable[str] = ()) -> int:
+        # After every successful write: once an admin can sign in, first-run
+        # setup is over for good and its code goes (audit run 3, F39). Every
+        # path that can give an admin a credential is a root CLI write.
+        if writable.get("conn") is not None and note_setup_done(writable["conn"]) \
+                and setup_code_file().exists():
+            with runtime_or_none() as rt:
+                if rt is not None:
+                    clear_setup_code(rt)
         if a.json:
             print(_json.dumps(public_json(obj)))
         else:
@@ -631,6 +646,8 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
                         ["permissions:"] + [f"  {p}" for p in PERMISSIONS])
 
         conn = open_iam(readonly=readonly)
+        if not readonly:
+            writable["conn"] = conn
 
         if a.cmd == "user":
             if a.sub == "add":
@@ -686,7 +703,7 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
                               "    asks for its current password), or here:",
                               f"      sudo agenti admin user enroll-2fa {a.name}"]
                     lines += ([f"    ONE-TIME SET-UP LINK (shown once, valid {ENROLMENT_TOKEN_TTL_S // 3600}h, "
-                               f"open enrol.html?token=<this> on the GUI): {link}"] if link else
+                               f"open enrol.html#token=<this> on the GUI): {link}"] if link else
                               [f"    issue the link: sudo agenti admin mint-enrolment-link {a.name}"])
                 else:
                     lines += ["    next sign-in is password-only (2FA is not required for it, or it still has a passkey)",
@@ -1011,6 +1028,12 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
 
         if a.cmd == "setup-code":
             with runtime_store() as rt:
+                if a.check:
+                    done = note_setup_done(conn) or not setup_needed(conn)
+                    if done:
+                        clear_setup_code(rt)
+                    return emit({"setup_needed": not done},
+                                ["  setup is done" if done else "  setup is still needed"])
                 if a.clear or not setup_needed(conn):
                     clear_setup_code(rt)
                     if a.clear:
@@ -1023,6 +1046,8 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
         if a.cmd == "setup-first-admin":
             with runtime_store() as rt:
                 link = setup_first_admin(conn, rt, a.name, a.grant)
+                # One use: finishing an abandoned setup takes a new code (F39).
+                clear_setup_code(rt)
             return emit({"principal": a.name, "role": "admin", "enrolment_token": link},
                         [f"  ✓ '{a.name}' is the first admin; finish with the enrollment link"])
 

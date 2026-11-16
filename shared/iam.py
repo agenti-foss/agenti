@@ -359,6 +359,11 @@ def _connect(path: Path, *, readonly: bool, wal: bool) -> sqlite3.Connection:
                 f"If this is a fresh install, set it up:\n"
                 f"  sudo agenti setup")
     path.parent.mkdir(parents=True, exist_ok=True)
+    # A new store starts private (0600), whatever the umask: SQLite would make
+    # it 0666 & ~umask, readable by everyone until a caller tightened it, and a
+    # descriptor opened in that window keeps reading it (audit run 3, F10).
+    with contextlib.suppress(FileExistsError):
+        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR | os.O_NOFOLLOW, 0o600))
     conn = sqlite3.connect(path)
     # WAL only where the SAME account both reads and writes (runtime.db).
     # iam.db is written by root and read by agenti-api, and a WAL reader must
@@ -811,22 +816,47 @@ def web_approve_api_key(conn, runtime, sha256: str, grant_id: str) -> str:
 SETUP_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # no 0/O, 1/I: read off a screen
 SETUP_CODE_GROUPS = 4                                       # XXXX-XXXX-XXXX-XXXX, 80 bits
 SETUP_CODE_MAX_FAILURES = 20                                # then it is burned
+SETUP_CODE_TTL_S = 24 * 3600                                # then it expires (audit run 3, F07)
 SETUP_ACTOR = "setup-code"                                  # the "approver" of the first admin
+# Set (by root, in iam.db) the first time an admin can sign in. From then on
+# setup is over for good: no setup code is issued or accepted again, even if
+# later no admin can sign in (audit run 3, F39). The terminal's own
+# `sudo agenti setup` is the way back in.
+SETUP_DONE_KEY = "setup-done"
 
 
 def setup_code_file() -> Path:
     return paths.state() / "setup-code"
 
 
+def _signin_admins(conn) -> list[str]:
+    """Active admins who can sign in (have a password or a passkey)."""
+    return [r["name"] for r in conn.execute(
+        "SELECT p.name FROM principals p WHERE p.kind='user' AND p.active=1 AND p.role='admin'"
+        " AND (p.password_hash IS NOT NULL"
+        "      OR EXISTS (SELECT 1 FROM passkeys k WHERE k.principal = p.name))")]
+
+
 def setup_needed(conn) -> bool:
     """True until some active admin can sign in (has a password or a
     passkey). An admin an earlier attempt left without a credential does not
-    count, so a setup abandoned halfway can be finished."""
-    row = conn.execute(
-        "SELECT 1 FROM principals p WHERE p.kind='user' AND p.active=1 AND p.role='admin'"
-        " AND (p.password_hash IS NOT NULL"
-        "      OR EXISTS (SELECT 1 FROM passkeys k WHERE k.principal = p.name)) LIMIT 1").fetchone()
-    return row is None
+    count, so a setup abandoned halfway can be finished. Once an admin could
+    sign in, never again (SETUP_DONE_KEY)."""
+    if get_setting(conn, SETUP_DONE_KEY) == "1":
+        return False
+    return not _signin_admins(conn)
+
+
+def note_setup_done(conn) -> bool:
+    """Root: latch SETUP_DONE_KEY once an admin can sign in. Returns whether
+    setup is done. Called by every root CLI write (iam_cli) and by the package
+    scripts' `setup-code --hint`."""
+    if get_setting(conn, SETUP_DONE_KEY) == "1":
+        return True
+    if _signin_admins(conn):
+        set_setting(conn, SETUP_DONE_KEY, "1")
+        return True
+    return False
 
 
 def setup_action(principal: str) -> dict:
@@ -854,8 +884,9 @@ def issue_setup_code(runtime, *, renew: bool = False) -> str:
     always, with renew). The plaintext goes to a 0600 root file; runtime.db
     keeps only its hash, which is all agenti-authd ever sees."""
     code = None if renew else read_setup_code()
-    row = runtime.execute("SELECT code_hash FROM setup_code WHERE id=1").fetchone()
-    if code and row is not None and secrets.compare_digest(row["code_hash"], _hash_setup_code(code)):
+    row = runtime.execute("SELECT code_hash, created_at FROM setup_code WHERE id=1").fetchone()
+    if (code and row is not None and secrets.compare_digest(row["code_hash"], _hash_setup_code(code))
+            and time.time() - row["created_at"] < SETUP_CODE_TTL_S):
         return code
     raw = "".join(secrets.choice(SETUP_CODE_ALPHABET) for _ in range(4 * SETUP_CODE_GROUPS))
     code = "-".join(raw[i:i + 4] for i in range(0, len(raw), 4))
@@ -882,10 +913,16 @@ def check_setup_code(runtime, code: str) -> bool:
     """agenti-authd: is this the current setup code? A wrong one counts
     against it; after SETUP_CODE_MAX_FAILURES the code is burned and the
     terminal must issue a new one. Raises IAMError when there is no code."""
-    row = runtime.execute("SELECT code_hash, failures FROM setup_code WHERE id=1").fetchone()
+    row = runtime.execute("SELECT code_hash, failures, created_at FROM setup_code WHERE id=1").fetchone()
     if row is None:
         raise IAMError("there is no setup code right now (too many wrong tries, or it was never "
                        "made). On the Agenti machine run:  sudo agenti setup-code --new")
+    if time.time() - row["created_at"] >= SETUP_CODE_TTL_S:
+        # A copy that leaked (a log, a screenshot) stops working (F07).
+        runtime.execute("DELETE FROM setup_code")
+        runtime.commit()
+        raise IAMError(f"the setup code expired (each lasts {SETUP_CODE_TTL_S // 3600} hours). "
+                       f"On the Agenti machine run:  sudo agenti setup-code")
     if secrets.compare_digest(row["code_hash"], _hash_setup_code(code)):
         return True
     if row["failures"] + 1 >= SETUP_CODE_MAX_FAILURES:
@@ -1643,7 +1680,7 @@ def set_principal_role(conn, name: str, role: str, actor: str) -> None:
     _require_principal(conn, name)
     if role != "admin" and _is_last_admin(conn, name):
         raise IAMError(
-            f"{name!r} is the only active admin — demoting them would leave no admin. "
+            f"{name!r} is the only active admin who can sign in — demoting them would leave no admin. "
             f"Promote another account first: "
             f"sudo agenti admin bind user <name> --role admin")
     conn.execute("UPDATE principals SET role=? WHERE name=?", (role, name))
@@ -1671,7 +1708,7 @@ def set_principal_active(conn, name: str, active: bool, actor: str | None = None
                            "ask another admin to do it.")
         if _is_last_admin(conn, name):
             raise IAMError(
-                f"{name!r} is the only active admin — disabling them would lock everyone "
+                f"{name!r} is the only active admin who can sign in — disabling them would lock everyone "
                 f"out of the admin screens. Give another account admin first: "
                 f"sudo agenti admin bind user <name> --role admin")
     if conn.execute("UPDATE principals SET active=? WHERE name=?",
@@ -1688,15 +1725,16 @@ def set_principal_active(conn, name: str, active: bool, actor: str | None = None
     return n
 
 
-def _active_admins(conn) -> list[str]:
-    return [r["name"] for r in conn.execute(
-        "SELECT name FROM principals WHERE active=1 AND role='admin'"
-    )]
-
-
 def _is_last_admin(conn, name: str) -> bool:
-    admins = _active_admins(conn)
-    return name in admins and len(admins) == 1
+    """Is `name` the only active admin, or the only active admin who can sign
+    in? Demoting, disabling or deleting them would leave nobody to sign in to
+    the admin screens, even if an admin who has not finished their set-up link
+    exists (audit run 3, F39: that state used to reopen first-run setup to
+    the network)."""
+    active = [r["name"] for r in conn.execute(
+        "SELECT name FROM principals WHERE active=1 AND role='admin'")]
+    signin = _signin_admins(conn)
+    return (name in active and len(active) == 1) or (name in signin and len(signin) == 1)
 
 
 def _owner_slots(owner: str) -> list[Path]:
@@ -1971,7 +2009,7 @@ def delete_principal(conn, runtime, name: str, actor: str) -> dict:
                        "have another admin do it, or sign in as someone else first")
     if _is_last_admin(conn, name):
         raise IAMError(
-            f"{name!r} is the only active admin — deleting them would leave nobody able "
+            f"{name!r} is the only active admin who can sign in — deleting them would leave nobody able "
             f"to administer the platform. Give someone else admin first: "
             f"sudo agenti admin bind user <name> --role admin")
     cred_ids = [r["credential_id"] for r in conn.execute(

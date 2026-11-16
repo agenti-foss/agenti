@@ -3488,10 +3488,11 @@ Run it as yourself:  sudo agenti $what"
 }
 
 # `agenti setup-code`: the one-time code the GUI's setup page asks for
-# (operator decision 2026-10-26). Shown by the package's first install too.
+# (operator decision 2026-10-26). The package's scripts only point to it
+# (--hint): apt saves their output in a log group adm can read (audit run 3, F07).
 setup_code_usage() {
     cat <<'EOF'
-usage: sudo agenti setup-code [--new] [--if-needed]
+usage: sudo agenti setup-code [--new] [--if-needed] [--hint]
 
 Shows the one-time setup code. Until the first admin exists, the GUI's setup
 page asks for it, so only someone who can read this machine's terminal can
@@ -3501,19 +3502,23 @@ tunnel or proxy (agenti gui status shows the address).
 
   --new        replace the code with a fresh one (the old one stops working)
   --if-needed  print nothing, and succeed, when setup is already done
+  --hint       never print the code: only say how to see it, when setup is
+               still needed (the package's own scripts use this)
 
-Twenty wrong tries burn the code; make another with --new. It is deleted by
-itself once an admin can sign in. Prefer the terminal?  sudo agenti setup
+A code lasts 24 hours and works once; twenty wrong tries burn it. Run this
+again for a new one. Once an admin can sign in, setup is over for good and no
+code is made again. Prefer the terminal?  sudo agenti setup
 EOF
 }
 
 cmd_setup_code() {
     local -a args=()
-    local if_needed=0
+    local if_needed=0 hint=0
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --new) args+=(--new); shift ;;
             --if-needed) if_needed=1; shift ;;
+            --hint) hint=1; shift ;;
             -h|--help) setup_code_usage; return 0 ;;
             *) die "unknown option for setup-code: $1
 $(setup_code_usage)" ;;
@@ -3521,6 +3526,15 @@ $(setup_code_usage)" ;;
     done
     [[ -f "$IAM_PY" ]] || die "$IAM_PY is missing. reinstall it:  $REINSTALL"
     local out rc=0 code
+    if [[ $hint -eq 1 ]]; then
+        out=$(iam_run --json --actor "$(invoking_user)" setup-code --check 2>&1) || return 0
+        [[ "$(printf '%s' "$out" | agenti_json_field setup_needed)" == "True" ]] || return 0
+        printf '\n  %sNext: finish setting up Agenti in a browser.%s The address and the\n' "$c_b" "$c_0"
+        printf '  one-time setup code are shown only in your own terminal, with:\n\n'
+        printf '      sudo agenti setup-code\n\n'
+        printf '  (Set up in the terminal instead: sudo agenti setup)\n\n'
+        return 0
+    fi
     out=$(iam_run --json --actor "$(invoking_user)" setup-code "${args[@]}" 2>&1) || rc=$?
     code=$(printf '%s' "$out" | agenti_json_field setup_code)
     if [[ $rc -ne 0 || -z "$code" ]]; then

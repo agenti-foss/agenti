@@ -278,6 +278,22 @@ const Agenti = (() => {
     const what = label || "Copy";
     return `<button type="button" class="copy-btn" data-copy="${esc(text)}" title="${esc(what)}" aria-label="${esc(what)}">${COPY_ICON}</button>`;
   }
+  // One-time links (set-up, password reset) carry their token after the "#":
+  // a browser never sends that part to the server, so it can reach no access
+  // log or proxy (audit run 3, F05). linkUrl builds one; linkToken reads it
+  // (or the ?token= of a link sent before) and takes it out of the address bar.
+  function linkUrl(page, token, query) {
+    return `${location.origin}/${page}${query ? `?${query}` : ""}#token=${encodeURIComponent(token)}`;
+  }
+  function linkToken() {
+    const token = new URLSearchParams(location.hash.slice(1)).get("token")
+      || new URLSearchParams(location.search).get("token") || "";
+    const q = new URLSearchParams(location.search);
+    q.delete("token");
+    const rest = q.toString();
+    history.replaceState(null, "", location.pathname + (rest ? `?${rest}` : ""));
+    return token;
+  }
   // A one-time value (2FA secret, recovery codes, a link) with a fresh copy button.
   function showCopyable(el, text, label) {
     el.textContent = text;
@@ -1576,7 +1592,7 @@ const Agenti = (() => {
     // The agent catalog (GET /agents): one request per page; `fresh` asks again.
     agents: (opts) => memoGet("agents", opts),
     run, takesTarget, capsInto,
-    copyButton, copyButtonHtml, showCopyable, qrCode,
+    copyButton, copyButtonHtml, showCopyable, qrCode, linkUrl, linkToken,
     webauthnCreate, webauthnGet, webauthnOriginHint, webauthnConfig, passkeysUsable, passkeyCanceled,
     requireApproval, approvePost, selfCreds, ask,
     cardBanner, dismissibleBanner, noProviderBanner, hiddenBannerCount, showHiddenBanners, forgetClosedBanners, tip, codeWait,

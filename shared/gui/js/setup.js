@@ -51,7 +51,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     btn.disabled = true;
     try {
       const r = await Agenti.post("setup/admin", { code, name }, { noRedirect: true });
-      location.href = `enrol.html?setup=1&token=${encodeURIComponent(r.enrolment_token)}`;
+      location.href = Agenti.linkUrl("enrol.html", r.enrolment_token, "setup=1");
     } catch (err) {
       Agenti.banner(banner, "err", Agenti.errorText(err));
       btn.disabled = false;
