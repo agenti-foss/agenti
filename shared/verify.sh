@@ -461,8 +461,8 @@ list-users||"name"
 web-bind|deploy-verify-no-such-user --role operator --grant not-a-real-grant|no user named
 reset-user-password|__deploy_verify_no_such_user__ --new=x --grant=not-a-real-grant|no such approval grant
 reset-user-mfa|__deploy_verify_no_such_user__ --grant=not-a-real-grant|no such approval grant
-password-reset-check|not-a-real-token|invalid or has expired
-password-reset-consume|not-a-real-token --new=x|invalid or has expired
+password-reset-check|not-a-real-token|invalid,? (or )?has expired
+password-reset-consume|not-a-real-token --new=x|invalid,? (or )?has expired
 bindings|--user __deploy_verify_no_such_user__|^\[\]$
 policy||require-separate-approver
 passkey-commit|__deploy_verify_no_such_user__ --credential-id=x --alg=ES256 --x=abc --y=def --sign-count 0 --grant=not-a-real-grant|no user named
