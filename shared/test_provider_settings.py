@@ -12,6 +12,13 @@ from run_secrets import read_secrets
 from egress_relay import DEFAULT_ALLOW, allow_endpoint
 
 
+# The key store reads $AGENTI_STATE/keys and $AGENTI_KEYS_RUN (default
+# /var/lib/agenti, /run/agenti-keys): empty folders here, so a
+# machine with Agenti installed cannot change the answer.
+os.environ["AGENTI_STATE"] = tempfile.mkdtemp(prefix="agenti-provider-state-")
+os.environ["AGENTI_KEYS_RUN"] = tempfile.mkdtemp(prefix="agenti-provider-keys-run-")
+
+
 class ProviderSettings(unittest.TestCase):
     def test_readiness_and_per_key_tiers(self):
         with tempfile.TemporaryDirectory() as folder:

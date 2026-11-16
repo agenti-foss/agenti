@@ -16,7 +16,12 @@ class ProviderPrecheck(unittest.TestCase):
         self.addCleanup(self.folder.cleanup)
         self.org = Path(self.folder.name) / "org"
         self.org.mkdir()
-        self.environment = patch.dict(os.environ, {}, clear=True)
+        # The key store reads $AGENTI_STATE/keys and $AGENTI_KEYS_RUN (default
+        # /var/lib/agenti, /run/agenti-keys): empty folders here, so a machine
+        # with Agenti installed cannot change the answer.
+        self.state = {"AGENTI_STATE": str(Path(self.folder.name) / "state"),
+                      "AGENTI_KEYS_RUN": str(Path(self.folder.name) / "keys-run")}
+        self.environment = patch.dict(os.environ, self.state, clear=True)
         self.environment.start()
         self.addCleanup(self.environment.stop)
         self.policy = {"allowed_models": ["openai:*", "local:*", "anthropic:*"],
@@ -76,7 +81,7 @@ class ProviderPrecheck(unittest.TestCase):
                 ("sonnet", {"ANTHROPIC_API_KEY": "fixture"}, True),
             ):
                 (slot / "run-config.json").write_text(json.dumps({"model": model}))
-                with patch.dict(os.environ, environment, clear=True):
+                with patch.dict(os.environ, {**environment, **self.state}, clear=True):
                     preflight.results.clear()
                     preflight.check_secrets()
                     self.assertEqual(preflight.results[-1][0], expected, model)
@@ -98,7 +103,7 @@ class ProviderPrecheck(unittest.TestCase):
             ):
                 (slot / "run-config.json").write_text(json.dumps({"model": model}))
                 with patch.dict(os.environ, {"AGENTI_RELAY": "http://127.0.0.1:8429",
-                                             "LOCAL_LLM_BASE_URL": address}, clear=True):
+                                             "LOCAL_LLM_BASE_URL": address, **self.state}, clear=True):
                     preflight.results.clear()
                     preflight.check_egress()
                     self.assertTrue(preflight.results[-1][0], preflight.results[-1])

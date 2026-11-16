@@ -7,12 +7,18 @@ from (shared/run_coverage.py, audit run 1 F04: stop only what lost cover).
 No root, no systemd: builds a real org folder with an engagement record and
 asks the same function the CLI asks after every engagement change."""
 import json
+import os
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+# The key store reads $AGENTI_STATE/keys and $AGENTI_KEYS_RUN (default
+# /var/lib/agenti, /run/agenti-keys): empty folders here (the CLI calls inherit them), so a
+# machine with Agenti installed cannot change the answer.
+os.environ["AGENTI_STATE"] = tempfile.mkdtemp(prefix="agenti-coverage-state-")
+os.environ["AGENTI_KEYS_RUN"] = tempfile.mkdtemp(prefix="agenti-coverage-keys-run-")
 sys.path.insert(0, str(HERE))
 import engagement_context as ec  # noqa: E402
 import run_coverage  # noqa: E402

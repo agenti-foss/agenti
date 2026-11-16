@@ -143,12 +143,21 @@ def normalize(text: str, root: Path) -> str:
 # Inside the namespace only "root" (your own uid) exists, so the verbs that
 # hand files to Agenti's accounts (install -o agenti-run, chown root:agenti-run)
 # would fail. A private mount namespace sees copies of /etc/passwd and /etc/group
-# that add those accounts, mapped onto the namespace's root.
+# that add those accounts, mapped onto the namespace's root. A machine with
+# Agenti installed already has them, under ids the namespace cannot map (a
+# chown to one is EINVAL), so the real entries are dropped first.
 ACCOUNTS = Path(tempfile.mkdtemp(prefix="agenti-cli-accounts-"))
-(ACCOUNTS / "passwd").write_text(Path("/etc/passwd").read_text() + "".join(
-    f"{u}:x:0:0::/nonexistent:/usr/sbin/nologin\n" for u in ("agenti-run", "agenti-api", "agenti-authd")))
-(ACCOUNTS / "group").write_text(Path("/etc/group").read_text() + "".join(
-    f"{g}:x:0:\n" for g in ("agenti-run", "agenti-api", "agenti-authd", "agenti-sock")))
+
+
+def _accounts_file(real, names, line):
+    kept = [x for x in Path(real).read_text().splitlines(keepends=True) if x.split(":", 1)[0] not in names]
+    return "".join(kept) + "".join(line.format(n) for n in names)
+
+
+(ACCOUNTS / "passwd").write_text(_accounts_file(
+    "/etc/passwd", ("agenti-run", "agenti-api", "agenti-authd"), "{}:x:0:0::/nonexistent:/usr/sbin/nologin\n"))
+(ACCOUNTS / "group").write_text(_accounts_file(
+    "/etc/group", ("agenti-run", "agenti-api", "agenti-authd", "agenti-sock"), "{}:x:0:\n"))
 ACCOUNTS_SH = 'mount --bind "$1" /etc/passwd && mount --bind "$2" /etc/group && shift 2 && exec "$@"'
 
 
