@@ -80,7 +80,10 @@ run only. Scope and safety checks still apply to every command.
 ## Report and marking a run complete
 
 **Report** shows this run's report, and lets you open it full-page, save it as PDF or
-download it as a Word file. When the run has finished, **Mark complete** moves it
+download it as a Word file. A Word file is built on its own, with a time limit, so
+a huge or odd report can never slow Agenti down for anyone else: if it is too large
+(over 4 MB) or takes too long, you are told so; open it full-page or save it as PDF
+instead. When the run has finished, **Mark complete** moves it
 to **Task History** on the dashboard, which lists every run you have completed.
 This page is about one run only; there is no list of earlier runs here.
 

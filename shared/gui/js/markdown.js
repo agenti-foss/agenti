@@ -18,10 +18,24 @@ const AgentiMarkdown = (() => {
   const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
 
-  const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
+  // Linear patterns only, the same grammar as shared/api/docx.py (audit run 3,
+  // F01: the old heading and unbounded link patterns froze on one crafted line).
+  const HEADING = /^(#{1,6})\s+(.*)$/;
   const UL = /^\s{0,3}[-*+]\s+(.*)$/;
   const OL = /^\s{0,3}\d+[.)]\s+(.*)$/;
-  const TABLE_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+  const SEP_CELL = /^:?-{2,}:?$/;
+  const MAX_LINE_CHARS = 10000;
+  function headingText(raw) {          // 'Title ##  ' -> 'Title', no regex (a /#+$/ backtracks)
+    let s = raw.trimEnd(); let e = s.length;
+    while (e > 0 && s[e - 1] === "#") e--;
+    return s.slice(0, e).trimEnd();
+  }
+  function isTableSep(line) {
+    let s = line.trim();
+    if (s.startsWith("|")) s = s.slice(1);
+    if (s.endsWith("|")) s = s.slice(0, -1);
+    return s.split("|").every((c) => SEP_CELL.test(c.trim()));
+  }
   const HR = /^\s*(-{3,}|\*{3,}|_{3,})\s*$/;
   const KV = /^\*\*[^*\n]{1,40}:\*\*\s/;
 
@@ -40,7 +54,7 @@ const AgentiMarkdown = (() => {
   }
 
   function parseBlocks(md) {
-    const lines = String(md ?? "").replace(/\r\n/g, "\n").split("\n");
+    const lines = String(md ?? "").replace(/\r\n/g, "\n").split("\n").map((l) => l.slice(0, MAX_LINE_CHARS));
     const blocks = []; let para = []; let i = 0;
     const flush = () => { if (para.length) { blocks.push({ kind: "para", text: para.map((x) => x.trim()).join(" ") }); para = []; } };
     while (i < lines.length) {
@@ -52,7 +66,7 @@ const AgentiMarkdown = (() => {
       }
       if (!st) { flush(); i++; continue; }
       let m = HEADING.exec(line);
-      if (m) { flush(); blocks.push({ kind: "heading", level: m[1].length, text: m[2] }); i++; continue; }
+      if (m) { flush(); blocks.push({ kind: "heading", level: m[1].length, text: headingText(m[2]) }); i++; continue; }
       if (HR.test(line)) { flush(); blocks.push({ kind: "hr" }); i++; continue; }
       if (st.startsWith(">")) {
         flush(); const q = [];
@@ -69,7 +83,7 @@ const AgentiMarkdown = (() => {
         }
         blocks.push({ kind, items }); continue;
       }
-      if (st.includes("|") && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1])) {
+      if (st.includes("|") && i + 1 < lines.length && isTableSep(lines[i + 1])) {
         flush(); const rows = [splitRow(line)]; i += 2;
         while (i < lines.length && lines[i].includes("|") && lines[i].trim()) { rows.push(splitRow(lines[i])); i++; }
         blocks.push({ kind: "table", rows }); continue;
@@ -81,8 +95,8 @@ const AgentiMarkdown = (() => {
     return blocks;
   }
 
-  const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+?\*\*)|(\[[^\]\n]+\]\((?:https?:\/\/)[^)\s]+\))|((?<![\w*])[*_][^*_\n]+?[*_](?![\w*]))/g;
-  const INLINE_DOCS = /(`[^`\n]+`)|(\*\*[^*\n]+?\*\*)|(\[[^\]\n]+\]\([^)\s]+\))|((?<![\w*])[*_][^*_\n]+?[*_](?![\w*]))/g;
+  const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+?\*\*)|(\[[^\]\n]{1,300}\]\((?:https?:\/\/)[^)\s]{1,2000}\))|((?<![\w*])[*_][^*_\n]+?[*_](?![\w*]))/g;
+  const INLINE_DOCS = /(`[^`\n]+`)|(\*\*[^*\n]+?\*\*)|(\[[^\]\n]{1,300}\]\([^)\s]{1,2000}\))|((?<![\w*])[*_][^*_\n]+?[*_](?![\w*]))/g;
 
   function inline(text, opts) {
     const o = opts || {};

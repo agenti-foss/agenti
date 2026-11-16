@@ -334,9 +334,42 @@ def _approve(sid: str, body, action: dict, request: Request) -> dict:
                   action={**action, "resource": iam.ORG_RESOURCE}, addr=_client_addr(request))
 
 
+# Word documents are built in a child process: the converter parses text a
+# model wrote, and this process serves every user (audit run 3, F01). The
+# child has its own CPU and memory limit (docx._child_main) and a wall clock
+# here; at most DOCX_CONCURRENCY build at once.
+DOCX_WALL_SECONDS = 20
+DOCX_CONCURRENCY = 2
+_docx_slots = threading.BoundedSemaphore(DOCX_CONCURRENCY)
+
+
+def _docx_bytes(md: str, title: str) -> bytes:
+    import subprocess
+    if not _docx_slots.acquire(blocking=False):
+        raise HTTPException(status_code=429, detail="Word documents are being built for others right now; "
+                                                    "try again in a moment.")
+    try:
+        proc = subprocess.run([sys.executable, "-I", report_docx.__file__],
+                              input=json.dumps({"markdown": md, "title": title, "creator": "Agenti"}).encode(),
+                              capture_output=True, timeout=DOCX_WALL_SECONDS, env={})
+    except subprocess.TimeoutExpired:
+        raise HTTPException(status_code=503, detail="this report took too long to turn into a Word document. "
+                                                    "Download it as HTML or print it to PDF instead.")
+    finally:
+        _docx_slots.release()
+    if proc.returncode == 3:
+        raise HTTPException(status_code=413, detail=f"this report is larger than "
+                            f"{report_docx.MAX_REPORT_BYTES >> 20} MB, too large for a Word document. "
+                            "Download it as HTML instead.")
+    if proc.returncode != 0 or not proc.stdout.startswith(b"PK"):
+        raise HTTPException(status_code=503, detail="the Word document could not be built (it ran out of "
+                                                    "time or memory). Download the report as HTML instead.")
+    return proc.stdout
+
+
 def _docx(md: str, title: str, filename: str) -> RawResponse:
     return RawResponse(
-        content=report_docx.markdown_to_docx(md, title=title, creator="Agenti"),
+        content=_docx_bytes(md, title),
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         headers={"Content-Disposition": f'attachment; filename="{filename}"',
                  "Cache-Control": "no-store"})

@@ -45,12 +45,39 @@ class Block:
     rows: list[list[str]] = field(default_factory=list)  # table rows (first = header)
 
 
-_HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+# Every pattern here is linear in the line's length. A report is written by a
+# model and can hold an operator's note, and this runs for a download: the old
+# heading pattern (lazy text, then optional spaces, #s and spaces) and an
+# unbounded link pattern took seconds to minutes on one crafted line, holding
+# the web process for every user (audit run 3, F01). The heading's closing #s
+# are trimmed with str methods; the table separator is checked cell by cell.
+_HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
 _UL = re.compile(r"^\s{0,3}[-*+]\s+(.*)$")
 _OL = re.compile(r"^\s{0,3}\d+[.)]\s+(.*)$")
-_TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
+_SEP_CELL = re.compile(r":?-{2,}:?")
 _HR = re.compile(r"^\s*(-{3,}|\*{3,}|_{3,})\s*$")
 _KV = re.compile(r"^\*\*[^*\n]{1,40}:\*\*\s")
+
+
+# A line longer than this is cut (a report's real lines are far shorter), and
+# a report larger than MAX_REPORT_BYTES is not converted at all.
+MAX_LINE_CHARS = 10_000
+MAX_REPORT_BYTES = 4 << 20
+
+
+def _heading_text(raw: str) -> str:
+    """'Title ##  ' -> 'Title': trailing spaces, closing #s, spaces."""
+    return raw.rstrip().rstrip("#").rstrip()
+
+
+def _is_table_sep(line: str) -> bool:
+    """'|---|:--:|' and '--- | ---': every cell dashes, optionally aligned."""
+    s = line.strip()
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|"):
+        s = s[:-1]
+    return all(_SEP_CELL.fullmatch(c.strip()) for c in s.split("|"))
 
 
 def _split_row(line: str) -> list[str]:
@@ -74,7 +101,7 @@ def _split_row(line: str) -> list[str]:
 
 
 def parse_blocks(markdown: str) -> list[Block]:
-    lines = markdown.replace("\r\n", "\n").split("\n")
+    lines = [ln[:MAX_LINE_CHARS] for ln in markdown.replace("\r\n", "\n").split("\n")]
     blocks: list[Block] = []
     i = 0
     para: list[str] = []
@@ -101,7 +128,7 @@ def parse_blocks(markdown: str) -> list[Block]:
         m = _HEADING.match(line)
         if m:
             flush_para()
-            blocks.append(Block("heading", m.group(2), level=len(m.group(1))))
+            blocks.append(Block("heading", _heading_text(m.group(2)), level=len(m.group(1))))
             i += 1; continue
         if _HR.match(line):
             flush_para(); blocks.append(Block("hr")); i += 1; continue
@@ -125,7 +152,7 @@ def parse_blocks(markdown: str) -> list[Block]:
                     items[-1] += " " + lines[i].strip(); i += 1
             blocks.append(Block(kind, items=items))
             continue
-        if "|" in stripped and i + 1 < len(lines) and _TABLE_SEP.match(lines[i + 1]):
+        if "|" in stripped and i + 1 < len(lines) and _is_table_sep(lines[i + 1]):
             flush_para()
             rows = [_split_row(line)]
             i += 2
@@ -149,7 +176,7 @@ def parse_blocks(markdown: str) -> list[Block]:
 _INLINE = re.compile(
     r"(`[^`\n]+`)"                      # code
     r"|(\*\*[^*\n]+?\*\*)"              # bold
-    r"|(\[[^\]\n]+\]\((?:https?://)[^)\s]+\))"   # link
+    r"|(\[[^\]\n]{1,300}\]\((?:https?://)[^)\s]{1,2000}\))"   # link (bounded: F01)
     r"|((?<![\w*])[*_][^*_\n]+?[*_](?![\w*]))"   # italic (either marker)
 )
 
@@ -311,8 +338,14 @@ def _core(title: str, creator: str) -> str:
             f'<dcterms:modified xsi:type="dcterms:W3CDTF">{now}</dcterms:modified></cp:coreProperties>')
 
 
+class ReportTooLarge(ValueError):
+    pass
+
+
 def markdown_to_docx(markdown: str, *, title: str = "Report", creator: str = "Agenti") -> bytes:
     """The whole document as bytes, ready to send with the .docx media type."""
+    if len(markdown.encode("utf-8", "replace")) > MAX_REPORT_BYTES:
+        raise ReportTooLarge(f"the report is larger than {MAX_REPORT_BYTES >> 20} MB")
     blocks = parse_blocks(markdown)
     document = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
                 f'<w:document {_W}><w:body>{_body(blocks)}'
@@ -330,3 +363,35 @@ def markdown_to_docx(markdown: str, *, title: str = "Report", creator: str = "Ag
         z.writestr("docProps/core.xml", _core(title, creator))
         z.writestr("docProps/app.xml", _APP)
     return buf.getvalue()
+
+
+# ---------------------------------------------------------------------------
+# Child-process entry point. The web tier builds a document in a short-lived
+# child (routes_common._docx) under a CPU and memory limit, so even a pattern
+# that a future edit makes slow can stall only that child, never the one web
+# process every user shares (audit run 3, F01). Input on stdin as JSON
+# {"markdown", "title", "creator"}; the document on stdout; exit 3 = too large.
+# ---------------------------------------------------------------------------
+CHILD_CPU_SECONDS = 10
+CHILD_MEMORY_BYTES = 512 << 20          # under agenti-api's own MemoryMax=1G
+
+
+def _child_main() -> int:
+    import json
+    import resource
+    import sys
+    resource.setrlimit(resource.RLIMIT_CPU, (CHILD_CPU_SECONDS, CHILD_CPU_SECONDS + 1))
+    resource.setrlimit(resource.RLIMIT_AS, (CHILD_MEMORY_BYTES, CHILD_MEMORY_BYTES))
+    req = json.loads(sys.stdin.buffer.read(MAX_REPORT_BYTES * 2 + 65536) or b"{}")
+    try:
+        out = markdown_to_docx(str(req.get("markdown", "")), title=str(req.get("title", "Report")),
+                               creator=str(req.get("creator", "Agenti")))
+    except ReportTooLarge as e:
+        sys.stderr.write(str(e) + "\n")
+        return 3
+    sys.stdout.buffer.write(out)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_child_main())

@@ -4,9 +4,10 @@
 #   curl -fsSL https://apt.agenti-foss.org/install.sh | sudo sh
 #
 # What it does, all of which can be done by hand (docs/help/installing.md):
-#   1. downloads the release key and refuses it unless its fingerprint is
-#      2D6F 55F9 385B 8C76 0C2E 95BD 8111 66F5 1B2D AE49;
-#   2. saves it as /usr/share/keyrings/agenti-archive-keyring.asc;
+#   1. downloads the release key file and takes from it only the key whose
+#      fingerprint is 2D6F 55F9 385B 8C76 0C2E 95BD 8111 66F5 1B2D AE49
+#      (refusing the file if that key is not in it);
+#   2. saves that one key as /usr/share/keyrings/agenti-archive-keyring.asc;
 #   3. adds /etc/apt/sources.list.d/agenti.sources, trusted ONLY with that key;
 #   4. apt-get update, then apt-get install agenti (apt picks amd64 or arm64).
 # Set AGENTI_NO_INSTALL=1 to stop after step 3.
@@ -50,10 +51,20 @@ if ! curl -fsSL "$BASE/agenti-release-key.asc" -o "$tmp/key.asc" 2>"$tmp/curl.lo
     cat "$tmp/curl.log" >&2; clock_die "$tmp/curl.log"
     die "could not download $BASE/agenti-release-key.asc. Check the network and try again."
 fi
-got=$(gpg --show-keys --with-colons "$tmp/key.asc" 2>/dev/null | awk -F: '/^fpr/{print $10; exit}')
-[ "$got" = "$FPR" ] || die "the downloaded key's fingerprint is '${got:-unreadable}', not $FPR. Not trusting it; nothing was changed."
+# Only the release key itself goes into the keyring, never the downloaded
+# file: a file holding the release key AND another key (public or secret)
+# would otherwise make apt trust the other key too (audit run 3, F06). gpg
+# imports the file into this run's empty key folder and exports exactly one
+# key, by its full fingerprint; the export must then hold one primary key,
+# that one, and nothing else.
+gpg --batch --quiet --import "$tmp/key.asc" 2>/dev/null || true
+gpg --batch --armor --export --export-options export-minimal "$FPR" >"$tmp/release.asc" 2>/dev/null || true
+primaries=$(gpg --show-keys --with-colons "$tmp/release.asc" 2>/dev/null | grep -c -E '^(pub|sec):' || true)
+got=$(gpg --show-keys --with-colons "$tmp/release.asc" 2>/dev/null | awk -F: '/^fpr/{print $10; exit}')
+[ "$primaries" = 1 ] && [ "$got" = "$FPR" ] \
+    || die "the downloaded key file does not hold the release key $FPR. Not trusting it; nothing was changed."
 
-install -m 0644 "$tmp/key.asc" "$KEYRING"
+install -m 0644 "$tmp/release.asc" "$KEYRING"
 cat > "$SOURCES" <<EOF
 Types: deb
 URIs: $BASE

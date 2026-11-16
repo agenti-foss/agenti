@@ -129,8 +129,13 @@ cmd_check() {
     [[ -f "$dists/InRelease" ]] || die "$dists/InRelease does not exist: the repository is unsigned. Run: packaging/apt/repo.sh sign $repo"
     local tmp; tmp=$(mktemp -d); trap 'rm -rf "$tmp"; trap - RETURN' RETURN
     gpg --dearmor < "$KEY" > "$tmp/key.gpg"
-    gpgv --keyring "$tmp/key.gpg" --output "$tmp/Release.signed" "$dists/InRelease" 2>"$tmp/gpgv.log" \
+    gpgv --status-fd 3 --keyring "$tmp/key.gpg" --output "$tmp/Release.signed" "$dists/InRelease" \
+        2>"$tmp/gpgv.log" 3>"$tmp/gpgv.status" \
         || { cat "$tmp/gpgv.log" >&2; die "InRelease is not validly signed by the release key"; }
+    # Signed by THE release key, not by any key the key file happens to hold
+    # (VALIDSIG's last field is the primary key's fingerprint; audit run 3, F06).
+    [[ "$(awk '$2 == "VALIDSIG" {print $NF}' "$tmp/gpgv.status")" == "$FPR" ]] \
+        || die "InRelease is signed, but not by the release key $FPR"
     cmp -s "$tmp/Release.signed" "$dists/Release" \
         || die "InRelease signs a different Release than the one in the folder; run sign again"
     echo "  [ OK ] InRelease signed by $FPR"

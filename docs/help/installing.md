@@ -29,7 +29,7 @@ The command above adds Agenti's package repository to `apt` and installs
 Agenti. `apt` picks the right package for your CPU and installs the tools the
 agents use (nmap, tshark, suricata and others). A tool your system does not
 have is skipped without stopping the install. The packages are signed: the
-installer accepts the repository's key only if its fingerprint is
+installer takes from the downloaded key file only the key whose fingerprint is
 
 ```
 2D6F 55F9 385B 8C76 0C2E 95BD 8111 66F5 1B2D AE49
@@ -38,8 +38,11 @@ installer accepts the repository's key only if its fingerprint is
 **Prefer to do it by hand?** These are the same steps:
 
 ```
-curl -fsSL https://apt.agenti-foss.org/agenti-release-key.asc -o agenti.asc
-gpg --show-keys agenti.asc        # check the fingerprint above
+export GNUPGHOME=$(mktemp -d)     # an empty, throwaway key folder
+curl -fsSL https://apt.agenti-foss.org/agenti-release-key.asc | gpg --import
+gpg --armor --export --export-options export-minimal \
+    2D6F55F9385B8C760C2E95BD811166F51B2DAE49 > agenti.asc
+gpg --show-keys agenti.asc        # exactly one key, with the fingerprint above
 sudo install -m 0644 agenti.asc /usr/share/keyrings/agenti-archive-keyring.asc
 sudo tee /etc/apt/sources.list.d/agenti.sources >/dev/null <<'EOF'
 Types: deb

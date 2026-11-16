@@ -266,6 +266,11 @@ from `/proc/<pid>/mountinfo`.
   `LimitCORE=0`. trafficmon's suricata/zeek write to a temp dir; only allow-listed eve
   events/fields and zeek logs/columns reach evidence; URIs go through `_scrub_uri`.
   A forbidden pcap is deleted in a `finally`, also from capture_host's worker thread.
+- **Report rendering (run-3 F01):** docx.py and markdown.js share one grammar of LINEAR
+  patterns only (heading #s trimmed with str methods, table separator cell by cell, link
+  bounded); lines cut at 10,000 chars, docx refuses >4 MB. The API builds .docx in a
+  child (`python3 -I docx.py`, own RLIMIT_CPU/AS, 20 s wall, 2 at once). test_docx times
+  hostile lines in both.
 - **Retention:** run working data, history rows, files and analysis output age
   out after 30 days (`agenti-retention.timer`); reports stay; kept outputs are
   permanent and quota-gated (`output:promote`, Keep this report).
