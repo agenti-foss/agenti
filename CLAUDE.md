@@ -214,7 +214,8 @@ from `/proc/<pid>/mountinfo`.
   target. Every start is its own isolated run (fresh slot).
 - **Operator input:** `say` reaches the model after its current step (PostToolUse
   hook), never mid-tool; `note` never reaches it; `set-model` switches a live
-  run via `client.set_model()`; `ask_operator` pauses only that agent.
+  run via `client.set_model()`; `ask_operator` pauses only that agent. Private text
+  (say/note bodies, engagement fields) goes to root on stdin, never argv (run 3, F24).
 - **Teams:** `team create/start/...`; members run in `<owner>.team-<name>`
   slots (`set_copy team-<name>`); channel = `teams/<team>.d/`: root-only
   `channel.jsonl` + one `member-<agent>.jsonl` per member (+a), a run sees the folder ro
@@ -295,6 +296,9 @@ needs the real origin.
 - A `$(...)` assignment under `set -e` is exempt only as `x=$(cmd) || rc=$?`;
   `cmd | head -1` under `pipefail` dies of SIGPIPE — use `sed -n 1p`.
 - Backticks in a double-quoted bash string run a command (`` `bind` ``).
+- The bridge (`api_bridge.check`) judges `dispatched(argv)` (global flags out), never raw
+  positions; a name root turns into a path (`--to`, `--author`, member files) is checked at
+  every layer (run 3, F04/F08/F25).
 - `refuse_iam_writes_from_api` matches the **top-level verb name**: a new
   mutating verb must be added there AND to `cmd_admin`'s dispatch, and a
   read-only sub-verb of a refused verb needs its own top-level name.

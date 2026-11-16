@@ -20,7 +20,9 @@ text). This program:
     (default-deny: an allow-list built from every call in shared/api/routes_*.py,
     test_api_bridge.py keeps them in step), and enforces the argument rules
     the risky verbs need (`logs` takes -n N only; no --help anywhere; no
-    control characters; create-user cannot set a role);
+    control characters; create-user cannot set a role; --author and --owner
+    are names, --to an installed agent). Every rule reads the argv the CLI
+    will dispatch, after its global flags are taken out (dispatched());
   * moves every secret value (passwords, codes, link tokens, grants) out of
     the argument list into environment variables of the root process, which
     only root can read; iam.py, the only program that consumes them, reads
@@ -106,6 +108,33 @@ def _read_request(fd: int = 0) -> list[str]:
     return argv
 
 
+def dispatched(argv: list[str]) -> list[str]:
+    """`argv` as the CLI will dispatch it: its global-flag loop takes --json,
+    --owner X and --copy X (also as --owner=X, --copy=X) out from ANYWHERE
+    before it reads a single verb, so every rule below must look at what is
+    left, never at fixed positions of the raw list (audit run 3, F25:
+    `enum history --owner bob hide ...` passed the history-hide rule). The
+    owner and copy values must be names, as resolve_slot requires."""
+    out, i = [], 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--json":
+            i += 1
+            continue
+        name, eq, val = a.partition("=")
+        if name in ("--owner", "--copy"):
+            if not eq:
+                _need(i + 1 < len(argv), a)
+                val = argv[i + 1]
+                i += 1
+            _need(NAME.fullmatch(val), f"{name} {val}")
+            i += 1
+            continue
+        out.append(a)
+        i += 1
+    return out
+
+
 def check(argv: list[str]) -> None:
     """Raise Refused unless `argv` is a call the web tier makes."""
     for a in argv:
@@ -113,7 +142,15 @@ def check(argv: list[str]) -> None:
             raise Refused("an argument contains a control character")
         if a in ("--help", "-h"):
             raise Refused("--help is not available to the web tier")
-    words = [a for a in argv if not a.startswith("-")]
+    argv = dispatched(argv)
+    _need(argv, "an empty command")
+    # An author is a user's name, never a path or "agent:<x>" (F08), and
+    # --to names an installed agent (F04): root builds file names from both.
+    for i, a in enumerate(argv):
+        name, eq, val = a.partition("=")
+        if name in ("--author", "--to"):
+            value = val if eq else (argv[i + 1] if i + 1 < len(argv) else "")
+            _need(NAME.fullmatch(value) and (name != "--to" or _is_agent(value)), f"{name} {value}")
     first = argv[0]
     if first in ("agents",):
         return
@@ -121,10 +158,10 @@ def check(argv: list[str]) -> None:
         i = 1
         while i < len(argv):
             option = argv[i]
-            if option in ("--json", "--status"):
+            if option == "--status":
                 i += 1
                 continue
-            _need(option in ("--provider", "--owner", "--agent") and i + 1 < len(argv), "models options")
+            _need(option in ("--provider", "--agent") and i + 1 < len(argv), "models options")
             value = argv[i + 1]
             _need(value in ("anthropic", "openai", "local") if option == "--provider" else bool(NAME.fullmatch(value)), "models option value")
             if option == "--agent":
@@ -138,7 +175,7 @@ def check(argv: list[str]) -> None:
         # request body on stdin. Everything else about the vault is terminal-only.
         rest = argv[2:]
         _need(len(argv) > 1 and argv[1] == "enable"
-              and all(a.startswith(("--size=", "--grant=")) or a == "--json" for a in rest)
+              and all(a.startswith(("--size=", "--grant=")) for a in rest)
               and any(a.startswith("--grant=") for a in rest), f"vault {argv[1:2]}")
         return
     if first == "keys":
@@ -148,11 +185,13 @@ def check(argv: list[str]) -> None:
         # terminal-only, and no verb ever returns a key.
         rest = argv[2:]
         _need(len(argv) > 1 and argv[1] in ("unlock", "seal")
-              and all(a.startswith("--grant=") or a == "--json" for a in rest)
-              and sum(a.startswith("--grant=") for a in rest) == 1, f"keys {argv[1:2]}")
+              and all(a.startswith("--grant=") for a in rest)
+              and len(rest) == 1, f"keys {argv[1:2]}")
         return
     if first == "engagement":
-        _need(len(words) > 1 and words[1] in ENGAGEMENT_VERBS, f"engagement {words[1:2]}")
+        # The sub-verb is the first word after the flags are gone (the CLI
+        # reads it there); history and digest are console-only.
+        _need(len(argv) > 1 and argv[1] in ENGAGEMENT_VERBS, f"engagement {argv[1:2]}")
         return
     if first == "team":
         _need(len(argv) > 1, "team")

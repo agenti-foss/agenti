@@ -438,6 +438,8 @@ clear_team_dropins() {
 # The agent has a deployed master copy — WITHOUT provisioning anything (so
 # `provision` can tell "already there" apart).
 require_agent_master() {
+    # Only a name ever becomes a path (audit run 3, F04: `send --to ../x`).
+    valid_name "$1" || die "invalid agent name '$1' — lowercase letters, digits, '-' or '_'."
     # The data FIRST: with the vault locked everything looks missing.
     require_org
     [[ -f "$(master_dir "$1")/$1-agent.py" ]] || die "no agent '$1' is installed.
@@ -615,6 +617,15 @@ _user_exists() {
     [[ "$(iam_run --json user-exists "$1" 2>/dev/null | agenti_json_field exists)" == True ]]
 }
 
+# An --author is a user's name: never a path, never "agent:<x>" (audit run 3,
+# F08: root once built a file name from it). From the web it must name a real
+# user, as --owner must.
+_check_author() {
+    [[ -z "$1" ]] && return 0
+    valid_name "$1" || die "REFUSING: invalid --author '$1' — an author is a user's name."
+    if _from_api; then _user_exists "$1" || die "REFUSING: no user named '$1'."; fi
+}
+
 # Resolve OWNER/COPY into SLOT for a per-run verb. Runs are private to their
 # owner: the API must always say whose run it means. A terminal caller who is
 # not an Agenti user (a plain sudoer) gets a break-glass slot of their own.
@@ -747,6 +758,7 @@ agenti — control surface for scoped AI agents
   agenti <agent> audit [-n N] [--json]        the in-vault audit log (safety invariant 6)
   agenti <agent> say "<text>"                 steer a live run (seen after its current step)
   agenti <agent> note "<text>"                annotate the run; never sent to the model
+                                              (say - / note - read the text from stdin)
   agenti <agent> inbox [-n N] [--json]        what has been sent, and what is pending
   agenti <agent> attach <file> [--name <n>]   give the run a file to work with: the run going
                                               now gets it at once, otherwise the next run
@@ -1429,10 +1441,12 @@ _run_engagement_store() {
     local store; store=$(code_file engagement_store.py) || missing_code engagement_store.py
     local fmt=text; [[ $JSON -eq 1 ]] && fmt=json
     local out rc=0
-    out=$(python3 "$store" \
+    # The verb and its options go on stdin, NUL-separated: an engagement's
+    # fields are private, and any local account can read a command line (F24).
+    out=$({ [[ $# -eq 0 ]] || printf '%s\0' "$@"; } | python3 "$store" \
         --org-dir "$(org_dir)" \
         --group "$SVC_USER" \
-        --format "$fmt" "$@" 2>&1) || rc=$?
+        --format "$fmt" --args-stdin 2>&1) || rc=$?
     if [[ $rc -ne 0 ]]; then
         # engagement_store.py's failures are always {"ok": false, "error": ...}
         # on stdout, whatever --format was; "$out" is the fallback only if the
@@ -1505,7 +1519,10 @@ _eng_opt() {
 }
 
 _engagement_change_sha() {    # the SHA-256 of the change's arguments, as the API computes it
-    python3 -c 'import hashlib,json,sys; print(hashlib.sha256(json.dumps(sys.argv[1:]).encode()).hexdigest())' "$@"
+    # On stdin, NUL-separated: never on a command line (F24).
+    { [[ $# -eq 0 ]] || printf '%s\0' "$@"; } | python3 -c 'import hashlib,json,sys
+d = sys.stdin.buffer.read().decode("utf-8")
+print(hashlib.sha256(json.dumps(d.split("\0")[:-1] if d else []).encode()).hexdigest())'
 }
 
 # After an engagement or agent-scope change: stop every live run the record no
@@ -1614,6 +1631,19 @@ _engagement_deadlock_hint() {    # <author>
 
 cmd_org_engagement_set() {
     local -a args=(); ENG_BY="" ENG_GRANT="" ENG_EXPECT=""
+    # --args-stdin: the options follow on stdin, NUL-separated (the web sends
+    # them that way: they are private, and any local account can read a
+    # command line, audit run 3 F24). Read here, then parsed like any others.
+    local a; local -a given=() piped=()
+    for a in "$@"; do
+        if [[ "$a" == --args-stdin ]]; then
+            mapfile -d '' -t piped || true
+        else given+=("$a"); fi
+    done
+    for a in "${piped[@]}"; do
+        [[ "$a" != *[[:cntrl:]]* ]] || die "REFUSING: an engagement field contains a line break or control character. Nothing was changed."
+    done
+    set -- "${given[@]}" "${piped[@]}"
     while [[ $# -gt 0 ]]; do
         _refuse_identity_from_api set "$1"
         _eng_opt 0 "$@"; if [[ $ENG_SHIFT -gt 0 ]]; then shift "$ENG_SHIFT"; continue; fi
@@ -2239,17 +2269,28 @@ reinstall it:  $REINSTALL"
 # _text_args <message for a second text> <args...>: the one text and optional
 # --author of say, note and set-model. --via is accepted and ignored: how a
 # request came in is always sudo's answer. Sets TEXT and AUTHOR.
+# A text of "-" is read from standard input: the web sends a message that way,
+# because any local account can read a process's command line (audit run 3,
+# F24), and from here on it travels on stdin too, never as an argument.
 _text_args() {
     local twice="$1"; shift
     TEXT="" AUTHOR=""
+    local seen=0
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --author) [[ $# -ge 2 ]] || die "--author needs a value"; AUTHOR="$2"; shift 2 ;;
             --via)    [[ $# -ge 2 ]] || die "--via needs a value: cli or api"; shift 2 ;;
-            *)        [[ -z "$TEXT" ]] || die "$twice"
-                      TEXT="$1"; shift ;;
+            *)        [[ $seen -eq 0 ]] || die "$twice"
+                      seen=1; TEXT="$1"; shift ;;
         esac
     done
+    _check_author "$AUTHOR"
+    if [[ $seen -eq 1 && "$TEXT" == - ]]; then
+        TEXT=""; IFS= read -r -d '' TEXT || true
+        # One line, as the bridge required while it was an argument.
+        ! _from_api || [[ "$TEXT" != *[[:cntrl:]]* ]] \
+            || die "REFUSING: the text contains a line break or control character."
+    fi
 }
 
 # The agent inbox: notes and steering messages, two different things.
@@ -2282,8 +2323,8 @@ _inbox_append() {
     # message cannot corrupt the ledger), and flock'd like the team channel
     # (_team_channel_append) so two quick messages never get one id.
     local id
-    id=$(python3 "$(lib_dir)/run_records.py" inbox-append --file "$f" --kind "$kind" --author="$author" \
-         --via="$via" -- "$body") || die "could not append to the inbox"
+    id=$(printf '%s' "$body" | python3 "$(lib_dir)/run_records.py" inbox-append --file "$f" --kind "$kind" \
+         --author="$author" --via="$via") || die "could not append to the inbox"
     _root_file "$f"
 
     if [[ $JSON -eq 1 ]]; then
@@ -2309,10 +2350,9 @@ _inbox_append() {
 }
 
 # Appends the operator's say/note to a team's channel.jsonl: the same entry
-# shape as _inbox_append, flock'd exactly like agent_runtime.append_team_channel
-# so an id is never assigned twice. (That function is not used here: it sends
-# an author named "agent:<x>" to that member's own file, and --author is free
-# text.)
+# shape as _inbox_append, through team_channel.append_team_channel (the one
+# writer, flock'd so an id is never assigned twice). Root's post always goes
+# to channel.jsonl: only a run, naming itself, writes a member's file (F08).
 _team_channel_append() {
     local name="$1" kind="$2" body="$3" author="$4" via="$5"
     local cf; cf=$(team_channel_file "$name")
@@ -2331,8 +2371,8 @@ recreate it:  sudo agenti team $name delete && sudo agenti team create $name --a
     fi
 
     local id
-    id=$(python3 "$(lib_dir)/run_records.py" channel-append --channel "$cf" --kind "$kind" --author="$author" \
-         --via="$via" -- "$body") || die "could not append to the team channel"
+    id=$(printf '%s' "$body" | python3 "$(lib_dir)/run_records.py" channel-append --channel "$cf" --kind "$kind" \
+         --author="$author" --via="$via") || die "could not append to the team channel"
 
     if [[ $JSON -eq 1 ]]; then
         printf '{"team":%s,"kind":"%s","id":%s,"queued":true,"author":%s}\n' \
@@ -2530,6 +2570,9 @@ cmd_history() {
     # reports and the audit log are never touched; state.apply_hidden).
     if [[ $# -gt 0 && "$1" == "hide" ]]; then
         shift
+        # Task History is read from the web, never edited (the bridge refuses
+        # it too; audit run 3, F25).
+        ! _from_api || die "REFUSING: history hide is not available from the web. Nothing was hidden."
         cmd_history_hide "$agent" "$@"
         return
     fi
@@ -2608,6 +2651,7 @@ cmd_acknowledge() {
   sudo agenti $agent history                 # lists each finished run's id
   sudo agenti $agent acknowledge <run_id>
   sudo agenti $agent acknowledge --last      # the most recently finished run"
+    _check_author "$author"
 
     local dir; dir=$(agent_dir "$agent")
     local by; by="${author:-$(invoking_user)}"
@@ -2930,6 +2974,7 @@ usage: $usage" ;;
         esac
     done
     [[ -n "$dest" ]] || die "say which agent to send it to.  usage: $usage"
+    valid_name "$dest" || die "invalid --to '$dest' — name an installed agent.  usage: $usage"
     [[ ${#items[@]} -gt 0 ]] || die "choose at least one item to send.  usage: $usage
 (sudo agenti $agent send-list shows what this run has)"
     ensure_vault
@@ -5257,6 +5302,7 @@ cmd_team_acknowledge() {
             *) die "unknown option for acknowledge: $1" ;;
         esac
     done
+    _check_author "$author"
     local by; by="${author:-$(invoking_user)}"
     local tf; tf=$(team_file "$name")
 
@@ -5556,6 +5602,7 @@ _action_decide() {    # <approve|reject> <via> <agent> [args...]
     [[ -n "$COPY" ]] || locate_request_slot "$agent" "$request_id" || true
     local dir; dir=$(agent_dir "$agent")
     [[ -d "$dir" ]] || die "$nf"
+    _check_author "$author"
     local by; by="${author:-$(invoking_user)}"
     if [[ "$verb" == approve ]]; then
         # Approving is itself an act under the engagement: refused once it no

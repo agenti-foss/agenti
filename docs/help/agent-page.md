@@ -36,6 +36,8 @@ It reads like a Claude Code session: everything the run did, in order.
   next step. A message never interrupts a step that is running, so a scan is
   never left half-done.
 - **Note** is saved in the run's record and its report. It never reaches the agent.
+- Messages and notes are passed to Agenti privately: other accounts on the
+  machine cannot read them from its list of running programs.
 - **Attach** gives the run a file. A run that is going gets it after its current
   step; a finished run's file goes with your next run. See
   [Attaching files](attaching-files.md).

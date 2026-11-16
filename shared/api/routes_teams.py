@@ -153,8 +153,8 @@ def status_team(team: TeamName, user: Optional[PrincipalName] = None,
 @router.post("/teams/{team}/say")
 def say_team(team: TeamName, body: InboxRequest,
             caller: Caller = Depends(require("agent:chat"))) -> dict:
-    return _call("team", team, "say", body.body,
-                "--author", caller.principal, "--via", "api", *_slot(caller.principal))
+    return _call("team", team, "say", "-",
+                "--author", caller.principal, "--via", "api", *_slot(caller.principal), stdin_text=body.body)
 
 
 @router.post("/teams/{team}/files")
@@ -180,8 +180,8 @@ def remove_team_file(team: TeamName, fname: AttachedName,
 @router.post("/teams/{team}/note")
 def note_team(team: TeamName, body: InboxRequest,
              caller: Caller = Depends(require("agent:note"))) -> dict:
-    return _call("team", team, "note", body.body,
-                "--author", caller.principal, "--via", "api", *_slot(caller.principal))
+    return _call("team", team, "note", "-",
+                "--author", caller.principal, "--via", "api", *_slot(caller.principal), stdin_text=body.body)
 
 
 @router.get("/teams/{team}/inbox")

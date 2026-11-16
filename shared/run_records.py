@@ -3,8 +3,8 @@
 
     python3 run_records.py history-hide --slot DIR --agent A --by=WHO --group G [--json] -- RUN_ID...
     python3 run_records.py acknowledge --slot DIR --agent A --by=WHO --via V --group G (--last | --run-id ID) [--json]
-    python3 run_records.py inbox-append --file F --kind K --author=A --via V -- BODY
-    python3 run_records.py channel-append --channel F --kind K --author=A --via V -- BODY
+    python3 run_records.py inbox-append --file F --kind K --author=A --via V    < BODY
+    python3 run_records.py channel-append --channel F --kind K --author=A --via V < BODY
     python3 run_records.py kickoff --channel F --author=A --via V --team T -- AGENT\tROLE\tTARGET\tCAPS...
     python3 run_records.py team-acknowledged-by --team-file F
     python3 run_records.py team-acknowledge --team-file F --team T --by=WHO --group G [--json] -- STOPPED...
@@ -18,6 +18,11 @@ cannot forge an entry), appended one JSON line per event and handed to
 root:<service group> 0640, as the CLI's _root_file did.
 
 Output is byte-for-byte what the CLI printed (shared/test_cli_golden.py).
+
+An operator's message or note arrives on standard input, never as an
+argument: any local account can read a process's command line (audit run 3,
+F24). Its author is a user's name: it decides nothing about where the entry
+goes, and it may not pose as an agent (F08).
 """
 from __future__ import annotations
 
@@ -25,6 +30,7 @@ import argparse
 import grp
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -126,17 +132,28 @@ def acknowledge(a) -> int:
     return 0
 
 
+# A user's name (the CLI's valid_name): the only author an operator entry has.
+USER_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+
+
+def _operator_author(author: str) -> str:
+    if not USER_NAME.fullmatch(author):
+        raise SystemExit(f"REFUSING: '{author}' is not a user's name, so it cannot author an operator's entry.")
+    return author
+
+
 def inbox_append(a) -> int:
     """One entry on a run's inbox.jsonl (root-only; never through a link),
     flock'd so two quick messages never get one id. Prints the id."""
     import fcntl
+    author, body = _operator_author(a.author), sys.stdin.read()
     fd = os.open(a.file, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o640)
     with os.fdopen(fd, "a+") as fh:
         fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
         fh.seek(0)
         next_id = sum(1 for line in fh if line.strip()) + 1
-        fh.write(json.dumps({"id": next_id, "ts": time.time(), "author": a.author,
-                             "via": a.via, "kind": a.kind, "body": a.body}) + "\n")
+        fh.write(json.dumps({"id": next_id, "ts": time.time(), "author": author,
+                             "via": a.via, "kind": a.kind, "body": body}) + "\n")
         fh.flush()
     print(next_id)
     return 0
@@ -146,7 +163,8 @@ def channel_append(a) -> int:
     """The operator's post on a team channel (team_channel.append_team_channel,
     the one implementation the runs use too). Prints the id."""
     import team_channel
-    print(team_channel.append_team_channel(Path(a.channel), kind=a.kind, author=a.author, via=a.via, body=a.body))
+    print(team_channel.append_team_channel(Path(a.channel), kind=a.kind, author=_operator_author(a.author),
+                                           via=a.via, body=sys.stdin.read()))
     return 0
 
 
@@ -172,7 +190,8 @@ def kickoff(a) -> int:
     n = len(roster)
     plural = "" if n == 1 else "s"
     body = "\n".join([f"Project kickoff — {n} agent{plural} working together on {a.team}.", ""] + bullets)
-    team_channel.append_team_channel(Path(a.channel), kind="kickoff", author=a.author, via=a.via, body=body,
+    team_channel.append_team_channel(Path(a.channel), kind="kickoff", author=_operator_author(a.author),
+                                     via=a.via, body=body,
                                      extra={"roster": roster, "details": details})
     return 0
 
@@ -263,7 +282,6 @@ def main(argv: list[str] | None = None) -> int:
         s = sub.add_parser(name, allow_abbrev=False, help=about)
         for f in (target, "--kind", "--author", "--via"):
             s.add_argument(f, required=True)
-        s.add_argument("body")
     s = sub.add_parser("kickoff", allow_abbrev=False, help="post a team's project kickoff")
     for f in ("--channel", "--author", "--via", "--team"):
         s.add_argument(f, required=True)

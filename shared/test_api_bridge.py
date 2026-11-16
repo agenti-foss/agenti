@@ -101,7 +101,9 @@ for node in ast.walk(tree):
     if words[0] == "enum" and len(words) < 2:
         continue
     seen.add(tuple(words[:1] if words[0] == "models" else words[:3] if words[0] == "team" else words[:2]))
-missing = sorted(w for w in seen if not allowed(list(w) + ["--json"]))
+# A shape cut off after --owner/--copy gets a stand-in value, as the route sends one.
+missing = sorted(w for w in seen
+                 if not allowed(list(w) + (["alice"] if w[-1] in ("--owner", "--copy") else []) + ["--json"]))
 check(f"all {len(seen)} verb shapes the API uses pass the bridge", missing, [])
 # ...and the other way round: every verb root allows is one the API uses, so
 # removing a route also narrows root's gate. (One f-string, action-{decision},
@@ -219,10 +221,11 @@ section("the API and the CLI hash an engagement change the same way (F13)")
 import hashlib  # noqa: E402
 import re  # noqa: E402
 _cli = (HERE / "agenti").read_text()
-_m = re.search(r"_engagement_change_sha\(\) \{.*?python3 -c '([^']*)' \"\$@\"", _cli, re.S)
+_m = re.search(r"^_engagement_change_sha\(\) \{.*?^\}$", _cli, re.S | re.M)
 check("the CLI's hashing helper is found", bool(_m), True)
 _change = ["--engagement-id", "E-1", "--client", "Ünïcode Ltd", "--cidr-in", "192.0.2.0/24 (lab)", "--notes", ""]
-_cli_sha = subprocess.run([sys.executable, "-c", _m.group(1), *_change], capture_output=True, text=True).stdout.strip()
+_cli_sha = subprocess.run(["bash", "-c", _m.group(0) + '\n_engagement_change_sha "$@"', "_", *_change],
+                          capture_output=True, text=True).stdout.strip()
 check("same arguments, same SHA-256 (non-ASCII and empty values included)",
       _cli_sha, hashlib.sha256(json.dumps(_change).encode()).hexdigest())
 

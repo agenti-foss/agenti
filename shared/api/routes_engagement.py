@@ -164,7 +164,10 @@ def set_engagement(body: EngagementSetRequest, request: Request,
     sha = hashlib.sha256(json.dumps(args[2:]).encode()).hexdigest()
     grant = _engagement_grant(request, caller, body, {"op": "engagement-set", "sha256": sha},
                               "sudo agenti engagement set --help")
-    return _call(*args, f"--grant={grant}")
+    # The fields go to root on stdin (NUL-separated), never as arguments: any
+    # local account can read a command line (audit run 3, F24).
+    return _call("engagement", "set", "--args-stdin", f"--grant={grant}",
+                 stdin_text="".join(a + "\0" for a in args[2:]))
 
 
 class EngagementApproveRequest(BaseModel):

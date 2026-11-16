@@ -5836,7 +5836,7 @@
      [
       "enum",
       "note",
-      "hello",
+      "-",
       "--author",
       "alice",
       "--via",
@@ -5844,7 +5844,7 @@
       "--owner",
       "alice"
      ],
-     null
+     "hello"
     ]
    ],
    "status": 200
@@ -6092,7 +6092,7 @@
      [
       "enum",
       "say",
-      "hello",
+      "-",
       "--author",
       "alice",
       "--via",
@@ -6100,7 +6100,7 @@
       "--owner",
       "alice"
      ],
-     null
+     "hello"
     ]
    ],
    "status": 200
@@ -7106,36 +7106,10 @@
      [
       "engagement",
       "set",
-      "--engagement-id",
-      "x",
-      "--client",
-      "x",
-      "--authorizing-party",
-      "x",
-      "--authorizing-title",
-      "x",
-      "--valid-from",
-      "x",
-      "--valid-until",
-      "x",
-      "--replace-scope",
-      "cidr",
-      "--replace-scope",
-      "domain",
-      "--emergency-contact",
-      "",
-      "--notes",
-      "",
-      "--no-capture-payloads",
-      "--retention-days",
-      "0",
-      "--disable-capability",
-      "exploit",
-      "--clear-redact",
-      "--clear-allowed-models",
+      "--args-stdin",
       "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
      ],
-     null
+     "--engagement-id\u0000x\u0000--client\u0000x\u0000--authorizing-party\u0000x\u0000--authorizing-title\u0000x\u0000--valid-from\u0000x\u0000--valid-until\u0000x\u0000--replace-scope\u0000cidr\u0000--replace-scope\u0000domain\u0000--emergency-contact\u0000\u0000--notes\u0000\u0000--no-capture-payloads\u0000--retention-days\u00000\u0000--disable-capability\u0000exploit\u0000--clear-redact\u0000--clear-allowed-models\u0000"
     ]
    ],
    "status": 200
@@ -7793,7 +7767,7 @@
       "team",
       "alpha",
       "note",
-      "hello",
+      "-",
       "--author",
       "alice",
       "--via",
@@ -7801,7 +7775,7 @@
       "--owner",
       "alice"
      ],
-     null
+     "hello"
     ]
    ],
    "status": 200
@@ -7972,7 +7946,7 @@
       "team",
       "alpha",
       "say",
-      "hello",
+      "-",
       "--author",
       "alice",
       "--via",
@@ -7980,7 +7954,7 @@
       "--owner",
       "alice"
      ],
-     null
+     "hello"
     ]
    ],
    "status": 200

@@ -80,8 +80,9 @@ def channel(team="proj"):
 
 
 def post(kind, author, body, **extra):
+    member = author[len("agent:"):] if author.startswith("agent:") else None
     return ar.append_team_channel(channel(), kind=kind, author=author, via="test", body=body,
-                                  extra=extra or None)
+                                  extra=extra or None, member=member)
 
 
 DETAILS = {

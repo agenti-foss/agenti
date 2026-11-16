@@ -349,7 +349,8 @@ _adp = (PRELUDE + "set -eo pipefail\n" + f'COPY=x; JSON=1; LIBDIR="{_ad}"; OWNER
         f'agent_dir() {{ printf %s "{_slot}"; }}; org_dir() {{ printf %s "{_ad}"; }}\n'
         'invoking_user() { printf alice; }; _from_api() { return 1; }; _agent_scope_kind() { printf cidr; }\n'
         'ok() { echo "OK: $*"; }; agenti_json_field() { python3 -c "import json,sys; print(json.load(sys.stdin).get(sys.argv[1],\'\'))" "$1"; }\n'
-        + func("_die_json") + "\n" + func("_action_decide") + '\n_action_decide "$1" cli exploit "${@:2}"')
+        + func("_die_json") + "\n" + func("valid_name") + "\n" + func("_check_author") + "\n"
+        + func("_action_decide") + '\n_action_decide "$1" cli exploit "${@:2}"')
 
 
 def _decide(*argv):

@@ -100,6 +100,10 @@ PACKET_CAPTURE_AGENTS="trafficmon"
 render_slot_template() {
     local agent="$1" acct="$2" src="$3"
     [[ -f "$src" ]] || return 1
+    # The agent's name becomes a unit file name and sed text: only a name
+    # (audit run 3, F04: a "../" here wrote outside the systemd folder).
+    [[ "$agent" =~ ^[a-z0-9][a-z0-9_-]{0,63}$ && "$acct" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] \
+        || { warn "refusing to render a unit for agent '$agent' as '$acct'"; return 1; }
     local path; path="$SYSTEMD_DIR/$(slot_template_unit "$agent")"
     local master v; master=$(agenti_master_dir "$agent")
     for v in "$AGENTI_ROOT" "$AGENTI_LIBDIR" "$master" "$AGENT_PYTHON"; do
@@ -110,7 +114,9 @@ render_slot_template() {
     local rendered
     local packet=''
     [[ " $PACKET_CAPTURE_AGENTS " == *" $agent "* ]] && packet='s/^RestrictAddressFamilies=\(.*\)$/RestrictAddressFamilies=\1 AF_PACKET/;'
-    rendered=$(sed "${gate:+$gate;}${packet}s/__SVC_USER__/$acct/g; s/__AGENT__/$agent/g; s#__ROOT__#$AGENTI_ROOT#g; s#__KEYS__#$AGENTI_KEYS_RUN#g; s#__LIBDIR__#$AGENTI_LIBDIR#g; s#__MASTER__#$master#g; s#__PYTHON__#$AGENT_PYTHON#g" "$src")
+    # A sed failure renders nothing: never write a truncated unit (F04).
+    rendered=$(sed "${gate:+$gate;}${packet}s/__SVC_USER__/$acct/g; s/__AGENT__/$agent/g; s#__ROOT__#$AGENTI_ROOT#g; s#__KEYS__#$AGENTI_KEYS_RUN#g; s#__LIBDIR__#$AGENTI_LIBDIR#g; s#__MASTER__#$master#g; s#__PYTHON__#$AGENT_PYTHON#g" "$src") \
+        && [[ -n "$rendered" ]] || { warn "$agent: could not render its unit from $src"; return 1; }
     [[ -f "$path" && "$(cat "$path")" == "$rendered" ]] && return 0
     printf '%s\n' "$rendered" > "$path"
     chown root:root "$path"; chmod 0644 "$path"

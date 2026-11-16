@@ -82,7 +82,7 @@ check("...and the same channel from a member's own run slot (§4 item 71)",
 
 section("append_team_channel() + read_team_channel(): round trip, one file per writer")
 channel = ar.team_channel_path(agent_dir, "acme-recon")
-id1 = ar.append_team_channel(channel, kind="message", author="agent:enum",
+id1 = ar.append_team_channel(channel, kind="message", author="agent:enum", member="enum",
                              via="tool", body="found an open SMB share")
 id2 = ar.append_team_channel(channel, kind="note", author="alice",
                              via="cli", body="client confirmed scope")
@@ -164,7 +164,7 @@ check("consumed marks persist, one per file",
       ar.read_team_consumed(state_dir, TEAM), {"operator": 1, "member-enum.jsonl": 1})
 check("nothing pending once consumed (for a non-author)",
       ar.pending_team_channel(channel, state_dir, TEAM, own_author="agent:research"), [])
-ar.append_team_channel(channel, kind="message", author="agent:enum", via="tool", body="second finding")
+ar.append_team_channel(channel, kind="message", author="agent:enum", member="enum", via="tool", body="second finding")
 check("a later post in one file is pending again, the others stay consumed",
       [e["body"] for e in ar.pending_team_channel(channel, state_dir, TEAM, own_author="agent:research")],
       ["second finding"])
@@ -212,7 +212,7 @@ check("solo run (no run-team) -> tool is None, not offered at all",
 
 section("concurrent-write safety: append_team_channel never loses or duplicates an id")
 channel2 = tmp / "concurrent.d" / "channel.jsonl"
-ids = [ar.append_team_channel(channel2, kind="message", author="agent:a",
+ids = [ar.append_team_channel(channel2, kind="message", author="agent:a", member="a",
                               via="tool", body=f"msg{i}") for i in range(25)]
 check("25 sequential appends get 25 distinct, gap-free ids",
       ids, list(range(1, 26)))

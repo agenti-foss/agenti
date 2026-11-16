@@ -1087,8 +1087,20 @@ def _build_parser() -> argparse.ArgumentParser:
     return ap
 
 
+def _stdin_args(argv: list[str]) -> list[str]:
+    """`--args-stdin` (the CLI's way, always): the verb and its options follow
+    on standard input, NUL-separated, instead of on the command line, which
+    any local account can read (audit run 3, F24: the client, authorizing
+    party and notes were there)."""
+    if "--args-stdin" not in argv:
+        return argv
+    data = sys.stdin.buffer.read().decode("utf-8")
+    rest = data.split("\0")[:-1] if data else []
+    return [a for a in argv if a != "--args-stdin"] + rest
+
+
 def main(argv: list[str]) -> int:
-    args = _build_parser().parse_args(argv)
+    args = _build_parser().parse_args(_stdin_args(argv))
     handler = {"show": cmd_show, "set": cmd_set, "approve": cmd_approve,
                "approve-pending": cmd_approve_pending, "reject-pending": cmd_reject_pending,
                "withdraw-pending": cmd_withdraw_pending,

@@ -14,6 +14,10 @@ say who authorized which scope, and when.
 
 Pressing **Save and close** with nothing changed just closes the window.
 
+The details you save (client, who authorized it, notes, contact) are passed to
+Agenti privately: other accounts on the machine cannot read them from its list
+of running programs.
+
 **Caps, models and prices** (Operational policy) apply at once in every case.
 They are operating limits, not a change to what may be touched.
 

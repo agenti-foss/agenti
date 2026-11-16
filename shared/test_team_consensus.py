@@ -268,7 +268,7 @@ check("a second end-of-run announcement appends cleanly", len(posted2), 2)
 consensus_dir_a = tmp / "opt3" / "default" / "enum"
 consensus_dir_a.mkdir(parents=True)
 proj3_channel = ar.team_channel_path(consensus_dir_a, "proj3")
-ar.append_team_channel(proj3_channel, kind="vote_complete", author="agent:enum",
+ar.append_team_channel(proj3_channel, kind="vote_complete", author="agent:enum", member="enum",
                        via="tool", body="done")
 consensus_dir_b = tmp / "opt3" / "default" / "research"
 consensus_dir_b.mkdir(parents=True)
@@ -291,7 +291,7 @@ check("the extra field is merged into the entry", written.get("roster"), {"a": "
 check("the ordinary fields are untouched", (written["kind"], written["author"], written["body"]),
       ("kickoff", "alice", "Team kickoff"))
 
-gid2 = ar.append_team_channel(extra_channel, kind="message", author="agent:a", via="tool",
+gid2 = ar.append_team_channel(extra_channel, kind="message", author="agent:a", member="a", via="tool",
                               body="hello")
 written2 = json.loads(ar.team_member_channel_path(extra_channel, "a").read_text().splitlines()[0])
 check("a normal append (no extra) carries no stray fields",
@@ -406,7 +406,7 @@ async def _pump_tests():
     proj_channel = ar.team_channel_path(a_dir, "proj")
     ar.append_team_channel(proj_channel, kind="kickoff", author="alice", via="cli", body="kickoff",
                            extra={"roster": {"a": "role-a", "b": "role-b"}})
-    ar.append_team_channel(proj_channel, kind="vote_complete", author="agent:a", via="tool", body="a is done")
+    ar.append_team_channel(proj_channel, kind="vote_complete", author="agent:a", member="a", via="tool", body="a is done")
 
     st_a = state.StateStore(a_dir / "state")
     st_a.start(engagement_id="E", target="T", profile_name="dev")
@@ -420,7 +420,7 @@ async def _pump_tests():
     async def sleep_then_teammate_votes(_):
         polls["n"] += 1
         if polls["n"] == 2:
-            ar.append_team_channel(proj_channel, kind="vote_complete", author="agent:b",
+            ar.append_team_channel(proj_channel, kind="vote_complete", author="agent:b", member="b",
                                    via="tool", body="b is done too")
 
     with patch("agent_runtime.asyncio.sleep", sleep_then_teammate_votes):
@@ -446,13 +446,13 @@ async def _pump_tests():
     channel2 = ar.team_channel_path(c_dir, "proj2")
     ar.append_team_channel(channel2, kind="kickoff", author="alice", via="cli", body="kickoff",
                            extra={"roster": {"c": "role-c", "d": "role-d"}})
-    ar.append_team_channel(channel2, kind="vote_complete", author="agent:c", via="tool", body="c is done")
+    ar.append_team_channel(channel2, kind="vote_complete", author="agent:c", member="c", via="tool", body="c is done")
     st_c = state.StateStore(c_dir / "state")
     st_c.start(engagement_id="E", target="T", profile_name="dev")
     ar.write_team_consumed(c_dir / "state", "proj2", ar.read_team_channel(channel2))
 
     async def sleep_then_new_info(_):
-        ar.append_team_channel(channel2, kind="message", author="agent:d", via="tool",
+        ar.append_team_channel(channel2, kind="message", author="agent:d", member="d", via="tool",
                                body="actually wait, found something new")
 
     with patch("agent_runtime.asyncio.sleep", sleep_then_new_info):

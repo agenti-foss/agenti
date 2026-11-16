@@ -676,7 +676,7 @@ def make_team_message_tool(agent_dir: Path):
         if len(body) > TEAM_MESSAGE_MAX_CHARS:
             body = body[:TEAM_MESSAGE_MAX_CHARS].rstrip() + "…"
         try:
-            append_team_channel(channel, kind="message", author=author,
+            append_team_channel(channel, kind="message", author=author, member=member,
                                 via="tool", body=body, extra=extra)
         except OSError as e:
             return reply(f"Could not post to the team channel: {e}", error=True)
@@ -727,7 +727,7 @@ def announce_team_member_ended(agent_dir: Path, *, status: str, reason: str | No
                 "respond, vote, or post further on this project unless "
                 "restarted.")
         append_team_channel(channel, kind="member_ended", author=f"agent:{member}",
-                            via="harness", body=body)
+                            member=member, via="harness", body=body)
     except Exception as e:
         print(f"[warn] could not announce end-of-run to the team channel: {e}")
 
@@ -774,7 +774,7 @@ def make_propose_complete_tool(agent_dir: Path):
                          "and why you believe the project is complete.", error=True)
         try:
             append_team_channel(channel, kind="vote_complete", author=author,
-                                via="tool", body=summary)
+                                member=member, via="tool", body=summary)
         except OSError as e:
             return reply(f"Could not record the vote: {e}", error=True)
         return reply(f"Vote recorded for team '{team}'. If every other "

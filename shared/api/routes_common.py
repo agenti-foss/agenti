@@ -358,7 +358,10 @@ def _docx(md: str, title: str, filename: str) -> RawResponse:
 # still refused the target.
 # ---------------------------------------------------------------------------
 class InboxRequest(BaseModel):
-    body: ArgValue
+    # Sent to root on stdin (say -/note -), never as an argument: any local
+    # account can read a process's command line (audit run 3, F24). Still one
+    # line, as it always was.
+    body: Annotated[str, Field(min_length=1, max_length=1 << 20), AfterValidator(_no_control)]
 
 
 # ---------------------------------------------------------------------------

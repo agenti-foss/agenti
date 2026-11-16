@@ -216,18 +216,18 @@ def resume(agent: AgentName,
 def say(agent: AgentName, body: InboxRequest,
         copy: Optional[CopyLabel] = None,
         caller: Caller = Depends(require("agent:chat"))) -> dict:
-    return _call(agent, "say", body.body,
+    return _call(agent, "say", "-",
                  "--author", caller.principal, "--via", "api",
-                 *_slot(caller.principal, copy))
+                 *_slot(caller.principal, copy), stdin_text=body.body)
 
 
 @router.post("/agents/{agent}/note")
 def note(agent: AgentName, body: InboxRequest,
          copy: Optional[CopyLabel] = None,
          caller: Caller = Depends(require("agent:note"))) -> dict:
-    return _call(agent, "note", body.body,
+    return _call(agent, "note", "-",
                  "--author", caller.principal, "--via", "api",
-                 *_slot(caller.principal, copy))
+                 *_slot(caller.principal, copy), stdin_text=body.body)
 
 
 class RenameRequest(BaseModel):

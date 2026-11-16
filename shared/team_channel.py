@@ -13,6 +13,7 @@ import fcntl
 import json
 import math
 import os
+import re
 import time
 from pathlib import Path
 from typing import Sequence
@@ -98,8 +99,15 @@ MEMBER_FILE_PREFIX = "member-"
 MEMBER_KINDS = ("message", "vote_complete", "member_ended")
 
 
+# An agent's name (the CLI's valid_name), the only thing a member file is named
+# after: anything else could leave the channel's folder (audit run 3, F08).
+MEMBER_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+
+
 def team_member_channel_path(channel_path: Path, member: str) -> Path:
     """The file `member` appends to, beside the operator's channel file."""
+    if not MEMBER_NAME.fullmatch(member):
+        raise ValueError(f"not a team member's name: {member!r}")
     return channel_path.parent / f"{MEMBER_FILE_PREFIX}{member}.jsonl"
 
 
@@ -263,12 +271,21 @@ def format_team_messages(entries: Sequence[dict]) -> str | None:
 
 
 def append_team_channel(channel_path: Path, *, kind: str, author: str, via: str,
-                        body: str, extra: dict | None = None) -> int:
+                        body: str, extra: dict | None = None, member: str | None = None) -> int:
     """Append one entry and return its id. Relies on the file already being
     `chattr +a` (append-only) for tamper-resistance — this function does not
     re-implement that, it only needs to WRITE correctly under it, which
-    means every write must go through OS-level O_APPEND (Python's "a" mode)
-    and never a seek-then-write or truncate.
+    means every write must go through OS-level O_APPEND and never a
+    seek-then-write or truncate.
+
+    WHERE it writes is the caller's decision, never the author string's
+    (audit run 3, F08: root's operator post with author "agent:<x>" landed in
+    a file named after <x>). A run passes `member=` (its own name, and the
+    author must then be "agent:<member>"): it writes only its own file (inside
+    a run the folder is mounted read-only with that one file writable). Root,
+    posting for an operator, passes no member, and the author may then not
+    pose as an agent. The file is always in the channel's own folder (a
+    member's name is checked), and a link there is never followed.
 
     flock'd because both the CLI (root, on the operator's behalf) and any
     number of live agent processes can write here concurrently — without a
@@ -281,13 +298,15 @@ def append_team_channel(channel_path: Path, *, kind: str, author: str, via: str,
     guessing at prose. The only agent-initiated use is team_message's `to`,
     which is checked against the roster first, so this still cannot become a
     way for a compromised agent to smuggle arbitrary fields into its posts."""
-    if author.startswith("agent:"):
-        # A member writes only its own file (inside a run the folder is
-        # mounted read-only with that one file writable, so nothing else
-        # would succeed anyway).
-        channel_path = team_member_channel_path(channel_path, author[len("agent:"):])
+    if member is not None:
+        channel_path = team_member_channel_path(channel_path, member)
+        if author != f"agent:{member}":
+            raise ValueError(f"a member posts as agent:{member}, not {author!r}")
+    elif author.startswith("agent:"):
+        raise ValueError(f"an operator's post cannot be authored as an agent ({author!r})")
     channel_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(channel_path, "a+") as fh:
+    fd = os.open(channel_path, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o640)
+    with os.fdopen(fd, "a+") as fh:
         fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
         try:
             fh.seek(0)
