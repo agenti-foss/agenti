@@ -225,13 +225,6 @@
    "grant_access"
   ],
   [
-   "/admin/users/{name}/access/remove",
-   [
-    "POST"
-   ],
-   "remove_access"
-  ],
-  [
    "/admin/bindings",
    [
     "GET"
@@ -4772,66 +4765,6 @@
       "--role",
       "operator",
       "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
-     ],
-     null
-    ]
-   ],
-   "status": 200
-  },
-  "POST /admin/users/{name}/access/remove": {
-   "answer": {
-    "agents": [],
-    "csrf": "csrf-route-test",
-    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "entry": {
-     "name": "nmap"
-    },
-    "history": [],
-    "live": {},
-    "models": [],
-    "ok": true,
-    "outputs": [],
-    "principal": "alice",
-    "report_markdown": "# r",
-    "results": [],
-    "rows": [],
-    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "slots": [],
-    "spec": {
-     "name": "webcheck"
-    },
-    "state": "inactive",
-    "teams": [],
-    "text": "",
-    "user": "alice"
-   },
-   "calls": [
-    [
-     "authd",
-     "authenticate",
-     {
-      "session_id": "<secret>"
-     }
-    ],
-    [
-     "authd",
-     "authorize",
-     {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
-     }
-    ],
-    [
-     "agenti",
-     [
-      "admin",
-      "web-unbind",
-      "bob",
-      "--role",
-      "operator",
-      "--by",
-      "alice"
      ],
      null
     ]

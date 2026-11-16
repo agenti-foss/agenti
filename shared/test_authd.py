@@ -269,8 +269,11 @@ check("permissions: resolved set", "agent:start" in
       H({"op": "permissions", "principal": "alice", "resource": "org"})["permissions"], True)
 section("approve_action: re-auth mints a single-use grant bound to the action (§4 item 24)")
 conn = iam.open_iam(readonly=False, path=iam_path)
-# alice is an admin from here on (she approves the grants below).
+# alice is an admin from here on (she approves the grants below). She has no
+# 2FA: exempt her, or her session is confined to setting it up and authd
+# approves nothing for it (F11, test_account_takeover.py).
 iam.set_principal_role(conn, "alice", "admin", "test")
+iam.set_setting(conn, "require-2fa:alice", "off")
 conn.close()
 r = H({"op": "login", "principal": "alice", "password": "correct-horse"})
 alice_sid = r["session_id"]
@@ -361,6 +364,9 @@ section("approve_action: the lifecycle ops share the SAME generalized action val
 conn = iam.open_iam(readonly=False, path=iam_path)
 iam.add_principal(conn, "gadmin", "user", "test", role="admin")
 iam.set_principal_password(conn, "gadmin", "gadmin-pw")
+# A password-only approver: exempt from require-2fa, or authd refuses every
+# approval from a session confined to setting up 2FA (F11, tested below).
+iam.set_setting(conn, "require-2fa:gadmin", "off")
 iam.add_principal(conn, "lc-target", "user", "test")
 conn.close()
 
@@ -644,8 +650,12 @@ conn = iam.open_iam(readonly=False, path=iam_path)
 rt = iam.open_runtime(rt_path)
 mfa_out = iam.web_reset_principal_mfa(conn, rt, "rpp2-target", "org", r["grant"])
 check("...and the CLI side consumes it and actually resets MFA", mfa_out["mfa_reset"], True)
+# 2FA is required for rpp2-target, so it now waits for its set-up link (F11):
+# the password is checked, and only the link signs it back in.
 check("...the password reset just above is UNTOUCHED — two independent jobs",
-      iam.verify_login(conn, rt, "rpp2-target", "rpp2-brand-new-pw").ok, True)
+      iam.verify_login(conn, rt, "rpp2-target", "rpp2-brand-new-pw").reason, iam.REENROL_REASON)
+check("...and the reset issued the one-time link that sets 2FA up again",
+      bool(mfa_out["enrolment_token"]), True)
 conn.close(); rt.close()
 
 section("approve_action: no grace window — every admin action asks (operator decision 2026-10-23)")

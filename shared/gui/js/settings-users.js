@@ -113,7 +113,7 @@ AgentiSettings.users = function (ctx) {
                           : glyph("enable", r.name, `Re-enable ${r.name}…`, "check", " soft")) : ""}</td>
             <td class="access-cell">${roleText(r.name)}</td>
             <td class="dashboard-cell">${canOpenDashboard(r) ? `<button type="button" class="row-glyph dash" data-dashboard="${esc(r.name)}" title="Open ${esc(r.name)}'s dashboard" aria-label="Open ${esc(r.name)}'s dashboard">${Agenti.icon("dashboard", 15)}<span class="lbl-full">View dashboard</span></button>` : ""}</td>
-            <td class="actions"><div class="actions-wrap">${canManage && r.active ? `${glyph("grant", r.name, `Access and security for ${r.name}…`, "key", " accent")}${!r.has_password ? glyph("relink", r.name, `New set-up link for ${r.name}`, "link") : ""}` : ""}${others ? glyph("delete", r.name, `Permanently delete ${r.name}…`, "trash", " danger") : ""}</div></td>
+            <td class="actions"><div class="actions-wrap">${canManage && r.active ? `${glyph("grant", r.name, `Access and security for ${r.name}…`, "key", " accent")}${!r.has_password || r.reenrol ? glyph("relink", r.name, `New set-up link for ${r.name}`, "link") : ""}` : ""}${others ? glyph("delete", r.name, `Permanently delete ${r.name}…`, "trash", " danger") : ""}</div></td>
           </tr>`;
       }).join("") || `<tr><td colspan="6" class="muted">No users.</td></tr>`;
       usersPager.render();
@@ -181,9 +181,11 @@ AgentiSettings.users = function (ctx) {
     }
     const grantEls = mountAccessSection(document.querySelector("#grant-form [data-access-mount]"));
 
-    // The ONLY place access can be removed from: an immediate web_unbind call
-    // with no re-authentication, since taking authority away is always the
-    // safe direction.
+    // The ONLY place access can be removed from. Removing admin is a role
+    // change like granting it: the approval popup (password + 2FA or a
+    // passkey), since a grant-free demotion let one admin credential open
+    // another admin's private dashboard (audit run 3, F33). Operator is the
+    // floor: there is nothing below it to remove.
     function renderGrantCurrent(name) {
       const mine = userBindings(name);
       grantCurrentField.hidden = !mine.length;
@@ -192,7 +194,7 @@ AgentiSettings.users = function (ctx) {
         // take away: there would be nobody left signed in to give it back
         // from here (the server refuses it too).
         const own = name === me.user && b.role === "admin";
-        const removable = b.effect === "allow" && !own;
+        const removable = b.effect === "allow" && b.role === "admin" && !own;
         return `<div class="field-row" style="align-items:center; gap:8px; margin:0;">
           <span class="chip chip-locked" style="flex:1 1 auto; margin:0;">${esc(`${b.effect === "deny" ? "DENY " : ""}${roleLabel(b.role)}`)}</span>
           ${removable ? `<button type="button" class="btn btn-sm btn-danger" data-remove-current='${esc(JSON.stringify({ name, role: b.role }))}'>Remove</button>`
@@ -205,11 +207,13 @@ AgentiSettings.users = function (ctx) {
       if (!target) return;
       const b = JSON.parse(target.dataset.removeCurrent);
       grantBanner.className = "banner";
-      if (!(await Agenti.ask({ title: `Remove ${roleLabel(b.role)} from '${b.name}'?`,
-        body: "They lose that access on their next request.", ok: "Remove", danger: true }))) return;
       target.disabled = true;
       try {
-        await Agenti.post(userUrl(b.name, "access/remove"), { role: b.role });
+        const r = await Agenti.approvePost(userUrl(b.name, "access"), { role: "operator" }, {
+          title: `Remove ${roleLabel(b.role)} from '${b.name}'`,
+          description: `'${b.name}' becomes an operator on their next request.`,
+        });
+        if (!r) return; // canceled
         await paintUsers();
         renderGrantCurrent(b.name);
       } catch (err) {
@@ -295,6 +299,7 @@ AgentiSettings.users = function (ctx) {
     });
     resetMfaBtn.addEventListener("click", async () => {
       const name = grantForm.dataset.name;
+      document.getElementById("reset-mfa-link-result").hidden = true;
       if (!(await Agenti.ask({ title: `Reset MFA for '${name}'?`, ok: "Reset MFA", danger: true,
         body: "Every authenticator app and passkey on the account stops working immediately." }))) return;
       resetBanner.className = "banner";
@@ -302,13 +307,18 @@ AgentiSettings.users = function (ctx) {
       try {
         const r = await Agenti.approvePost(userUrl(name, "reset-mfa"), {}, {
           title: "Reset two-factor authentication",
-          description: `Clear every authenticator app and passkey for '${name}'. They'll be `
-            + `prompted to set up 2FA again at their next sign-in, if it's required for `
-            + `their account.`,
+          description: `Clear every authenticator app and passkey for '${name}'. If 2FA is `
+            + `required for them, you get a one-time link to send them to set it up again.`,
         });
         if (!r) return; // canceled
         Agenti.banner(resetBanner, "ok", `2FA reset for '${r.user}' (approved by `
           + `${r.approved_by}); ${r.passkeys_removed} passkey(s) removed.`);
+        // Required 2FA comes back only through this one-time link (F11).
+        if (r.enrolment_token) {
+          Agenti.showCopyable(document.getElementById("reset-mfa-link-value"),
+            `${location.origin}/enrol.html?token=${encodeURIComponent(r.enrolment_token)}`, "Copy link");
+          document.getElementById("reset-mfa-link-result").hidden = false;
+        }
       } finally {
         resetMfaBtn.disabled = false;
       }
@@ -323,6 +333,7 @@ AgentiSettings.users = function (ctx) {
       resetBanner.className = "banner";
       resetPasswordDirectForm.hidden = true;
       resetPasswordLinkResult.hidden = true;
+      document.getElementById("reset-mfa-link-result").hidden = true;
       resetPasswordValue.value = "";
       resetPasswordField.hidden = !canManage;
       resetMfaField.hidden = !canManage;
@@ -412,8 +423,10 @@ AgentiSettings.users = function (ctx) {
       } else if (relinkName) {
         try {
           const r = await Agenti.post(userUrl(relinkName, "enrolment-link"));
-          showEnrolmentLink(relinkName, r.enrolment_token,
-            `New one-time set-up link for '${relinkName}'. Send it to them — it lets them set their own password (and 2FA) and expires in 48h:`);
+          const waiting = (usersCache.find((u) => u.name === relinkName) || {}).reenrol;
+          showEnrolmentLink(relinkName, r.enrolment_token, waiting
+            ? `New one-time link for '${relinkName}' to set 2FA up again (it asks for their password, and any older link stops working). Valid 48h:`
+            : `New one-time set-up link for '${relinkName}'. Send it to them — it lets them set their own password (and 2FA) and expires in 48h. Any older link stops working:`);
         } catch (err) { Agenti.banner(usersBanner, "err", Agenti.errorText(err)); }
       }
     });

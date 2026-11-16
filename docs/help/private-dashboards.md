@@ -21,6 +21,10 @@
 | an admin | any operator |
 | anyone | **never** an admin's dashboard |
 
+An admin's dashboard stays private while their account is disabled too. Taking
+admin away from someone (Settings → Users → the key icon → *Remove*) asks for
+your password and a 2FA code (or a passkey), like giving it.
+
 Only some rows in **Settings → Users** have a **View dashboard** button:
 the users you are allowed to open. Clicking it opens **"\<name\>'s dashboard"**
 in a window over the page. That window holds an exact copy of their landing

@@ -211,6 +211,15 @@ CREATE TABLE IF NOT EXISTS passkeys (
     created_at    REAL NOT NULL,
     created_by    TEXT NOT NULL
 );
+-- An account whose 2FA an admin reset while 2FA is required for it (audit run
+-- 3, F11). Until it has a factor again it may add one only through the one-time
+-- set-up link the reset issued (which also asks for its current password),
+-- never with the password alone, and the password alone is not a sign-in.
+CREATE TABLE IF NOT EXISTS mfa_reenrol (
+    principal TEXT PRIMARY KEY,
+    marked_at REAL NOT NULL,
+    marked_by TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS schema_meta (version INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_keys_principal   ON api_keys(principal);
 CREATE INDEX IF NOT EXISTS idx_passkeys_principal ON passkeys(principal);
@@ -953,7 +962,9 @@ def dashboard_access(conn: sqlite3.Connection, viewer: str, target: str) -> dict
         return {**out, "reason": f"{viewer!r} is not an active user"}
     if conn.execute("SELECT 1 FROM principals WHERE name=?", (target,)).fetchone() is None:
         return {**out, "reason": f"no user named {target!r}"}
-    if _is_admin(conn, target):
+    # The STORED role, active or not: disabling an admin must not open their
+    # private runs to another admin (audit run 3, F33).
+    if conn.execute("SELECT role FROM principals WHERE name=?", (target,)).fetchone()["role"] == "admin":
         return {**out, "reason": "an admin's dashboard is private to them"}
     if _is_admin(conn, viewer):
         return {**out, "allowed": True, "reason": "admin"}
@@ -1265,6 +1276,11 @@ def verify_login(conn, runtime, principal: str, password: str,
         # is not a sign-in (audit run 1, F07): the passkey door is the way in.
         _release_both(runtime, principal, addr)
         return LoginResult(None, reason=PASSKEY_ACCOUNT_REASON)
+    if reenrol_required(conn, principal):
+        # 2FA was reset by an admin: the password alone may neither sign in
+        # nor add a factor, or whoever knew it could bind theirs first (F11).
+        _release_both(runtime, principal, addr)
+        return LoginResult(None, reason=REENROL_REASON)
     _clear_both(runtime, principal, addr)
     return LoginResult(principal, must_change_password=bool(row["must_change"]), reason="ok")
 
@@ -1273,6 +1289,52 @@ PASSKEY_ACCOUNT_REASON = ("this account's second factor is a passkey, so the pas
                           "alone is not enough — use your passkey instead (Sign in with a "
                           "passkey, or the passkey button in this dialog). Lost it? An admin "
                           "can reset your 2FA: Settings → Users.")
+
+
+REENROL_REASON = ("an admin reset this account's two-factor authentication, so the password "
+                  "alone is not enough: set 2FA up again with the one-time set-up link they "
+                  "sent you (it asks for this password too). No link, or it expired? Ask an "
+                  "admin for a new one: Settings → Users → New set-up link.")
+
+
+def reenrol_required(conn, principal: str) -> bool:
+    """Did an admin's 2FA reset leave this account waiting for its set-up
+    link (F11)? A store no root write has opened since the upgrade has no
+    table yet, and so no marks: root creates the table when it writes one."""
+    try:
+        return conn.execute("SELECT 1 FROM mfa_reenrol WHERE principal=?",
+                            (principal,)).fetchone() is not None
+    except sqlite3.OperationalError:
+        return False
+
+
+def _factorless(conn, principal: str) -> bool:
+    row = conn.execute("SELECT totp_secret FROM principals WHERE name=?", (principal,)).fetchone()
+    return row is not None and not row["totp_secret"] and not has_passkey(conn, principal)
+
+
+def _clear_reenrol(conn, principal: str) -> None:
+    """A factor was just committed: the account no longer waits for its link."""
+    conn.execute("DELETE FROM mfa_reenrol WHERE principal=?", (principal,))
+    conn.commit()
+
+
+def _mark_reenrol(conn, runtime, name: str, actor: str) -> str | None:
+    """After a 2FA reset (F11, operator decision 2026-11-15: admin link only).
+    When 2FA is required for the account and it has no factor left, mark it
+    and issue a one-time set-up link: the only way it can add a factor again,
+    and the link asks for its current password too. Returns the link's token
+    (None when no mark was needed, or there is no runtime store to hold the
+    link: then `admin mint-enrolment-link <name>` issues one)."""
+    if not _factorless(conn, name) or not two_factor_required(conn, name)[0]:
+        return None
+    conn.execute("INSERT INTO mfa_reenrol(principal, marked_at, marked_by) VALUES (?,?,?)"
+                 " ON CONFLICT(principal) DO UPDATE SET marked_at=excluded.marked_at,"
+                 " marked_by=excluded.marked_by", (name, time.time(), actor))
+    conn.commit()
+    if runtime is None:
+        return None
+    return mint_enrolment_token(runtime, conn, name, actor)
 
 
 def verify_second_factor(conn, runtime, principal: str, code: str,
@@ -1592,11 +1654,17 @@ def set_principal_role(conn, name: str, role: str, actor: str) -> None:
     })
 
 
-def set_principal_active(conn, name: str, active: bool, actor: str | None = None) -> None:
+def set_principal_active(conn, name: str, active: bool, actor: str | None = None,
+                         runtime=None) -> int:
     """Disabling refuses two lockouts, as delete_principal does: the account
     you are acting as (when `actor` is given) and the last active admin. At a
     root terminal there is no acting account (actor None): that is the break-
-    glass path, which may disable anyone but the last admin."""
+    glass path, which may disable anyone but the last admin.
+
+    Both directions end every session of the account (audit run 3, F38): a
+    disable signs it out at once, and a re-enable starts from none, so a
+    session left unused while the account was off cannot come back with it.
+    A disable also ends its unused set-up links. Returns the sessions ended."""
     if not active:
         if actor and actor == name:
             raise IAMError("you cannot disable the account you are currently using — "
@@ -1610,9 +1678,14 @@ def set_principal_active(conn, name: str, active: bool, actor: str | None = None
                     (1 if active else 0, name)).rowcount == 0:
         raise IAMError(f"no user named {name!r}")
     conn.commit()
+    if not active:
+        _runtime_best_effort(runtime, [("DELETE FROM enrolment_tokens WHERE principal=?"
+                                        " AND used_at IS NULL", (name,))])
+    n = _revoke_sessions(runtime, name)
     # Recorded like every other account change (role, reset, rename, delete).
     _append_principal_history({"ts": time.time(), "event": "enabled" if active else "disabled",
                                "name": name, "by": actor or "console"})
+    return n
 
 
 def _active_admins(conn) -> list[str]:
@@ -1852,6 +1925,7 @@ def rename_principal(conn, runtime, old: str, new: str, actor: str) -> dict:
     conn.execute("UPDATE api_keys SET principal=? WHERE principal=?", (new, old))
     conn.execute("UPDATE recovery_codes SET principal=? WHERE principal=?", (new, old))
     conn.execute("UPDATE passkeys SET principal=? WHERE principal=?", (new, old))
+    conn.execute("UPDATE mfa_reenrol SET principal=? WHERE principal=?", (new, old))
     for prefix in _USER_SETTING_PREFIXES:
         old_key, new_key = f"{prefix}:{old}", f"{prefix}:{new}"
         row = conn.execute("SELECT value FROM settings WHERE key=?", (old_key,)).fetchone()
@@ -1905,6 +1979,7 @@ def delete_principal(conn, runtime, name: str, actor: str) -> dict:
     conn.execute("DELETE FROM api_keys WHERE principal=?", (name,))
     conn.execute("DELETE FROM recovery_codes WHERE principal=?", (name,))
     conn.execute("DELETE FROM passkeys WHERE principal=?", (name,))
+    conn.execute("DELETE FROM mfa_reenrol WHERE principal=?", (name,))
     for prefix in _USER_SETTING_PREFIXES:
         conn.execute("DELETE FROM settings WHERE key=?", (f"{prefix}:{name}",))
     conn.execute("DELETE FROM principals WHERE name=?", (name,))
@@ -1977,10 +2052,20 @@ def _burn_link(runtime, table: str, token: str) -> bool:
 
 
 def mint_enrolment_token(runtime, conn, principal: str, actor: str) -> str:
-    """Returns the plaintext token (shown once, never stored)."""
-    _refuse_if_enrolled(conn, principal)
+    """Returns the plaintext token (shown once, never stored). A new link
+    ends every older unused one for the account, as a new reset link does: an
+    admin sends a new link because the old one was lost or leaked (audit run
+    3, F35). An account waiting for re-enrolment after a 2FA reset gets one
+    too (it binds a factor and proves the current password, never sets one)."""
+    if not _awaiting_reenrol(conn, principal):
+        _refuse_if_enrolled(conn, principal)
     _refuse_web_link_for_admin(conn, principal, actor)
+    runtime.execute("DELETE FROM enrolment_tokens WHERE principal=? AND used_at IS NULL", (principal,))
     return _mint_link(runtime, "enrolment_tokens", principal, actor, ENROLMENT_TOKEN_TTL_S)
+
+
+def _awaiting_reenrol(conn, principal: str) -> bool:
+    return reenrol_required(conn, principal) and _factorless(conn, principal)
 
 
 def _refuse_web_link_for_admin(conn, principal: str, minted_by: str) -> None:
@@ -2062,6 +2147,9 @@ def consume_enrolment_token(conn, runtime, token: str, new_password: str,
                        "Ask an admin to send a new one.")
     principal = row["principal"]
     _refuse_web_link_for_admin(conn, principal, row["created_by"])
+    if _awaiting_reenrol(conn, principal):
+        return _consume_reenrol_link(conn, runtime, token, principal, new_password,
+                                     totp_secret, totp_code)
     # Re-checked at CONSUME time too: a token minted while the account was
     # still blank must die the moment the account is enrolled by any other
     # path, or an outstanding link would be a reset waiting to happen.
@@ -2087,6 +2175,31 @@ def consume_enrolment_token(conn, runtime, token: str, new_password: str,
     if totp_secret and totp_code:
         codes = confirm_totp_enrolment(conn, principal, totp_secret, runtime)
     return principal, codes
+
+
+def _consume_reenrol_link(conn, runtime, token: str, principal: str, password: str,
+                          totp_secret: str | None, totp_code: str | None) -> tuple[str, list[str]]:
+    """The set-up link a 2FA reset issued (F11): it binds the new
+    authenticator in the same step and proves the CURRENT password, which it
+    never changes (password and 2FA resets stay separate jobs). A wrong
+    password counts toward the account's lockout like a sign-in, and does not
+    spend the link."""
+    if not (totp_secret and totp_code):
+        raise IAMError("set up an authenticator app in the same step: this link exists to "
+                       "give the account its second factor back")
+    if totp_verify(totp_secret, totp_code) is None:
+        raise IAMError("that 2FA code is not valid for the secret you were given — "
+                       "check your device's clock and try again")
+    proof = verify_login(conn, runtime, principal, password)
+    if proof.reason != REENROL_REASON:
+        raise IAMError("that is not this account's current password. This link keeps "
+                       "your password and only sets up 2FA again; forgot the password? "
+                       "Ask an admin to reset it too."
+                       if proof.reason == "invalid credentials" else proof.reason)
+    if not _burn_link(runtime, "enrolment_tokens", token):
+        raise IAMError("this enrollment link is invalid or has expired. "
+                       "Ask an admin to send a new one.")
+    return principal, confirm_totp_enrolment(conn, principal, totp_secret, runtime)
 
 
 MIN_PASSWORD_LENGTH = 8
@@ -2187,6 +2300,7 @@ def confirm_totp_enrolment(conn, name: str, secret: str, runtime=None) -> list[s
     conn.executemany("INSERT INTO recovery_codes(principal, code_hash) VALUES (?,?)",
                      [(name, hash_password(c)) for c in codes])
     conn.commit()
+    _clear_reenrol(conn, name)
     _clear_second_factor_runtime_state(runtime, name)
     return codes
 
@@ -2332,15 +2446,19 @@ def reset_principal_mfa(conn, runtime, name: str, actor: str) -> dict:
     explicit ask: two independent admin jobs, never bundled). If the
     require-2fa policy applies to this account, its very next login is
     confined to re-registering a factor (rbac.py's mfa_setup_required gate)
-    — the same mechanism a fresh sign-up already goes through, applied here
-    to an account whose factor was lost or compromised rather than one that
-    never had one."""
+    — and since audit run 3 (F11) it gets a factor back only through the
+    one-time set-up link returned here, as a fresh sign-up does: the password
+    alone neither signs in nor enrolls, or whoever knew it could bind their
+    own authenticator first."""
     _require_principal(conn, name)
     reset_totp(conn, name, runtime=runtime)
     n_keys = reset_passkeys(conn, runtime, name)
+    # Required 2FA comes back only through a one-time link (F11).
+    link = _mark_reenrol(conn, runtime, name, actor)
     _append_principal_history({"ts": time.time(), "event": "mfa-reset",
                                "name": name, "by": actor})
-    return {"principal": name, "mfa_reset": True, "passkeys_removed": n_keys}
+    return {"principal": name, "mfa_reset": True, "passkeys_removed": n_keys,
+            "enrolment_token": link}
 
 
 def web_reset_principal_password(conn, runtime, name: str, resource: str, grant_id: str,
@@ -2808,27 +2926,6 @@ def web_bind(conn, runtime, principal: str, role: str, resource: str, grant_id: 
             "effect": "allow", "approved_by": approver}
 
 
-def web_unbind(conn, principal: str, role: str, resource: str, by: str = "web") -> dict:
-    """Demote a user to operator. Removing authority is fail-safe so no
-    re-auth grant is needed — but the same bounds apply."""
-    if role not in WEB_GRANTABLE_ROLES:
-        raise IAMError(f"the web tier may change only {' or '.join(WEB_GRANTABLE_ROLES)}, not "
-                       f"{role!r}. Use the CLI: sudo agenti admin bind user {principal} "
-                       f"--role operator")
-    if resource != ORG_RESOURCE:
-        raise IAMError(f"resource must be {ORG_RESOURCE!r}, not {resource!r}")
-    validate_name(principal, "user")
-    _require_principal(conn, principal)
-    cur_role = conn.execute("SELECT role FROM principals WHERE name=?",
-                            (principal,)).fetchone()["role"]
-    if cur_role == "operator":
-        return {"principal": principal, "role": role, "resource": resource,
-                "effect": "allow", "removed": False}
-    set_principal_role(conn, principal, "operator", by)
-    return {"principal": principal, "role": role, "resource": resource,
-            "effect": "allow", "removed": True}
-
-
 def web_rename_principal(conn, runtime, old: str, new: str, resource: str, grant_id: str) -> dict:
     """The web-reachable form of rename_principal(): consumes a single-use
     action grant (minted by agenti-authd only after the approver
@@ -2856,8 +2953,8 @@ def web_disable_principal(conn, runtime, name: str, resource: str, grant_id: str
     two lockout refusals (yourself, the last admin) still apply."""
     action = ga.principal_op("disable-principal", name, resource)
     approver = _consume_admin_grant(conn, runtime, grant_id, action, resource, named=True)
-    set_principal_active(conn, name, False, approver)
-    return {"principal": name, "active": False, "approved_by": approver}
+    n = set_principal_active(conn, name, False, approver, runtime=runtime)
+    return {"principal": name, "active": False, "approved_by": approver, "sessions_revoked": n}
 
 
 def web_enable_principal(conn, runtime, name: str, resource: str, grant_id: str) -> dict:
@@ -2867,8 +2964,8 @@ def web_enable_principal(conn, runtime, name: str, resource: str, grant_id: str)
     + 2FA/passkey check, and the approver must hold iam:manage on `resource`."""
     action = ga.principal_op("enable-principal", name, resource)
     approver = _consume_admin_grant(conn, runtime, grant_id, action, resource, named=True)
-    set_principal_active(conn, name, True)
-    return {"principal": name, "active": True, "approved_by": approver}
+    n = set_principal_active(conn, name, True, runtime=runtime)
+    return {"principal": name, "active": True, "approved_by": approver, "sessions_revoked": n}
 
 
 # ---------------------------------------------------------------------------
@@ -3032,7 +3129,13 @@ def passkey_commit(conn, runtime, principal: str, credential_id: str, alg: str, 
         " ON CONFLICT(credential_id) DO UPDATE SET sign_count=excluded.sign_count",
         (credential_id, sign_count))
     runtime.commit()
-    return {"credential_id": credential_id, "principal": principal, "alg": alg, "name": name or ""}
+    _clear_reenrol(conn, principal)
+    # A new factor ends every session, as a TOTP enrolment does: one opened
+    # with the password alone must not outlive it, or lose its 2FA
+    # confinement (audit run 3, F36). This browser signs in again with it.
+    n = _revoke_sessions(runtime, principal)
+    return {"credential_id": credential_id, "principal": principal, "alg": alg, "name": name or "",
+            "sessions_revoked": n}
 
 
 def remove_own_passkey(conn, runtime, principal: str, credential_id: str) -> bool:

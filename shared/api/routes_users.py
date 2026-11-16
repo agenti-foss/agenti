@@ -104,17 +104,12 @@ def reissue_enrolment_link(name: PrincipalName,
 # Bounded access grants from the browser — see iam.py's
 # WEB_GRANTABLE_ROLES comment for the whole argument, including why admin is
 # safe to add here: it is bounded by web_bind()'s own approver check, not by
-# "the API already has this anyway". Two routes:
-#
-#   POST /admin/users/{name}/access               grant operator or admin. Needs
-#                                                  the caller's fresh
-#                                                  re-authentication (authd mints
-#                                                  a single-use grant bound to
-#                                                  this exact action; the root
-#                                                  CLI consumes it).
-#   POST /admin/users/{name}/access/remove        remove such a binding. No
-#                                                  re-auth: removing authority is
-#                                                  fail-safe. Same bound.
+# "the API already has this anyway". One route, POST /admin/users/{name}/access,
+# sets operator or admin, and needs the caller's fresh re-authentication (authd
+# mints a single-use grant bound to this exact action; the root CLI consumes
+# it). Demoting an admin goes through it too (role operator): a grant-free
+# demotion let one admin credential open another admin's private dashboard
+# (audit run 3, F33).
 # ---------------------------------------------------------------------------
 WebRole = Literal["operator", "admin"]
 
@@ -137,16 +132,6 @@ def grant_access(name: PrincipalName, body: GrantAccessRequest, request: Request
     action = {"op": "bind", "principal": name, "role": body.role}
     g = _approve(sid, body, action, request)
     return _call("admin", "web-bind", name, "--role", body.role, f"--grant={g['grant']}")
-
-
-class RemoveAccessRequest(BaseModel):
-    role: WebRole
-
-
-@router.post("/admin/users/{name}/access/remove")
-def remove_access(name: PrincipalName, body: RemoveAccessRequest,
-                  caller: Caller = Depends(require("iam:manage"))) -> dict:
-    return _call("admin", "web-unbind", name, "--role", body.role, "--by", caller.principal)
 
 
 @router.get("/admin/bindings")

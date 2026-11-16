@@ -8,7 +8,7 @@
   "admin list-users --json": {
    "rc": 0,
    "stderr": "",
-   "stdout": "[{\"name\": \"alice\", \"kind\": \"user\", \"active\": 1, \"created_at\": <epoch>, \"created_by\": \"fixture\", \"has_password\": 0, \"has_totp\": 0, \"totp_required\": true}, {\"name\": \"bob\", \"kind\": \"user\", \"active\": 1, \"created_at\": <epoch>, \"created_by\": \"fixture\", \"has_password\": 0, \"has_totp\": 0, \"totp_required\": true}]\n"
+   "stdout": "[{\"name\": \"alice\", \"kind\": \"user\", \"active\": 1, \"created_at\": <epoch>, \"created_by\": \"fixture\", \"has_password\": 0, \"has_totp\": 0, \"totp_required\": true, \"reenrol\": false}, {\"name\": \"bob\", \"kind\": \"user\", \"active\": 1, \"created_at\": <epoch>, \"created_by\": \"fixture\", \"has_password\": 0, \"has_totp\": 0, \"totp_required\": true, \"reenrol\": false}]\n"
   },
   "admin outputs-list --user alice --json": {
    "rc": 0,

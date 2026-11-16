@@ -38,14 +38,23 @@ with or without the dash.
 **I've used all my recovery codes / I never saved them.** An admin has to reset
 your two-factor authentication: ask them to run
 `sudo agenti admin user reset-2fa <your-username>` on the host, or to use
-*Reset MFA* in your user's security settings. You'll set 2FA up again at your
-next sign-in.
+*Reset MFA* in your user's security settings. Where 2FA is required, the reset
+gives them a **one-time link** to send you (valid 48 hours). Open it, type your
+current password (it stays the same) and set up an authenticator app; then sign
+in as usual. Until you use the link, your password alone does not sign you in:
+otherwise someone who knew it could set up their own 2FA on your account first.
+Link expired? Ask for a new one (Settings → Users → *New set-up link*).
+
+**My set-up link stopped working.** A link works once and for 48 hours. It also
+ends when an admin sends a newer one, or disables the account. Ask an admin for a
+new link.
 
 **Why was I signed out after changing my password, my 2FA or a passkey?**
 Changing how you sign in ends every session, including the one you did it from,
 so a session someone else might hold can never outlive the old credentials.
-Removing a passkey counts too: it is what you do when one is lost. Sign in again
-with the new details.
+Adding or removing a passkey counts too: a session opened with only your password
+must not carry on once the account has a second factor, and removing one is what
+you do when it is lost. Sign in again with the new details.
 
 **How do I change my password?** Settings → Security → *Change password*.
 Confirm it's you first (your password and a 2FA code, or a passkey); then the box
@@ -72,6 +81,8 @@ one (first-time set-up, a reset link, and Settings → Security).
 | "Too many attempts — this account is temporarily locked." | Several wrong passwords or codes in a row. Signing in with the right password again does not reset the count; only a complete sign-in does. | Wait 15 minutes, then try again. The lock clears on its own. |
 | "this account's second factor is a passkey…" | Your account has a passkey and no code app, so the password alone is not a sign-in. | Use *Sign in with a passkey* (or the passkey button in a confirm popup). Lost it? An admin can reset your 2FA. |
 | "…is an admin, and a link for an admin cannot come from the web tier on its own" | Resending a set-up link from Settings → Users works for operators. For an admin account the link is made at the server, so the web tier alone can never choose an admin's first password. (Creating a new admin in Settings → Users still gives you its link, after you confirm it's you.) | At the server: `sudo agenti admin mint-enrolment-link <name>` |
+| "an admin reset this account's two-factor authentication, so the password alone is not enough" | Your 2FA was reset and 2FA is required for your account. | Open the one-time link your admin sent, type your password and set up an authenticator app. No link, or it expired? Ask an admin for a new one. |
+| "that is not this account's current password" (on a set-up link) | The link that sets 2FA up again checks your existing password; it never changes it. | Type the password you sign in with. Forgot it too? Ask an admin to reset the password as well. |
 | "too many link attempts from this address" | An enrollment or password-reset link was tried many times from your address in a few minutes. | Wait five minutes, then open the link again. |
 | "2FA code can't be used more than once · new code in 12 s" | A 2FA code works once, so two confirmations within 30 seconds (or signing in and confirming straight away) need two codes. | Type the next code when your app shows it: the popup confirms by itself. Or use a passkey. |
 | "Enter one of your recovery codes (xxxxx-xxxxx)." | What you typed isn't a recovery code. | Check for a missing character; the dash is optional. |

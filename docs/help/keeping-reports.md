@@ -20,9 +20,10 @@ the run's folder is removed.
 ## Disable or re-enable a user (admins)
 
 In Settings → Users, the faint **lock** next to an active user's green dot
-disables the account: they are signed out at once and cannot sign in. A
-disabled user has a red ring and a faint **check mark** next to it, which
-re-enables them with whatever access the account kept. Both ask for your
+disables the account: every session ends at once and they cannot sign in (any
+unused set-up link stops working too). A disabled user has a red ring and a faint
+**check mark** next to it, which re-enables them with whatever access the account
+kept. They start with no sessions and sign in again. Both ask for your
 password and a 2FA code (or a passkey). Only admins can do this, and nobody
 can disable their own account or the last admin. The pencil next to a name
 renames the account.

@@ -692,6 +692,12 @@ class Service:
         clean = self._validate_action(req)
         with self._stores() as (conn, rt):
             sess = _live_session(rt, sid)
+            # A session confined to setting up 2FA approves nothing, even
+            # through a compromised API that skips rbac's path list (F11).
+            if iam.mfa_setup_required(conn, sess["principal"]):
+                raise AuthError(403, "set up two-factor authentication first (Settings → "
+                                     "Security): this account has no second factor yet, "
+                                     "so it cannot approve anything")
             _reprove(conn, rt, sess["principal"], password=password, totp=totp, reauth=reauth,
                      addr=addr)
             gid = iam.mint_action_grant(rt, sess["principal"], clean)

@@ -232,6 +232,8 @@ from `/proc/<pid>/mountinfo`.
   actions (grants, rename/delete user, build/remove/edit agent, catalog edits,
   instruction edits) need a fresh re-auth → single-use grant bound to the
   action's SHA-256, consumed by the root CLI; every action asks again (no grace).
+  2FA reset → `mfa_reenrol` + set-up link (password + new TOTP); disable, enable and
+  a new factor end sessions; demoting takes a grant (run 3).
   **First run:** `setup.html`, direct browsers only (`_setup_reachable`: no proxy
   headers or cross-site requests) + the setup code (`agenti setup-code`; hash in
   runtime.db, 20 tries) → authd `setup_begin` grant → `admin setup-first-admin` →
@@ -331,7 +333,6 @@ needs the real origin.
   edits ship with yours — check `git status` first.
 - **Package layout:** `docs/packaging.md`; console-only verbs refuse agenti-api.
   `tool_settings_store.catalog_for` is the one catalog reader.
-- `principal` → `user`: iam.db and Python keep "principal".
 - **Docs page:** `shared/help_docs.py` serves `docs/help/*.md` to `agenti docs` and
   (in-process) `/docs…` and `gui/docs.html`. FastAPI's explorer and `/openapi.json` are OFF.
 - **API keys** resolve per-user (the slot's `userkey.conf`, `admin set-user-key`) →

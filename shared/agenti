@@ -4549,7 +4549,7 @@ Prices are USD per million tokens; this uses the organization's engagement polic
         # schema and the rules. Root-gated: the web tier changes nothing here
         # except through authd's grants (refuse_iam_writes_from_api).
         user|bind|bindings|issue-key|revoke-key|list-keys|\
-        can|bootstrap|set-policy|policy|permissions|authz-log|self|web-bind|web-unbind|\
+        can|bootstrap|set-policy|policy|permissions|authz-log|self|web-bind|\
         create-user|disable-user|\
         rename-user|delete-user|enable-user|user-history|\
         reset-user-password|reset-user-mfa|\

@@ -71,6 +71,8 @@ from iam import (
     remove_own_passkey,
     reset_passkeys,
     reset_totp,
+    _mark_reenrol,
+    reenrol_required,
     resolve_env_args,
     resolve_output_path,
     revoke_key,
@@ -102,7 +104,6 @@ from iam import (
     web_rename_principal,
     web_reset_principal_mfa,
     web_reset_principal_password,
-    web_unbind,
 )
 
 
@@ -186,12 +187,6 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
             q.add_argument("principal", metavar="user")
             q.add_argument("--role", required=True, choices=WEB_GRANTABLE_ROLES)
             q.add_argument("--grant", required=True, help="the approval grant id from agenti-authd")
-        if _want("web-unbind"):
-            q = add("web-unbind", "demote a user back to operator. No grant needed — "
-                    "removing authority is fail-safe.")
-            q.add_argument("principal", metavar="user")
-            q.add_argument("--role", required=True, choices=WEB_GRANTABLE_ROLES)
-            q.add_argument("--by", help="the signed-in admin who asked (for the account history)")
 
         # ---- WebAuthn / passkeys: authd verifies, root commits. passkey-commit's
         # grant comes from authd's op_webauthn_register_finish (after real
@@ -643,9 +638,11 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
                 return emit({"principal": a.name, "kind": a.kind, "created": True},
                             [f"  ✓ created {a.kind} user '{a.name}' (role: operator)"])
             if a.sub in ("disable", "enable"):
-                set_principal_active(conn, a.name, a.sub == "enable", getattr(a, "by", None))
-                return emit({"principal": a.name, "active": a.sub == "enable"},
-                            [f"  ✓ {a.sub}d user '{a.name}'"])
+                with runtime_or_none() as rt:
+                    n = set_principal_active(conn, a.name, a.sub == "enable",
+                                             getattr(a, "by", None), runtime=rt)
+                return emit({"principal": a.name, "active": a.sub == "enable", "sessions_revoked": n},
+                            [f"  ✓ {a.sub}d user '{a.name}' — {n} session(s) ended"])
             if a.sub == "enroll-2fa":
                 with runtime_or_none() as rt:
                     secret, codes = enroll_totp(conn, a.name, rt)
@@ -681,9 +678,20 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
             if a.sub == "reset-2fa":
                 with runtime_or_none() as rt:
                     reset_totp(conn, a.name, rt)
-                return emit({"principal": a.name, "totp": False},
-                            [f"  ✓ 2FA cleared for '{a.name}' — next sign-in is password-only",
-                             f"    re-enroll: sudo agenti admin user enroll-2fa {a.name}"])
+                    link = _mark_reenrol(conn, rt, a.name, a.actor)
+                lines = [f"  ✓ 2FA cleared for '{a.name}'"]
+                if reenrol_required(conn, a.name):
+                    lines += ["    2FA is required for this account, so its password alone no longer",
+                              "    signs in: it sets 2FA up again with a one-time set-up link (which",
+                              "    asks for its current password), or here:",
+                              f"      sudo agenti admin user enroll-2fa {a.name}"]
+                    lines += ([f"    ONE-TIME SET-UP LINK (shown once, valid {ENROLMENT_TOKEN_TTL_S // 3600}h, "
+                               f"open enrol.html?token=<this> on the GUI): {link}"] if link else
+                              [f"    issue the link: sudo agenti admin mint-enrolment-link {a.name}"])
+                else:
+                    lines += ["    next sign-in is password-only (2FA is not required for it, or it still has a passkey)",
+                              f"    re-enroll: sudo agenti admin user enroll-2fa {a.name}"]
+                return emit({"principal": a.name, "totp": False, "enrolment_token": link}, lines)
             if a.sub == "reset-passkeys":
                 with runtime_or_none() as rt:
                     n = reset_passkeys(conn, rt, a.name)
@@ -809,7 +817,8 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
                 out = passkey_commit(conn, rt, a.principal, a.credential_id, a.alg, a.x, a.y,
                                      a.sign_count, a.name, a.grant)
             return emit(out, [f"  ✓ passkey '{out['name'] or out['credential_id'][:12]}' "
-                              f"registered for '{out['principal']}'"])
+                              f"registered for '{out['principal']}' — signed out everywhere "
+                              f"(sign in again with it)"])
 
         if a.cmd == "passkey-list":
             with runtime_or_none() as rt:
@@ -829,6 +838,7 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
             for r in rows:
                 d = dict(r)
                 d["totp_required"] = two_factor_required(conn, r["name"])[0]
+                d["reenrol"] = reenrol_required(conn, r["name"])
                 data.append(d)
             return emit(data,
                         ["users:"] + [
@@ -836,6 +846,7 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
                             f"{'active' if r['active'] else 'DISABLED':<9}"
                             f"{' +password' if r['has_password'] else ''}"
                             f"{' +2fa' if r['has_totp'] else (' 2FA-REQUIRED' if r['totp_required'] and r['has_password'] else '')}"
+                            f"{' (waiting for its set-up link)' if r['reenrol'] else ''}"
                             for r in data])
 
         if a.cmd == "engagement-policy":
@@ -885,10 +896,12 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
                                    "Settings → Users, which asks for your password and 2FA code.")
                 with runtime_store() as rt:
                     out = web_disable_principal(conn, rt, a.name, ORG_RESOURCE, a.grant)
-                return emit(out, [f"  ✓ disabled '{a.name}' (approved by {out['approved_by']})"])
-            set_principal_active(conn, a.name, False, a.by)
-            return emit({"principal": a.name, "active": False},
-                        [f"  ✓ disabled '{a.name}'"])
+                return emit(out, [f"  ✓ disabled '{a.name}' (approved by {out['approved_by']}) — "
+                              f"{out['sessions_revoked']} session(s) ended"])
+            with runtime_or_none() as rt:
+                n = set_principal_active(conn, a.name, False, a.by, runtime=rt)
+            return emit({"principal": a.name, "active": False, "sessions_revoked": n},
+                        [f"  ✓ disabled '{a.name}' — {n} session(s) ended"])
 
         if a.cmd == "rename-user":
             with runtime_store() as rt:
@@ -908,7 +921,7 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
             with runtime_store() as rt:
                 out = web_enable_principal(conn, rt, a.name, ORG_RESOURCE, a.grant)
             return emit(out, [f"  ✓ re-enabled '{out['principal']}' "
-                              f"(approved by {out['approved_by']})"])
+                              f"(approved by {out['approved_by']}); it starts with no sessions"])
 
         if a.cmd == "user-history":
             try:
@@ -946,7 +959,9 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
                 out = web_reset_principal_mfa(conn, rt, a.name, ORG_RESOURCE, a.grant)
             return emit(out, [f"  ✓ MFA reset for '{out['principal']}' "
                               f"(approved by {out['approved_by']}); "
-                              f"{out['passkeys_removed']} passkey(s) removed"])
+                              f"{out['passkeys_removed']} passkey(s) removed"]
+                        + ([f"    ONE-TIME SET-UP LINK (shown once): {out['enrolment_token']}"]
+                           if out.get("enrolment_token") else []))
 
         if a.cmd == "password-reset-check":
             with runtime_store() as rt:
@@ -1043,23 +1058,33 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
             # enrol-consume proves a code from it before it becomes real,
             # the same two-step shape as `self mfa-start` / `mfa-confirm`.
             required, why = two_factor_required(conn, principal)
+            # After an admin's 2FA reset the link sets up 2FA again and asks
+            # for the current password; it never sets one (F11).
+            reenrol = reenrol_required(conn, principal)
+            if reenrol:
+                required, why = True, "an admin reset this account's 2FA"
             secret = totp_generate_secret()
             uri = totp_uri(secret, principal)
-            return emit({"principal": principal, "valid": True,
+            return emit({"principal": principal, "valid": True, "reenrol": reenrol,
                          "totp_required": required, "totp_reason": why,
                          "totp_secret": secret, "qr_modules": _qr_modules(uri)},
-                        [f"  valid — for '{principal}'",
+                        [f"  valid — for '{principal}'"
+                         + (" (sets up 2FA again; keeps the password)" if reenrol else ""),
                          f"  2FA {'required' if required else 'optional'}: {why}"])
 
         if a.cmd == "enrol-consume":
             with runtime_store() as rt:
+                reenrol = enrolment_token_principal(rt, a.token)
+                reenrol = bool(reenrol) and reenrol_required(conn, reenrol)
                 principal, codes = consume_enrolment_token(conn, rt, a.token, a.new,
                                                            a.totp_secret, a.totp_code)
                 if not setup_needed(conn):
                     clear_setup_code(rt)
-            return emit({"principal": principal, "enrolled": True,
+            return emit({"principal": principal, "enrolled": True, "reenrol": reenrol,
                          "totp_enrolled": bool(codes), "recovery_codes": codes},
-                        [f"  ✓ account '{principal}' is ready — sign in with "
+                        [f"  ✓ 2FA is set up again for '{principal}' — sign in with your "
+                         f"password and the new code" if reenrol else
+                         f"  ✓ account '{principal}' is ready — sign in with "
                          f"the new password"] +
                         (["  RECOVERY CODES (shown once):"] + [f"    {c}" for c in codes]
                          if codes else []))
@@ -1123,12 +1148,6 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
                 out = web_bind(conn, rt, a.principal, a.role, ORG_RESOURCE, a.grant)
             return emit(out, [f"  ✓ user '{out['principal']}' is now {out['role']} "
                               f"(approved by {out['approved_by']})"])
-
-        if a.cmd == "web-unbind":
-            out = web_unbind(conn, a.principal, a.role, ORG_RESOURCE, by=a.by or "web")
-            return emit(out, [f"  ✓ '{a.principal}' demoted to operator"
-                              if out["removed"] else
-                              f"  '{a.principal}' was already operator — nothing changed"])
 
         if a.cmd == "bindings":
             if a.principal:

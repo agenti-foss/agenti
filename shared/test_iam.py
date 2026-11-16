@@ -828,7 +828,7 @@ try:
 except iam.IAMError as e:
     check("unknown grant refused", "no such approval grant" in str(e), True)
 
-section("bounded web grants: web_bind / web_unbind")
+section("bounded web grants: web_bind (grant and demote)")
 def has_role(p, role):
     row = conn.execute("SELECT role FROM principals WHERE name=?", (p,)).fetchone()
     return row is not None and row["role"] == role
@@ -862,23 +862,16 @@ try:
 except iam.IAMError as e:
     check("web_bind refuses an unknown principal", "no user named" in str(e), True)
 
-# Demote wg-target back to operator via web_unbind
-check("web_unbind demotes admin to operator",
-      iam.web_unbind(conn, "wg-target", "admin", ORG, by="alice")["removed"], True)
+# Demoting an admin takes a grant too (audit run 3, F33): web_bind with role operator.
+check("there is no grant-free demotion any more", hasattr(iam, "web_unbind"), False)
+g = iam.mint_action_grant(rt, "wg-admin", {"op": "bind", "principal": "wg-target", "role": "operator",
+                                           "resource": ORG})
+out = iam.web_bind(conn, rt, "wg-target", "operator", ORG, g)
+check("web_bind demotes admin to operator on a grant", has_role("wg-target", "operator"), True)
 _h = [json.loads(l) for l in iam.PRINCIPAL_HISTORY_PATH.read_text().splitlines() if l.strip()]
-check("...and the account history names the admin who did it (not 'web')",
+check("...and the account history names the approving admin",
       [(r["event"], r.get("role"), r.get("by")) for r in _h if r.get("name") == "wg-target"][-1],
-      ("role", "operator", "alice"))
-check("...now operator", has_role("wg-target", "operator"), True)
-check("web_unbind of already-operator is a no-op",
-      iam.web_unbind(conn, "wg-target", "operator", ORG)["removed"], False)
-
-# Removing authority is fail-safe: web_unbind can remove an admin binding without re-auth
-check("web_unbind removes an admin binding (demotes to operator)",
-      iam.web_unbind(conn, "wg-admin", "admin", ORG)["removed"], True)
-check("...demoted to operator", has_role("wg-admin", "operator"), True)
-iam.set_principal_role(conn, "wg-admin", "admin", "test")
-check("...restored for the rest of this section", has_role("wg-admin", "admin"), True)
+      ("role", "operator", "wg-admin"))
 
 section("WebAuthn: webauthn_enabled toggle (default OFF, unlike require-2fa)")
 check("default is off", iam.webauthn_enabled(conn), False)
@@ -957,7 +950,8 @@ g = iam.mint_action_grant(rt, "wa-user", act_reg)
 out = iam.passkey_commit(conn, rt, "wa-user", "cred-abc123", "ES256", "Xcoord", "Ycoord", 0,
                          "My Phone", g)
 check("passkey_commit returns the committed fields", out,
-      {"credential_id": "cred-abc123", "principal": "wa-user", "alg": "ES256", "name": "My Phone"})
+      {"credential_id": "cred-abc123", "principal": "wa-user", "alg": "ES256", "name": "My Phone",
+       "sessions_revoked": 0})
 check("has_passkey is now true", iam.has_passkey(conn, "wa-user"), True)
 check("mfa_setup_required is satisfied by the passkey alone (no TOTP)",
       iam.mfa_setup_required(conn, "wa-user"), False)
@@ -1065,9 +1059,10 @@ iam.web_bind(conn, rt, "ga-grandchild", "admin", ORG, g)
 check("the newly-promoted admin can themselves grant admin (delegation, 3 levels deep)",
       has_role("ga-grandchild", "admin"), True)
 
-check("web_unbind removes an admin binding with no re-auth (fail-safe)",
-      iam.web_unbind(conn, "ga-grandchild", "admin", ORG)["removed"], True)
-check("...demoted to operator", has_role("ga-grandchild", "operator"), True)
+g = iam.mint_action_grant(rt, "ga-newbie", {"op": "bind", "principal": "ga-grandchild",
+                                            "role": "operator", "resource": ORG})
+iam.web_bind(conn, rt, "ga-grandchild", "operator", ORG, g)
+check("...and demoted again on another grant", has_role("ga-grandchild", "operator"), True)
 
 section("effective_role_name — the ACTUAL bound role")
 check("a genuine admin reads as 'admin'", iam.effective_role_name(conn, "ga-admin", ORG), "admin")
@@ -1652,9 +1647,12 @@ check("...removed exactly the one passkey", mfa_out["passkeys_removed"], 1)
 check("...the TOTP secret is genuinely cleared", conn.execute(
     "SELECT totp_secret FROM principals WHERE name='rpp-target'").fetchone()[0], None)
 check("...every passkey is genuinely gone", iam.list_passkeys(conn, "rpp-target"), [])
+# 2FA is required here, so the account now waits for its set-up link (F11):
+# the password is still checked, but only the link brings 2FA (and sign-in) back.
 check("...the password from the earlier reset-password test is UNTOUCHED "
      "(two independent jobs, not one bundled reset)",
-     iam.verify_login(conn, rt, "rpp-target", "self-chosen-pw-789").ok, True)
+     iam.verify_login(conn, rt, "rpp-target", "self-chosen-pw-789").reason, iam.REENROL_REASON)
+check("...and a one-time set-up link came with the reset", bool(mfa_out["enrolment_token"]), True)
 check("...recorded an mfa-reset event, attributed to the APPROVER",
       any(r.get("event") == "mfa-reset" and r["name"] == "rpp-target"
           and r["by"] == "wrp-approver" for r in

@@ -58,7 +58,7 @@ disable-user enable-user enrol-check enrol-consume list-users mint-enrolment-lin
 outputs-cat outputs-delete outputs-view passkey-commit passkey-list
 password-reset-check password-reset-consume policy rename-user reset-user-mfa reset-user-password
 self set-api-key set-webauthn setup-first-admin tool-approvals update-check
-user-history web-bind web-unbind
+user-history web-bind
 """.split())
 AGENT_VERBS = frozenset("""
 acknowledge action-approve action-reject action-pending agent-scope attach controls

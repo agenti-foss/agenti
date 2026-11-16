@@ -452,14 +452,20 @@
         <p class="hint">Signs that account out everywhere.</p>
       </div>
       <div class="field" id="reset-mfa-field" hidden>
-        <label>Reset two-factor authentication<button type="button" class="info-tip" aria-label="More information" data-tip="Removes every authenticator and passkey. They&#x27;ll set 2FA up again at next sign-in."></button></label>
+        <label>Reset two-factor authentication<button type="button" class="info-tip" aria-label="More information" data-tip="Removes every authenticator and passkey. Where 2FA is required, you get a one-time link to send them: it asks for their password and sets 2FA up again (the password alone no longer signs in)."></button></label>
         <div class="btn-row">
           <button type="button" class="btn btn-danger" id="reset-mfa-btn">Reset MFA</button>
+        </div>
+        <div id="reset-mfa-link-result" hidden style="margin-top:8px;">
+          <div class="banner ok show">
+            <span>One-time link to set 2FA up again — send it to them. It asks for their password (which stays the same); until they use it, their password alone does not sign in. Valid 48h:</span>
+            <div class="copyable" style="margin-top:6px;"><code class="value" id="reset-mfa-link-value"></code></div>
+          </div>
         </div>
       </div>
       <div id="reset-banner" class="banner err"></div>
       </details>
-      <h3 class="ih dlg-section" data-icon="key">Access<button type="button" class="info-tip" aria-label="More information" data-tip="New grants need approval; removals apply immediately."></button></h3>
+      <h3 class="ih dlg-section" data-icon="key">Access<button type="button" class="info-tip" aria-label="More information" data-tip="Giving or removing admin asks for your password and 2FA code (or a passkey)."></button></h3>
       <div data-access-mount></div>
       <div id="grant-banner" class="banner err"></div>
       <div class="btn-row">

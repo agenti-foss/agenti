@@ -487,9 +487,11 @@ document.addEventListener("DOMContentLoaded", async function () {
         },
       });
       if (!r) return; // canceled
-      Agenti.banner(passkeyBanner, "ok", "Passkey added.");
+      // A new factor signs the account out everywhere, this browser included
+      // (audit run 3, F36), as enrolling an authenticator app does.
+      Agenti.banner(passkeyBanner, "ok", "Passkey added. Signing you out everywhere — sign in again with it.");
       passkeyName.value = "";
-      await loadPasskeys();
+      signOutSoon();
     } finally {
       passkeyAddBtn.disabled = false;
     }

@@ -25,7 +25,7 @@
       <div id="enrol-banner" class="banner err"></div>
 
       <form id="enrol-form" hidden>
-        <h2>1. Choose a password</h2>
+        <h2 id="enrol-pw-heading">1. Choose a password</h2>
         <!-- For password managers: this is a sign-up for this account. -->
         <input type="text" id="enrol-username" name="username" autocomplete="username"
                class="sr-only" tabindex="-1" aria-hidden="true" readonly>
@@ -56,7 +56,7 @@
       </form>
 
       <div id="enrol-done" hidden>
-        <div class="banner ok show">Your account is ready.</div>
+        <div class="banner ok show" id="enrol-done-msg">Your account is ready.</div>
         <div id="enrol-recovery" hidden>
           <p class="hint"><strong>Recovery codes</strong> — each works once. Save them now; they won't be shown again.</p>
           <div class="copyable"><pre id="enrol-recovery-codes" class="feed" style="font-size:0.85rem; flex:1; margin:0;"></pre></div>
