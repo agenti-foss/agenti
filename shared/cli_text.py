@@ -50,3 +50,26 @@ class JsonAwareArgumentParser(argparse.ArgumentParser):
             print(json.dumps({**doc, "error": f"{self.prefix}{message}"}))
             self.exit(2)
         super().error(message)
+
+
+# --------------------------------------------------------------------------- inert text
+# Text a run, a model or a target wrote reaches root's terminal in the CLI's
+# text views. Raw, an escape sequence could move the cursor, erase or recolour
+# lines, and a newline or bidi control could forge a row (audit run 3, F61).
+# Every such field is printed through one of these.
+_INERT = {c: f"\\x{c:02x}" for c in (*range(0x20), 0x7f)}
+_INERT.update({c: f"\\u{c:04x}" for c in (*range(0x80, 0xa0), 0x2028, 0x2029, 0x061c, 0x200e, 0x200f,
+                                          *range(0x202a, 0x202f), *range(0x2066, 0x206a))})
+_INERT.update({0x0a: "\\n", 0x0d: "\\r", 0x09: "\\t"})
+_INERT_DOC = {k: v for k, v in _INERT.items() if k not in (0x0a, 0x09)}
+
+
+def inert(value) -> str:
+    """`value` as one line with every control, line separator and bidi
+    control written out visibly."""
+    return str(value).translate(_INERT)
+
+
+def inert_doc(value) -> str:
+    """The same, keeping newlines and tabs: for a multi-line document."""
+    return str(value).translate(_INERT_DOC)

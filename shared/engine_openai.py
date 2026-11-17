@@ -37,6 +37,7 @@ from __future__ import annotations
 import asyncio
 import http.client
 import json
+import re
 import os
 import secrets
 import time
@@ -364,7 +365,10 @@ class OpenAISession:
     # -- tools ---------------------------------------------------------------
     def _qualified(self, name: str) -> str:
         """The name the guard and the ledger use (the Claude SDK's MCP form), so a
-        rule or a record never depends on which engine ran."""
+        rule or a record never depends on which engine ran. A provider chooses
+        `name`: anything but a plain tool name becomes "?" (it names no tool, so
+        it is refused), never journal text (audit run 3, F15)."""
+        name = name if isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name) else "?"
         return f"mcp__{self.contract.mcp_server_name}__{name}"
 
     async def _run_tool(self, block: ToolUseBlock) -> tuple[str, bool]:

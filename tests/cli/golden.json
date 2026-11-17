@@ -158,7 +158,7 @@
   "enum findings --owner alice --copy run-0d5e55a1": {
    "rc": 0,
    "stderr": "",
-   "stdout": "  [!!] turn  1  agent:says               I'll start with a TCP connect scan of the top ports.\n  [!!] turn  2  run_scan                 nmap -sT --top-ports 10 -Pn 192.0.2.50\n  [OK] turn  3  run_scan                 22/tcp open ssh\n25/tcp open smtp\n80/tcp open http\n  [!!] turn  4  run_scan                 nc -zv 192.0.2.50 22\n  [!!] turn  5  run_scan                 DENIED: Binary 'nc' is not in the allow-list\n  [!!] turn  6  agent:says               Three services are open; SMTP allows VRFY.\n"
+   "stdout": "  [!!] turn  1  agent:says               I'll start with a TCP connect scan of the top ports.\n  [!!] turn  2  run_scan                 nmap -sT --top-ports 10 -Pn 192.0.2.50\n  [OK] turn  3  run_scan                 22/tcp open ssh\\n25/tcp open smtp\\n80/tcp open http\n  [!!] turn  4  run_scan                 nc -zv 192.0.2.50 22\n  [!!] turn  5  run_scan                 DENIED: Binary 'nc' is not in the allow-list\n  [!!] turn  6  agent:says               Three services are open; SMTP allows VRFY.\n"
   },
   "enum findings --owner alice --copy run-0d5e55a1 --json": {
    "rc": 0,

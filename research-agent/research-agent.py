@@ -568,7 +568,7 @@ def write_report(profile: Profile, result, started: float, status: str,
         body = findings.strip()
         body = re.sub(r"^#{1,3}\s*(findings|research)[^\n]*\n+", "", body,
                       count=1, flags=re.IGNORECASE)
-        L.append(body)
+        L.append(agent_runtime.contain_findings(body))
     else:
         L.append("_No findings were produced — the run did not reach a summary._")
 

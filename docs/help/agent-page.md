@@ -123,7 +123,9 @@ reports laid out. They affect style only, never scope, tools or limits. Each use
 their own preferences, and an admin can view yours but not change them.
 
 The agent may suggest something to remember. Nothing is saved unless you choose
-**Add to my preferences**.
+**Add to my preferences**. A suggestion containing characters you couldn't see
+(zero-width or direction-changing characters) is never shown for approval, so
+what you approve is exactly what you read.
 
 ## Team chat
 

@@ -432,7 +432,7 @@ def write_report(profile: Profile, result, started: float, status: str,
     L += agent_runtime.report_inputs(AGENT_DIR, since=started)
 
     L += ["", "---", "", "## Findings", ""]
-    L.append(findings.strip() if findings else
+    L.append(agent_runtime.contain_findings(findings.strip()) if findings else
             "_No findings were produced — the run did not reach a summary._")
 
     L += ["", "---", "", "## Actions taken", ""]

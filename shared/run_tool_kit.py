@@ -53,6 +53,13 @@ def make_suggest_preference_tool(agent_dir: Path):
             return reply("Empty suggestion not recorded.", error=True)
         if sent["n"] >= MAX_PER_RUN:
             return reply(f"At most {MAX_PER_RUN} suggestions per run.", error=True)
+        # The operator approves what they can see: a suggestion holding
+        # invisible characters (zero-width, bidi or tag characters) would save
+        # more than they read (audit run 3, N11).
+        import agent_runtime
+        if agent_runtime.has_invisible(text):
+            return reply("Not recorded: the suggestion contains invisible or control characters. "
+                         "Write it in plain text.", error=True)
         text = text[:MAX_CHARS]
         try:
             d = Path(agent_dir) / "state"

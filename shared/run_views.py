@@ -29,7 +29,7 @@ import sys
 from pathlib import Path
 
 import run_files
-from cli_text import ok, warn
+from cli_text import inert as _i, ok, warn
 
 
 def _marker(slot: Path, name: str) -> str:
@@ -160,11 +160,11 @@ def cmd_status(a) -> int:
             warn(f"run      FAILED — sudo agenti {a.agent} logs -n 50")
     else:
         print(f"  · run      {state}")
-    print(f"  · target   {target or '(none set)'}")
+    print(f"  · target   {_i(target) if target else '(none set)'}")
     if model:
-        print(f"  · model    {model}")
+        print(f"  · model    {_i(model)}")
     if team:
-        print(f"  · team     {team} (this run was started by: agenti team {team} start)")
+        print(f"  · team     {_i(team)} (this run was started by: agenti team {_i(team)} start)")
     if live:
         _live_lines(live)
     if last:
@@ -173,7 +173,7 @@ def cmd_status(a) -> int:
         for head in ("**Status:**", "**Cost:**"):
             line = next((x for x in text.rstrip("\n").split("\n") if x.startswith(head)), None)
             if line is not None:
-                print("             " + line.replace("**", ""))
+                print("             " + _i(line.replace("**", "")))
     else:
         print("  · report   (none yet)")
     return 0
@@ -188,12 +188,12 @@ def _live_lines(st: dict) -> None:
         findings = st.get("findings_count", 0)
         sid = (st.get("session_id") or "")[:8]
         by = st.get("launched_by")
-        extra = (f" session={sid}…" if sid else "") + (f" by={by}" if by else "")
-        print(f"  · live     phase={phase} turn={turn} findings={findings}" + extra)
+        extra = (f" session={_i(sid)}…" if sid else "") + (f" by={_i(by)}" if by else "")
+        print(f"  · live     phase={_i(phase)} turn={_i(turn)} findings={_i(findings)}" + extra)
         awaiting = st.get("awaiting_operator") or {}
         question = awaiting.get("question", "")
         if question:
-            print(f"  · WAITING ON YOU: {question}")
+            print(f"  · WAITING ON YOU: {_i(question)}")
     except Exception:
         pass
 
@@ -218,7 +218,7 @@ def cmd_findings(a) -> int:
         print("  (none — no run has recorded findings here yet)")
     for e in rows:
         mark = "OK" if e.get("verdict") == "ok" else "!!"
-        print("  [%s] turn %2s  %-24s %s" % (mark, e.get("turn", "?"), e.get("tool", "?"), e.get("summary", "")))
+        print("  [%s] turn %2s  %-24s %s" % (mark, _i(e.get("turn", "?")), _i(e.get("tool", "?")), _i(e.get("summary", ""))))
     return 0
 
 
@@ -317,8 +317,8 @@ def cmd_inbox(a) -> int:
         for e in shown:
             mark = "sent" if e["delivered"] else "PENDING"
             when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(e["ts"]))
-            print("  #%-3s %s  %-7s %-8s %s" % (e["id"], when, e["kind"], mark, e["author"]))
-            print("       %s" % e["body"])
+            print("  #%-3s %s  %-7s %-8s %s" % (_i(e["id"]), when, _i(e["kind"]), mark, _i(e["author"])))
+            print("       %s" % _i(e["body"]))
     return 0
 
 
@@ -428,9 +428,9 @@ def cmd_dashboard(owner: str, root: str, as_json: str, vault: str, slot_items: l
         for sl in out_slots:
             label = (f"{sl['name']} ({sl['agent']})" if sl.get("name") else
                      sl["agent"] + (f" · {sl['copy']}" if sl["copy"] else ""))
-            print(f"  {label:<28} {sl['state']:<10} {sl['target'] or '—'}  ({len(sl['history'])} finished)")
+            print(f"  {_i(label):<28} {_i(sl['state']):<10} {_i(sl['target'] or '—')}  ({len(sl['history'])} finished)")
         for t in teams:
-            print(f"  team {t['name']:<23} {'complete' if t.get('acknowledged') else 'open'}")
+            print(f"  team {_i(t['name']):<23} {'complete' if t.get('acknowledged') else 'open'}")
         if not out_slots and not teams:
             print("  (no runs yet)")
     return 0
@@ -481,11 +481,11 @@ def cmd_history(a) -> int:
             when = "?"
         ack = ("by %s" % e.get("acknowledged_by")) if e.get("acknowledged") else "NO"
         line = cols % (
-            e.get("run_id") or "?", when, e.get("status") or "?", e.get("reason") or "-",
-            e.get("findings_count") or 0,
-            (e.get("target") or "-")[:18], ack)
+            _i(e.get("run_id") or "?"), when, _i(e.get("status") or "?"), _i(e.get("reason") or "-"),
+            _i(e.get("findings_count") or 0),
+            _i((e.get("target") or "-")[:18]), _i(ack))
         if a.all:
-            line += "  " + (("by %s" % e.get("hidden_by")) if e.get("hidden") else "-")
+            line += "  " + (("by %s" % _i(e.get("hidden_by"))) if e.get("hidden") else "-")
         print(line)
     return 0
 
@@ -527,8 +527,8 @@ def cmd_team_inbox(a) -> int:
     else:
         for e in shown:
             when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(e["ts"]))
-            print("  #%-3s %s  %-7s %s" % (e["id"], when, e["kind"], e["author"]))
-            print("       %s" % e["body"])
+            print("  #%-3s %s  %-7s %s" % (_i(e["id"]), when, _i(e["kind"]), _i(e["author"])))
+            print("       %s" % _i(e["body"]))
     return 0
 
 

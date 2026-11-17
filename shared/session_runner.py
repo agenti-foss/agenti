@@ -100,7 +100,7 @@ def findings_block(findings: str | None) -> list[str]:
         # drop a leading duplicate so the section isn't titled twice.
         body = re.sub(r"^#{1,3}\s*(findings|assessment)[^\n]*\n+", "", body,
                       count=1, flags=re.IGNORECASE)
-        L.append(body)
+        L.append(agent_runtime.contain_findings(body))
     else:
         L.append("_No findings were produced — the run did not reach a summary._")
     return L
@@ -151,6 +151,14 @@ def outputs_block(title: str, folder: str, base: Path | None, actions: list[dict
     return L
 
 
+def _j(value, limit: int = 80) -> str:
+    """Model- or provider-chosen text bound for the journal: one line, short
+    (audit run 3, F15: a tool name or stop reason with a newline forged
+    journal lines)."""
+    text = agent_runtime.one_line(value)
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
 def journal_line(message) -> str:
     """What the system journal gets for one SDK message: its kind, the tools it
     calls and its size, never its text. A whole message carries scan output,
@@ -160,16 +168,16 @@ def journal_line(message) -> str:
     kind = type(message).__name__
     if kind == "ResultMessage":
         cost = getattr(message, "total_cost_usd", None)
-        return (f"[result] {getattr(message, 'subtype', '?')} error={getattr(message, 'is_error', '?')} "
+        return (f"[result] {_j(getattr(message, 'subtype', '?'))} error={getattr(message, 'is_error', '?')} "
                 f"turns={getattr(message, 'num_turns', '?')}"
                 + (f" cost=${cost:.4f}" if isinstance(cost, (int, float)) else ""))
     if kind == "SystemMessage":
-        return f"[system] {getattr(message, 'subtype', '?')}"
+        return f"[system] {_j(getattr(message, 'subtype', '?'))}"
     parts = []
     for block in getattr(message, "content", None) or []:
         b = type(block).__name__
         if b == "ToolUseBlock":
-            parts.append(f"tool call: {getattr(block, 'name', '?')}")
+            parts.append(f"tool call: {_j(getattr(block, 'name', '?'))}")
         elif b == "ToolResultBlock":
             parts.append("tool result" + (" (error)" if getattr(block, "is_error", False) else ""))
         elif b == "TextBlock":
@@ -497,7 +505,7 @@ async def run_session(s: Session) -> int:
         inner = eg.exceptions[0] if eg.exceptions else eg
         reason = "error"
         note = f"Run failed unexpectedly: {type(inner).__name__}: {inner}"
-        print(f"\n[ERROR] {note}")
+        print(f"\n[ERROR] {_j(note, 300)}")
         log.exception("run failed unexpectedly")
         _unexpected_error = True
 
@@ -519,15 +527,18 @@ async def run_session(s: Session) -> int:
             result.total_cost_usd = result.session_cost_usd
         cost = ("$%.4f" % result.total_cost_usd
                 if result.total_cost_usd is not None else "unknown")
-        print(f"  stop reason : subtype={result.subtype} "
-              f"stop_reason={result.stop_reason} is_error={result.is_error}")
+        print(f"  stop reason : subtype={_j(result.subtype)} "
+              f"stop_reason={_j(result.stop_reason)} is_error={result.is_error}")
         print(f"  turns       : {result.num_turns} (cap {profile.max_turns})")
         print(f"  cost        : {cost} (budget ${profile.max_budget_usd})")
         # On failure, surface the actual message (e.g. auth errors) instead of
         # burying it in the raw stream. (num_turns is a finer count than the
         # max_turns unit, so we deliberately don't compare them here.)
-        if result.is_error and result.result:
-            print(f"  error       : {result.result}")
+        # A cap ending carries the model's last narration, not an error: never
+        # the journal's (it lives outside the vault, F15).
+        if result.is_error and result.result and result.subtype not in (
+                "error_max_turns", "error_max_budget_usd", "error_during_execution"):
+            print(f"  error       : {_j(result.result, 300)}")
         clean = (result.subtype == "success" and not result.is_error)
         # A resource cap (turns or budget) ending the run with no operator
         # interrupt or exception is the organization's own configured ceiling

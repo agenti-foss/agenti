@@ -106,6 +106,41 @@ def require_api_key(agent_name: str, model: str | None = None) -> None:
 # ---------------------------------------------------------------------------
 _CONTROL = {c: f"\\x{c:02x}" for c in [*range(0x20), 0x7f]}
 _CONTROL.update({0x0a: "\\n", 0x0d: "\\r", 0x09: "\\t"})
+# Also written out: C1 controls, the Unicode line and paragraph separators, and
+# the bidi controls that reorder what a reader sees (audit run 3, F15/F61).
+INVISIBLE_CONTROLS = (*range(0x80, 0xa0), 0x2028, 0x2029, 0x061c, 0x200e, 0x200f,
+                      *range(0x202a, 0x202f), *range(0x2066, 0x206a))
+_CONTROL.update({c: f"\\u{c:04x}" for c in INVISIBLE_CONTROLS})
+
+
+def has_invisible(text: str) -> bool:
+    """True when `text` holds a character a person reading it cannot see or
+    that changes how the rest reads: Unicode format characters (zero-width,
+    bidi, tag characters), private-use or unassigned code points, or a
+    control. An approval of such text approves something nobody saw (run 3,
+    N11)."""
+    import unicodedata
+    return any(unicodedata.category(c) in ("Cc", "Cf", "Co", "Cn", "Cs") for c in str(text))
+
+
+def contain_findings(body: str) -> str:
+    """Model-written findings, kept inside their section of the report: a
+    heading above level 3 becomes level 3 (a "## Operator input" line once
+    forged that section), and an unclosed code fence is closed, so the real
+    sections after it are not swallowed into a code block (audit run 3, F18)."""
+    out, fences = [], 0
+    for line in str(body).split("\n"):
+        s = line.lstrip()
+        if s.startswith(("```", "~~~")):
+            fences += 1
+        elif not fences % 2 and line.startswith("#"):
+            hashes = len(line) - len(line.lstrip("#"))
+            if 1 <= hashes < 3 and line[hashes:hashes + 1] in (" ", "\t"):
+                line = "###" + line[hashes:]
+        out.append(line)
+    if fences % 2:
+        out.append("```")
+    return "\n".join(out)
 
 
 def one_line(text) -> str:
@@ -1360,7 +1395,9 @@ async def pump_channels(*, agent_dir: Path, state, profile: Profile, result,
         if reason:
             print(f"\n[CAPS] awaiting operator input, but {reason} — not continuing.")
             return None
-        print(f"\n[AWAITING OPERATOR] {question}")
+        # Never the question's text: model-written, and the journal lives
+        # outside the vault (audit run 3, F15). The agent page shows it.
+        print(f"\n[AWAITING OPERATOR] a question is waiting ({len(str(question))} characters)")
         allowed = OPERATOR_WAIT_CAP_S - _RUN_CLOCK["waited_s"]
         waited_from = time.monotonic()
         remaining_work = _pause_run_deadline(max(allowed, 0.0))

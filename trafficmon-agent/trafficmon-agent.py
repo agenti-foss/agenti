@@ -940,9 +940,9 @@ def write_report(profile: Profile, result, started: float, status: str,
         lines += [f">   - `{e}`" for e in MANIFEST["filter_errors"]]
         lines += [""]
     if note:
-        lines += [f"> **Note:** {note}", ""]
+        lines += [f"> **Note:** {agent_runtime.one_line(note)}", ""]
     lines += ["---", "", "## Findings", ""]
-    lines.append(_clean_findings(findings) if findings
+    lines.append(agent_runtime.contain_findings(_clean_findings(findings)) if findings
                  else "_No findings were produced — the run did not reach a summary._")
 
     lines += ["", "---", "", "## Actions taken", ""]
