@@ -140,6 +140,10 @@ check("Task History (JSON) works and lists both slots' honest runs",
 rc, out = view(run_views.cmd_history, types.SimpleNamespace(dirs=[str(good), str(bad)], all=True, n=50, json=False))
 check("Task History (text) works too", (rc, "good1" in out), (0, True))
 os.environ["AGENTI_UNIT_STATES"] = ""
+# The key store reads $AGENTI_STATE/keys and $AGENTI_KEYS_RUN: temp folders, never
+# a real install's (the dashboard reports the keys' state).
+os.environ["AGENTI_STATE"] = str(root / "state-dir")
+os.environ["AGENTI_KEYS_RUN"] = str(root / "keys-run")
 try:
     rc, out = view(run_views.cmd_dashboard, "alice", str(root), "1", "none",
                    ["enum/alice.run-good", "enum/alice.run-bad"])
