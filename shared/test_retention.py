@@ -289,6 +289,34 @@ try:
           (_k.get("kept"), _k["dropins_removed"], (_sd / "agenti-enum-instance@alice.run-33333333.service.d").is_dir()),
           ("starting now", False, True))
 
+    print("\n== audit run 3, F49/F50: the archive is complete, transcripts out, or the folder stays")
+    _s = _run_slot("alice.run-44444444")
+    _big = _s / "state" / "big.jsonl"
+    with open(_big, "wb") as _f:
+        _f.write(b"x" * (70 * 1024 * 1024))                       # past the old 64 MiB cut
+    (_s / "state" / "conversation.json").write_text('{"items": ["every tool result"]}')
+    for _n in (_big, _s / "state" / "conversation.json", _s / "state", _s):
+        os.utime(_n, (_old, _old))
+    _r = _prune(_s)
+    with tarfile.open(_r["archive"]) as _tar:
+        _info = {m.name: m.size for m in _tar.getmembers()}
+    check("a file over 64 MiB is archived in full",
+          _info.get("alice.run-44444444/state/big.jsonl"), 70 * 1024 * 1024)
+    check("...and neither engine's transcript is kept forever",
+          [n for n in _info if "conversation.json" in n or ".claude" in n], [])
+    for _what, _make in (("a FIFO", lambda s: os.mkfifo(s / "scans" / "trap")),
+                         ("a link", lambda s: (s / "scans" / "ln").symlink_to("/etc")),
+                         ("a hard link the run made", lambda s: os.link(s / "audit.log", s / "scans" / "copy"))):
+        _s = _run_slot(f"alice.run-5555555{len(_what) % 10}")
+        _make(_s)
+        for _e in (_s / "scans").iterdir():
+            os.utime(_e, (_old, _old), follow_symlinks=False)
+        os.utime(_s / "scans", (_old, _old)); os.utime(_s, (_old, _old))
+        _k = _prune(_s)
+        check(f"{_what} in the folder: nothing archived, the folder kept, and it says why",
+              (_k["pruned"], (_k.get("kept") or "").startswith("archive incomplete"), _s.is_dir(),
+               any(_s.parent.parent.joinpath("archive").glob(f"{_s.name}*"))), (False, True, True, False))
+
     print(f"\n{PASS} passed, {FAIL} failed")
     sys.exit(1 if FAIL else 0)
 finally:

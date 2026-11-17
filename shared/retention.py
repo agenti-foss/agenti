@@ -313,28 +313,66 @@ def _newest_mtime(slot: Path) -> float:
     return newest
 
 
+class ArchiveIncomplete(Exception):
+    """Something in the run folder cannot be archived in full: the folder is kept."""
+
+
+# Left out of the archive: both engines' session transcripts (every tool
+# result verbatim; not the audit record, audit run 3 F50) and the start lock.
+_NOT_ARCHIVED = (".claude/", "state/conversation.json")
+
+
 def _archive(slot: Path, dest: Path) -> int:
-    """Every plain file of the slot but the SDK transcripts, read link-safe
-    (run_files: a run wrote them), into dest (a new .tar.gz, root 0600)."""
+    """The run's audit record, COMPLETE, into dest (a new .tar.gz, root 0600):
+    every file of the slot but the transcripts, each streamed in full from the
+    descriptor that was checked (no size cut; audit run 3, F49). A link, a FIFO,
+    a run-made hard link, or a file that changed while it was copied raises
+    ArchiveIncomplete, and nothing is left at dest: the caller keeps the folder
+    rather than delete what was not archived."""
     import run_files
-    rows = [r for r in run_files.walk_regular(slot, ".")
-            if not r["name"].startswith((".claude/", START_LOCK))]
+    names, odd = [], []
+    for root, dirs, files in os.walk(slot, followlinks=False):
+        rel_root = Path(root).relative_to(slot)
+        for d in list(dirs):
+            if (Path(root) / d).is_symlink():
+                odd.append(str(rel_root / d))
+                dirs.remove(d)
+        for f in files:
+            rel = str(rel_root / f) if str(rel_root) != "." else f
+            if rel == START_LOCK or rel.startswith(_NOT_ARCHIVED):
+                continue
+            names.append(rel)
+    if odd:
+        raise ArchiveIncomplete(f"{odd[0]} is a link")
     dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     tmp = dest.with_name(f".{dest.name}.{os.getpid()}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, "wb") as raw, tarfile.open(fileobj=raw, mode="w:gz") as tar:
-        for r in rows:
-            try:
-                fh, size = run_files.open_in_slot(slot, r["name"])
-            except run_files.FilesError:
-                continue
-            with fh:
-                data = fh.read(run_files.MAX_READ_BYTES)
-            info = tarfile.TarInfo(f"{slot.name}/{r['name']}")
-            info.size, info.mtime, info.mode = len(data), int(r["mtime"]), 0o600
-            tar.addfile(info, io.BytesIO(data))
-    os.replace(tmp, dest)
-    return len(rows)
+    try:
+        with os.fdopen(fd, "wb") as raw, tarfile.open(fileobj=raw, mode="w:gz") as tar:
+            for rel in sorted(names):
+                st0 = os.lstat(slot / rel)
+                # Attached files are root's own hard links (team copies share one).
+                shared = stat.S_ISREG(st0.st_mode) and st0.st_uid == 0 and rel.startswith("files/")
+                try:
+                    fh, size = run_files.open_in_slot(slot, rel, single_link=not shared)
+                except run_files.FilesError as e:
+                    raise ArchiveIncomplete(f"{rel}: {e}")
+                with fh:
+                    st = os.fstat(fh.fileno())
+                    info = tarfile.TarInfo(f"{slot.name}/{rel}")
+                    info.size, info.mtime, info.mode = st.st_size, int(st.st_mtime), 0o600
+                    try:
+                        tar.addfile(info, fh)
+                    except OSError as e:          # tarfile: the file ended early
+                        raise ArchiveIncomplete(f"{rel} changed while it was archived ({e})")
+                    if os.fstat(fh.fileno()).st_size != st.st_size:
+                        raise ArchiveIncomplete(f"{rel} changed while it was archived")
+        os.replace(tmp, dest)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+    return len(names)
 
 
 def prune_slot(agent: str, slot: Path, *, now: float | None = None,
@@ -371,7 +409,10 @@ def prune_slot(agent: str, slot: Path, *, now: float | None = None,
         if dest.exists():
             return {**out, "kept": f"{dest} already exists"}
         if not dry_run:
-            _archive(slot, dest)
+            try:
+                _archive(slot, dest)
+            except ArchiveIncomplete as e:
+                return {**out, "kept": f"archive incomplete ({e})"}
             # The run's audit.log is append-only (audit run 3, F59): cleared
             # first, or the delete stops half way. Links are not followed.
             subprocess.run(["chattr", "-R", "-a", str(slot)], check=False,

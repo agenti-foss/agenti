@@ -12,6 +12,12 @@ FPR=2D6F55F9385B8C760C2E95BD811166F51B2DAE49
 GH_REPO=agenti-foss/agenti
 SUITE=stable
 ARCHES=(amd64 arm64)
+# The signed Release expires (Valid-Until): whoever controls what the apt host
+# serves cannot quietly hold installed machines on an old version forever
+# (audit run 3, F45; owner decision 2026-11-16: 90 days). Re-sign before then,
+# with or without a release: repo.sh refresh, sign, check, upload.
+VALID_DAYS=90
+WARN_DAYS=45
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 KEY="$HERE/agenti-release-key.asc"
 
@@ -29,6 +35,10 @@ Verbs:
   check <repo-dir>       Verify the signature and every listed hash, then run
                          apt itself against the folder for each architecture
                          (${ARCHES[*]}) and show which agenti it would install.
+  refresh <repo-dir>     Re-date Release (a new Date and Valid-Until, $VALID_DAYS days
+                         ahead) without adding packages, leaving it UNSIGNED.
+                         Then sign, check and upload, at least every $VALID_DAYS days:
+                         an expired Release makes every machine's apt update fail.
   upload <repo-dir>      Run check, then publish the folder to the R2 bucket
                          behind apt.agenti-foss.org (.debs first, InRelease
                          last). Credentials: \$AGENTI_R2_ENV or
@@ -96,7 +106,18 @@ build_lists() {
         (cd "$repo" && dpkg-scanpackages -m -a "$arch" pool /dev/null 2>/dev/null) > "$dir/Packages"
         gzip -9nkf "$dir/Packages"
     done
+    release_file "$repo"
+    install -m 0644 "$KEY" "$repo/agenti-release-key.asc"
+    install -m 0644 "$HERE/install.sh" "$repo/install.sh"
+}
+
+# Release (and only Release) from the lists already in the folder, valid for
+# VALID_DAYS; any older signature is removed (it signed a different file).
+release_file() {
+    local repo=$1
+    rm -f "$repo/dists/$SUITE/InRelease" "$repo/dists/$SUITE/Release.gpg" "$repo/dists/$SUITE/Release"
     (cd "$repo/dists/$SUITE" && apt-ftparchive \
+        -o APT::FTPArchive::Release::ValidTime=$((VALID_DAYS * 86400)) \
         -o APT::FTPArchive::Release::Origin=Agenti \
         -o APT::FTPArchive::Release::Label=Agenti \
         -o APT::FTPArchive::Release::Suite="$SUITE" \
@@ -105,8 +126,16 @@ build_lists() {
         -o APT::FTPArchive::Release::Components=main \
         -o APT::FTPArchive::Release::Description="Agenti open core (https://github.com/$GH_REPO)" \
         release . > Release.new) && mv "$repo/dists/$SUITE/Release.new" "$repo/dists/$SUITE/Release"
-    install -m 0644 "$KEY" "$repo/agenti-release-key.asc"
-    install -m 0644 "$HERE/install.sh" "$repo/install.sh"
+}
+
+cmd_refresh() {
+    local repo=$1
+    need apt-ftparchive apt-utils
+    [[ -f "$repo/dists/$SUITE/main/binary-${ARCHES[0]}/Packages" ]] \
+        || die "$repo has no package lists yet. Add a release first: packaging/apt/repo.sh add $repo <tag>"
+    release_file "$repo"
+    echo "Release re-dated: valid until $(sed -n 's/^Valid-Until: //p' "$repo/dists/$SUITE/Release"). Unsigned now."
+    echo "Next: packaging/apt/repo.sh sign $repo, then check and upload."
 }
 
 cmd_sign() {
@@ -139,6 +168,17 @@ cmd_check() {
     cmp -s "$tmp/Release.signed" "$dists/Release" \
         || die "InRelease signs a different Release than the one in the folder; run sign again"
     echo "  [ OK ] InRelease signed by $FPR"
+    # It must expire, and not soon (F45).
+    local vu left
+    vu=$(sed -n 's/^Valid-Until: //p' "$dists/Release")
+    [[ -n "$vu" ]] || die "Release has no Valid-Until. Re-date it: packaging/apt/repo.sh refresh $repo, then sign again"
+    left=$(( ( $(date -d "$vu" +%s) - $(date +%s) ) / 86400 ))
+    (( left > 0 )) || die "Release expired on $vu: every machine's apt update fails. Run: repo.sh refresh, sign, check, upload"
+    if (( left < WARN_DAYS )); then
+        echo "  [WARN] Release expires in $left days ($vu). Re-sign soon: repo.sh refresh, sign, check, upload"
+    else
+        echo "  [ OK ] Release valid until $vu ($left days)"
+    fi
     # Every file Release lists must match its SHA256.
     local sum size path n=0
     while read -r sum size path; do
@@ -226,7 +266,7 @@ cmd_upload() {
 
 case "${1:-}" in
     -h|--help|help|"") usage; [[ -n "${1:-}" ]] ;;
-    add|sign|check|upload)
+    add|sign|check|upload|refresh)
         verb=$1; shift
         [[ $# -ge 1 ]] || die "$verb needs the repository folder. See: packaging/apt/repo.sh --help"
         "cmd_$verb" "$@" ;;

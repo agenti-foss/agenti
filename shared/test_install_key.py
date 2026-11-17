@@ -159,6 +159,46 @@ p = subprocess.run(["bash", str(rdir / "repo.sh"), "check", str(repo)], capture_
 check("an InRelease signed by another key is refused even when the key file holds it",
       (p.returncode != 0, "not by the release key" in p.stderr), (True, True))
 
+section("audit run 3, F45: the signed Release expires (90 days) and check says when")
+if not shutil.which("apt-ftparchive"):
+    print("  [SKIP] apt-ftparchive is not installed: refresh was NOT tested")
+else:
+    other_fpr = [ln.split(":")[9] for ln in gpg("--with-colons", "--list-keys").stdout.decode().splitlines()
+                 if ln.startswith("fpr:")][0]
+    vdir = tmp / "valid-tool"
+    vdir.mkdir()
+    (vdir / "repo.sh").write_text(re.sub(r"^FPR=\w+", f"FPR={other_fpr}", REPO_SH.read_text(), flags=re.M))
+    (vdir / "agenti-release-key.asc").write_bytes(other_pub)
+    (vdir / "install.sh").write_text("#!/bin/sh\n")
+    vrepo = tmp / "vrepo"
+    for arch in ("amd64", "arm64"):
+        (vrepo / "dists" / "stable" / "main" / f"binary-{arch}").mkdir(parents=True)
+        (vrepo / "dists" / "stable" / "main" / f"binary-{arch}" / "Packages").write_text("")
+    r = subprocess.run(["bash", str(vdir / "repo.sh"), "refresh", str(vrepo)], capture_output=True, text=True, timeout=60)
+    rel = (vrepo / "dists" / "stable" / "Release").read_text() if r.returncode == 0 else ""
+    import email.utils as _eu
+    vu = re.search(r"^Valid-Until: (.+)$", rel, re.M)
+    days = ((_eu.parsedate_to_datetime(vu.group(1)).timestamp() - __import__("time").time()) / 86400) if vu else 0
+    check("refresh writes a Release valid for about 90 days, unsigned", (r.returncode, 89 < days < 91,
+          (vrepo / "dists" / "stable" / "InRelease").exists()), (0, True, False))
+
+    def signed_check():
+        relp = vrepo / "dists" / "stable" / "Release"
+        gpg("--pinentry-mode", "loopback", "--passphrase", "", "--yes", "--clearsign", "-o",
+            str(vrepo / "dists" / "stable" / "InRelease"), str(relp))
+        return subprocess.run(["bash", str(vdir / "repo.sh"), "check", str(vrepo)], capture_output=True,
+                              text=True, timeout=120, env={**os.environ, "GNUPGHOME": str(tmp / "show")})
+    r = signed_check()
+    check("check reports how long it stays valid", "[ OK ] Release valid until" in r.stdout, True)
+    relp = vrepo / "dists" / "stable" / "Release"
+    relp.write_text(re.sub(r"^Valid-Until: .*$", "Valid-Until: Mon, 01 Jan 2024 00:00:00 UTC", relp.read_text(),
+                           flags=re.M))
+    r = signed_check()
+    check("an expired Release is refused before upload", (r.returncode != 0, "expired" in r.stderr), (True, True))
+    relp.write_text(re.sub(r"^Valid-Until: .*\n", "", relp.read_text(), flags=re.M))
+    r = signed_check()
+    check("...and so is one with no Valid-Until", (r.returncode != 0, "no Valid-Until" in r.stderr), (True, True))
+
 shutil.rmtree(tmp, ignore_errors=True)
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)

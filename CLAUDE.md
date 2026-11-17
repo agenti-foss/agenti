@@ -303,6 +303,9 @@ from `/proc/<pid>/mountinfo`.
   (`write_report_text`, `_fallback_report`); ledgers, channel lines and history rows are untrusted
   (`fsutil.safe_number`, `state._display_safe`, per-slot try in dashboard/history); a model regex runs
   only in `fsutil.grep_fd`'s child (fd passed, env empty, killed) off the event loop; `open_regular`.
+- **Release expiry + archive (run-3 F45 F49 F50):** apt Release Valid-Until 90 d (`repo.sh refresh`, check
+  warns <45 d, refuses expired/none); the per-run archive streams every file in full minus transcripts,
+  and an entry it cannot archive exactly (link, FIFO, run-made hard link, changed size) keeps the folder.
 - **Retention:** run working data, history rows, files and analysis output age
   out after 30 days (`agenti-retention.timer`); reports stay; kept outputs are
   permanent and quota-gated (`output:promote`, Keep this report).

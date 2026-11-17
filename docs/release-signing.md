@@ -227,6 +227,25 @@ newly encrypted stick, so the new stick may be any size.
 4. Close both: `sync && sudo umount /mnt/b1 /mnt/b2 && sudo cryptsetup close backup1 && sudo cryptsetup close backup2`.
 5. Label it **BACKUP 2** and store it away from the first one and from the YubiKey.
 
+## Re-signing the repository every 90 days
+
+The signed `Release` file expires 90 days after it is made (its
+`Valid-Until`). This stops anyone who controls the download server from
+quietly keeping machines on an old version. The cost: if nobody re-signs it
+in time, every machine's `apt update` fails until someone does. Re-sign at
+least every 90 days, with or without a new release:
+
+```sh
+packaging/apt/repo.sh refresh ~/agenti-apt     # new Date and Valid-Until, unsigned
+packaging/apt/repo.sh sign ~/agenti-apt        # YubiKey PIN, then touch
+packaging/apt/repo.sh check ~/agenti-apt       # says how many days it stays valid
+packaging/apt/repo.sh upload ~/agenti-apt
+```
+
+`check` warns once fewer than 45 days remain and refuses an expired or
+never-expiring `Release`. Every release re-dates it too. Away from the Pi, sign
+`dists/stable/Release` on another machine as in the publishing steps.
+
 ## Renewing the key before it expires
 
 | Key | Lives on | Expires (UTC) | Renew by |

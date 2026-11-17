@@ -11,7 +11,10 @@ Outputs), where it stays until you delete it.
 A run that left no report is archived once its working data is cleared: its
 audit log, step ledger and start record go into one file only an administrator
 can read on the server (the agent's `archive/` folder in the data folder), and
-the run's folder is removed.
+the run's folder is removed. Every file goes in whole, whatever its size. The
+model's conversation transcript is left out (it is not the audit record). If
+anything in the folder can't be archived exactly, the folder is kept instead
+and the sweep says why.
 
 - You can only keep reports from **your own** runs. An admin looking at someone
   else's dashboard does not see the button.
