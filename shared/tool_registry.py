@@ -432,6 +432,16 @@ def _build_run_scan(ctx: ToolContext, *, allowed_binaries: set, denied_patterns:
         # program's own settings folder (netexec's ~/.nxc) needs a writable
         # home, which the root-owned slot is not.
         run_cwd = tempfile.mkdtemp(prefix="run_scan-")
+        prog = recon_programs.program_for(argv[0])
+        if prog and prog.prepare:
+            # e.g. nikto's recon config, written where only this scan reads it
+            # (audit run 3, F02). Anything it cannot do refuses the scan.
+            try:
+                prog.prepare(run_cwd)
+            except Exception as e:  # noqa: BLE001 - every failure refuses
+                shutil.rmtree(run_cwd, ignore_errors=True)
+                return _refuse(ctx, ran, f"cannot prepare {prog.name}: {e}",
+                               f"{prog.name} cannot run here: {e}")
         # Awaited, never blocking: a blocking subprocess.run froze the event
         # loop, so the run's wall clock could not fire until the scan ended
         # (audit run 2). The scan's own timeout is cut to what the run has left.

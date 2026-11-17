@@ -255,6 +255,9 @@ from `/proc/<pid>/mountinfo`.
   out_of_scope. The checked argv runs as typed; each option once; no `,`/`;` in URLs; IPv6 in
   brackets; credential values literal; cwd and HOME = a fresh empty temp dir; stderr kept.
   `scope_cidr.network()` is the one IP parser (IPv4-mapped → IPv4). No table, no run.
+  Recon-only switches are added, never chosen: netexec `--no-write-check`; nikto (`nikto_recon.py`, run 3
+  F02) a fixed plugin list and classes, plus a config written into the scan's folder (`Program.prepare`)
+  skipping every installed test that sends a body, non-GET, payload or macro; unreadable db = no nikto.
 - **Sandbox (file-analysis only):** bubblewrap tmpfs root, files read-only at
   `/in`, no network, empty env (bwrap itself too: it is pid 1 inside, F09), no caps,
   PID namespace, rlimits, wall clock,

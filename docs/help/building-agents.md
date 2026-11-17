@@ -102,6 +102,21 @@ target-list files and anything that follows redirects are refused, because they
 could reach a machine the scope check never saw. The command that was checked
 is exactly the command that runs.
 
+Some programs do more than look unless told otherwise, so Agenti always adds
+the switches that keep them to reconnaissance. The agent can't remove them:
+
+- **netexec `--shares`** always gets `--no-write-check`, so it never writes a
+  test file to a share.
+- **nikto** runs only a reviewed set of its checks: known files,
+  misconfigurations, headers, server versions and SSL. It never uploads a test
+  file, sends Shellshock or command-injection probes, tries default passwords,
+  reads files outside the web root, or asks the target to fetch another
+  address. Its test classes are fixed, and the agent can't set `-Tuning`,
+  `-Plugins` or `-config`. Before every scan Agenti reads nikto's installed
+  test list and skips every test that would send data or a payload, so a nikto
+  update is filtered the same way. If that list can't be read, nikto doesn't
+  run. It also never contacts its update server.
+
 Underneath that, Linux itself fences every run of an IP-scoped agent (enum,
 exploit, trafficmon): the run can only exchange traffic with its approved
 addresses and this machine, whatever any program in it does. The agent reaches

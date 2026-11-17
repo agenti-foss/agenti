@@ -35,8 +35,10 @@ from __future__ import annotations
 import re
 import shlex
 from dataclasses import dataclass, field
+from typing import Callable
 from urllib.parse import urlsplit
 
+import nikto_recon
 import scope_cidr
 
 MAX_COMMAND_CHARS = 4000
@@ -101,6 +103,9 @@ class Program:
     joined_values: bool = False     # the program reads only --opt=value (sslscan)
     target_last: bool = False       # the program scans its LAST argument, so the checked one must be last
     examples: tuple[str, ...] = ()
+    # Run in run_scan's empty working folder just before the program starts
+    # (nikto: write its recon config there). Raises to refuse the run.
+    prepare: Callable[[str], object] | None = None
 
 
 _HOST_KINDS = ("target", "url", "ldapurl", "target_or_url")
@@ -322,15 +327,22 @@ DIG = Program("dig", _many(
     ("-p", _f("server port", "int")),
 ), positional="dig", examples=("dig @10.0.0.53 corp.example AXFR", "dig @10.0.0.53 -x 10.0.0.5"))
 
+# nikto's stock run uploads a file, sends Shellshock and command-execution
+# probes and tries default passwords (audit run 3, F02). Every run is held to
+# recon by nikto_recon: a fixed plugin list and test classes here, and a config
+# (written into the run's empty folder by `prepare`) that skips each remaining
+# test carrying a payload. The model cannot choose -Tuning, -Plugins or -config.
 NIKTO = Program("nikto", _many(
     ("-h -host", _f("the target: an IP or http(s)://<ip>[:port]/", "target_or_url")),
     ("-p -port", _f("ports", "ports")),
     ("-ssl -nossl -nointeractive -no404", _f("a switch")),
-    ("-Tuning", _f("test classes, e.g. 123b", "text", pattern=r"^[0-9a-ex]{1,20}$")),
     ("-maxtime", _f("maximum scan time, e.g. 600s", "number")),
     ("-timeout", _f("request timeout in seconds", "int")),
     ("-Display", _f("output detail", "text", pattern=r"^[1234DEPSV]{1,8}$")),
-), positional="none", min_positional=0, max_positional=0, examples=("nikto -h 10.0.0.5 -p 80",))
+), positional="none", min_positional=0, max_positional=0,
+    prepend=("-config", nikto_recon.CONFIG_NAME, "-Plugins", nikto_recon.PLUGINS,
+             "-Tuning", nikto_recon.TUNING, "-ask", "no", "-nointeractive"),
+    prepare=nikto_recon.write_config, examples=("nikto -h 10.0.0.5 -p 80",))
 
 GOBUSTER = Program("gobuster", _many(
     ("-u --url", _f("the base URL, http(s)://<ip>[:port]/", "url")),
