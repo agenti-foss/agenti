@@ -107,7 +107,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     }
     body.innerHTML = `<p class="muted">Loading…</p>`;
     delete body.dataset.rendered;
-    document.getElementById("rp-docx").href = `${base}/report.docx${q()}`;
+    document.getElementById("rp-docx").href = Agenti.withCsrf(`${base}/report.docx${q()}`);
     try {
       const r = await Agenti.get(`${base}/report${q()}`);
       markdown = r.report_markdown || "";

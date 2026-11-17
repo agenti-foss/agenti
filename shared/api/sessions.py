@@ -25,6 +25,7 @@ allow-list and for scope filtering in research-agent.
 from __future__ import annotations
 
 import os
+import re
 import secrets
 
 from fastapi import HTTPException, Request, Response
@@ -55,16 +56,33 @@ def clear_cookie(response: Response) -> None:
     response.delete_cookie(COOKIE_NAME, path="/")
 
 
+# The reads a browser makes by itself, where no header can be set: a download
+# link and an EventSource. They may carry the value as ?csrf= instead.
+_QUERY_CSRF_PATH = re.compile(r"^/(?:agents/[^/]+/(?:report\.docx|stream)|teams/[^/]+/(?:report\.docx|stream)"
+                              r"|outputs/[^/]+/[^/]+)$")
+
+
 def check_csrf(request: Request, csrf: str) -> None:
-    """Only for cookie-authenticated requests. A bearer key is not an ambient
-    credential — a browser never attaches it automatically — so CSRF does not
-    apply to key auth and requiring the header there would break every script
-    for no benefit."""
-    if request.method in ("GET", "HEAD", "OPTIONS"):
+    """Only for cookie-authenticated requests, and for EVERY method. The
+    cookie reaches any port of this host (browsers do not scope cookies by
+    port), so another local account's server could receive it; the csrf value
+    lives in this origin's own storage, which no other port can read, and
+    without it the cookie gets nothing, reads included (audit run 3, N12).
+    A bearer key is not an ambient credential: no check applies to it."""
+    if request.method == "OPTIONS":
         return
     presented = request.headers.get(CSRF_HEADER, "")
+    if not presented and request.method in ("GET", "HEAD") and _QUERY_CSRF_PATH.match(request.url.path):
+        presented = request.query_params.get("csrf", "")
     if not presented or not secrets.compare_digest(presented, csrf):
+        if request.method in ("GET", "HEAD"):
+            # A read without it: this browser tab has no record of signing in
+            # (another port, or cleared storage). 401, so the page signs in again.
+            raise HTTPException(
+                status_code=401,
+                detail=f"sign in again: this request did not carry the {CSRF_HEADER} value "
+                       f"from this browser's sign-in")
         raise HTTPException(
             status_code=403,
             detail=f"missing or invalid {CSRF_HEADER} header. Cookie-authenticated "
-                   f"writes must echo the csrf value returned by /auth/login.")
+                   f"requests must echo the csrf value returned by /auth/login.")

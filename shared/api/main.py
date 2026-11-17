@@ -71,7 +71,10 @@ import routes_teams
 # links carry it after "#", which never reaches the server; a ?token= (a link
 # sent before that, audit run 3 F05) is blanked too.
 _LINK_PATH = re.compile(r"^(/(?:enrol|password-reset)/)[^/?#\s]+")
-_TOKEN_QUERY = re.compile(r"([?&]token=)[^&#\s]*")
+# csrf= too: the four browser-made reads (a download link, the live feed) carry
+# the session's second secret in the query, and it never belongs in a log
+# (audit run 3, N12).
+_TOKEN_QUERY = re.compile(r"([?&](?:token|csrf)=)[^&#\s]*")
 
 
 def redact_link_tokens(path: str) -> str:

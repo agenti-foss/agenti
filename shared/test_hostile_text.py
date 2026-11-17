@@ -256,6 +256,38 @@ try:
 except Exception as e:  # noqa: BLE001
     check("N11: list_proposals reads the run's suggestions", repr(e)[:160], "no exception")
 
+section("N12: the session cookie alone reads nothing (the csrf value is required on reads)")
+try:
+    sys.path.insert(0, str(HERE / "api"))
+    from fastapi import HTTPException  # noqa: E402
+    from starlette.requests import Request  # noqa: E402
+    import sessions as _sess  # noqa: E402
+
+    def _req(method, path, query="", header=None):
+        hs = [(b"x-agenti-csrf", header.encode())] if header else []
+        return Request({"type": "http", "method": method, "path": path, "query_string": query.encode(),
+                        "headers": hs})
+
+    def _status(r):
+        try:
+            _sess.check_csrf(r, "the-value")
+            return 200
+        except HTTPException as e:
+            return e.status_code
+    check("a read with the cookie alone: 401 (sign in again)", _status(_req("GET", "/dashboard")), 401)
+    check("a read carrying the value: allowed", _status(_req("GET", "/dashboard", header="the-value")), 200)
+    check("a write without it: still 403", _status(_req("POST", "/agents/enum/start")), 403)
+    check("the browser-made reads may carry it in the query",
+          [_status(_req("GET", p, "csrf=the-value")) for p in
+           ("/agents/enum/stream", "/teams/t1/report.docx", "/agents/enum/report.docx", "/outputs/alice/r.md")],
+          [200, 200, 200, 200])
+    check("...but no other read may", _status(_req("GET", "/dashboard", "csrf=the-value")), 401)
+    import main as _main  # noqa: E402
+    check("the query value never reaches the access log",
+          _main.redact_link_tokens("/agents/enum/stream?copy=x&csrf=the-value"), "/agents/enum/stream?copy=x&csrf=<token>")
+except ImportError as e:
+    print(f"  [SKIP] N12 checks — {e}")
+
 import shutil  # noqa: E402
 shutil.rmtree(root, ignore_errors=True)
 print(f"\n{PASS} passed, {FAIL} failed")

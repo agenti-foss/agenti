@@ -90,7 +90,7 @@ window.AgentiOutputs = (function () {
           <td>${esc(humanBytes(o.bytes))}</td>
           <td>${esc(Agenti.when(o.promoted_at))}</td>
           <td class="actions">
-            <a class="btn btn-sm btn-icon" href="${base}/${enc(o.name)}" download="${esc(o.name)}" title="Download ${esc(o.name)}" aria-label="Download ${esc(o.name)}">${Agenti.icon("download", 15)}</a>
+            <a class="btn btn-sm btn-icon" href="${esc(Agenti.withCsrf(`${base}/${enc(o.name)}`))}" download="${esc(o.name)}" title="Download ${esc(o.name)}" aria-label="Download ${esc(o.name)}">${Agenti.icon("download", 15)}</a>
             ${cfg.canDelete ? `<button type="button" class="btn btn-sm btn-icon btn-danger" data-delete="${esc(o.name)}" title="Delete ${esc(o.name)}" aria-label="Delete ${esc(o.name)}">${Agenti.icon("trash", 15)}</button>` : ""}
           </td>
         </tr>`).join("");

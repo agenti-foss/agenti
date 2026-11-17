@@ -52,7 +52,10 @@ const Agenti = (() => {
   async function call(method, path, body, opts = {}) {
     const headers = { Accept: "application/json" };
     if (body !== undefined) headers["Content-Type"] = "application/json";
-    if (method !== "GET" && method !== "HEAD") headers["X-Agenti-CSRF"] = csrf();
+    // On every request, reads included: the cookie also reaches other ports
+    // of this host, and this value lives only in this origin's storage
+    // (audit run 3, N12).
+    headers["X-Agenti-CSRF"] = csrf();
     let res;
     try {
       res = await fetch(path, {
@@ -96,10 +99,18 @@ const Agenti = (() => {
   // Shown again: reopened, and the server's first events (a reset and the
   // replay, or a first snapshot) bring the page up to date. The handle
   // answers close() and readyState like an EventSource.
+  // A link or EventSource can set no header: these few reads carry the value
+  // in the query instead (the server accepts it there for them alone).
+  function withCsrf(url) {
+    const v = csrf();
+    if (!v) return url;
+    return url + (url.includes("?") ? "&" : "?") + "csrf=" + encodeURIComponent(v);
+  }
+
   function stream(path, handlers) {
     let es = null, closed = false;
     const open = () => {
-      es = new EventSource(path);
+      es = new EventSource(withCsrf(path));
       for (const [event, fn] of Object.entries(handlers)) {
         if (event === "open" || event === "error") es.addEventListener(event, fn);
         else es.addEventListener(event, (e) => { try { fn(JSON.parse(e.data)); } catch (err) { console.warn("bad SSE payload", err); } });
@@ -1586,7 +1597,7 @@ const Agenti = (() => {
     get: (p, opts) => call("GET", p, undefined, opts),
     post: (p, b, opts) => call("POST", p, b === undefined ? {} : b, opts),
     del: (p, opts) => call("DELETE", p, undefined, opts),
-    stream, poll, setCsrf, csrf, clearAuth, toLogin, messageOf, esc, when, ago, banner, okBriefly, keyProblem, hint, selectTab, size, byteLen,
+    stream, poll, setCsrf, csrf, withCsrf, clearAuth, toLogin, messageOf, esc, when, ago, banner, okBriefly, keyProblem, hint, selectTab, size, byteLen,
     passphraseProblem, flash, showFlash, errorText, normaliseSecondFactor,
     me: () => memoGet("auth/me"), memo: memoGet,
     // The agent catalog (GET /agents): one request per page; `fresh` asks again.

@@ -854,7 +854,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     fileQuery = selected && selected.report ? `?file=${encodeURIComponent(selected.report)}` : "";
     els.reportPage.href = reportHref(selected);
     els.reportPdf.href = reportHref(selected, "#print");
-    els.reportDocx.href = u(`${base}/report.docx${fileQuery}`);
+    els.reportDocx.href = Agenti.withCsrf(u(`${base}/report.docx${fileQuery}`));
   }
   paintReport();
 
