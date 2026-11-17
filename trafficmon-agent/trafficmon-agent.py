@@ -960,7 +960,7 @@ def write_report(profile: Profile, result, started: float, status: str,
               "by location; sensitive values are deliberately not reproduced._"]
 
     try:
-        path.write_text("\n".join(lines))
+        agent_runtime.write_report_text(path, "\n".join(lines))
     except OSError as e:
         LOG.error("cannot write report: %s", e)
         return None

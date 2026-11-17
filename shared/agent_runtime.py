@@ -117,6 +117,19 @@ def one_line(text) -> str:
 
 _LONG_QUERY = r"(https?://[^\s'\"<>?#]+)\?([^\s'\"<>#]{%d,})"
 REPORT_QUERY_MAX = 80
+# A report line is cut to this before the URL pattern sees it: the pattern
+# rescans from every "http://", so its time grows with the square of the text,
+# and a model-chosen 128 KB command once held the report for 26 s (audit run 3,
+# F21). Report table cells are cut far shorter anyway.
+REPORT_TEXT_MAX = 8000
+
+
+def write_report_text(path, text: str) -> None:
+    """Write a report as UTF-8. Anything that cannot be encoded (a lone
+    surrogate the model chose) becomes U+FFFD: a run's report is written on
+    every outcome (invariant 6), and one character once lost it (run 3, F55)."""
+    import re
+    Path(path).write_text(re.sub("[\ud800-\udfff]", "\ufffd", text), encoding="utf-8", errors="replace")
 
 
 def shorten_urls(text, limit: int = REPORT_QUERY_MAX) -> str:
@@ -125,8 +138,11 @@ def shorten_urls(text, limit: int = REPORT_QUERY_MAX) -> str:
     OAuth flow) carries kilobytes of signed tokens nobody reads in a report,
     and the run's journal and saved pages keep the full text."""
     import re
+    text = str(text)
+    if len(text) > REPORT_TEXT_MAX:
+        text = text[:REPORT_TEXT_MAX] + f"…[{len(text) - REPORT_TEXT_MAX} more characters left out]"
     pattern = re.compile(_LONG_QUERY % (limit + 1))
-    return pattern.sub(lambda m: f"{m.group(1)}?…[{len(m.group(2))} characters of query left out]", str(text))
+    return pattern.sub(lambda m: f"{m.group(1)}?…[{len(m.group(2))} characters of query left out]", text)
 
 
 class _OneLineFormatter(logging.Formatter):
@@ -153,7 +169,7 @@ def configure_audit_log(logger: logging.Logger, audit_path: Path, *,
     if also_stdout:
         handlers: list[logging.Handler] = [logging.StreamHandler(sys.stdout)]
         try:
-            handlers.append(logging.FileHandler(audit_path))
+            handlers.append(logging.FileHandler(audit_path, encoding="utf-8", errors="backslashreplace"))
         except OSError:
             pass
         fmt = _OneLineFormatter("%(asctime)s | %(levelname)s | %(message)s")
@@ -161,7 +177,9 @@ def configure_audit_log(logger: logging.Logger, audit_path: Path, *,
             h.setFormatter(fmt)
         logging.basicConfig(level=logging.INFO, handlers=handlers, force=True)
     else:
-        handler = logging.FileHandler(audit_path)
+        # A lone surrogate in model text is written escaped, never drops the
+        # line (audit run 3, F55: the REQUESTED record was lost).
+        handler = logging.FileHandler(audit_path, encoding="utf-8", errors="backslashreplace")
         handler.setFormatter(_OneLineFormatter("%(asctime)s %(message)s"))
         logger.handlers.clear()
         logger.addHandler(handler)

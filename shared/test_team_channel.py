@@ -147,6 +147,25 @@ except Exception as e:
 ar.team_member_channel_path(channel, "research").unlink()
 
 
+section("audit run 3, F64: a member line that cannot be decoded or converted is skipped")
+with open(ar.team_member_channel_path(channel, "research"), "ab") as fh:
+    fh.write(b'{"id": 1, "kind": "message", "body": "\xff not utf-8"}\n')
+    fh.write(b"[" * 100000 + b"\n")                                        # deeper than the parser goes
+    fh.write(b'{"id": ' + b"9" * 5000 + b', "kind": "message", "body": "BAD"}\n')  # past the digit limit
+    fh.write(b'{"id": 3, "ts": ' + b"9" * 401 + b', "kind": "message", "body": "BAD"}\n')  # overflows a float
+    fh.write(b'{"id": 4, "kind": "message", "body": "' + b"x" * 300000 + b'"}\n')        # overlong
+    fh.write(json.dumps({"id": 5, "ts": time.time() - 5, "kind": "message", "body": "GOOD"}).encode() + b"\n")
+try:
+    _m = ar.read_team_channel(channel)
+    check("every reader call survives; only the honest member line is kept",
+          [e["body"] for e in _m if e["_src"].startswith("member-research")], ["GOOD"])
+    _p = ar.pending_team_channel(channel, state_dir, "f64", own_author="agent:enum")
+    check("pending_team_channel survives too", isinstance(_p, list), True)
+except Exception as e:
+    check("no reader raises on a hostile member file", repr(e)[:200], "no exception")
+ar.team_member_channel_path(channel, "research").unlink()
+
+
 section("pending_team_channel(): own-author exclusion + per-file consumed marks")
 TEAM = "acme-recon"
 # id1 was authored by "agent:enum" itself — it must never come back to enum.

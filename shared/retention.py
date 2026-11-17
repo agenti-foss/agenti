@@ -57,6 +57,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+import fsutil
 import state as state_mod
 
 __all__ = ["DEFAULT_RETENTION_DAYS", "WORKING_DATA_SUBDIRS",
@@ -213,15 +214,25 @@ def sweep_history(state_dir: Path, *, now: float | None = None,
         # A row that is not a JSON object with a numeric "ended" is kept as it
         # is and never stops the sweep (audit run 1, F37: one such row raised
         # and every slot after it went unswept).
+        # A row a run made up (a list for run_id, "soon" or 1e18 for ended,
+        # nesting too deep to parse) is removed like one with no "ended", so it
+        # cannot live forever (audit run 3, F63); a torn line is still kept.
         try:
             e = json.loads(line)
-            if not isinstance(e, dict):
-                raise ValueError("not an object")
-            ended = e.get("ended")
-            ended = None if ended is None else float(ended)
-        except (json.JSONDecodeError, TypeError, ValueError):
+        except RecursionError:
+            pruned += 1
+            continue
+        except ValueError:
             kept_lines.append(line)
             continue
+        if not isinstance(e, dict):
+            kept_lines.append(line)
+            continue
+        ended = e.get("ended")
+        if ended is not None and (isinstance(ended, bool) or not isinstance(ended, (int, float))
+                                  or not fsutil.safe_number(ended) or ended > now + 86400
+                                  or not isinstance(e.get("run_id", ""), (str, type(None)))):
+            ended = None
         if ended is not None and ended >= cutoff:
             kept_lines.append(line)
         else:

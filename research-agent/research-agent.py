@@ -595,7 +595,7 @@ def write_report(profile: Profile, result, started: float, status: str,
           f"no authentication or interaction was attempted._", ""]
 
     try:
-        path.write_text("\n".join(L))
+        agent_runtime.write_report_text(path, "\n".join(L))
     except OSError as e:
         print(f"[warn] could not write report: {e}")
         return None

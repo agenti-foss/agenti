@@ -111,19 +111,25 @@ def team_member_channel_path(channel_path: Path, member: str) -> Path:
     return channel_path.parent / f"{MEMBER_FILE_PREFIX}{member}.jsonl"
 
 
+# A line longer than this is skipped unread (a real channel line is a few KB).
+MAX_LINE_BYTES = 256 * 1024
+
+
 def _read_jsonl(path: Path) -> list[dict]:
     """The dict lines of a JSONL file that carry an id; bad lines skipped,
-    [] when it cannot be read."""
+    [] when it cannot be read. A member's run writes its own file, so every
+    line is untrusted: bytes that are not UTF-8, nesting deep enough to
+    exhaust the parser, an integer past Python's digit limit or an overlong
+    line each skip that line only (audit run 3, F64; run 2, F15)."""
     out: list[dict] = []
     try:
-        with path.open() as fh:
-            for line in fh:
-                line = line.strip()
-                if not line:
+        with path.open("rb") as fh:
+            for raw in fh:
+                if len(raw) > MAX_LINE_BYTES or not raw.strip():
                     continue
                 try:
-                    entry = json.loads(line)
-                except json.JSONDecodeError:
+                    entry = json.loads(raw.decode("utf-8"))
+                except (ValueError, RecursionError):     # incl. UnicodeDecodeError, JSONDecodeError
                     continue
                 if isinstance(entry, dict) and "id" in entry:
                     out.append(entry)
@@ -166,7 +172,10 @@ def read_team_channel(path: Path) -> list[dict]:
                 continue
             if isinstance(raw_ts, bool) or not isinstance(raw_ts, (int, float)):
                 continue
-            ts = float(raw_ts)
+            try:
+                ts = float(raw_ts)                # a 400-digit int overflows a float
+            except OverflowError:
+                continue
             if not math.isfinite(ts) or ts > now + 60:
                 continue
             ts = last = max(ts, last)        # never earlier than its own previous line

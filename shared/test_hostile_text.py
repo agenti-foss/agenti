@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""test_hostile_text.py — model- and run-written text can't hang the report,
+help or team-report code (audit run 3, F21 F41 F65).
+
+    python3 shared/test_hostile_text.py
+
+Each case times one hostile input against a limit, after checking the
+ordinary input still gives the same result as before.
+  F21  shorten_urls (report tables) over a 200 KB "http://http://..." command.
+  F41  help_docs.parse over a heading padded with 20,000 spaces or tabs.
+  F65  team_report: a heading, a field and a title line padded the same way,
+       a long run of blank lines after "---", and a member report bigger than
+       what is read of it.
+  F63  a run's own state files (history, state.json, findings) holding a list
+       run_id, "soon" for a time, a 400-digit number or nesting 200,000 deep:
+       the owner's Task History and dashboard still show every good slot.
+  F66  read_file with a backtracking pattern: stopped and explained within a
+       few seconds, and the event loop (the run's clock) keeps ticking.
+  F67  a FIFO in a folder the read tools read: refused at once, loop unfrozen.
+"""
+import asyncio
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+import time
+import types
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import agent_runtime  # noqa: E402
+import help_docs  # noqa: E402
+import team_report  # noqa: E402
+
+PASS = FAIL = 0
+LIMIT = 1.0
+
+
+def check(label, got, want):
+    global PASS, FAIL
+    if got == want:
+        PASS += 1; print(f"  [ OK ] {label}")
+    else:
+        FAIL += 1; print(f"  [FAIL] {label}\n         got  {got!r}\n         want {want!r}")
+
+
+def fast(label, fn):
+    t = time.monotonic()
+    out = fn()
+    took = time.monotonic() - t
+    check(f"{label} (under {LIMIT:.0f}s; took {took:.3f}s)", took < LIMIT, True)
+    return out
+
+
+def section(t): print(f"\n=== {t} ===")
+
+
+section("F21: the report's URL shortener")
+q = "a" * 200
+check("an ordinary long query is still cut",
+      agent_runtime.shorten_urls(f"curl http://10.0.0.5/x?{q}"),
+      "curl http://10.0.0.5/x?…[200 characters of query left out]")
+out = fast("200 KB of 'http://' renders", lambda: agent_runtime.shorten_urls("http://" * 30000))
+check("...and is cut to the report limit", len(out) < agent_runtime.REPORT_TEXT_MAX + 100, True)
+
+section("F41: help page headings")
+page = help_docs.parse("t", "# Title ##\n\n## Part two  ##  \ntext\n", {})
+check("ordinary headings keep their text, closing #s trimmed",
+      [h["text"] for h in page.headings], ["Title", "Part two"])
+for pad in (" ", "\t", " "):
+    fast(f"a heading padded with 20,000 {pad!r} parses",
+         lambda: help_docs.parse("t", "## x" + pad * 20000 + "y\n", {}))
+
+section("F65: team report assembly")
+report = "# R\n\n**Status:** done   \n\n## Findings\n\n#### Key findings ##\n\n### Open port  ###\n- 22\n\n---\n\n## Commands executed\n"
+check("ordinary findings: title line dropped, headings demoted and trimmed",
+      team_report.findings_of(report), "#### Open port\n- 22")
+check("an ordinary field is read and trimmed", team_report.report_field(report, "Status"), "done")
+check("a findings section that is only a title line is kept",
+      team_report.findings_of("## Findings\n#### Summary"), "#### Summary")
+fast("a findings heading padded with 20,000 spaces", lambda: team_report.findings_of(
+    "## Findings\n\n# a" + " " * 20000 + "b\n"))
+fast("a title line of 20,000 spaces with no keyword", lambda: team_report.findings_of(
+    "## Findings\n\n#### " + " " * 20000 + "x\nrest\n"))
+fast("a field padded with 20,000 spaces", lambda: team_report.report_field(
+    "**Status:** a" + " " * 20000 + "b\n", "Status"))
+fast("--- followed by 50,000 blank lines", lambda: team_report.findings_of(
+    "## Findings\n\nx\n---" + " \n" * 50000 + "x"))
+check("a member report is read only up to its cap", team_report.MAX_MEMBER_REPORT_BYTES <= 1 << 20, True)
+
+section("F63: a run's own state files")
+import fsutil  # noqa: E402
+import run_views  # noqa: E402
+import state  # noqa: E402
+
+check("safe_number: text, lists, NaN, infinity, bools and huge ints are 0",
+      [fsutil.safe_number(v) for v in ("soon", [1], float("nan"), float("inf"), True, 10 ** 400, 12.5)],
+      [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 12.5])
+root = Path(tempfile.mkdtemp(prefix="agenti-f63-"))
+inst = root / "org" / "enum" / "instances"
+good, bad = inst / "alice.run-good", inst / "alice.run-bad"
+for d in (good, bad):
+    (d / "state").mkdir(parents=True)
+now = time.time()
+(good / "state" / "history.jsonl").write_text(json.dumps(
+    {"run_id": "good1", "status": "completed", "ended": now - 60, "target": "10.0.0.5"}) + "\n")
+(bad / "state" / "history.jsonl").write_text("\n".join([
+    json.dumps({"run_id": ["x"], "ended": now}),                  # unhashable id
+    json.dumps({"run_id": "b1", "ended": "soon", "target": {"a": 1}, "status": 7}),
+    '{"run_id": "b2", "ended": ' + "9" * 400 + "}",               # overflows a float
+    "[" * 200000,                                                 # too deep to parse
+    json.dumps({"run_id": "b3", "status": "completed", "ended": now - 120}),
+]) + "\n")
+(bad / "state" / "state.json").write_text("[" * 200000)
+(bad / "state" / "findings.jsonl").write_text(json.dumps({"ts": "later", "summary": "x"}) + "\n" + "{" * 100000 + "\n")
+hist = state.read_history(bad / "state")
+check("hostile history rows are dropped or made safe; the honest one is kept",
+      sorted(str(e.get("run_id")) for e in hist), ["b1", "b2", "b3"])
+check("...with numbers as numbers and text as text",
+      all(isinstance(e["ended"], (int, float)) and isinstance(e.get("target", ""), str)
+          and isinstance(e.get("status", ""), str) for e in hist), True)
+check("a state.json nested 200,000 deep reads as none", state.read_live_status(bad / "state"), None)
+check("findings: a too-deep line skipped, a text time ignored",
+      [e.get("summary") for e in run_views._newer(state.read_findings(bad / "state"), 1.0)], [])
+
+
+def view(fn, *args):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        rc = fn(*args)
+    return rc, out.getvalue()
+
+
+rc, out = view(run_views.cmd_history, types.SimpleNamespace(dirs=[str(good), str(bad)], all=False, n=50, json=True))
+check("Task History (JSON) works and lists both slots' honest runs",
+      (rc, sorted(r["run_id"] for r in json.loads(out) if r.get("run_id") in ("good1", "b3"))), (0, ["b3", "good1"]))
+rc, out = view(run_views.cmd_history, types.SimpleNamespace(dirs=[str(good), str(bad)], all=True, n=50, json=False))
+check("Task History (text) works too", (rc, "good1" in out), (0, True))
+os.environ["AGENTI_UNIT_STATES"] = ""
+try:
+    rc, out = view(run_views.cmd_dashboard, "alice", str(root), "1", "none",
+                   ["enum/alice.run-good", "enum/alice.run-bad"])
+    slots = {s["slot"]: s for s in json.loads(out)["slots"]}
+    check("the dashboard works and shows the good slot's run",
+          (rc, [h["run_id"] for h in slots["alice.run-good"]["history"]]), (0, ["good1"]))
+except Exception as e:  # noqa: BLE001
+    check("the dashboard works with a hostile slot beside a good one", repr(e)[:200], "no exception")
+
+section("F66/F67: the read tools under a hostile pattern or file")
+import run_files as rf  # noqa: E402
+import run_tool_kit  # noqa: E402
+import tool_registry as tr  # noqa: E402
+
+
+async def ticking(coro):
+    """(result, seconds, ticks of a 0.1 s ticker that ran meanwhile)."""
+    ticks = [0]
+
+    async def ticker():
+        while True:
+            await asyncio.sleep(0.1)
+            ticks[0] += 1
+    t = asyncio.create_task(ticker())
+    t0 = time.monotonic()
+    try:
+        r = await coro
+    finally:
+        t.cancel()
+    return r, time.monotonic() - t0, ticks[0]
+
+
+reader = root / "reader"
+reader.mkdir()
+rf.attach(io.BytesIO(("a" * 40 + "!\nplain line\n").encode()), [("enum", "pending", reader)],
+          name="slow.txt", by="alice")
+rf.begin_run(reader)
+_, read_file = run_tool_kit.make_file_tools(reader)
+r, took, ticks = asyncio.run(ticking(read_file.handler({"name": "slow.txt", "pattern": "(a+)+$"})))
+check("F66: a backtracking pattern is stopped and explained",
+      ("took longer" in r["content"][0]["text"], took < rf.GREP_TIMEOUT_S + 3), (True, True))
+check("...and the event loop kept running meanwhile", ticks >= 10, True)
+r = asyncio.run(read_file.handler({"name": "slow.txt", "pattern": "PLAIN"}))
+check("an ordinary pattern still finds its line", "plain line" in r["content"][0]["text"], True)
+
+work = root / "analysis"
+work.mkdir()
+os.mkfifo(work / "trap")
+(work / "ok.txt").write_text("one\ntwo\n")
+ctx = tr.ToolContext(log=type("L", (), {"info": lambda *a: None})(), workdir=work, trim_bytes=4000,
+                     max_return_bytes=4000)
+read_scan = tr.REGISTRY["read_scan"].build(ctx)
+r, took, _ = asyncio.run(ticking(read_scan.handler({"file": "trap", "start_line": 1, "end_line": 5})))
+check("F67: a FIFO is refused at once, not waited on",
+      (r.get("is_error"), "not a regular file" in r["content"][0]["text"], took < 1), (True, True, True))
+r = asyncio.run(read_scan.handler({"file": "ok.txt", "pattern": "TWO"}))
+check("a regular file still reads", r["content"][0]["text"], "L2: two")
+
+import shutil  # noqa: E402
+shutil.rmtree(root, ignore_errors=True)
+print(f"\n{PASS} passed, {FAIL} failed")
+sys.exit(1 if FAIL else 0)

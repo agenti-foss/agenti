@@ -183,13 +183,36 @@ def journal_line(message) -> str:
     return f"[{who}] " + ("; ".join(parts) or "(empty)")
 
 
+def _fallback_report(s: "Session", status: str, reason: str | None, error: Exception) -> Path | None:
+    """A minimal report when the agent's own writer failed, so the run still
+    leaves one (invariant 6) and its history row still names it."""
+    print(f"[warn] the report could not be written in full: {type(error).__name__}: {error}")
+    try:
+        reports = s.profile.data_root / "reports"
+        reports.mkdir(parents=True, exist_ok=True)
+        path = reports / f"{s.engagement_id or 'run'}-{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}.md"
+        agent_runtime.write_report_text(path, "\n".join((
+            f"# {s.profile.name} report", "",
+            f"**Status:** {status}" + (f" ({reason})" if reason else ""), "",
+            "The full report could not be written "
+            f"({agent_runtime.one_line(type(error).__name__)}). The run's audit log and its "
+            "saved files hold what it did.", "")))
+        return path
+    except Exception as e2:  # noqa: BLE001
+        print(f"[warn] could not write a fallback report either: {e2}")
+        return None
+
+
 def _finish(s: "Session", store, profile, result, started: float, status: str,
             reason: str | None, *, note: str | None, resumed_from) -> Path | None:
     """How every run ends (safety invariant 6: a report on EVERY outcome; an
     interrupted run still touched a client network). The report first, then
     the terminal snapshot that names it, so a history row opens ITS OWN
     report; then a teammate is told this run is done (a no-op solo)."""
-    report = s.write_report(profile, result, started, status, note=note, resumed_from=resumed_from)
+    try:
+        report = s.write_report(profile, result, started, status, note=note, resumed_from=resumed_from)
+    except Exception as e:  # noqa: BLE001 - the run must still end, recorded (run 3, F55)
+        report = _fallback_report(s, status, reason, e)
     if reason in ("stopped", "interrupted") and report:
         agent_runtime.mark_stop_report_written()
     try:

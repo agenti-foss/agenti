@@ -10,7 +10,11 @@ from __future__ import annotations
 
 import grp
 import json
+import math
 import os
+import stat
+import subprocess
+import sys
 from pathlib import Path
 
 
@@ -47,6 +51,19 @@ def write_root_owned(path: Path, text: str, gid: int | None, error: type[Excepti
         raise error(f"cannot write {path}: {e}") from None
 
 
+def safe_number(value) -> float:
+    """A run-written number as a float; 0.0 for anything else (a string, a
+    list, NaN, infinity, a bool, an int too big for a float). A run writes its
+    own ledgers, so one bad value must never stop a reader (audit run 3, F63)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0.0
+    try:
+        f = float(value)
+    except OverflowError:
+        return 0.0
+    return f if math.isfinite(f) else 0.0
+
+
 def parse_jsonl(text: str, tail: int | None = None) -> list[dict]:
     """The JSON-object lines of a .jsonl file's text, oldest first. A torn line
     (a crash mid-append) or a line that is valid JSON but not an object (`1`) is
@@ -59,8 +76,81 @@ def parse_jsonl(text: str, tail: int | None = None) -> list[dict]:
     for line in lines:
         try:
             row = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):   # a run writes these: '[' * 200000 too (run 3, F63)
             continue
         if isinstance(row, dict):
             out.append(row)
+    return out
+
+
+# --------------------------------------------------------------------------- run-written files
+def open_regular(path) -> int:
+    """A read-only descriptor for `path`, refused unless it is a regular file:
+    never a link (O_NOFOLLOW), and never blocking on a FIFO or device a run
+    left in its folders (O_NONBLOCK; audit run 3, F67: a FIFO froze the
+    agent's event loop and so its time limit). The caller closes it."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(f"{Path(path).name} is not a regular file")
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+GREP_TIMEOUT_S = 10
+GREP_MAX_MATCHES = 5000
+# The model's pattern runs here, in a child: Python's re cannot be interrupted,
+# and a backtracking pattern held a run past its wall clock (audit run 2, F32;
+# run 3, F66). It reads the descriptor the parent opened (never a path a run
+# could swap), with an empty environment (no keys), and returns line numbers.
+_GREP_CHILD = r"""
+import json, os, re, sys
+try:
+    rx = re.compile(sys.argv[1], re.IGNORECASE)
+except re.error as e:
+    print(json.dumps({"error": str(e)})); sys.exit(0)
+fd, cap, split = int(sys.argv[2]), int(sys.argv[3]), sys.argv[4] == "splitlines"
+hits, n, more = [], 0, False
+with os.fdopen(fd, "r", encoding="utf-8", errors="replace", newline="") as f:
+    lines = f.read().splitlines() if split else (ln.rstrip("\r\n") for ln in f)
+    for n, line in enumerate(lines, 1):
+        if rx.search(line):
+            if len(hits) < cap:
+                hits.append(n)
+            else:
+                more = True
+print(json.dumps({"lines": hits, "total": n, "more": more}))
+"""
+
+
+class PatternTimeout(Exception):
+    """The pattern ran longer than GREP_TIMEOUT_S and was stopped."""
+
+
+def grep_fd(fd: int, pattern: str, *, splitlines: bool = False, timeout: float = GREP_TIMEOUT_S,
+            cap: int = GREP_MAX_MATCHES) -> dict:
+    """{"lines": [matching line numbers, at most `cap`], "total", "more"} for
+    the file open at `fd`, matched case-insensitively in a child killed after
+    `timeout`. Lines are the file's own (newline-split) or, with `splitlines`,
+    str.splitlines()'s. Raises PatternTimeout, re.error (a bad pattern, as
+    the callers expect) or OSError. Blocks: call it off an event loop."""
+    import re
+    os.lseek(fd, 0, os.SEEK_SET)
+    try:
+        proc = subprocess.run([sys.executable, "-I", "-c", _GREP_CHILD, pattern, str(fd), str(cap),
+                               "splitlines" if splitlines else "lines"],
+                              pass_fds=(fd,), env={}, stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise PatternTimeout(f"the pattern took longer than {timeout:g}s")
+    finally:
+        os.lseek(fd, 0, os.SEEK_SET)
+    try:
+        out = json.loads(proc.stdout)
+    except ValueError:
+        raise OSError(f"the search could not run: {proc.stderr.strip()[-200:]}")
+    if "error" in out:
+        raise re.error(out["error"])
     return out

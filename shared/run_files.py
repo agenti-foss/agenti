@@ -55,6 +55,10 @@ from slot_read import (  # noqa: E402,F401
     MAX_READ_BYTES, FilesError, _open_dir, _plain_files, find_regular, list_regular, open_in_slot,
     walk_regular,
 )
+import fsutil  # noqa: E402
+
+# A read_file pattern runs in a child stopped after this long (fsutil.grep_fd).
+GREP_TIMEOUT_S = 5
 
 
 def human_size(n: float) -> str:
@@ -457,19 +461,29 @@ def read_text(slot, name: str, *, pattern: str | None = None,
     if is_binary(path):
         raise FilesError(f"'{name}' is a binary file ({human_size(entry['bytes'])}); "
                          "read_file opens text only.")
-    rx = None
-    if pattern:
-        try:
-            rx = re.compile(pattern, re.IGNORECASE)
-        except re.error as e:
-            raise FilesError(f"that pattern is not a valid regular expression: {e}")
     lo, hi = max(1, int(start or 1)), (int(end) if end else None)
     out, chars, total, more = [], 0, 0, False
-    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "r",
-                   encoding="utf-8", errors="replace", newline="") as fh:
+    fd = fsutil.open_regular(path)
+    with os.fdopen(fd, "r", encoding="utf-8", errors="replace", newline="") as fh:
+        hits = None
+        if pattern:
+            # The model's pattern runs in a child killed after a few seconds:
+            # in-process, a backtracking one froze the run's event loop and
+            # so its time limit (audit run 3, F66; run 2, F32).
+            try:
+                found = fsutil.grep_fd(fd, pattern, cap=READ_MAX_LINES + 1, timeout=GREP_TIMEOUT_S)
+            except re.error as e:
+                raise FilesError(f"that pattern is not a valid regular expression: {e}")
+            except fsutil.PatternTimeout:
+                raise FilesError(f"that pattern took longer than {GREP_TIMEOUT_S}s on '{name}' and was "
+                                 "stopped. Use a simpler pattern (no nested repeats such as (a+)+), "
+                                 "or a line range.")
+            hits = set(found["lines"])
+            more = found["more"]
+        rx = hits is not None
         for n, line in enumerate(fh, 1):
             total = n
-            if (rx is None and (n < lo or (hi and n > hi))) or (rx and not rx.search(line)):
+            if (not rx and (n < lo or (hi and n > hi))) or (rx and n not in hits):
                 continue
             line = line.rstrip("\r\n")
             if len(line) > LINE_MAX_CHARS:

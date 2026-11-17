@@ -351,7 +351,7 @@ def read_live_status(state_dir: Path) -> dict[str, Any] | None:
     raw = _state_text(state_dir, STATE_FILENAME)
     try:
         d = json.loads(raw) if raw else None
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):         # a run writes state.json (run 3, F63)
         return None
     return d if isinstance(d, dict) else None
 
@@ -401,14 +401,44 @@ def fold_history(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
     by_id: dict[str, dict[str, Any]] = {}
     orphans: list[dict[str, Any]] = []
     for e in lines:
+        e = _display_safe(e)
+        if e is None:
+            continue
         rid = e.get("run_id")
         if rid:
             by_id[rid] = e
         else:
             orphans.append(e)
     merged = list(by_id.values()) + orphans
-    merged.sort(key=lambda e: float(e.get("ended") or 0), reverse=True)
+    merged.sort(key=lambda e: fsutil.safe_number(e.get("ended")), reverse=True)
     return merged
+
+
+# Fields a history view prints or compares. A run writes history.jsonl, so a
+# row with a list for run_id or "soon" for ended once broke its owner's whole
+# dashboard and Task History (audit run 3, F63).
+_NUMBER_FIELDS = ("started", "ended", "turn", "findings_count", "resume_count")
+_TEXT_FIELDS = ("status", "reason", "target", "engagement_id", "profile", "report",
+                "launched_by", "launched_via", "session_id")
+
+
+def _display_safe(e: dict[str, Any]) -> dict[str, Any] | None:
+    """A history row every reader can use, or None to drop it: run_id must be
+    text when present, numbers become numbers (0 when they are not), and text
+    fields become text."""
+    rid = e.get("run_id")
+    if rid is not None and not isinstance(rid, str):
+        return None
+    e = dict(e)
+    for k in _NUMBER_FIELDS:
+        v = e.get(k)
+        if v is not None and fsutil.safe_number(v) != v:      # not a usable number: 0
+            e[k] = 0
+    for k in _TEXT_FIELDS:
+        v = e.get(k)
+        if v is not None and not isinstance(v, str):
+            e[k] = str(v)[:500]
+    return e
 
 
 def read_history(state_dir: Path) -> list[dict[str, Any]]:

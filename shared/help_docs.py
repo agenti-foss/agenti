@@ -35,7 +35,14 @@ SUMMARY = 140
 
 # Heading and fence rules match shared/gui/js/markdown.js, so the anchors
 # computed here line up with the headings the browser renders.
-HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+# Linear patterns only (audit run 3, F41): the old heading rule backtracked
+# cubically on a heading padded with spaces. Closing #s are trimmed in code.
+HEADING = re.compile(r"^(#{1,6})[ \t]+(.*)$")
+
+
+def heading_text(raw: str) -> str:
+    """'Title ##  ' -> 'Title': trailing blanks, closing #s, blanks."""
+    return raw.rstrip().rstrip("#").rstrip()
 TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
 HR = re.compile(r"^\s*(-{3,}|\*{3,}|_{3,})\s*$")
 LINK = re.compile(r"\[([^\]\n]+)\]\([^)\s]+\)")
@@ -104,7 +111,7 @@ def parse(slug: str, md: str, meta: dict) -> Page:
         if not m:
             sections[-1].lines.append(line)
             continue
-        level, text = len(m.group(1)), m.group(2)
+        level, text = len(m.group(1)), heading_text(m.group(2))
         if level == 1 and not title:
             title = plain_line(text)
             headings.append({"level": 1, "text": text, "anchor": ""})

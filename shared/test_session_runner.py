@@ -436,5 +436,33 @@ _r2 = _sp.run([sys.executable, "-c", _code2, "no"], capture_output=True, text=Tr
 check("with the partial report written: exit 0", _r1.returncode, 0)
 check("without it (the stop came before any report): still the interrupt, not a silent 0", _r2.returncode != 0, True)
 
+section("audit run 3, F55: a report writer that fails still leaves a report and a history row")
+slot = fresh()
+s, reports = session(slot)
+
+
+def _broken_writer(*a, **k):
+    "\ud800".encode("utf-8")              # what a lone surrogate in model text did to the writer
+
+
+s.write_report = _broken_writer
+rc = run(s)
+fallback = sorted((slot / "reports").glob("ENG-1-*.md")) if (slot / "reports").exists() else []
+check("the run still ends normally", rc, 0)
+check("a fallback report exists and says the full one failed",
+      bool(fallback) and "could not be written" in fallback[0].read_text(), True)
+hist = (slot / "state" / "history.jsonl").read_text()
+check("the history row is written and names it", bool(fallback) and fallback[0].name in hist, True)
+_p = slot / "surrogate.md"
+agent_runtime.write_report_text(_p, "finding: \ud800 end")
+check("write_report_text writes a lone surrogate as U+FFFD", _p.read_text(encoding="utf-8"), "finding: \ufffd end")
+_lg = logging.getLogger("f55")
+agent_runtime.configure_audit_log(_lg, slot / "audit.log")
+_lg.info("REQUESTED | nmap \ud800 10.0.0.5")
+for _h in _lg.handlers:
+    _h.flush()
+check("the audit line is kept, the surrogate escaped",
+      "REQUESTED | nmap \\ud800 10.0.0.5" in (slot / "audit.log").read_text(), True)
+
 print(f"\n{'=' * 52}\n  {PASS} passed, {FAIL} failed\n{'=' * 52}")
 sys.exit(1 if FAIL else 0)

@@ -202,7 +202,8 @@ def _newer(rows: list, since: float) -> list:
     """The rows recorded after `since` (the live feed asks only for what it has not seen)."""
     if not since:
         return rows
-    return [e for e in rows if isinstance(e, dict) and float(e.get("ts") or 0) > since]
+    import fsutil
+    return [e for e in rows if isinstance(e, dict) and fsutil.safe_number(e.get("ts")) > since]
 
 
 def cmd_findings(a) -> int:
@@ -352,8 +353,15 @@ def cmd_dashboard(owner: str, root: str, as_json: str, vault: str, slot_items: l
         d = Path(root) / "org" / agent / "instances" / slot
         u = units.get(f"agenti-{agent}-instance@{slot}.service", {})
         active = u.get("ActiveState") or "unknown"
-        history = st.merge_acks(st.apply_hidden(st.read_history(d / "state"),
-                                                st.read_hidden(d)), st.read_acks(d))[:50]
+        # One slot's unreadable state costs that slot its card details, never
+        # the owner's whole dashboard (audit run 3, F63).
+        try:
+            history = st.merge_acks(st.apply_hidden(st.read_history(d / "state"),
+                                                    st.read_hidden(d)), st.read_acks(d))[:50]
+            live, recent = st.read_live_status(d / "state") or {}, st.read_recent_activity(d / "state")
+            json.dumps([history, live, recent])
+        except Exception:  # noqa: BLE001 - a run writes these files
+            history, live, recent = [], {}, []
         # Every start is its own slot, so slots pile up. One that is not running,
         # has no finished run on record (a launch that never started, files
         # attached and abandoned, history aged out) and is no team's member has
@@ -370,8 +378,8 @@ def cmd_dashboard(owner: str, root: str, as_json: str, vault: str, slot_items: l
             "name": read(d / "run-name") or None,
             "team": jread(d / "run-team").get("team") or None,
             "model": jread(d / "run-config.json").get("model") or "",
-            "live": st.read_live_status(d / "state") or {},
-            "recent": st.read_recent_activity(d / "state"),
+            "live": live,
+            "recent": recent,
             "history": history,
         })
 
@@ -441,12 +449,17 @@ def cmd_history(a) -> int:
         return 1
     rows = []
     for agent_dir in (Path(x) for x in a.dirs if x):
-        r = state.read_history(agent_dir / "state")
-        r = state.apply_hidden(r, state.read_hidden(agent_dir), include_hidden=a.all)
-        for row in state.merge_acks(r, state.read_acks(agent_dir)):
+        try:          # one slot's unreadable history skips that slot only (run 3, F63)
+            r = state.read_history(agent_dir / "state")
+            r = state.apply_hidden(r, state.read_hidden(agent_dir), include_hidden=a.all)
+            r = state.merge_acks(r, state.read_acks(agent_dir))
+        except Exception:  # noqa: BLE001 - a run writes history.jsonl
+            continue
+        for row in r:
             row["copy"] = agent_dir.name.split(".", 1)[1] if "." in agent_dir.name else None
             rows.append(row)
-    rows.sort(key=lambda e: float(e.get("ended") or 0), reverse=True)
+    import fsutil
+    rows.sort(key=lambda e: fsutil.safe_number(e.get("ended")), reverse=True)
     rows = rows[:a.n]
     if a.json:
         print(json.dumps(rows))
@@ -462,7 +475,10 @@ def cmd_history(a) -> int:
         head += "  hidden"
     print(head)
     for e in rows:
-        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(float(e.get("ended") or 0)))
+        try:
+            when = time.strftime("%Y-%m-%d %H:%M", time.localtime(fsutil.safe_number(e.get("ended"))))
+        except (OverflowError, OSError, ValueError):
+            when = "?"
         ack = ("by %s" % e.get("acknowledged_by")) if e.get("acknowledged") else "NO"
         line = cols % (
             e.get("run_id") or "?", when, e.get("status") or "?", e.get("reason") or "-",

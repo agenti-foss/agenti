@@ -446,7 +446,7 @@ def write_report(profile: Profile, result, started: float, status: str,
     L += ["", "---", "", f"_Generated {{now:%Y-%m-%d %H:%M:%S}} UTC._", ""]
 
     try:
-        path.write_text("\\n".join(L))
+        agent_runtime.write_report_text(path, "\\n".join(L))
     except OSError as e:
         print(f"[warn] could not write report: {{e}}")
         return None

@@ -37,6 +37,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable
 
+import fsutil
 import recon_programs
 from agent_tools import reply
 
@@ -125,36 +126,7 @@ def summarize_text(text: str, trim_bytes: int) -> str:
     return text[:trim_bytes] + ("... [TRIMMED]" if len(text) > trim_bytes else "")
 
 
-GREP_TIMEOUT_S = 10
-_GREP_CHILD = r"""
-import json, re, sys
-try:
-    rx = re.compile(sys.argv[1], re.IGNORECASE)
-except re.error as e:
-    print(json.dumps({"error": str(e)})); sys.exit(0)
-with open(sys.argv[2], errors="replace") as f:
-    lines = f.read().splitlines()
-print(json.dumps({"lines": [f"L{i}: {ln}" for i, ln in enumerate(lines, 1) if rx.search(ln)]}))
-"""
-
-
-def _grep_bounded(path: Path, pattern: str) -> list[str] | None:
-    """The model's regex, run in a child process killed after GREP_TIMEOUT_S:
-    Python's re cannot be interrupted, and a backtracking pattern held a run
-    past its wall clock (audit run 2). None when it ran out of time; raises
-    re.error for a bad pattern, as the callers expect."""
-    try:
-        proc = subprocess.run([sys.executable, "-I", "-c", _GREP_CHILD, pattern, str(path)],
-                              capture_output=True, text=True, timeout=GREP_TIMEOUT_S)
-    except subprocess.TimeoutExpired:
-        return None
-    try:
-        out = json.loads(proc.stdout)
-    except ValueError:
-        raise OSError(f"the search could not run: {proc.stderr.strip()[-200:]}")
-    if "error" in out:
-        raise re.error(out["error"])
-    return out["lines"]
+GREP_TIMEOUT_S = fsutil.GREP_TIMEOUT_S
 
 
 def retrieve(path: Path, *, pattern: str | None, start_line: Any, end_line: Any,
@@ -176,19 +148,25 @@ def retrieve(path: Path, *, pattern: str | None, start_line: Any, end_line: Any,
     generalization, not a functional rewrite — and is called out explicitly
     rather than silently folded in, per this phase's "prove no behavior
     change" standard."""
-    if pattern:
-        label = f"grep '{pattern}'"
-        matched = _grep_bounded(path, pattern)
-        if matched is None:
-            return (f"The pattern took longer than {GREP_TIMEOUT_S}s on this file and was stopped. Use a "
-                    f"simpler pattern (no nested repeats such as (a+)+), or a line range.", label)
-        body = "\n".join(matched) or "(no matches)"
-    else:
-        lines = path.read_text(errors="replace").splitlines()
-        start = max(1, int(start_line or 1))
-        end = int(end_line or start + 80)
-        body = "\n".join(f"L{i}: {lines[i - 1]}" for i in range(start, min(end, len(lines)) + 1))
-        label = f"lines {start}-{end}"
+    # The file was written by the run (or a program it ran): a regular file
+    # only, never through a link, never blocking on a FIFO (audit run 3, F67).
+    fd = fsutil.open_regular(path)
+    with os.fdopen(fd, "r", encoding="utf-8", errors="replace", newline="") as fh:
+        if pattern:
+            label = f"grep '{pattern}'"
+            try:
+                found = fsutil.grep_fd(fd, pattern, splitlines=True, timeout=GREP_TIMEOUT_S)
+            except fsutil.PatternTimeout:
+                return (f"The pattern took longer than {GREP_TIMEOUT_S}s on this file and was stopped. Use a "
+                        f"simpler pattern (no nested repeats such as (a+)+), or a line range.", label)
+            lines = fh.read().splitlines() if found["lines"] else []
+            body = "\n".join(f"L{i}: {lines[i - 1]}" for i in found["lines"] if i <= len(lines)) or "(no matches)"
+        else:
+            lines = fh.read().splitlines()
+            start = max(1, int(start_line or 1))
+            end = int(end_line or start + 80)
+            body = "\n".join(f"L{i}: {lines[i - 1]}" for i in range(start, min(end, len(lines)) + 1))
+            label = f"lines {start}-{end}"
     truncated = len(body) > max_return_bytes
     text = body[:max_return_bytes] + ("\n... [TRUNCATED — narrow your query]" if truncated else "")
     return text, label
@@ -530,9 +508,11 @@ def _build_read_tool(ctx: ToolContext, *, name: str, not_found_text: str,
         # retrieve() above — it can only turn a crash into a clean refusal,
         # never the reverse.
         try:
-            text, label = retrieve(path, pattern=pattern, start_line=args.get("start_line"),
-                                   end_line=args.get("end_line"),
-                                   max_return_bytes=ctx.max_return_bytes)
+            # Off the event loop: the pattern's child may run for seconds, and
+            # the run's wall clock and console must keep working (run 3, F66/F67).
+            text, label = await asyncio.to_thread(
+                retrieve, path, pattern=pattern, start_line=args.get("start_line"),
+                end_line=args.get("end_line"), max_return_bytes=ctx.max_return_bytes)
         except re.error as e:
             return reply(f"Bad regex: {e}", error=True)
         except OSError as e:

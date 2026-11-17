@@ -188,18 +188,22 @@ try:
     check("a link already in place is never walked", (_outside / "victim.conf").exists(), True)
 
 
-    section("F37: malformed history rows are kept and never stop the sweep; links are never followed")
+    section("F37/F63: odd history rows never stop the sweep and none lives forever; links are never followed")
     _t = Path(tempfile.mkdtemp(prefix="ret-f37-"))
     (_t / "state").mkdir()
     _now = time.time()
     (_t / "state" / "history.jsonl").write_text("\n".join([
         json.dumps({"ended": _now - 90 * 86400}),       # old: pruned
         json.dumps(["a", "list"]),                       # not an object: kept
-        json.dumps({"ended": "yesterday"}),              # not a number: kept
+        json.dumps({"ended": "yesterday"}),              # not a number: removable like no "ended" (run 3, F63)
         json.dumps({"ended": _now}),                     # recent: kept
+        json.dumps({"run_id": ["x"], "ended": 1e18}),    # made up (far future, list id): removed
+        "[" * 200000,                                    # too deep to parse: removed, the sweep goes on
+        '{"ended": 1',                                   # torn line: kept
     ]) + "\n")
     _r = retention.sweep_history(_t / "state", now=_now)
-    check("one old row pruned, the odd rows and the recent one kept", (_r["pruned"], _r["kept"]), (1, 3))
+    check("old and made-up rows pruned; the torn, non-object and recent rows kept",
+          (_r["pruned"], _r["kept"]), (4, 3))
     _victim = _t / "victim.txt"; _victim.write_text("untouched\n")
     (_t / "state" / "history.jsonl.tmp").symlink_to(_victim)
     (_t / "state" / "history.jsonl").write_text(json.dumps({"ended": _now - 90 * 86400}) + "\n" + json.dumps({"ended": _now}) + "\n")

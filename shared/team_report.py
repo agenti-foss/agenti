@@ -31,8 +31,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))   # agent_runtime, run_
 _AFTER_FINDINGS = ("Commands executed", "Actions taken", "Raw scan files",
                    "Outside sites read", "Pages saved", "Evidence", "Capture",
                    "Instructions used", "Operator input")
-_END_OF_FINDINGS = re.compile(r"\n-{3,}\s*\n+## (?:%s)\b" % "|".join(map(re.escape, _AFTER_FINDINGS)))
-_FIELD = r"^\*\*%s:\*\*\s*(.+?)\s*$"
+# Linear patterns only: this runs as root over model-written text, and the old
+# heading, field and title rules backtracked on long runs of blanks (audit run 3,
+# F65). Blanks and closing #s are trimmed in code.
+_END_OF_FINDINGS = re.compile(r"\n-{3,}[ \t]*\n(?:[ \t]*\n)*## (?:%s)\b" % "|".join(map(re.escape, _AFTER_FINDINGS)))
+_FIELD = r"^\*\*%s:\*\*[ \t]*(.*)$"
+_HEADING = re.compile(r"^(#{1,6})[ \t]+(.*)$")
+# What team_report reads of one member's report (a run writes it).
+MAX_MEMBER_REPORT_BYTES = 512 * 1024
 
 
 def read_channel(path: Path) -> list[dict]:
@@ -45,7 +51,7 @@ def read_channel(path: Path) -> list[dict]:
 
 def report_field(text: str, name: str) -> str:
     m = re.search(_FIELD % re.escape(name), text, re.MULTILINE)
-    return m.group(1) if m else ""
+    return m.group(1).strip() if m else ""
 
 
 def findings_of(text: str) -> str:
@@ -59,13 +65,14 @@ def findings_of(text: str) -> str:
     body = (rest[:end.start()] if end else rest).strip()
     lines = []
     for ln in body.split("\n"):
-        h = re.match(r"^(#{1,6})\s+(.*?)\s*#*\s*$", ln)
-        lines.append(f"#### {h.group(2)}" if h else ln)
+        h = _HEADING.match(ln)
+        lines.append(f"#### {h.group(2).rstrip().rstrip('#').rstrip()}" if h else ln)
     body = "\n".join(lines).strip()
     # The model often opens with its own title line; the member heading above
     # already says whose findings these are.
-    body = re.sub(r"^#### [^\n]*(findings|assessment|summary)[^\n]*\n+", "", body,
-                  count=1, flags=re.IGNORECASE)
+    first, nl, rest = body.partition("\n")
+    if nl and first.startswith("#### ") and any(w in first.lower() for w in ("findings", "assessment", "summary")):
+        body = rest.lstrip("\n")
     return body
 
 
@@ -136,7 +143,7 @@ def build(team: str, entries: list[dict], members: list[tuple[str, str]], *,
             try:
                 fh, _ = run_files.open_in_slot(rp.parent.parent, Path(rp.parent.name) / rp.name)
                 with fh:   # a run writes this file: never more than the slot-read cap
-                    text = fh.read(run_files.MAX_READ_BYTES).decode("utf-8", errors="replace")
+                    text = fh.read(min(MAX_MEMBER_REPORT_BYTES, run_files.MAX_READ_BYTES)).decode("utf-8", errors="replace")
             except (run_files.FilesError, OSError):
                 text = ""
         d = details.get(agent) if isinstance(details.get(agent), dict) else {}

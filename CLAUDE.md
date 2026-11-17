@@ -274,6 +274,11 @@ from `/proc/<pid>/mountinfo`.
   bounded); lines cut at 10,000 chars, docx refuses >4 MB. The API builds .docx in a
   child (`python3 -I docx.py`, own RLIMIT_CPU/AS, 20 s wall, 2 at once). test_docx times
   hostile lines in both.
+- **Run-written text and files (run-3 F21 F41 F55 F63-F67):** report/help/team-report patterns are linear,
+  report lines cut at 8,000 before the URL pattern; reports/audit lines never fail on a lone surrogate
+  (`write_report_text`, `_fallback_report`); ledgers, channel lines and history rows are untrusted
+  (`fsutil.safe_number`, `state._display_safe`, per-slot try in dashboard/history); a model regex runs
+  only in `fsutil.grep_fd`'s child (fd passed, env empty, killed) off the event loop; `open_regular`.
 - **Retention:** run working data, history rows, files and analysis output age
   out after 30 days (`agenti-retention.timer`); reports stay; kept outputs are
   permanent and quota-gated (`output:promote`, Keep this report).
