@@ -19,6 +19,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+# Shipped agents live in $AGENTI_LIBDIR/agents and win over the data root's: an
+# empty temp code folder, so a box with Agenti installed tests the same thing.
+os.environ["AGENTI_LIBDIR"] = tempfile.mkdtemp(prefix="agenti-ctx-lib-")
 import context_store as cs  # noqa: E402
 import agent_runtime as rt  # noqa: E402
 
