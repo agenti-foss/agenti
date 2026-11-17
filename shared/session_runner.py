@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import agent_runtime
+import model_registry
 import model_session
 import state
 from agent_runtime import Profile
@@ -183,6 +184,48 @@ def journal_line(message) -> str:
     return f"[{who}] " + ("; ".join(parts) or "(empty)")
 
 
+class _FollowupGuard:
+    """Holds a follow-up query to what the run has LEFT of its caps (audit
+    run 3, F12; owner decision 2026-11-16: one cap per run). The engine's own
+    limits apply per query, so a follow-up once got a full fresh allowance and
+    a run could spend nearly twice the organization's per-run ceiling. The
+    first query keeps the engine's exact limits; during a follow-up, turns are
+    counted and spend estimated from each reply's token usage at the model's
+    price (cache tokens at the input price: never an underestimate), and the
+    follow-up is stopped once the run's total reaches a cap."""
+
+    def __init__(self, profile, used: dict, price):
+        self.profile, self.used, self.price = profile, used, price
+        self.active, self.turns, self.cost, self.seen = False, 0, 0.0, set()
+
+    def start(self) -> None:
+        self.active, self.turns, self.cost, self.seen = True, 0, 0.0, set()
+
+    def over(self, message) -> str | None:
+        if not self.active or type(message).__name__ != "AssistantMessage":
+            return None
+        mid = getattr(message, "message_id", None)
+        if mid and mid in self.seen:            # one reply split over several messages
+            return None
+        if mid:
+            self.seen.add(mid)
+        self.turns += 1
+        usage = getattr(message, "usage", None) or {}
+        if self.price and isinstance(usage, dict):
+            try:
+                tin = sum(int(usage.get(k) or 0) for k in
+                          ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+                self.cost += model_registry.cost_usd(self.price, tin, int(usage.get("output_tokens") or 0))
+            except (TypeError, ValueError):
+                pass
+        p = self.profile
+        if p.max_turns and self.used["turns"] + self.turns >= p.max_turns:
+            return f"the run's turn cap ({p.max_turns})"
+        if p.max_budget_usd and self.used["cost"] + self.cost >= p.max_budget_usd:
+            return f"the run's budget cap (${p.max_budget_usd})"
+        return None
+
+
 def _fallback_report(s: "Session", status: str, reason: str | None, error: Exception) -> Path | None:
     """A minimal report when the agent's own writer failed, so the run still
     leaves one (invariant 6) and its history row still names it."""
@@ -244,6 +287,8 @@ async def run_session(s: Session) -> int:
     STATE = state.StateStore(profile.data_root / "state")
     s.state_holder.state = STATE   # ask_operator's tool closure reads this
     _used = {"turns": 0, "cost": 0.0}   # pump_channels' own cap accounting for this run
+    _guard = _FollowupGuard(profile, _used, model_registry.price_for(
+        profile.model, agent_runtime.run_model_prices(s.org_dir)) if profile.model else None)
     launched_by = agent_runtime.read_launched_by(agent_dir)
     launched_via = agent_runtime.read_launched_via(agent_dir)
     # A resume continues the PREVIOUS conversation: the CLI
@@ -282,11 +327,12 @@ async def run_session(s: Session) -> int:
             # A stop during the prepare step (trafficmon's capture window) is a
             # stop like any other: a partial report, a 'stopped' history row,
             # and a teammate told (audit run 2: it used to leave nothing).
-            _finish(s, STATE, profile, None, started, "incomplete", "stopped",
-                    note="Run was stopped before the model started (during its "
+            why = "interrupted" if agent_runtime.interrupt_requested() else "stopped"
+            _finish(s, STATE, profile, None, started, "incomplete", why,
+                    note=f"Run was {why} before the model started (during its "
                          "preparation step). Nothing was analyzed.",
                     resumed_from=resume_session)
-            print("\n[STOPPED] during preparation; partial report written.")
+            print(f"\n[{why.upper()}] during preparation; partial report written.")
             raise                  # run_agent ends a stop whose report is written as a stop (exit 0)
         if early:
             # Nothing to hand the model. Still a finished run with a report
@@ -385,6 +431,11 @@ async def run_session(s: Session) -> int:
                                 except Exception as e:
                                     print(f"[warn] state tracking: {e}")
                             tracker.track(message)
+                            capped = _guard.over(message)
+                            if capped:
+                                _guard.active = False
+                                print(f"\n[CAPS] this follow-up reached {capped}; stopping it.")
+                                await client.interrupt()
 
                         # Operator interrupt landed during that turn (or during
                         # the linger below, on the previous pass): the tool
@@ -411,6 +462,7 @@ async def run_session(s: Session) -> int:
                                 note = agent_runtime.operator_wait_note(STATE)
                                 print(f"\n[BACKSTOP] {note}")
                             break
+                        _guard.start()
                         await client.query(followup)
             except* asyncio.TimeoutError:
                 reason = "timeout"

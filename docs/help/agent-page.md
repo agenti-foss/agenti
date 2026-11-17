@@ -35,6 +35,10 @@ It reads like a Claude Code session: everything the run did, in order.
 - **Send** puts your message in the agent's queue. It arrives after the agent's
   next step. A message never interrupts a step that is running, so a scan is
   never left half-done.
+- **The run's limits cover its whole life.** Turns and spend add up over the
+  first task and every message after it. When a reply to your message would
+  take the run past a limit, the agent stops there, and you can start a new run
+  to carry on.
 - **Note** is saved in the run's record and its report. It never reaches the agent.
 - Messages and notes are passed to Agenti privately: other accounts on the
   machine cannot read them from its list of running programs.
@@ -66,7 +70,7 @@ The buttons beside the message box:
 |---|---|
 | Pause | Freezes the run where it is. Resume continues it. |
 | Resume | Continues a paused run, or restarts a stopped one with the same conversation. |
-| Interrupt | Stops the step in progress now and ends the run. A partial report is still written. |
+| Interrupt | Stops the step in progress now and ends the run. A partial report is still written. Before the agent has started (for example during trafficmon's capture), it ends the capture the same way and the run is recorded as interrupted. |
 | Stop | Ends the run once the step in progress finishes. A partial report is written. |
 
 If the agent asks you a question, a yellow banner shows it. Answer with **Send**.

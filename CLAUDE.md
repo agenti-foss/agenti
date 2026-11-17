@@ -279,6 +279,10 @@ from `/proc/<pid>/mountinfo`.
   bounded); lines cut at 10,000 chars, docx refuses >4 MB. The API builds .docx in a
   child (`python3 -I docx.py`, own RLIMIT_CPU/AS, 20 s wall, 2 at once). test_docx times
   hostile lines in both.
+- **Run limits (run-3 F12 F17 F32 F53):** caps are per RUN: `_FollowupGuard` (Claude: turns + usage-priced
+  spend) and engine_openai `_session_*` hold follow-ups to what is left; an early SIGUSR1 handler makes an
+  interrupt before the model a stop recorded "interrupted"; the OpenAI tool batch yields per call;
+  root's `run-programs` marker + `_stop_tightened_runs` stop runs a program-list/catalog change tightens.
 - **Run-written text and files (run-3 F21 F41 F55 F63-F67):** report/help/team-report patterns are linear,
   report lines cut at 8,000 before the URL pattern; reports/audit lines never fail on a lone surrogate
   (`write_report_text`, `_fallback_report`); ledgers, channel lines and history rows are untrusted

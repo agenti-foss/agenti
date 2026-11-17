@@ -224,6 +224,37 @@ def cmd_set(args) -> dict:
     return out
 
 
+def run_rules(org_dir: Path, shared_dir: Path, agent: str) -> dict:
+    """What a run of `agent` starting now enforces from the admin's settings:
+    its programs and the catalog's blocked-argument patterns for them. Root
+    records it (run-programs) at every start and resume, so a later change can
+    tell which live runs it tightens (audit run 3, F53)."""
+    import tool_catalog as _tc
+    base, _ = baseline(shared_dir, agent)
+    catalog, settings = settings_for_run(org_dir, shared_dir, agent, base)
+    eff = _tc.effective_binaries(base, settings, catalog)
+    denied = _tc.extra_denied_patterns(settings, catalog) + _tc.builtin_extra_denied(catalog, eff)
+    return {"programs": sorted(eff), "denied": sorted(set(denied))}
+
+
+def why_tightened(org_dir: Path, shared_dir: Path, agent: str, started: dict) -> str:
+    """'' when the admin's settings still allow everything a run started with
+    and block nothing new; else why it must stop (owner decision 2026-11-16:
+    stop affected runs, as an engagement change does). Settings that cannot be
+    applied any more stop it too."""
+    try:
+        now = run_rules(org_dir, shared_dir, agent)
+    except (StoreError, Exception) as e:  # noqa: BLE001 - unreadable settings: the run loses cover
+        return f"its program settings cannot be applied any more ({e})"
+    lost = sorted(set(started.get("programs") or []) - set(now["programs"]))
+    if lost:
+        return f"{', '.join(lost)} {'was' if len(lost) == 1 else 'were'} removed from its programs"
+    new = sorted(set(now["denied"]) - set(started.get("denied") or []))
+    if new:
+        return f"{len(new)} new blocked-argument rule{'s' if len(new) > 1 else ''} apply to its programs"
+    return ""
+
+
 def _build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(allow_abbrev=False, prog="tool_settings_store.py")
     ap.add_argument("--org-dir", required=True)
@@ -238,6 +269,9 @@ def _build_parser() -> argparse.ArgumentParser:
     s.add_argument("--approvable", action="append", default=[])
     s.add_argument("--by", required=True)
     s.add_argument("--via", choices=("cli", "api"), default="cli")
+    sub.add_parser("run-rules", allow_abbrev=False)
+    s = sub.add_parser("tightened", allow_abbrev=False)
+    s.add_argument("--started-file", required=True, help="root's run-programs marker")
     return ap
 
 
@@ -245,6 +279,29 @@ def main(argv: list[str]) -> int:
     args = _build_parser().parse_args(argv)
     if not args.shared_dir:
         args.shared_dir = str(Path(args.org_dir).parent / "shared")
+    if args.verb == "run-rules":
+        try:
+            print(json.dumps(run_rules(Path(args.org_dir), Path(args.shared_dir), args.agent)))
+        except (StoreError, tc.CatalogError) as e:
+            print(f"{e}", file=sys.stderr)
+            return 2
+        return 0
+    if args.verb == "tightened":
+        p = Path(args.started_file)
+        try:
+            started = json.loads(p.read_text()) if p.is_file() and not p.is_symlink() else None
+        except (OSError, ValueError):
+            started = None
+        if not isinstance(started, dict):
+            if has_enforced_list(Path(args.shared_dir), args.agent):
+                print("it started without a record of its programs, so the change cannot be checked "
+                      "against it")
+                return 3              # fails closed
+            print("covered")          # an agent with no admin program list
+            return 0
+        why = why_tightened(Path(args.org_dir), Path(args.shared_dir), args.agent, started)
+        print(why or "covered")
+        return 3 if why else 0
     try:
         out = (cmd_show if args.verb == "show" else cmd_set)(args)
     except (StoreError, tc.CatalogError) as e:

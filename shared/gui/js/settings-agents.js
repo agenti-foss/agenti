@@ -282,7 +282,7 @@ AgentiSettings.agents = function (ctx) {
         const ed = e.target.closest("[data-cat-edit]");
         if (ed) {
           const entry = toolsCatalog.find((p) => p.name === ed.dataset.catEdit);
-          AgentiCatalog.open({ entry, groups, onSaved: (n) => refreshCatalog(`Updated ${n}.`) });
+          AgentiCatalog.open({ entry, groups, onSaved: (n, _e, res) => refreshCatalog(`Updated ${n}.${stoppedNote(res)}`) });
           return;
         }
         const rm = e.target.closest("[data-cat-remove]");
@@ -304,7 +304,7 @@ AgentiSettings.agents = function (ctx) {
         try {
           const r = await Agenti.post(path("tool-settings"), { enable, disable, approvable });
           await loadToolSettings();
-          Agenti.banner(toolsBanner, "ok", r.unchanged ? "No change." : "Saved.");
+          Agenti.banner(toolsBanner, "ok", (r.unchanged ? "No change." : "Saved.") + stoppedNote(r));
         } catch (err) {
           Agenti.banner(toolsBanner, "err", Agenti.errorText(err));
         } finally { e.target.disabled = false; }

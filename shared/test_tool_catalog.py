@@ -242,6 +242,38 @@ try:
           (True, False, None))
     check("...with the new settings", json.loads((org_dir / "enum" / "tool-settings.json").read_text())["disable"],
           ["ping"])
+
+    # Audit run 3, F53 (owner decision: stop affected runs): what a run starts
+    # with, and which later changes tighten it.
+    def raw(*a):
+        return subprocess.run([sys.executable, str(HERE / "tool_settings_store.py"),
+                               "--org-dir", str(org_dir), "--shared-dir", str(shared_dir),
+                               "--agent", "enum", *a], capture_output=True, text=True, env=env)
+
+    store("set", "--enable", "curl", "--by", "alice")          # nmap, ping, netexec + curl
+    started = raw("run-rules")
+    marker = tmp / "run-programs"
+    marker.write_text(started.stdout)
+    check("run-rules records the programs and blocked arguments a run starts with",
+          json.loads(started.stdout), {"programs": ["curl", "netexec", "nmap", "ping"],
+                                       "denied": sorted([r"-X", r"--exec"])})
+    check("an unchanged list: covered", (raw("tightened", "--started-file", str(marker)).returncode), 0)
+    store("set", "--enable", "curl", "--enable", "sslscan", "--by", "alice")
+    check("adding a program does not affect it", raw("tightened", "--started-file", str(marker)).returncode, 0)
+    store("set", "--enable", "sslscan", "--by", "alice")       # curl taken away
+    r = raw("tightened", "--started-file", str(marker))
+    check("removing a program it started with stops it, naming the program",
+          (r.returncode, "curl was removed" in r.stdout), (3, True))
+    store("set", "--enable", "curl", "--by", "alice")
+    _cat = dict(CATALOG, programs=[dict(CATALOG["programs"][0], extra_denied=[r"-X", r"--upload-file"]),
+                                   CATALOG["programs"][1]])
+    (tmp / "lib" / "tool-catalog.json").write_text(json.dumps(_cat))
+    r = raw("tightened", "--started-file", str(marker))
+    check("a new blocked-argument rule for one of its programs stops it",
+          (r.returncode, "blocked-argument rule" in r.stdout), (3, True))
+    (tmp / "lib" / "tool-catalog.json").write_text(json.dumps(CATALOG))
+    check("no marker for an agent with a program list: stopped (fails closed)",
+          raw("tightened", "--started-file", str(tmp / "missing")).returncode, 3)
 finally:
     import shutil
     shutil.rmtree(tmp, ignore_errors=True)

@@ -256,6 +256,71 @@ check("max_turns: error_max_turns after 2 model calls", (ev[-1].subtype, ev[-1].
 s = Script([call(("run_scan", '{"command": "a"}'), pin=600_000, pout=0)] * 5)
 ev = asyncio.run(run(engine_openai.OpenAISession(spec(max_budget_usd=1.0), provider(), post=s)))
 check("budget: error_max_budget_usd once spend reaches the cap", (ev[-1].subtype, len(s.requests)), ("error_max_budget_usd", 2))
+
+
+async def _two_queries(sess):
+    """A first query, then a follow-up on the same session (an operator message)."""
+    out = []
+    async with sess:
+        for text in ("go", "and port 22?"):
+            await sess.query(text)
+            out.append([e async for e in sess.receive_response()])
+    return out
+
+
+s = Script([say("first answer")] + [call(("run_scan", '{"command": "a"}'))] * 5)
+q1, q2 = asyncio.run(_two_queries(engine_openai.OpenAISession(spec(max_turns=3), provider(), post=s)))
+check("audit run 3, F12: a follow-up gets what the run has LEFT (3 - 1 = 2 calls), not a fresh 3",
+      (q1[-1].subtype, q2[-1].subtype, q2[-1].num_turns, len(s.requests)), ("success", "error_max_turns", 2, 3))
+s = Script([say("first", pin=400_000, pout=0)] + [call(("run_scan", '{"command": "a"}'), pin=400_000, pout=0)] * 5)
+q1, q2 = asyncio.run(_two_queries(engine_openai.OpenAISession(spec(max_budget_usd=1.0), provider(), post=s)))
+check("...and so does the budget ($0.40 spent, the follow-up stops at the $1.00 run total)",
+      (q2[-1].subtype, len(s.requests)), ("error_max_budget_usd", 3))
+
+
+@agent_tools.tool("read_scan", "Read a saved file.", {"file": str})
+async def slow_read(args):
+    await asyncio.to_thread(time.sleep, 0.2)        # how the real read tools run (off the loop)
+    RAN.append(args)
+    return {"content": [{"type": "text", "text": "line"}]}
+
+
+_contract = SimpleNamespace(tools=[run_scan, note, slow_read], mcp_server_name="recon")
+RAN.clear()
+s = Script([call(*[("read_scan", '{"file": "a.txt"}')] * 40)])
+_sess = engine_openai.OpenAISession(spec(contract=_contract), provider(), post=s)
+
+
+async def _under_clock(sess, seconds):
+    try:
+        async with asyncio.timeout(seconds):
+            await run(sess)
+    except TimeoutError:
+        return "timed out"
+    return "finished"
+
+_t0 = time.monotonic()
+_how = asyncio.run(_under_clock(_sess, 1.0))
+check("audit run 3, F32: a reply with 40 slow reads stops at the run's clock, not after all 40",
+      (_how, time.monotonic() - _t0 < 2.0, len(RAN) < 40), ("timed out", True, True))
+RAN.clear()
+
+
+async def _interrupt_midway(sess):
+    events = []
+    async with sess:
+        await sess.query("go")
+        async for e in sess.receive_response():
+            events.append(e)
+            if type(e).__name__ == "UserMessage" and len(RAN) == 2:
+                await sess.interrupt()
+    return events
+
+s = Script([call(*[("read_scan", '{"file": "a.txt"}')] * 10)])
+_ev = asyncio.run(_interrupt_midway(engine_openai.OpenAISession(spec(contract=_contract), provider(), post=s)))
+check("...and once interrupted, the rest of the batch is answered, not run",
+      (len(RAN), sum(1 for e in _ev if type(e).__name__ == "UserMessage"), _ev[-1].subtype),
+      (2, 10, "error_during_execution"))
 try:
     engine_openai.OpenAISession(spec(model_prices={}), provider(), post=Script([]))
     check("a cloud model with no price is refused", False, True)

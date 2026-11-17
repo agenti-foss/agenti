@@ -509,12 +509,13 @@ document.addEventListener("DOMContentLoaded", async function () {
   // `fresh` after a change re-reads it.
   const dashboard = (fresh) => Agenti.memo("dashboard", { fresh: !!fresh });
 
-  // Runs the change took out of scope are stopped by the server (audit run 1,
-  // F04); say which, so the admin is never surprised by a run that ended.
+  // Runs a change takes cover or programs from are stopped by the server (audit
+  // run 1, F04; run 3, F53); say which, so the admin is never surprised by a run
+  // that ended.
   function stoppedNote(r) {
     const s = (r && r.runs_stopped) || [];
     if (!s.length) return "";
-    return ` Stopped ${s.length} run${s.length === 1 ? "" : "s"} it no longer covers (each wrote a partial report): `
+    return ` Stopped ${s.length} run${s.length === 1 ? "" : "s"} the change affects (each wrote a partial report): `
       + s.map((x) => `${x.agent} ${x.slot} — ${x.reason}`).join("; ") + ".";
   }
 

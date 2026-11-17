@@ -59,8 +59,24 @@ def install_sigterm_handler() -> None:
             return
         _STOP["signal"] = signum
         raise KeyboardInterrupt(f"received signal {signum}")
+
+    # An operator interrupt before the model exists (trafficmon's capture
+    # window) has no step to abort, so it ends the run the way a stop does:
+    # the program in flight is ended, a partial report is written, and the run
+    # is recorded as interrupted. Python's default for SIGUSR1 killed the
+    # process with no report and no history row (audit run 3, F17).
+    # install_interrupt_handler replaces this once the model client is live.
+    def _early_usr1(signum, frame):
+        global _interrupt_requested
+        if _interrupt_requested or _STOP["signal"]:
+            return
+        _interrupt_requested = True
+        terminate_tool_children()
+        _STOP["signal"] = signum
+        raise KeyboardInterrupt(f"operator interrupt (signal {signum}) before the model started")
     try:
         signal.signal(signal.SIGTERM, _term)
+        signal.signal(signal.SIGUSR1, _early_usr1)
     except (ValueError, OSError):
         pass          # not on the main thread; nothing we can do
 

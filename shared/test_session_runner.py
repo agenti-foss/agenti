@@ -235,6 +235,34 @@ check("...and the stop is marked as having its report (run_agent then exits as a
       agent_runtime._STOP["report"], True)
 agent_runtime._STOP["report"] = False
 
+section("audit run 3, F17: an interrupt (SIGUSR1) during prepare() writes a report, recorded 'interrupted'")
+import os as _os  # noqa: E402
+import signal as _signal  # noqa: E402
+import run_signals as _rs  # noqa: E402
+
+
+def interrupted_prepare():
+    _os.kill(_os.getpid(), _signal.SIGUSR1)    # what `agenti <agent> interrupt` sends
+    time.sleep(2)                               # the capture would still be running
+    return None
+
+
+agent_runtime.install_sigterm_handler()
+slot = fresh()
+s, reports = session(slot, prepare=interrupted_prepare)
+try:
+    rc = run(s)
+except KeyboardInterrupt:
+    rc = "stop"
+hist = (slot / "state" / "history.jsonl").read_text()
+check("the process survives the signal; the model never starts", (_Fake.started, rc), (0, "stop"))
+check("a partial report was written", [r["status"] for r in reports], ["incomplete"])
+check("the history row says interrupted", '"reason": "interrupted"' in hist, True)
+_rs._interrupt_requested = False
+_rs._STOP.update(signal=None, report=False)
+_signal.signal(_signal.SIGUSR1, _signal.SIG_DFL)
+_signal.signal(_signal.SIGTERM, _signal.SIG_DFL)
+
 section("audit run 2: a capture window may not exceed the run's own time ceiling")
 import dataclasses as _dcs
 
@@ -463,6 +491,33 @@ for _h in _lg.handlers:
     _h.flush()
 check("the audit line is kept, the surrogate escaped",
       "REQUESTED | nmap \\ud800 10.0.0.5" in (slot / "audit.log").read_text(), True)
+
+section("audit run 3, F12: a follow-up is held to what the run has left")
+
+
+class AssistantMessage:          # the run loop recognizes messages by class name
+    def __init__(self, mid, usage):
+        self.message_id, self.usage, self.content = mid, usage, []
+
+
+def _am(mid, tin=0, tout=0):
+    return AssistantMessage(mid, {"input_tokens": tin, "output_tokens": tout, "cache_read_input_tokens": 0})
+
+
+_prof = agent_runtime.Profile(name="run", model="claude-test", max_turns=4, max_budget_usd=1.0,
+                              timeout_s=100, data_root=Path("/tmp"))
+_g = session_runner._FollowupGuard(_prof, {"turns": 3, "cost": 0.0}, (3.0, 15.0))
+check("the first query is left to the engine's own limits", _g.over(_am("m0")), None)
+_g.start()
+check("a reply split over two messages counts once", (_g.over(_am("m1")), _g.over(_am("m1"))),
+      ("the run's turn cap (4)", None))
+_g = session_runner._FollowupGuard(_prof, {"turns": 0, "cost": 0.9}, (3.0, 15.0))
+_g.start()
+check("spend is estimated from token usage: $0.90 used + $0.105 reaches the $1.00 cap",
+      _g.over(_am("m2", tin=10_000, tout=5_000)), "the run's budget cap ($1.0)")
+_g = session_runner._FollowupGuard(_prof, {"turns": 1, "cost": 0.1}, (3.0, 15.0))
+_g.start()
+check("well inside both caps: carries on", _g.over(_am("m3", tin=1_000, tout=100)), None)
 
 print(f"\n{'=' * 52}\n  {PASS} passed, {FAIL} failed\n{'=' * 52}")
 sys.exit(1 if FAIL else 0)

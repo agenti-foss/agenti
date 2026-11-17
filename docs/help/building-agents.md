@@ -81,6 +81,11 @@ The list of programs comes from the **program catalog**, which an admin keeps
 in **Controls → Edit this agent's tool allow-list** (the same catalog serves
 every agent).
 
+**Runs already going.** Switching a program off for an agent, or adding a
+blocked-argument pattern to a program, stops that agent's runs that started
+with the old rules. Each writes a partial report, and the confirmation names
+them. Switching a program on doesn't stop anything; the next run gets it.
+
 - **Add a program:** press **Add a program**. The server checks, as you type,
   that it is installed and allowed. Shells, interpreters, privilege and system
   tools (bash, python, sudo, find, rm, ssh, sqlite3, git …) can **never** be added,

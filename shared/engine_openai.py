@@ -226,6 +226,7 @@ class OpenAISession:
         self._interrupted = False
         self._announced = False
         self._session_cost = 0.0
+        self._session_turns = 0      # caps are per RUN, across follow-ups (audit run 3, F12)
 
     # -- the conversation on disk (resume) ---------------------------------
     def _path(self) -> Path:
@@ -288,6 +289,7 @@ class OpenAISession:
 
         def result(subtype, *, text=None, error=False, stop=None):
             self._session_cost += cost
+            self._session_turns += turns
             return ResultMessage(subtype=subtype, is_error=error, num_turns=turns,
                                  session_cost_usd=round(self._session_cost, 6),
                                  session_id=self.session_id, total_cost_usd=round(cost, 6),
@@ -300,10 +302,11 @@ class OpenAISession:
             if self._interrupted:
                 yield result("error_during_execution", text="interrupted by the operator", error=True)
                 return
-            if turns >= self.spec.max_turns:
+            # What the run has left, not a fresh allowance per query.
+            if self._session_turns + turns >= self.spec.max_turns:
                 yield result("error_max_turns", text=last_text or None, error=True)
                 return
-            if cost >= self.spec.max_budget_usd:
+            if self._session_cost + cost >= self.spec.max_budget_usd:
                 yield result("error_max_budget_usd", text=last_text or None, error=True)
                 return
             headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
@@ -338,7 +341,15 @@ class OpenAISession:
 
             context = []
             for (call_id, _, _), block in zip(reply.calls, [b for b in blocks if isinstance(b, ToolUseBlock)]):
-                out, is_error = await self._run_tool(block)
+                # One reply may ask for dozens of tool calls. Each is a point
+                # where the run's clock can fire (a pause), and once the run is
+                # interrupted the rest are answered, not run (audit run 3, F32:
+                # a batch of reads ran past the time limit).
+                await asyncio.sleep(0)
+                if self._interrupted:
+                    out, is_error = "Not run: the run was interrupted.", True
+                else:
+                    out, is_error = await self._run_tool(block)
                 self.items.append(self.wire.tool_result(call_id or block.id, out))
                 yield UserMessage(content=[ToolResultBlock(tool_use_id=block.id,
                                                            content=[{"type": "text", "text": out}],

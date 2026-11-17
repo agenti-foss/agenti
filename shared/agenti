@@ -332,6 +332,7 @@ prepare_run_fences() {
     ensure_slot_team_dropin "$1"
     ensure_slot_scope_dropin "$1" "$2"
     record_run_exclusions "$1" "$2"
+    record_run_programs "$1"
     ensure_slot_userkey_dropin "$1"
     if [[ -e "$AGENTI_DEFER_RELOAD" ]]; then
         rm -f "$AGENTI_DEFER_RELOAD"
@@ -373,6 +374,56 @@ $out"
     [[ $rc -eq 0 ]] || die "could not read the engagement for $agent, so the run was not started:
 $out"
     _write_run_marker "$dir/run-engagement" "$out"
+}
+
+# The programs and blocked-argument rules this run starts with (root-owned,
+# like run-excluded): a later program-list or catalog change stops the runs it
+# tightens (audit run 3, F53; owner decision 2026-11-16). An agent with no
+# admin program list has no marker.
+record_run_programs() {    # <agent>
+    local agent="$1" dir out rc=0
+    dir=$(agent_dir "$agent")
+    out=$(python3 "$LIBDIR/tool_settings_store.py" --org-dir "$(org_dir)" --shared-dir "$AGENTI_ROOT/shared"             --agent "$agent" run-rules 2>/dev/null) || rc=$?
+    if [[ $rc -ne 0 ]]; then
+        [[ $DRY_RUN -eq 1 ]] || rm -f "$dir/run-programs"
+        return 0       # no list here, or settings the run itself will refuse (and say why)
+    fi
+    _write_run_marker "$dir/run-programs" "$out"
+}
+
+# After a program-list save or a catalog change: stop each live run whose
+# programs or blocked arguments that change tightened. Prints a JSON list of
+# {"agent", "slot", "reason"} like _stop_uncovered_runs.
+_stop_tightened_runs() {    # [only-agent]
+    local only="${1:-}" u agent slot reason rc
+    local -a rows=()
+    while read -r u _; do
+        [[ "$u" =~ ^agenti-(.+)-instance@(.+)\.service$ ]] || continue
+        agent="${BASH_REMATCH[1]}"; slot="${BASH_REMATCH[2]}"
+        [[ -z "$only" || "$agent" == "$only" ]] || continue
+        rc=0
+        reason=$(python3 "$LIBDIR/tool_settings_store.py" --org-dir "$(org_dir)" \
+                    --shared-dir "$AGENTI_ROOT/shared" --agent "$agent" tightened \
+                    --started-file "$(org_dir)/$agent/instances/$slot/run-programs" 2>&1) || rc=$?
+        [[ $rc -eq 3 ]] || continue
+        systemctl stop --no-block "$u" 2>/dev/null || true
+        logger -t agenti "RUN_STOPPED | $agent | $slot | its program rules changed: $reason" 2>/dev/null || true
+        rows+=("{\"agent\": $(json_str "$agent"), \"slot\": $(json_str "$slot"), \"reason\": $(json_str "$reason")}")
+    done < <(systemctl list-units --plain --no-legend --state=active,activating 'agenti-*-instance@*.service' 2>/dev/null)
+    local IFS=,; printf '[%s]\n' "${rows[*]}"
+}
+
+# Prints a command's JSON with "runs_stopped" merged in (--json), or the text
+# and one line per stopped run.
+_with_runs_stopped() {    # <json output> <runs_stopped json>
+    if [[ $JSON -eq 1 ]]; then
+        printf '%s' "$1" | python3 -c 'import json,sys
+d = json.load(sys.stdin); d["runs_stopped"] = json.loads(sys.argv[1]); print(json.dumps(d))' "$2"
+        return 0
+    fi
+    printf '%s' "$2" | python3 -c 'import json,sys
+for r in json.load(sys.stdin):
+    print("  ■ stopped %s run %s: %s (a partial report was written)" % (r["agent"], r["slot"], r["reason"]))'
 }
 
 # Whether this run may capture payload contents, as of its start (root-owned,
@@ -1865,7 +1916,13 @@ cmd_tool_settings() {
             "${tss_args[@]}" 2>&1) || rc=$?
     fi
     [[ $rc -eq 0 ]] || _die_json "$out"
-    if [[ $JSON -eq 1 ]]; then printf '%s\n' "$out"; return 0; fi
+    local stopped="[]"
+    [[ "$verb" == set ]] && stopped=$(_stop_tightened_runs "$agent")
+    if [[ $JSON -eq 1 ]]; then
+        if [[ "$verb" == set ]]; then _with_runs_stopped "$out" "$stopped"; else printf '%s\n' "$out"; fi
+        return 0
+    fi
+    [[ "$stopped" == "[]" ]] || _with_runs_stopped "$out" "$stopped"
     TOOL_SETTINGS_JSON="$out" python3 - <<'PY'
 import json, os
 d = json.loads(os.environ["TOOL_SETTINGS_JSON"])
@@ -4243,7 +4300,18 @@ cmd_admin_catalog() {
         kn=$(printf '%s' "$kout" | python3 -c 'import json,sys; print(json.load(sys.stdin)["entry"]["name"])')
         ks=$(printf '%s' "$kout" | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha256"])')
         _build_approver "catalog-$cverb" "$kn" "$k_grant" "$ks"
-        printf '%s' "$kspec" | _print_or_die python3 "$ca" --root "$AGENTI_ROOT" "$cverb" --by "$BUILD_APPROVER" ;;
+        if [[ "$cverb" == add ]]; then
+            printf '%s' "$kspec" | _print_or_die python3 "$ca" --root "$AGENTI_ROOT" "$cverb" --by "$BUILD_APPROVER"
+        else
+            # A tightened blocked-argument rule stops the live runs it applies
+            # to (audit run 3, F53; owner decision 2026-11-16).
+            krc=0
+            kout=$(printf '%s' "$kspec" | python3 "$ca" --root "$AGENTI_ROOT" "$cverb" --by "$BUILD_APPROVER" 2>&1) || krc=$?
+            [[ $krc -eq 0 ]] || _die_json "$kout"
+            local kstopped; kstopped=$(_stop_tightened_runs)
+            [[ $JSON -eq 1 ]] || printf '%s\n' "$kout"
+            _with_runs_stopped "$kout" "$kstopped"
+        fi ;;
     remove)
         [[ -n "$k_name" ]] || die "usage: agenti admin catalog remove <program>"
         _build_approver catalog-remove "$k_name" "$k_grant"

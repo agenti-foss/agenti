@@ -120,7 +120,7 @@
       });
       if (!res) return;
       dlg.close();
-      if (state.onSaved) state.onSaved(e.name, state.editing);
+      if (state.onSaved) state.onSaved(e.name, state.editing, res);
     } catch (ex) {
       err(A.errorText(ex));
     } finally { state.busy = false; }
