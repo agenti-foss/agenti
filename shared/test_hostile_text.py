@@ -288,6 +288,21 @@ try:
 except ImportError as e:
     print(f"  [SKIP] N12 checks — {e}")
 
+section("F62: root's walkers never open a link or FIFO a run swapped in for a folder")
+import slot_read  # noqa: E402
+_w = root / "walk-slot"
+(_w / "scans" / "sub").mkdir(parents=True)
+(_w / "scans" / "sub" / "a.txt").write_text("x")
+(_w / "scans" / "esc").symlink_to("/etc")
+os.mkfifo(_w / "reports")
+_t0 = time.monotonic()
+_rows = slot_read.walk_regular(_w, "scans")
+check("a nested link to /etc is never entered", [r["name"] for r in _rows], ["sub/a.txt"])
+check("a FIFO in place of a folder returns at once, empty",
+      (slot_read.walk_regular(_w, "reports"), time.monotonic() - _t0 < 2), ([], True))
+(_w / "files").symlink_to("/etc")
+check("a link in place of a folder is refused, empty", slot_read.find_regular(_w, "files", "passwd"), [])
+
 import shutil  # noqa: E402
 shutil.rmtree(root, ignore_errors=True)
 print(f"\n{PASS} passed, {FAIL} failed")

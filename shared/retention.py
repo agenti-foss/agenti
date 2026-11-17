@@ -58,6 +58,7 @@ from pathlib import Path
 from typing import Any
 
 import fsutil
+import slot_read
 import state as state_mod
 
 __all__ = ["DEFAULT_RETENTION_DAYS", "WORKING_DATA_SUBDIRS",
@@ -142,7 +143,7 @@ def sweep_working_data(agent_dir: Path, *, now: float | None = None,
     try:
         for rel in WORKING_DATA_SUBDIRS if slot_fd is not None else ():
             try:
-                walk = os.fwalk(rel, dir_fd=slot_fd, follow_symlinks=False)
+                walk = slot_read.walk_fd(slot_fd, rel)     # never opens a swapped-in link (F62)
                 for root, _dirs, files, rfd in walk:
                     for name in files:
                         try:
@@ -319,7 +320,7 @@ class ArchiveIncomplete(Exception):
 
 # Left out of the archive: both engines' session transcripts (every tool
 # result verbatim; not the audit record, audit run 3 F50) and the start lock.
-_NOT_ARCHIVED = (".claude/", "state/conversation.json")
+_NOT_ARCHIVED = (".claude/", "state/conversation.json", ".tmp/")
 
 
 def _archive(slot: Path, dest: Path) -> int:

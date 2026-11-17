@@ -113,8 +113,18 @@ agenti_vault_conf() { sed -n "s/^$1=//p" "$AGENTI_VAULT_CONF" | sed -n 1p; }
 # root is then an encrypted container's mount point, and nothing that needs
 # data may run while it is not mounted.
 agenti_vault_enabled() { [[ -f "$AGENTI_VAULT_CONF" ]]; }
+AGENTI_VAULT_MOVING="${AGENTI_VAULT_MOVING:-/run/agenti-vault.moving}"
 # agenti_data_ready: the data root can be used now (no vault, or it is unlocked).
 agenti_data_ready() {
+    # While `vault enable|disable` copies the data, nothing may write it: a
+    # write made then was lost (audit run 3, F69).
+    [[ -e "$AGENTI_VAULT_MOVING" ]] && return 1
     if agenti_vault_enabled; then mountpoint -q "$AGENTI_ROOT" 2>/dev/null || return 1
     else [[ -d "$AGENTI_ROOT" ]]; fi
+}
+# The append-only files of the data tree (team channels, runs' audit logs):
+# a copy (cp -a) drops the attribute, so it is set again on the copy (N14).
+agenti_reapply_append_only() {    # <data root>
+    find "$1" -xdev \( -path '*/teams/*.d/*.jsonl' -o -path '*/teams/*.channel.jsonl' \
+        -o -path '*/instances/*/audit.log' \) -type f ! -type l -exec chattr +a {} + 2>/dev/null || true
 }

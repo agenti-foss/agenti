@@ -36,7 +36,13 @@ if [ "$1" = purge ]; then
         fi
         if [ -e "/dev/mapper/$mapper" ]; then cryptsetup close "$mapper" 2>/dev/null || true; fi
         chattr -i "$DATA" 2>/dev/null || true
-        rm -rf "$STATE"
+        # Team channels and run audit logs are append-only: cleared first, or
+        # the purge stopped half way (audit run 3, N14).
+        chattr -R -a "$STATE" 2>/dev/null || true
+        rm -rf "$STATE" || true
+        if [ -e "$STATE" ]; then
+            echo "agenti: $STATE could not be fully deleted — remove it: sudo chattr -R -a $STATE && sudo rm -rf $STATE" >&2
+        fi
         for u in agenti-run agenti-api agenti-authd; do
             if getent passwd "$u" >/dev/null; then userdel "$u" 2>/dev/null || true; fi
         done
@@ -51,7 +57,7 @@ from a terminal: sudo apt purge agenti):
     $STATE   every engagement's data, the user database$( [ -f "$STATE/vault.img" ] && echo ", the vault image (locked)" )
     the service accounts agenti-run, agenti-api, agenti-authd
   Delete them yourself when you are sure:
-    sudo chattr -i $DATA; sudo rm -rf $STATE
+    sudo chattr -i $DATA; sudo chattr -R -a $STATE; sudo rm -rf $STATE
     sudo userdel agenti-run; sudo userdel agenti-api; sudo userdel agenti-authd
     sudo groupdel agenti-shared; sudo groupdel agenti-sock
 MSG

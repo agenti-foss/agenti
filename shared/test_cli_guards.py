@@ -536,5 +536,27 @@ check("...copy-remove and built-agent removal clear it before rm -rf",
 check("...and so does the 30-day sweep before it deletes an archived run",
       '["chattr", "-R", "-a", str(slot)]' in (HERE / "retention.py").read_text(), True)
 
+# Audit run 3, F69/N14: vault operations are serialized, writers wait while data
+# moves, and every bulk delete of the data tree clears the append-only files.
+_VAULT = (HERE / "vault.sh").read_text()
+_POSTRM = (HERE.parent / "packaging" / "debian" / "agenti" / "postrm").read_text()
+check("F69: enable, disable, unlock and lock take one exclusive lock",
+      ("case \"$verb\" in enable|disable|unlock|lock) take_vault_lock ;; esac" in _VAULT, "flock -n 9" in _VAULT),
+      (True, True))
+_t = tempfile.NamedTemporaryFile(delete=False); _t.close()
+_ready = subprocess.run(["bash", "-c", f'source "{HERE}/paths.sh"; agenti_data_ready && echo READY || echo WAIT'],
+                        capture_output=True, text=True,
+                        env={**os.environ, "AGENTI_VAULT_MOVING": _t.name, "AGENTI_ETC": "/nonexistent",
+                             "AGENTI_ROOT": "/tmp"}).stdout.strip()
+os.unlink(_t.name)
+check("...while data moves, the data root reads as not ready (starts and writes wait)", _ready, "WAIT")
+check("...and runs are checked again after that marker is set",
+      _VAULT.count("begin_moving\n    no_active_runs") + _VAULT.count("begin_moving\n    ( no_active_runs )"), 2)
+check("N14: vault enable clears the append-only files before deleting the plaintext original, and checks it",
+      ('chattr -R -a "${DATA:?}.pre-vault"' in _VAULT, 'if [[ -e "${DATA:?}.pre-vault" ]]' in _VAULT), (True, True))
+check("...the copies get the attribute back (cp -a drops it)", _VAULT.count("agenti_reapply_append_only"), 2)
+check("...and a purge clears it before deleting, and checks", ('chattr -R -a "$STATE"' in _POSTRM,
+      'if [ -e "$STATE" ]' in _POSTRM), (True, True))
+
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)

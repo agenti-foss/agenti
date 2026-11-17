@@ -20,6 +20,42 @@ class FilesError(Exception):
     """A refusal worded for the person who caused it."""
 
 
+MAX_WALK_DEPTH = 32
+
+
+def walk_fd(parent_fd: int, folder: str):
+    """Like os.fwalk(folder, dir_fd=parent_fd, follow_symlinks=False), yielding
+    (root, dirs, files, root_fd), but every directory is opened relative to its
+    parent's descriptor with O_NOFOLLOW | O_DIRECTORY | O_NONBLOCK: a link, a
+    FIFO or a device a run swapped in for a directory is refused before
+    anything is opened through it. os.fwalk opened the name first and compared
+    afterwards, so root could block on a FIFO or open a device a run pointed
+    it at (audit run 3, F62). At most MAX_WALK_DEPTH levels deep."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK
+
+    def rec(pfd: int, name: str, rel: str, depth: int):
+        try:
+            fd = os.open(name, flags, dir_fd=pfd)
+        except OSError:
+            return
+        try:
+            dirs, files = [], []
+            with os.scandir(fd) as it:
+                for e in it:
+                    try:
+                        (dirs if e.is_dir(follow_symlinks=False) else files).append(e.name)
+                    except OSError:
+                        continue
+            yield rel, dirs, files, fd
+            if depth < MAX_WALK_DEPTH:
+                for d in dirs:
+                    yield from rec(fd, d, f"{rel}/{d}", depth + 1)
+        finally:
+            os.close(fd)
+
+    yield from rec(parent_fd, folder, folder, 0)
+
+
 def _open_dir(parent_fd: int | None, name: str | Path) -> int:
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     return os.open(name, flags) if parent_fd is None else os.open(name, flags, dir_fd=parent_fd)
@@ -118,7 +154,7 @@ def walk_regular(slot, folder: str, suffixes: tuple[str, ...] = ()) -> list[dict
     except OSError:
         return []
     try:
-        for root, _dirs, files, rfd in os.fwalk(folder, dir_fd=base, follow_symlinks=False):
+        for root, _dirs, files, rfd in walk_fd(base, folder):
             for name in files:
                 if suffixes and not name.endswith(suffixes):
                     continue
@@ -146,7 +182,7 @@ def find_regular(slot, folder: str, name: str) -> list[str]:
     except OSError:
         return []
     try:
-        for root, _dirs, files, rfd in os.fwalk(folder, dir_fd=base, follow_symlinks=False):
+        for root, _dirs, files, rfd in walk_fd(base, folder):
             if name in files:
                 try:
                     st = os.stat(name, dir_fd=rfd, follow_symlinks=False)

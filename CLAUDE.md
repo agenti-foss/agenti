@@ -306,6 +306,10 @@ from `/proc/<pid>/mountinfo`.
 - **Release expiry + archive (run-3 F45 F49 F50):** apt Release Valid-Until 90 d (`repo.sh refresh`, check
   warns <45 d, refuses expired/none); the per-run archive streams every file in full minus transcripts,
   and an entry it cannot archive exactly (link, FIFO, run-made hard link, changed size) keeps the folder.
+- **Vault moves + walkers (run-3 F62 F69 N10 N14):** vault ops flock; `/run/agenti-vault.moving` makes
+  agenti_data_ready false while data copies (runs re-checked after); copies re-apply +a, deletes clear
+  it and are checked (vault, postrm); runs' TMPDIR = slot/.tmp (emptied each start); `slot_read.walk_fd`
+  opens each folder O_NOFOLLOW|O_DIRECTORY|O_NONBLOCK from its parent fd (no os.fwalk).
 - **Retention:** run working data, history rows, files and analysis output age
   out after 30 days (`agenti-retention.timer`); reports stay; kept outputs are
   permanent and quota-gated (`output:promote`, Keep this report).

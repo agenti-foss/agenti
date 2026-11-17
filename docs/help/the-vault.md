@@ -61,6 +61,16 @@ files can linger on the disk until overwritten.
 Turning the vault **off** on a machine without a TPM chip asks for a key
 passphrase: the API keys used to unlock with the vault and now need their own.
 
+While the data moves (turning the vault on or off), nothing else may start or
+write: runs and changes wait, and a second vault command is refused until the
+first finishes. Team chats and run audit logs stay append-only in the copy. If
+the unencrypted original can't be fully deleted afterwards, Agenti says so and
+prints the command that finishes the job.
+
+A run's scratch files (temporary scan folders, packet-analysis output) are
+kept in its own run folder, so with the vault on they are encrypted too. The
+folder is emptied at every start.
+
 ## Every day
 
 | What | Command |

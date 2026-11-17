@@ -160,6 +160,7 @@ cmd_status() {
 # it was.
 _E_MADE_IMG=0 _E_STAGING="" _E_MOVED=0 _E_DONE=0
 _enable_rollback() {
+    rm -f "$AGENTI_VAULT_MOVING"     # writers may go on with the untouched original
     [[ $_E_DONE -eq 1 ]] && return 0
     echo >&2; warn "enable did not complete — rolling back"
     if [[ -n "$_E_STAGING" ]] && mountpoint -q "$_E_STAGING" 2>/dev/null; then umount "$_E_STAGING" || true; fi
@@ -248,8 +249,11 @@ EOF
 
     _E_STAGING=$(mktemp -d)
     mount "$DEV" "$_E_STAGING" || die "could not mount the new filesystem"
+    begin_moving
+    no_active_runs          # again: none may have started since the first check
     cp -a "$DATA/." "$_E_STAGING/" || die "copy failed — $DATA is untouched"
     same_tree "$DATA" "$_E_STAGING" || die "the copy does not match — $DATA is untouched"
+    agenti_reapply_append_only "$_E_STAGING"
     ok "data copied into the container and checked"
     umount "$_E_STAGING"; rmdir "$_E_STAGING"; _E_STAGING=""
 
@@ -270,7 +274,17 @@ EOF
     chown root:root "$DATA"; chmod 0751 "$DATA"
     _E_DONE=1; trap - EXIT
     ok "vault mounted at $DATA"
-    rm -rf "${DATA:?}.pre-vault" && ok "the unencrypted original was deleted (the checked copy is in the vault)"
+    end_moving
+    # The plaintext original holds append-only files (team channels, audit
+    # logs): cleared first, and the delete is checked, not assumed (N14).
+    chattr -R -a "${DATA:?}.pre-vault" 2>/dev/null || true
+    rm -rf "${DATA:?}.pre-vault" || true
+    if [[ -e "${DATA:?}.pre-vault" ]]; then
+        warn "the unencrypted original at $DATA.pre-vault could NOT be fully deleted — delete it now:"
+        warn "  sudo chattr -R -a $DATA.pre-vault && sudo rm -rf $DATA.pre-vault"
+    else
+        ok "the unencrypted original was deleted (the checked copy is in the vault)"
+    fi
     local ks_out seal
     if ks_out=$(agenti_keystore vault-enabled 2>/dev/null); then
         seal=$(printf '%s' "$ks_out" | agenti_json_field seal)
@@ -332,17 +346,21 @@ EOF
     fi
 
     install -d -o root -g root -m 0751 "$stage"
-    cp -a "$DATA/." "$stage/" || { rm -rf "${stage:?}"; die "copy failed — the vault is untouched"; }
+    begin_moving
+    ( no_active_runs ) || { end_moving; rm -rf "${stage:?}"; die "a run started while the data was about to move; the vault is untouched"; }
+    cp -a "$DATA/." "$stage/" || { end_moving; rm -rf "${stage:?}"; die "copy failed — the vault is untouched"; }
     rm -rf "${stage:?}/lost+found"
-    same_tree "$DATA" "$stage" || { rm -rf "${stage:?}"; die "the copy does not match — the vault is untouched"; }
+    same_tree "$DATA" "$stage" || { end_moving; rm -rf "${stage:?}"; die "the copy does not match — the vault is untouched"; }
+    agenti_reapply_append_only "$stage"
     ok "data copied out and checked"
-    umount "$DATA" || { rm -rf "${stage:?}"; die "could not unmount $DATA (something still uses it); the vault is untouched"; }
+    umount "$DATA" || { end_moving; rm -rf "${stage:?}"; die "could not unmount $DATA (something still uses it); the vault is untouched"; }
     cryptsetup close "$MAPPER" || true
     chattr -i "$DATA" 2>/dev/null || true
     rmdir "$DATA"
     mv "$stage" "$DATA"
     chown root:root "$DATA"; chmod 0751 "$DATA"
     rm -f "$AGENTI_VAULT_CONF"
+    end_moving
     ok "data is a plain folder at $DATA again"
     rerender_units
     cat <<EOF
@@ -420,7 +438,19 @@ cmd_passphrase() {
 }
 
 
+# One vault operation at a time: two enables at once lost a whole freshly
+# enabled vault (audit run 3, F69).
+take_vault_lock() {
+    exec 9>/run/agenti-vault.lock
+    flock -n 9 || die "another vault operation is running; wait for it to finish, then try again"
+}
+# Writers are kept out while data moves (agenti_data_ready says not ready).
+# No trap of its own (enable's rollback trap must stay): every way out clears it.
+begin_moving() { : > "$AGENTI_VAULT_MOVING"; }
+end_moving() { rm -f "$AGENTI_VAULT_MOVING"; }
+
 verb="${1:-status}"; [[ $# -gt 0 ]] && shift
+case "$verb" in enable|disable|unlock|lock) take_vault_lock ;; esac
 case "$verb" in
     status)     cmd_status ;;
     enable)     cmd_enable "$@" ;;

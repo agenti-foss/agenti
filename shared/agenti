@@ -335,6 +335,7 @@ prepare_run_fences() {
     record_run_programs "$1"
     ensure_audit_append_only "$1"
     record_run_approval "$1"
+    ensure_run_tmp "$1"
     ensure_slot_userkey_dropin "$1"
     if [[ -e "$AGENTI_DEFER_RELOAD" ]]; then
         rm -f "$AGENTI_DEFER_RELOAD"
@@ -389,6 +390,16 @@ ensure_audit_append_only() {    # <agent>
     [[ -f "$f" && ! -L "$f" ]] || install -o "$SVC_USER" -g "$SVC_USER" -m 0640 /dev/null "$f"
     chattr +a "$f" 2>/dev/null || die "could not make $f append-only, so the run was not started.
 This filesystem may not support chattr (ext4 does): lsattr -d $AGENTI_ROOT"
+}
+
+# The run's scratch folder (TMPDIR, the unit's): empty at every start, owned by
+# the run account (audit run 3, N10). rm -rf removes a planted link itself,
+# never what it points at.
+ensure_run_tmp() {    # <agent>
+    local d; d="$(agent_dir "$1")/.tmp"
+    [[ $DRY_RUN -eq 1 ]] && return 0
+    rm -rf -- "$d"
+    install -d -o "$SVC_USER" -g "$SVC_USER" -m 0700 "$d"
 }
 
 # The approval this run's start was checked against (require-separate-approver

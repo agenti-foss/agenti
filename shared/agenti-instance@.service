@@ -67,6 +67,11 @@ Environment=PYTHONUNBUFFERED=1
 # runs outside our context files. Off: only files an admin controls feed an agent.
 Environment=CLAUDE_CODE_DISABLE_AUTO_MEMORY=1
 Environment=AGENTI_RELAY=http://__RELAY__
+# Scratch files (run_scan's folders, trafficmon's Suricata/Zeek output) go in
+# this run's own folder, inside the vault when it is on, not the host's /tmp
+# (audit run 3, N10). Emptied at every start; PrivateTmp below still catches a
+# program that ignores TMPDIR.
+Environment=TMPDIR=__ROOT__/org/__AGENT__/instances/%i/.tmp
 
 # GATE 2 — credentials: platform, organization, agent, then slot; last wins.
 # Read by systemd (as root) before the filesystem rules below apply. The keys
