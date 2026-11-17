@@ -82,7 +82,9 @@ ExecStartPre=__PYTHON__ __LIBDIR__/preflight.py
 ExecStart=__PYTHON__ __MASTER__/__AGENT__-agent.py
 
 # --- Privilege: the CEILING. A capability drop-in on this template
-# (capability-dropin.sh's render_capability_dropin) may only narrow it.
+# (capability-dropin.sh's render_capability_dropin) may only narrow it, and
+# only trafficmon keeps it: enum, exploit and admin-built agents ship an empty
+# .capabilities file (audit run 3, F56/N03; owner decision 2026-11-16).
 AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
 CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
 NoNewPrivileges=yes
@@ -116,6 +118,10 @@ ProtectKernelTunables=yes
 ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
+# Native system calls only: on amd64 a 32-bit program would reach the kernel
+# through the i386 table, which RestrictAddressFamilies= and the seccomp rules
+# above do not cover in every systemd version (audit run 3, N13).
+SystemCallArchitectures=native
 
 # No AF_PACKET: raw frames leave a unit without passing its IP fence (audit
 # run 2, confirmed live; operator decision 9). capability-dropin.sh adds it back

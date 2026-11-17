@@ -145,12 +145,17 @@ all_unit_paths() {
 write_dropin() {
     local unit="$1" name="$2" content="$3"
     local dir="$SYSTEMD_DIR/$unit.d" file="$SYSTEMD_DIR/$unit.d/$name.conf"
+    # Root only (systemd reads them as root): a run's drop-ins name its owner,
+    # agent and networks, which other local accounts had no business reading
+    # (audit run 3, F26). Applied to an existing folder or file too.
     if [[ -f "$file" ]] && [[ "$(cat "$file")" == "$content" ]]; then
+        chmod 0700 "$dir"; chmod 0600 "$file"
         return 0
     fi
-    install -d -o root -g root -m 0755 "$dir"
-    printf '%s\n' "$content" > "$file"
-    chown root:root "$file"; chmod 0644 "$file"
+    install -d -o root -g root -m 0700 "$dir"
+    chmod 0700 "$dir"
+    (umask 077; printf '%s\n' "$content" > "$file")
+    chown root:root "$file"; chmod 0600 "$file"
     _reload_systemd
 }
 
@@ -314,7 +319,7 @@ scope_dropin() {
     local relay="${AGENTI_RELAY_ADDR:-127.0.0.1:8429}"
     cat <<EOF2
 # Rendered by the agenti CLI at start/resume — DO NOT hand-edit.
-# This run may reach only: $* (and this machine).
+# This run may reach only the addresses below (and this machine).
 [Unit]
 Requires=agenti-relay.socket
 After=agenti-relay.socket

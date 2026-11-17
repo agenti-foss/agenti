@@ -110,6 +110,17 @@ for cmd in GOOD:
     ok, reason, _ = verdict(cmd)
     check(f"accepted: {cmd}", (ok, reason), (True, "ok"))
 
+section("audit run 3: dig's server serves every query (F16); no netexec ssh (F46)")
+for cmd, want in (("dig corp.example @10.0.0.5", ["dig", "@10.0.0.5", "corp.example"]),
+                  ("dig a.corp.example @10.0.0.5 b.corp.example", ["dig", "@10.0.0.5", "a.corp.example", "b.corp.example"]),
+                  ("dig -x 10.0.0.9 @10.0.0.5", ["dig", "@10.0.0.5", "-x", "10.0.0.9"]),
+                  ("dig -t MX corp.example @10.0.0.5", ["dig", "@10.0.0.5", "-t", "MX", "corp.example"])):
+    check(f"rewritten server-first: {cmd}", verdict(cmd)[2], want)
+check("two @servers are refused", verdict("dig @10.0.0.5 a.example @10.0.0.6 b.example")[0], False)
+check("a dig with no @server is refused (it would ask the host's resolver)", verdict("dig corp.example")[0], False)
+for cmd in ("netexec ssh 10.0.0.5 -u a -p x", "nxc ssh 10.0.0.5 -u a -p x"):
+    check(f"refused: {cmd}", verdict(cmd)[0], False)
+
 section("the checked argv is exactly what runs")
 check("prepended safety switches are in the argv",
       verdict("whatweb http://10.0.0.5/")[2], ["whatweb", "--follow-redirect=never", "--color=never", "http://10.0.0.5/"])

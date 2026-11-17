@@ -76,7 +76,8 @@ test creation/deletion, disabled afterwards.
 4. **Everything runs unprivileged** as `agenti-run` (nologin). Raw sockets come
    from the systemd unit's capabilities, narrowed per agent by a `.capabilities`
    file that can only *remove* from the template set (`CAP_NET_RAW`,
-   `CAP_NET_ADMIN`; AF_PACKET: trafficmon only; file-analysis agents get `CAP_SYS_ADMIN` in the **bounding
+   `CAP_NET_ADMIN`: trafficmon only since run 3 F56/N03; enum, exploit and built recon agents ship an
+   empty file; AF_PACKET: trafficmon only; native syscalls only (N13); file-analysis agents get `CAP_SYS_ADMIN` in the **bounding
    set only** for bubblewrap).
 5. **Agent run units are never `systemctl enable`d** (only the GUI, the relay's port
    socket (2026-10-23), the retention timer and `agenti-keys` (a oneshot unlocking

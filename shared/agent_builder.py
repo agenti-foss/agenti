@@ -99,7 +99,10 @@ KINDS = {
         "scope_kind": "cidr",
         "category": "cybersecurity",
         "tool_names": ["run_scan", "read_scan"],
-        "capabilities": None,          # keeps the unit's default (raw sockets, for nmap)
+        # No capabilities: a recon run needs no raw sockets (nmap runs connect
+        # scans), and with them a run could read all loopback traffic (audit
+        # run 3, F56/N03; owner decision 2026-11-16: only trafficmon keeps them).
+        "capabilities": "",
     },
     "analysis": {
         "title": "File analysis",
@@ -342,20 +345,25 @@ def _write_descriptor_files(tmp: Path, spec: dict, root: Path, man: dict, *, wit
 
 def _write_capabilities_file(tmp: Path, spec: dict) -> None:
     """The <name>.capabilities file a shipped agent carries, for a hand-built
-    agent: what the unit may be granted. A recon agent has none (it keeps the
-    unit default). A file-analysis agent asks for CAP_SYS_ADMIN, bounding set
+    agent: what the unit may be granted. A recon agent's is empty: no
+    capabilities at all. A file-analysis agent asks for CAP_SYS_ADMIN, bounding set
     only, which is what lets bubblewrap build its sandbox, and by naming
     nothing else gives up the raw-socket capabilities. render_capability_dropin
     (capability-dropin.sh) turns it into the unit drop-in."""
     caps = KINDS[spec["kind"]]["capabilities"]
     path = tmp / f"{spec['name']}.capabilities"
-    if not caps:
+    if caps is None:
         path.unlink(missing_ok=True)
         return
-    path.write_text("# Written by agent_builder.py for a file-analysis agent. CAP_SYS_ADMIN is for\n"
-                    "# bubblewrap's sandbox (bounding set only, never ambient); naming nothing else\n"
-                    "# drops the raw-socket capabilities this agent has no use for.\n"
-                    f"{caps}\n")
+    if caps:
+        text = ("# Written by agent_builder.py for a file-analysis agent. CAP_SYS_ADMIN is for\n"
+                "# bubblewrap's sandbox (bounding set only, never ambient); naming nothing else\n"
+                "# drops the raw-socket capabilities this agent has no use for.\n"
+                f"{caps}\n")
+    else:
+        text = ("# Written by agent_builder.py for a recon agent: deliberately empty, so its\n"
+                "# runs get no Linux capabilities at all (no raw sockets; audit run 3, F56).\n")
+    path.write_text(text)
     os.chown(path, 0, 0)
     os.chmod(path, 0o644)
 

@@ -168,6 +168,21 @@ with tempfile.TemporaryDirectory() as td:
     check("...and never an agent's template folder or anything that is not a slot unit",
           (tmpl / "capabilities.conf").is_file())
 
+    print("audit run 3, F26: drop-ins are root-only; the scope comment names no network")
+    import stat as _st
+    sh(sd, f'write_dropin {u} scope "$(scope_dropin 192.0.2.0/24)"')
+    _f, _d = sd / f"{u}.d" / "scope.conf", sd / f"{u}.d"
+    check("a slot drop-in file is 0600 and its folder 0700",
+          (_st.S_IMODE(_f.stat().st_mode), _st.S_IMODE(_d.stat().st_mode)) == (0o600, 0o700),
+          oct(_f.stat().st_mode))
+    _d.chmod(0o755); _f.chmod(0o644)
+    sh(sd, f'write_dropin {u} scope "$(scope_dropin 192.0.2.0/24)"')
+    check("an unchanged drop-in left readable by an older version is made root-only again",
+          (_st.S_IMODE(_f.stat().st_mode), _st.S_IMODE(_d.stat().st_mode)) == (0o600, 0o700))
+    _lines = _f.read_text().splitlines()
+    check("the networks appear only in the fence setting, never in a comment",
+          [ln for ln in _lines if "192.0.2.0/24" in ln] == ["IPAddressAllow=localhost 192.0.2.0/24"], _lines)
+
     print("render_capability_dropin")
     cap = Path(td) / "research.capabilities"
     cap.write_text("# none needed\n")

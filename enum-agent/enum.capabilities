@@ -1,0 +1,13 @@
+# enum.capabilities — Linux capabilities this agent's run units get.
+#
+# Deliberately empty: no capabilities at all. nmap runs connect scans (-sT),
+# and every other enum program uses ordinary TCP/UDP sockets. With
+# CAP_NET_RAW a compromised run could read all loopback TCP traffic, including
+# another user's msfrpcd password (audit run 3, F56), and CAP_NET_ADMIN let it
+# rewrite packets after the kernel scope fence checked them (N03). Owner
+# decision 2026-11-16: only trafficmon keeps them. ping and traceroute still
+# work: they use the unprivileged ICMP datagram sockets systemd's default
+# net.ipv4.ping_group_range opens to every user (checked on Kali, 2026-11-16).
+#
+# The presence of this file, even empty, is what narrows the unit (no file =
+# the template default, CAP_NET_RAW + CAP_NET_ADMIN): capability-dropin.sh.

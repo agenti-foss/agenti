@@ -345,5 +345,26 @@ finally:
     import shutil
     shutil.rmtree(tmp, ignore_errors=True)
 
+# Audit run 3, F56/N03/N13 (owner decision 2026-11-16): only trafficmon's runs
+# keep the raw-network capabilities; every run is native-syscalls only.
+_repo = Path(__file__).resolve().parent.parent
+
+
+def _caps_of(path: Path):
+    return None if not path.exists() else [ln.strip() for ln in path.read_text().splitlines()
+                                           if ln.strip() and not ln.lstrip().startswith("#")]
+
+
+check("enum ships an empty .capabilities file (no capabilities)",
+      _caps_of(_repo / "enum-agent" / "enum.capabilities"), [])
+check("research too", _caps_of(_repo / "research-agent" / "research.capabilities"), [])
+check("trafficmon keeps the template's CAP_NET_RAW + CAP_NET_ADMIN (no file narrows it)",
+      _caps_of(_repo / "trafficmon-agent" / "trafficmon.capabilities"), None)
+_tpl = (_repo / "shared" / "agenti-instance@.service").read_text().splitlines()
+check("every run unit is native-syscalls only (N13)", "SystemCallArchitectures=native" in _tpl, True)
+_exp = _repo.parent / "agenti-exploit" / "exploit-agent" / "exploit.capabilities"
+if _exp.exists():
+    check("the exploit plugin (checked out beside) ships an empty one too", _caps_of(_exp), [])
+
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)

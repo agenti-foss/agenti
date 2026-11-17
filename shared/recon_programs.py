@@ -392,7 +392,9 @@ SMBCLIENT = Program("smbclient", _many(
 ), positional="share", min_positional=0, max_positional=1,
     examples=("smbclient -N -L 10.0.0.5", "smbclient -N //10.0.0.5/public -c ls"))
 
-NETEXEC_PROTOCOLS = ("smb", "ldap", "rdp", "ssh", "winrm", "ftp")
+# No ssh: netexec cannot check an SSH credential without running shell
+# commands on the target (audit run 3, F46; owner decision 2026-11-16).
+NETEXEC_PROTOCOLS = ("smb", "ldap", "rdp", "winrm", "ftp")
 NETEXEC = Program("netexec", _many(
     ("-u", _f("user name, not a file (empty for a null session)", "text", pattern=_USER.pattern)),
     ("-p", _f("password (not a file)", "text", pattern=_SECRET.pattern)),
@@ -567,7 +569,7 @@ def check(command: str) -> Checked:
         tok = args[i]
         if tok == "--":
             raise ArgError("'--' is not accepted")
-        if tok.startswith("-") and len(tok) > 1 and not (prog.positional == "dig" and tok[0] in "@+"):
+        if tok.startswith("-") and len(tok) > 1:
             name, eq, val = tok.partition("=") if tok.startswith("--") else (tok, "", "")
             flag = prog.flags.get(name)
             if flag is None and not tok.startswith("--"):
@@ -621,6 +623,14 @@ def check(command: str) -> Checked:
     if prog.target_last and (not args or args[-1].startswith("-")):
         raise ArgError(f"{prog.name} scans its last argument, so the target must come last. "
                        f"Example: {prog.examples[0]}")
+    if prog.name == "dig":
+        # dig asks a query placed before (or without) its own @server of the
+        # host's resolver, which no scope check sees (audit run 3, F16). The
+        # one checked server goes first, so it serves every query.
+        servers = [t for t in out.argv[1:] if t.startswith("@")]
+        if len(servers) > 1:
+            raise ArgError("give one @server; every query in the command is asked of it")
+        out.argv = [out.argv[0], *servers, *(t for t in out.argv[1:] if not t.startswith("@"))]
     if prog.name == "netexec" and "--shares" in out.argv:
         out.argv.append("--no-write-check")    # otherwise netexec writes a test file to every writable share
     if prog.needs_target and not out.targets:

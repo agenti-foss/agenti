@@ -139,8 +139,10 @@ check("manifest records who built it", man["built"]["by"], "alice")
 check("manifest carries the chosen programs, with purposes",
       [(p["name"], bool(p["purpose"])) for p in man["programs"]], [("nmap", True), ("curl", True), ("whois", True)])
 check("the system prompt is shipped as the agent's default", (md / "context" / "system-prompt.md").read_text(), spec["system_prompt"])
-check("there is no .capabilities file (a recon agent keeps the unit's default)",
-      (md / "web-recon.capabilities").exists(), False)
+_capf = md / "web-recon.capabilities"
+check("a recon agent gets an empty .capabilities file: no capabilities at all (run 3, F56)",
+      (_capf.exists(), [ln for ln in _capf.read_text().splitlines() if ln.strip() and not ln.startswith("#")]
+       if _capf.exists() else None), (True, []))
 caps = json.loads((md / "capabilities.json").read_text())
 check("descriptor lists the programs, the tools and marks it built",
       ([i["name"] for i in caps["command_line_tools"]["items"]], [t["name"] for t in caps["mcp_tools"]], caps["built"]["by"]),

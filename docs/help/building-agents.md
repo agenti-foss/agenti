@@ -119,7 +119,12 @@ the switches that keep them to reconnaissance. The agent can't remove them:
 
 Underneath that, Linux itself fences every run of an IP-scoped agent (enum,
 exploit, trafficmon): the run can only exchange traffic with its approved
-addresses and this machine, whatever any program in it does. The agent reaches
+addresses and this machine, whatever any program in it does. Recon runs also
+have no raw network access: programs use ordinary connections (nmap runs
+connect scans; `ping` and `traceroute` use the unprivileged ICMP sockets Linux
+offers every user). Only trafficmon's capture keeps raw access. Other people
+on the machine can't read a run's settings files, but `systemctl show` on a
+running run still lists the addresses it may reach. The agent reaches
 Anthropic through a small local relay, **agenti-relay**, that forwards to the
 Anthropic API and nowhere else. It starts with the first such run.
 - **Edit or remove:** only programs an admin added. A removal is refused while
