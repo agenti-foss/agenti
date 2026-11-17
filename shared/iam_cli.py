@@ -1334,11 +1334,13 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
             data = [{"ts": r["ts"], "principal": r["principal"],
                      "permission": r["permission"], "resource": r["resource"],
                      "decision": r["decision"], "reason": r["reason"],
-                     "via": r["via"]} for r in rows]
+                     "via": r["via"], "attempts": r["attempts"]} for r in rows]
             return emit(data, ["authorization decisions (newest first):"] + [
                 f"  {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(d['ts']))} "
                 f"{d['decision']:<5} {str(d['principal']):<16} "
-                f"{str(d['permission']):<18} {d['resource']}" for d in data])
+                f"{str(d['permission']):<18} {d['resource']}"
+                + (f"  ({d['attempts']} attempts in this minute)" if d["attempts"] > 1 else "")
+                for d in data])
 
         if a.cmd == "policy":
             data = {k: get_setting(conn, k, "off") for k in

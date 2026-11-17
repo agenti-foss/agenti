@@ -96,8 +96,11 @@ download or delete kept files.
 
 **I renamed a user. What happens to their runs?**
 They move with the user. Their dashboard, history, reports and teams follow
-the new name. A rename is refused while one of their agents is running, so
-stop it first.
+the new name, and so do their lockout and spent 2FA codes. A rename is refused
+while one of their agents is running, so stop it first. Renaming or deleting
+a user is also refused while the vault is locked, because their files could
+not move or be kept apart: unlock it first. A deleted user's name can never be
+given to a new account; if Agenti can't record that, the delete is refused.
 
 ## Messages you may see
 

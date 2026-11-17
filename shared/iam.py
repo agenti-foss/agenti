@@ -336,7 +336,8 @@ CREATE TABLE IF NOT EXISTS authz_log (
     resource   TEXT,
     decision   TEXT NOT NULL,
     reason     TEXT,
-    via        TEXT
+    via        TEXT,
+    attempts   INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_principal ON sessions(principal);
 CREATE INDEX IF NOT EXISTS idx_authz_ts           ON authz_log(ts);
@@ -467,6 +468,9 @@ def open_runtime(path: Path | None = None) -> sqlite3.Connection:
         conn = _connect(path, readonly=False, wal=True)
         conn.row_factory = sqlite3.Row
         conn.executescript(_RUNTIME_SCHEMA)
+        # authz_log.attempts (audit run 3, F13) on a store made before it.
+        if "attempts" not in {r[1] for r in conn.execute("PRAGMA table_info(authz_log)")}:
+            conn.execute("ALTER TABLE authz_log ADD COLUMN attempts INTEGER NOT NULL DEFAULT 1")
         conn.commit()
     return conn
 
@@ -1024,6 +1028,34 @@ def log_decision(runtime: sqlite3.Connection, d: Decision, via: str,
     except sqlite3.Error:
         # Audit logging must never fail a request open OR closed: the decision
         # already happened, and losing one row beats a 500.
+        pass
+
+
+ANONYMOUS_LOG_WINDOW_S = 60
+
+
+def log_anonymous_failure(runtime: sqlite3.Connection, reason: str, via: str,
+                          ts: float | None = None) -> None:
+    """A rejected API key that matches no real key: one row per minute with a
+    count, not one row per request. Anyone who can reach the GUI could send
+    junk keys, and one row each grew runtime.db without bound and pushed real
+    denials out of view (audit run 3, F13; owner decision 2026-11-16). Every
+    attempt is still counted. An attempt on a real key's prefix is logged on
+    its own (log_decision)."""
+    now = time.time() if ts is None else ts
+    bucket = now - now % ANONYMOUS_LOG_WINDOW_S
+    try:
+        with runtime:
+            row = runtime.execute(
+                "SELECT id FROM authz_log WHERE ts=? AND principal='?' AND permission='authenticate'"
+                " AND decision='deny' AND via=? ORDER BY id DESC LIMIT 1", (bucket, via)).fetchone()
+            if row is not None:
+                runtime.execute("UPDATE authz_log SET attempts=attempts+1 WHERE id=?", (row[0],))
+            else:
+                runtime.execute(
+                    "INSERT INTO authz_log(ts, principal, permission, resource, decision, reason, via, attempts)"
+                    " VALUES (?,?,?,?,?,?,?,1)", (bucket, "?", "authenticate", "-", "deny", reason, via))
+    except sqlite3.Error:
         pass
 
 
@@ -1609,6 +1641,18 @@ def _append_jsonl(path: Path, row: dict, *, mkdir: bool = False) -> None:
         pass
 
 
+def _write_tombstone(row: dict) -> None:
+    """Append a deletion record and flush it to disk; raises OSError."""
+    existed = PRINCIPAL_HISTORY_PATH.is_file()
+    PRINCIPAL_HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with open(PRINCIPAL_HISTORY_PATH, "a", encoding="utf-8") as f:
+        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+    if not existed:
+        os.chmod(PRINCIPAL_HISTORY_PATH, 0o640)
+
+
 def _append_principal_history(row: dict) -> None:
     _append_jsonl(PRINCIPAL_HISTORY_PATH, row, mkdir=True)
 
@@ -1897,6 +1941,45 @@ _USER_RUNTIME_TABLES = ("login_attempts", "recovery_used", "totp_used",
                         "enrolment_tokens", "webauthn_challenges")
 
 
+def _require_data_mounted(what: str) -> None:
+    """A rename or delete moves or keeps the person's runs, memory, kept files
+    and own API key under the data root. With the vault on and locked that
+    folder is an empty mount point, so nothing would move, and the next account
+    given the old name would inherit it all (audit run 3, F37)."""
+    if paths.vault_enabled() and not os.path.ismount(paths.data_root()):
+        raise IAMError(f"the vault is locked, so the account's data cannot be {what} — unlock it "
+                       f"first (sudo agenti vault unlock), then try again. Nothing was changed.")
+
+
+def _move_runtime_rows(runtime, old: str, new: str) -> None:
+    """Moves a renamed account's lockout and 2FA replay state in ONE
+    runtime.db transaction, raising on any error. A row already under the new
+    name once made the whole best-effort move fail silently, so spent recovery
+    codes and TOTP steps worked again under the new name (audit run 3, F60).
+    Lockout state merges to the stricter of the two; spent codes stay spent."""
+    if runtime is None:
+        return
+    try:
+        with runtime:
+            a = runtime.execute("SELECT failures, locked_until, last_failure FROM login_attempts "
+                                "WHERE principal=?", (old,)).fetchone()
+            b = runtime.execute("SELECT failures, locked_until, last_failure FROM login_attempts "
+                                "WHERE principal=?", (new,)).fetchone()
+            if a is not None:
+                merged = [max(x or 0, y or 0) for x, y in zip(a, b or (0, 0, 0))]
+                runtime.execute("DELETE FROM login_attempts WHERE principal IN (?, ?)", (old, new))
+                runtime.execute("INSERT INTO login_attempts (principal, failures, locked_until, last_failure) "
+                                "VALUES (?, ?, ?, ?)", (new, merged[0], merged[1] or None, merged[2] or None))
+            for t in ("recovery_used", "totp_used"):
+                runtime.execute(f"UPDATE OR IGNORE {t} SET principal=? WHERE principal=?", (new, old))
+                runtime.execute(f"DELETE FROM {t} WHERE principal=?", (old,))
+            for t in ("enrolment_tokens", "webauthn_challenges"):
+                runtime.execute(f"UPDATE {t} SET principal=? WHERE principal=?", (new, old))
+    except sqlite3.Error as e:
+        raise IAMError(f"the sign-in state (lockout, spent 2FA codes) could not be moved to {new!r} "
+                       f"({e}), so the rename was not made") from e
+
+
 def _runtime_best_effort(runtime, statements: list[tuple[str, tuple]]) -> None:
     """runtime.db writes that follow an identity change already committed in
     iam.db: skipped without a runtime store, and a failure is swallowed."""
@@ -1938,6 +2021,7 @@ def rename_principal(conn, runtime, old: str, new: str, actor: str) -> dict:
     if old == new:
         raise IAMError("that is already this user's name")
     _require_principal(conn, old)
+    _require_data_mounted("moved")
     if old == actor:
         raise IAMError("you cannot rename the account you are currently using — "
                        "have another admin do it, or sign in as someone else first")
@@ -1970,9 +2054,18 @@ def rename_principal(conn, runtime, old: str, new: str, actor: str) -> dict:
         if row is not None:
             conn.execute("DELETE FROM settings WHERE key=?", (new_key,))
             conn.execute("UPDATE settings SET key=? WHERE key=?", (new_key, old_key))
-    conn.commit()
-    _runtime_best_effort(runtime, [(f"UPDATE {t} SET principal=? WHERE principal=?", (new, old))
-                                   for t in _USER_RUNTIME_TABLES])
+    # The sign-in state moves first, all or nothing: no rename without it.
+    try:
+        _move_runtime_rows(runtime, old, new)
+    except IAMError:
+        conn.rollback()
+        raise
+    try:
+        conn.commit()
+    except sqlite3.Error:
+        with contextlib.suppress(IAMError):
+            _move_runtime_rows(runtime, new, old)       # put it back: the rename did not happen
+        raise
     _drop_reset_links(runtime, old)
     _revoke_sessions(runtime, old)
     # The kept-outputs directory is named after the principal.
@@ -2004,6 +2097,7 @@ def delete_principal(conn, runtime, name: str, actor: str) -> dict:
     holder of admin — the one footgun that would leave nobody able
     to administer the platform at all."""
     _require_principal(conn, name)
+    _require_data_mounted("kept apart")
     if name == actor:
         raise IAMError("you cannot delete the account you are currently using — "
                        "have another admin do it, or sign in as someone else first")
@@ -2021,6 +2115,16 @@ def delete_principal(conn, runtime, name: str, actor: str) -> dict:
     for prefix in _USER_SETTING_PREFIXES:
         conn.execute("DELETE FROM settings WHERE key=?", (f"{prefix}:{name}",))
     conn.execute("DELETE FROM principals WHERE name=?", (name,))
+    # The tombstone is written (and on disk) BEFORE the delete commits: without
+    # it the name could be issued again and inherit the old account's runs,
+    # memory and outputs (audit run 3, F34). No tombstone, no delete.
+    try:
+        _write_tombstone({"ts": time.time(), "event": "deleted", "name": name, "by": actor})
+    except OSError as e:
+        conn.rollback()
+        raise IAMError(f"the account history ({PRINCIPAL_HISTORY_PATH}) cannot be written ({e}), and "
+                       f"without its record the name {name!r} could be given out again. Nothing was "
+                       f"deleted: fix the file or folder, then try again.") from e
     conn.commit()
     _runtime_best_effort(
         runtime, [(f"DELETE FROM {t} WHERE principal=?", (name,))
@@ -2030,8 +2134,6 @@ def delete_principal(conn, runtime, name: str, actor: str) -> dict:
     # Their own API key is a credential: it goes with the account. (Memory is
     # kept, like reports: the name is tombstoned, so nobody inherits it.)
     _forget_user_key(name)
-    _append_principal_history({"ts": time.time(), "event": "deleted",
-                               "name": name, "by": actor})
     return {"name": name, "deleted": True}
 
 
@@ -2833,6 +2935,27 @@ def action_hash(action: dict) -> str:
         json.dumps(material, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+_SECRET_FIELD = re.compile(r"pass|secret|token|key|totp|code|credential", re.I)
+
+
+def grant_summary(action: dict) -> str:
+    """The non-secret part of an approved action, for the audit log: its op
+    and plain fields; any field whose name suggests a secret is left out."""
+    if not isinstance(action, dict):
+        return "?"
+    shown = {k: v for k, v in action.items()
+             if k != "op" and not _SECRET_FIELD.search(str(k)) and isinstance(v, (str, int, float, bool))}
+    text = f"{action.get('op', '?')} " + json.dumps(shown, sort_keys=True, ensure_ascii=False)
+    return text[:300]
+
+
+def _log_grant(runtime, allowed: bool, principal: str, event: str, action: dict, why: str, via: str) -> None:
+    """One authz_log row per grant event (audit run 3, F40): minted, spent,
+    refused. runtime.db is agenti-authd's own: the web tier cannot write or
+    erase these rows."""
+    log_decision(runtime, Decision(allowed, principal or "?", event, grant_summary(action), why), via)
+
+
 def mint_action_grant(runtime, principal: str, action: dict) -> str:
     """Called by agenti-authd AFTER it has re-verified `principal`'s password
     and second factor. Returns the grant id (random, shown to the API once).
@@ -2845,6 +2968,7 @@ def mint_action_grant(runtime, principal: str, action: dict) -> str:
         " VALUES (?,?,?,?,?)", (gid, principal, action_hash(action), now, now + ACTION_GRANT_TTL_S))
     runtime.execute("DELETE FROM action_grants WHERE expires_at < ?", (now - 3600,))
     runtime.commit()
+    _log_grant(runtime, True, principal, "grant:mint", action, "re-authenticated", "authd")
     return gid
 
 
@@ -2912,21 +3036,28 @@ def consume_action_grant(runtime, grant_id: str, action: dict) -> str:
     grant into nothing."""
     row = runtime.execute("SELECT principal, action_hash, expires_at, used_at FROM action_grants"
                           " WHERE id=?", (grant_id,)).fetchone()
+
+    def refuse(why: str, err: IAMError) -> IAMError:
+        _log_grant(runtime, False, row["principal"] if row is not None else "?", "grant:spend",
+                   action, why, "cli")
+        return err
     if row is None:
-        raise IAMError("no such approval grant — the re-authentication step did not complete, "
+        raise refuse("no such grant", IAMError("no such approval grant — the re-authentication step did not complete, "
                        "or the grant was already used. Re-enter your password and 2FA code "
-                       "and try the action again.", code="grant-invalid")
+                       "and try the action again.", code="grant-invalid"))
     if row["used_at"] is not None:
-        raise IAMError("this approval grant was already used. Each re-authentication approves "
-                       "exactly one action; re-enter your password and 2FA code to do another.", code="grant-invalid")
+        raise refuse("already used", IAMError("this approval grant was already used. Each re-authentication approves "
+                     "exactly one action; re-enter your password and 2FA code to do another.", code="grant-invalid"))
     if row["expires_at"] < time.time():
-        raise IAMError(f"this approval grant has expired (they last {ACTION_GRANT_TTL_S}s). "
-                       f"Re-enter your password and 2FA code and try again.", code="grant-invalid")
+        raise refuse("expired", IAMError(f"this approval grant has expired (they last {ACTION_GRANT_TTL_S}s). "
+                     f"Re-enter your password and 2FA code and try again.", code="grant-invalid"))
     if not secrets.compare_digest(row["action_hash"], action_hash(action)):
-        raise IAMError("the approved action does not match the action requested — REFUSING, "
-                       "and nothing was changed. What was shown for approval and what was "
-                       "sent to the server differ; if you did not change anything between "
-                       "the two, treat the web tier as compromised and use the CLI.")
+        # The request-substitution signal: worth an admin's attention.
+        raise refuse("the action does not match what was approved", IAMError(
+            "the approved action does not match the action requested — REFUSING, "
+            "and nothing was changed. What was shown for approval and what was "
+            "sent to the server differ; if you did not change anything between "
+            "the two, treat the web tier as compromised and use the CLI."))
     # Spent: the binding is no longer needed, so it is not kept. The WRITE
     # decides the burn: of two requests spending one grant at once, only the
     # one whose update changes the row goes on (audit run 2).
@@ -2935,8 +3066,9 @@ def consume_action_grant(runtime, grant_id: str, action: dict) -> str:
                           (time.time(), grant_id, row["action_hash"]))
     runtime.commit()
     if cur.rowcount != 1:
-        raise IAMError("this approval grant was already used. Each re-authentication approves "
-                       "exactly one action; re-enter your password and 2FA code to do another.", code="grant-invalid")
+        raise refuse("already used", IAMError("this approval grant was already used. Each re-authentication approves "
+                     "exactly one action; re-enter your password and 2FA code to do another.", code="grant-invalid"))
+    _log_grant(runtime, True, row["principal"], "grant:spend", action, "spent", "cli")
     return row["principal"]
 
 

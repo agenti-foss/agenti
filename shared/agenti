@@ -333,6 +333,7 @@ prepare_run_fences() {
     ensure_slot_scope_dropin "$1" "$2"
     record_run_exclusions "$1" "$2"
     record_run_programs "$1"
+    ensure_audit_append_only "$1"
     ensure_slot_userkey_dropin "$1"
     if [[ -e "$AGENTI_DEFER_RELOAD" ]]; then
         rm -f "$AGENTI_DEFER_RELOAD"
@@ -374,6 +375,25 @@ $out"
     [[ $rc -eq 0 ]] || die "could not read the engagement for $agent, so the run was not started:
 $out"
     _write_run_marker "$dir/run-engagement" "$out"
+}
+
+# The run's audit log: the run account appends to it, and nothing can rewrite
+# or truncate it, so a foothold in the run cannot erase the record of what the
+# validator decided (audit run 3, F59). Set at every start and resume (a slot
+# made before this gets it on its next start); fails closed like the team
+# channel. Whatever deletes a run folder clears it first (_clear_append_only).
+ensure_audit_append_only() {    # <agent>
+    local f; f="$(agent_dir "$1")/audit.log"
+    [[ $DRY_RUN -eq 1 ]] && { note '  %s$ chattr +a %s%s\n' "$c_d" "$f" "$c_0"; return 0; }
+    [[ -f "$f" && ! -L "$f" ]] || install -o "$SVC_USER" -g "$SVC_USER" -m 0640 /dev/null "$f"
+    chattr +a "$f" 2>/dev/null || die "could not make $f append-only, so the run was not started.
+This filesystem may not support chattr (ext4 does): lsattr -d $AGENTI_ROOT"
+}
+
+# Clears the append-only attribute under a run folder (or an agent's whole
+# data folder) before it is deleted; links are not followed.
+_clear_append_only() {    # <dir>
+    [[ -d "$1" && ! -L "$1" ]] && chattr -R -a "$1" 2>/dev/null || true
 }
 
 # The programs and blocked-argument rules this run starts with (root-owned,
@@ -2817,6 +2837,7 @@ list them:  sudo agenti $agent copies"
             "$(json_str "$agent")" "$(json_str "$label")"
         return 0
     fi
+    _clear_append_only "$dir"
     rm -rf "$dir"
     _unit_lib remove_slot_dropins "$u"      # its team, scope and API-key drop-ins with it
     systemctl reset-failed "$u" 2>/dev/null || true
@@ -4429,6 +4450,7 @@ Confirm by re-running with --yes."
             rm -f -- "${tmpl:?}"
         fi
         if [[ -d "$AGENTI_ROOT/org/$b_name" && ! -L "$AGENTI_ROOT/org/$b_name" ]]; then
+            _clear_append_only "$AGENTI_ROOT/org/$b_name"
             rm -rf -- "${AGENTI_ROOT:?}/org/${b_name:?}"
         fi
         systemctl daemon-reload 2>/dev/null || true

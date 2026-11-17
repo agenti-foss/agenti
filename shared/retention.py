@@ -372,6 +372,10 @@ def prune_slot(agent: str, slot: Path, *, now: float | None = None,
             return {**out, "kept": f"{dest} already exists"}
         if not dry_run:
             _archive(slot, dest)
+            # The run's audit.log is append-only (audit run 3, F59): cleared
+            # first, or the delete stops half way. Links are not followed.
+            subprocess.run(["chattr", "-R", "-a", str(slot)], check=False,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             shutil.rmtree(slot)
         out.update(pruned=True, archive=str(dest))
     return out

@@ -279,6 +279,10 @@ from `/proc/<pid>/mountinfo`.
   bounded); lines cut at 10,000 chars, docx refuses >4 MB. The API builds .docx in a
   child (`python3 -I docx.py`, own RLIMIT_CPU/AS, 20 s wall, 2 at once). test_docx times
   hostile lines in both.
+- **Audit trail (run-3 F13 F34 F37 F40 F59 F60):** anonymous junk-key failures are one authz_log row per
+  minute (`attempts`); grant mint/spend/refusal and failed re-proofs are logged (`_log_grant`); delete
+  writes+fsyncs the tombstone before commit; rename/delete refuse while the vault is locked; rename moves
+  sign-in state in one transaction first; a run's audit.log is `chattr +a` from every start.
 - **Forged records (run-3 F15 F18 F19 F61 N11):** model findings pass `agent_runtime.contain_findings`
   (headings demoted to ###, open fence closed); team entries render one line each, member_ended from a
   fixed text; root's text views print run-written fields through `cli_text.inert`; journal text goes

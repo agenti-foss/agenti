@@ -217,6 +217,9 @@ def _reprove(conn, runtime, principal: str, *, password: str, totp: str, reauth:
         else:
             iam.reauthenticate_self(conn, runtime, principal, password, totp or None, addr=addr)
     except iam.IAMError as e:
+        # A failed re-proof before a grant is an audit event (run 3, F40).
+        iam.log_decision(runtime, iam.Decision(False, principal, "grant:reauth", "-",
+                                               "re-authentication failed"), "authd")
         raise AuthError(403, str(e))
 
 
@@ -465,8 +468,11 @@ class Service:
                 # cannot enumerate valid prefixes. '-' = no particular
                 # resource (a failed sign-in isn't scoped to one); older rows
                 # say '*', from before that spelling was retired.
-                iam.log_decision(rt, iam.Decision(False, result.prefix or "?",
-                                                  "authenticate", "-", result.reason), "api")
+                if result.prefix:
+                    iam.log_decision(rt, iam.Decision(False, result.prefix,
+                                                      "authenticate", "-", result.reason), "api")
+                else:     # matches no real key: counted per minute (run 3, F13)
+                    iam.log_anonymous_failure(rt, result.reason, "api")
                 raise AuthError(401, result.reason)
             if result.prefix:
                 iam.record_key_use(rt, result.prefix)

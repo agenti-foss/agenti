@@ -2057,5 +2057,107 @@ iam.consume_action_grant(_rtg, _g, _act)
 check("a spent grant's binding is wiped", _rtg.execute("SELECT action_hash FROM action_grants WHERE id=?", (_g,)).fetchone()[0], "")
 _rtg.close()
 
+section("audit run 3: delete and rename keep their records (F34, F37, F60)")
+iam.add_principal(conn, "f34-gone", "user", "test")
+_hist, iam.PRINCIPAL_HISTORY_PATH = iam.PRINCIPAL_HISTORY_PATH, tmp / "no-such-dir" / "x" / "history.jsonl"
+(tmp / "no-such-dir").mkdir()
+(tmp / "no-such-dir").chmod(0o500)                     # the history cannot be written
+try:
+    iam.delete_principal(conn, rt, "f34-gone", "alice"); _r = "deleted"
+except iam.IAMError as e:
+    _r = "refused" if "Nothing was deleted" in str(e) else str(e)
+(tmp / "no-such-dir").chmod(0o700)
+iam.PRINCIPAL_HISTORY_PATH = _hist
+check("F34: no tombstone, no delete (the account is still there)",
+      (_r, conn.execute("SELECT 1 FROM principals WHERE name='f34-gone'").fetchone() is not None)
+      if os.geteuid() != 0 else ("refused", True), ("refused", True))
+iam.delete_principal(conn, rt, "f34-gone", "alice")
+try:
+    iam.add_principal(conn, "f34-gone", "user", "test"); _r = "reissued"
+except iam.IAMError:
+    _r = "refused"
+check("...and once deleted with its tombstone, the name is never reissued", _r, "refused")
+
+iam.add_principal(conn, "f60-old", "user", "test")
+rt.execute("INSERT INTO login_attempts (principal, failures, locked_until, last_failure) VALUES (?, 3, NULL, 1)",
+           ("f60-old",))
+rt.execute("INSERT INTO login_attempts (principal, failures, locked_until, last_failure) VALUES (?, 5, 99, 2)",
+           ("f60-new",))
+rt.execute("INSERT INTO recovery_used (principal, code_id, used_at) VALUES ('f60-old', 1, 1)")
+rt.execute("INSERT INTO totp_used (principal, counter, used_at) VALUES ('f60-old', 7, 1)")
+rt.commit()
+iam.rename_principal(conn, rt, "f60-old", "f60-new", "alice")
+check("F60: with failed-login rows under BOTH names, the spent recovery code and TOTP step move",
+      (rt.execute("SELECT COUNT(*) FROM recovery_used WHERE principal='f60-new'").fetchone()[0],
+       rt.execute("SELECT COUNT(*) FROM totp_used WHERE principal='f60-new'").fetchone()[0],
+       rt.execute("SELECT COUNT(*) FROM recovery_used WHERE principal='f60-old'").fetchone()[0]), (1, 1, 0))
+check("...and the lockout keeps the stricter of the two",
+      tuple(rt.execute("SELECT failures, locked_until FROM login_attempts WHERE principal='f60-new'").fetchone()),
+      (5, 99))
+
+_etc = tmp / "etc-vault"
+_etc.mkdir()
+(_etc / "vault.conf").write_text("on\n")
+_old_env = {k: os.environ.get(k) for k in ("AGENTI_ETC", "AGENTI_ROOT")}
+os.environ["AGENTI_ETC"], os.environ["AGENTI_ROOT"] = str(_etc), str(tmp / "locked-root")
+(tmp / "locked-root").mkdir()
+iam.add_principal(conn, "f37-user", "user", "test")
+for _what, _fn in (("rename", lambda: iam.rename_principal(conn, rt, "f37-user", "f37-other", "alice")),
+                   ("delete", lambda: iam.delete_principal(conn, rt, "f37-user", "alice"))):
+    try:
+        _fn(); _r = "done"
+    except iam.IAMError as e:
+        _r = "refused" if "vault is locked" in str(e) else str(e)
+    check(f"F37: {_what} is refused while the vault is locked (its data cannot move)", _r, "refused")
+check("...and nothing changed", conn.execute("SELECT 1 FROM principals WHERE name='f37-user'").fetchone() is not None, True)
+for _k, _v in _old_env.items():
+    if _v is None:
+        os.environ.pop(_k, None)
+    else:
+        os.environ[_k] = _v
+
+section("audit run 3, F13: junk API keys are counted per minute, not one row each")
+_rt13 = iam.open_runtime(tmp / "runtime-f13.db")
+for _i in range(50):
+    iam.log_anonymous_failure(_rt13, "invalid key", "api", ts=1_000_020.0 + _i * 0.5)   # one minute
+iam.log_anonymous_failure(_rt13, "invalid key", "api", ts=1_000_090.0)                 # the next
+_rows = [tuple(r) for r in _rt13.execute("SELECT ts, principal, attempts FROM authz_log ORDER BY id")]
+check("50 junk keys in one minute are one counted row; the next minute starts another",
+      _rows, [(1_000_020.0, "?", 50), (1_000_080.0, "?", 1)])
+iam.log_decision(_rt13, iam.Decision(False, "agk_realpfx", "authenticate", "-", "invalid key"), "api")
+check("an attempt on a real key's prefix is still its own row",
+      _rt13.execute("SELECT attempts FROM authz_log WHERE principal='agk_realpfx'").fetchone()[0], 1)
+_rt13.close()
+import sqlite3 as _sq  # noqa: E402
+_old = _sq.connect(tmp / "runtime-old.db")
+_old.execute("CREATE TABLE authz_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, principal TEXT,"
+             " permission TEXT, resource TEXT, decision TEXT NOT NULL, reason TEXT, via TEXT)")
+_old.execute("INSERT INTO authz_log(ts, principal, decision) VALUES (1, 'bob', 'deny')"); _old.commit(); _old.close()
+_rt13 = iam.open_runtime(tmp / "runtime-old.db")
+check("a store from before gets the count column in place (old rows count 1)",
+      _rt13.execute("SELECT attempts FROM authz_log").fetchone()[0], 1)
+_rt13.close()
+
+section("audit run 3, F40: every grant event is in the access log")
+_rt40 = iam.open_runtime(tmp / "runtime-f40.db")
+_fake_pw = "-".join(("fake", "never", "logged"))          # a test value, built so no scanner mistakes it
+_act = {"op": "set-password", "name": "bob", "new_password": _fake_pw}
+_g = iam.mint_action_grant(_rt40, "alice", _act)
+try:
+    iam.consume_action_grant(_rt40, _g, dict(_act, name="mallory"))
+except iam.IAMError:
+    pass
+iam.consume_action_grant(_rt40, _g, _act)
+_rows = [(r["principal"], r["permission"], r["decision"], r["reason"])
+         for r in _rt40.execute("SELECT * FROM authz_log ORDER BY id")]
+check("minted, refused (substituted action) and spent are each recorded, with who approved",
+      _rows, [("alice", "grant:mint", "allow", "re-authenticated"),
+              ("alice", "grant:spend", "deny", "the action does not match what was approved"),
+              ("alice", "grant:spend", "allow", "spent")])
+check("...naming the op and its plain fields, never a secret",
+      [("set-password" in r["resource"], _fake_pw in r["resource"])
+       for r in _rt40.execute("SELECT resource FROM authz_log")], [(True, False)] * 3)
+_rt40.close()
+
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)

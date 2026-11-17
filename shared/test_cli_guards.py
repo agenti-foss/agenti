@@ -511,5 +511,18 @@ check("every verb api_bridge allows an agent is in the table", sorted(set(_ab.AG
 check("a verb that needs the run folder to exist also resolves a run slot",
       sorted(r[0] for r in _rows if r[1] == "slot" and r[2] != "yes"), [])
 
+# Audit run 3, F59: a run's audit.log is append-only from every start; every
+# path that deletes a run folder clears the attribute first (or it stops half way).
+_fences = CLI[CLI.index("prepare_run_fences() {"):]
+_fences = _fences[:_fences.index("\n}\n")]
+check("F59: every start/resume makes the audit log append-only", "ensure_audit_append_only" in _fences, True)
+check("...and refuses to start when it cannot (chattr +a ... || die)",
+      bool(re.search(r'chattr \+a "\$f" 2>/dev/null \|\| die', CLI)), True)
+check("...copy-remove and built-agent removal clear it before rm -rf",
+      ('_clear_append_only "$dir"\n    rm -rf "$dir"' in CLI,
+       '_clear_append_only "$AGENTI_ROOT/org/$b_name"\n            rm -rf' in CLI), (True, True))
+check("...and so does the 30-day sweep before it deletes an archived run",
+      '["chattr", "-R", "-a", str(slot)]' in (HERE / "retention.py").read_text(), True)
+
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)
