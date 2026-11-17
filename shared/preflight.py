@@ -491,6 +491,10 @@ def check_approval() -> None:
         add(True, "approval", "engagement failed to load — reported by the engagement check instead")
         return
     status = ec.approval_status(record, ec.read_approval(ORG_DIR / ec.APPROVAL_FILENAME))
+    mismatch = ec.run_approval_mismatch(ORG_DIR, _INSTANCE_HINT)
+    if status["current"] and mismatch:
+        add(False, "approval", mismatch)
+        return
     if status["current"]:
         add(True, "approval", f"'{record['engagement_id']}' {status['reason']}")
         return

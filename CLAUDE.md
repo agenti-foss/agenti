@@ -279,6 +279,9 @@ from `/proc/<pid>/mountinfo`.
   bounded); lines cut at 10,000 chars, docx refuses >4 MB. The API builds .docx in a
   child (`python3 -I docx.py`, own RLIMIT_CPU/AS, 20 s wall, 2 at once). test_docx times
   hostile lines in both.
+- **Approvals (run-3 F22 F23 F29 F30):** dates only canonical YYYY-MM-DD; console approve of what someone
+  else saved needs `--expect-digest`; under require-separate-approver root writes `run-approval-digest`
+  and preflight/load_engagement refuse another approval; a built agent a package now owns isn't removable.
 - **Audit trail (run-3 F13 F34 F37 F40 F59 F60):** anonymous junk-key failures are one authz_log row per
   minute (`attempts`); grant mint/spend/refusal and failed re-proofs are logged (`_log_grant`); delete
   writes+fsyncs the tombstone before commit; rename/delete refuse while the vault is locked; rename moves

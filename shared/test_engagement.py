@@ -73,6 +73,9 @@ try:
     refuses("valid_iso_date refuses a non-date", lambda: ec.valid_iso_date("soon", "valid_from"), "valid_from", "YYYY-MM-DD")
     refuses("valid_iso_date refuses a non-string", lambda: ec.valid_iso_date(20260101, "valid_from"), "valid_from")
     refuses("valid_iso_date refuses Feb 30", lambda: ec.valid_iso_date("2026-02-30", "valid_until"), "valid_until")
+    for _v in ("2026-W01-1", "2026-W53", "2026-1-5", "\uff12\uff10\uff12\uff16-06-15", "20260615", "2026-06-15T00:00"):
+        refuses(f"valid_iso_date refuses {_v!r} (only canonical YYYY-MM-DD: run 3, F29)",
+                lambda _v=_v: ec.valid_iso_date(_v, "valid_until"), "valid_until")
     check("valid_scope_entry cidr: CIDR + label ok", ec.valid_scope_entry(" 10.0.0.0/24 (lab) ", "cidr"), "10.0.0.0/24 (lab)")
     check("valid_scope_entry cidr: bare host ok", ec.valid_scope_entry("192.0.2.199", "cidr"), "192.0.2.199")
     refuses("valid_scope_entry cidr refuses a domain", lambda: ec.valid_scope_entry("acme.example", "cidr"), "IP/CIDR")
@@ -409,7 +412,11 @@ try:
     check("renaming the engagement id: approved as saved, under the new id",
           (out["approval_status"]["current"], json.loads((tdir / ec.APPROVAL_FILENAME).read_text())["engagement_id"]),
           (True, "BETA-02"))
-    out = run("approve", "--by", "bob")
+    out = run("approve", "--by", "bob", expect=2)
+    _dg = ec.record_digest(ec.normalize_record(json.loads(rec_path.read_text())))
+    check("audit run 3, F30: approving what someone else saved needs the reviewed version's digest",
+          (_dg in out.get("error", ""), "Nothing was approved" in out.get("error", "")), (True, True))
+    out = run("approve", "--by", "bob", "--expect-digest", _dg)
     check("a direct approval of the record in force still works", out["approval_status"]["current"], True)
     out = run("set", "--by", "alice", "--cidr-out", "free text, not a CIDR", expect=2)
     check("a free-text exclusion is refused at save (it would refuse every run)",
@@ -780,6 +787,18 @@ try:
 finally:
     import shutil
     shutil.rmtree(ptmp, ignore_errors=True)
+
+section("audit run 3, F22: a run is held to the approval its start was checked against")
+_inst = Path(tempfile.mkdtemp(prefix="f22-slot-"))
+_org22 = Path(tempfile.mkdtemp(prefix="f22-org-"))
+(_org22 / ec.APPROVAL_FILENAME).write_text(json.dumps({"digest": "a" * 64, "approved_by": "carol"}))
+check("no marker (policy off): nothing to compare", ec.run_approval_mismatch(_org22, str(_inst)), "")
+(_inst / "run-approval-digest").write_text("a" * 64 + "\n")
+check("the approval it was checked against is still in force: fine",
+      ec.run_approval_mismatch(_org22, str(_inst)), "")
+(_org22 / ec.APPROVAL_FILENAME).write_text(json.dumps({"digest": "b" * 64, "approved_by": "dave"}))
+check("a different approval since (a save during the start): refused, naming who",
+      "approved again (by dave)" in ec.run_approval_mismatch(_org22, str(_inst)), True)
 
 print(f"\n{'=' * 52}\n  {PASS} passed, {FAIL} failed\n{'=' * 52}")
 sys.exit(1 if FAIL else 0)

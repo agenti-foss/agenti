@@ -56,10 +56,18 @@ With it on:
 
 At the server: `sudo agenti engagement show` lists a waiting change with the
 exact commands, `approve-pending`, `reject-pending` and `withdraw-pending`.
+Approving at the server what someone else saved also names the version you
+reviewed: `sudo agenti engagement approve --expect-digest <digest>`, with the
+digest `show` prints. If the record changed in between, nothing is approved.
+
+Dates are always written `YYYY-MM-DD`; any other spelling, such as a week date
+(`2026-W01-1`), is refused.
 
 This is a different control from **Approver can't start runs**
 (`require-separate-approver`): that one stops whoever approved the engagement
-from also starting a run against it. You can use either, both or neither.
+from also starting a run against it. A run started under it is held to the
+approval that was checked: if the engagement is approved again while it starts,
+it stops and asks to be started again. You can use either, both or neither.
 
 ## Runs already going
 

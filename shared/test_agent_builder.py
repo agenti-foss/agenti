@@ -189,6 +189,17 @@ hand = root / "shared" / "agents" / "enum"; hand.mkdir()
 (hand / "manifest.json").write_text(json.dumps({"name": "enum"}))
 check("a hand-built agent is refused", refused(lambda: ab.describe_built(root, "enum"), "not built"), True)
 check("an unknown agent is refused", refused(lambda: ab.describe_built(root, "ghost"), "no agent"), True)
+_lib23 = Path(tempfile.mkdtemp(prefix="f23-lib-"))
+(_lib23 / "agents" / "web-recon").mkdir(parents=True)
+_old_lib = os.environ.get("AGENTI_LIBDIR")
+os.environ["AGENTI_LIBDIR"] = str(_lib23)
+check("audit run 3, F23: a built agent whose name a package agent now owns is not removed from here",
+      refused(lambda: ab.describe_built(root, "web-recon"), "package agent"), True)
+if _old_lib is None:
+    os.environ.pop("AGENTI_LIBDIR")
+else:
+    os.environ["AGENTI_LIBDIR"] = _old_lib
+check("...and the first-party plugin names cannot be built", {"cracker", "exploit"} <= ab.RESERVED, True)
 
 # remove-preview: its run slots, its reports (regular files only), the teams
 # that list it, and what blocks the removal (nothing runs here: no systemd).

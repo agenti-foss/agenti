@@ -334,6 +334,7 @@ prepare_run_fences() {
     record_run_exclusions "$1" "$2"
     record_run_programs "$1"
     ensure_audit_append_only "$1"
+    record_run_approval "$1"
     ensure_slot_userkey_dropin "$1"
     if [[ -e "$AGENTI_DEFER_RELOAD" ]]; then
         rm -f "$AGENTI_DEFER_RELOAD"
@@ -388,6 +389,18 @@ ensure_audit_append_only() {    # <agent>
     [[ -f "$f" && ! -L "$f" ]] || install -o "$SVC_USER" -g "$SVC_USER" -m 0640 /dev/null "$f"
     chattr +a "$f" 2>/dev/null || die "could not make $f append-only, so the run was not started.
 This filesystem may not support chattr (ext4 does): lsattr -d $AGENTI_ROOT"
+}
+
+# The approval this run's start was checked against (require-separate-approver
+# on): preflight and the harness refuse when the approval in force is another
+# one (audit run 3, F22). No policy, no marker.
+record_run_approval() {    # <agent>
+    local dir; dir=$(agent_dir "$1")
+    if [[ -n "${RUN_APPROVAL_DIGEST:-}" ]]; then
+        _write_run_marker "$dir/run-approval-digest" "$RUN_APPROVAL_DIGEST"
+    else
+        [[ $DRY_RUN -eq 1 ]] || rm -f "$dir/run-approval-digest"
+    fi
 }
 
 # Clears the append-only attribute under a run folder (or an agent's whole
@@ -1009,11 +1022,17 @@ checked correctly). Nothing was $past."
         [[ "$_policy" == on || "$_policy" == off ]] || die "REFUSING: the require-separate-approver policy could not be read,
 so whether '$who' may start a run they approved is unknown. Nothing was $past.
 Check it with:  sudo agenti admin policy"
+        RUN_APPROVAL_DIGEST=""
         if [[ "$_policy" == "on" ]]; then
-            _approved_by=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["approved_by"] or "")' \
+            # Who approved AND which version, in ONE read: the run is then held
+            # to exactly that approval (run-approval-digest), so a save during
+            # this start cannot become the approval it runs under (audit run 3, F22).
+            local _ab
+            _ab=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print((d["approved_by"] or "") + "\t" + str(d.get("digest") or ""))' \
                 "$approval" 2>/dev/null) || die "REFUSING: require-separate-approver is on, and the engagement's
 approval record ($approval) cannot be read, so who approved it is unknown.
 Nothing was $past. Approve the engagement again:  sudo agenti engagement approve"
+            _approved_by="${_ab%%$'\t'*}"; RUN_APPROVAL_DIGEST="${_ab#*$'\t'}"
             if [[ -n "$_approved_by" && "$_approved_by" == "$who" ]]; then
                 die "REFUSING: require-separate-approver is on, and '$who' both
 approved this engagement's scope and is the one $doing the run.

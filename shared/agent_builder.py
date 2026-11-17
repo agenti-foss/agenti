@@ -67,6 +67,9 @@ RESERVED = frozenset({
     "engagement", "dashboard", "models", "principals", "users", "bindings", "principal-history",
     "user-history", "rename",
     "context", "instances", "copies",
+    # First-party plugin agents: a built agent of the same name would later
+    # share its runs, unit and instructions folder (audit run 3, F23).
+    "cracker", "exploit",
 })
 MAX_TITLE = 60
 MAX_DESCRIPTION = 200
@@ -471,6 +474,13 @@ def describe_built(root: Path, name: str) -> dict:
     md = master_dir(root, name)
     if not md.is_dir() or md.is_symlink():
         raise BuildError(f"no agent called '{name}' is deployed.")
+    if (paths.shipped_agents() / name).exists():
+        # A package agent took this name after it was built here: the runs,
+        # unit and instructions under the name are the package agent's now, and
+        # removing "the built agent" would delete them (audit run 3, F23).
+        raise BuildError(f"a package agent named '{name}' is installed and now owns this name, its runs "
+                         f"and its unit, so the built agent of that name cannot be removed from here. "
+                         f"Its leftover folder ({md}) can be deleted by hand at the server.")
     try:
         man = json.loads((md / "manifest.json").read_text())
     except (OSError, ValueError):

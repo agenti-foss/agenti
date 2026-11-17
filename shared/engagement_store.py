@@ -704,6 +704,15 @@ def cmd_approve(args) -> dict:
             raise StoreError(
                 "the engagement changed after you opened it for review, so this approval was not "
                 "recorded. Reload it, review the current version and approve again.")
+        if not args.expect_digest and record.get("updated_by") not in (None, args.by):
+            # Someone else saved what is on disk: an approval must name the
+            # version its approver reviewed, or it signs whatever is there at
+            # that moment, a later edit included (audit run 3, F30; run 1 F25).
+            raise StoreError(
+                f"{record.get('updated_by')} saved this version, so approving it names the exact "
+                f"version you reviewed. Review it (sudo agenti engagement show), then:\n"
+                f"  sudo agenti engagement approve --expect-digest {digest}\n"
+                f"Nothing was approved.")
         if args.second_approver == "on" and record.get("updated_by") == args.by:
             raise StoreError(
                 f"the engagement-second-approver policy is on, and {args.by} saved this version "
@@ -897,7 +906,8 @@ def _render_text(verb: str, out: dict) -> str:
         mark = "APPROVED" if st.get("current") else ("STALE" if st.get("approved") else "NOT APPROVED")
         lines.append(f"  · {'approval':18} {mark} — {st.get('reason', '')}")
         if not st.get("current"):
-            lines.append(f"      approve:  sudo agenti engagement approve")
+            # The digest of the version shown: an approval names what was reviewed (F30).
+            lines.append(f"      approve:  sudo agenti engagement approve --expect-digest {out.get('digest')}")
         lines.append(f"  · {'digest':18} {out.get('digest')}")
         if pend:
             lines.append(f"\n  a change by {pend['author']} ({_when(pend.get('authored_at'))}) is waiting for "

@@ -55,6 +55,7 @@ code folder, possibly while the vault is locked).
 import hashlib
 import ipaddress
 import json
+import os
 import re
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
@@ -336,11 +337,17 @@ def valid_iso_date(value: Any, field_name: str) -> str:
     unsafe, just silently wrong, which is worse."""
     if not isinstance(value, str):
         raise EngagementError(f"{field_name} must be a date string (YYYY-MM-DD), not {type(value).__name__}")
+    # Exactly YYYY-MM-DD in ASCII digits, and the canonical spelling of a real
+    # day: fromisoformat also reads ISO week dates ("2026-W01-1", 10
+    # characters too), which then compared as strings far past the real day
+    # and kept authorizing runs for up to a year (audit run 3, F29).
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        raise EngagementError(f"{field_name} {value!r} must be written as YYYY-MM-DD")
     try:
-        date.fromisoformat(value)
+        canonical = date.fromisoformat(value).isoformat()
     except ValueError:
         raise EngagementError(f"{field_name} {value!r} is not a valid date — use YYYY-MM-DD")
-    if len(value) != 10:
+    if canonical != value:
         raise EngagementError(f"{field_name} {value!r} must be written as YYYY-MM-DD")
     return value
 
@@ -882,9 +889,36 @@ def load_engagement(scope_kind: str, *, org_dir: Path, agent: str = "",
         eng = apply_agent_scope(
             eng, read_agent_scope(agent_scope_path(org_dir, agent), scope_kind), scope_kind)
     if require_approved:
+        why = run_approval_mismatch(org_dir)
+        if why:
+            raise EngagementError(why)
         global _RUN_ENGAGEMENT
         _RUN_ENGAGEMENT = eng
     return eng
+
+
+def run_approval_mismatch(org_dir: Path, instance: str | None = None) -> str:
+    """'' unless this run was started under require-separate-approver and the
+    approval in force is no longer the one its start was checked against
+    (root's run-approval-digest marker): then why it may not go on. A save
+    made during the approver's own start would otherwise become the approval
+    the run enforces (audit run 3, F22)."""
+    inst = instance or os.environ.get("AGENTI_INSTANCE")
+    if not inst:
+        return ""
+    marker = Path(inst) / "run-approval-digest"
+    try:
+        want = marker.read_text().strip() if marker.is_file() and not marker.is_symlink() else ""
+    except OSError:
+        want = ""
+    if not want:
+        return ""
+    approval = read_approval(Path(org_dir) / APPROVAL_FILENAME) or {}
+    if approval.get("digest") == want:
+        return ""
+    return (f"the engagement was approved again (by {approval.get('approved_by') or 'someone'}) after this "
+            f"run's start was checked, and require-separate-approver holds a run to the approval it was "
+            f"started under. Start it again, so the new approval is checked.")
 
 
 # ---------------------------------------------------------------------------
