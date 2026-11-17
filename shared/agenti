@@ -3965,7 +3965,12 @@ see why:  sudo agenti gui logs -n 60"
             [[ -z "${n:-}" || $JSON -eq 1 ]] || note '  signed out %s session(s): everyone signs in again after the next start\n' "$n" ;;
         disable)
             systemctl disable "${GUI_UNITS[@]}" \
-                || die "systemctl disable failed for the GUI's services." ;;
+                || die "systemctl disable failed for the GUI's services."
+            # From the next boot nothing holds the port: no session may wait
+            # for whatever takes it (audit run 3, N05).
+            local n; n=$(python3 -c 'import iam; rt = iam.open_runtime(); print(iam.revoke_all_sessions(rt)); rt.close()' 2>/dev/null) \
+                || warn "could not sign everyone out (runtime.db); sessions end at their own expiry"
+            [[ -z "${n:-}" || $JSON -eq 1 ]] || note '  signed out %s session(s): everyone signs in again after it is enabled\n' "$n" ;;
     esac
     gui_show "$verb"
 }

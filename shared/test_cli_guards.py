@@ -177,11 +177,23 @@ def cfunc(name):
 _vb = cfunc("valid_bind") + "\n" + cfunc("listen_addr") + "\n" + cfunc("is_loopback") + \
       '\nfor a in "$@"; do if valid_bind "$a"; then printf "%s=%s\\n" "$a" "$(listen_addr "$a" 8420)"; else printf "%s=REFUSED\\n" "$a"; fi; done'
 _out = subprocess.run(["bash", "-c", _vb, "t", "127.0.0.1", "::1", "192.168.1.20", "localhost", "beef",
-                       "999.1.1.1", "0.0.0.0", "fe80::1"], capture_output=True, text=True).stdout.split()
-check("addresses render as systemd reads them; names and bad addresses are refused", _out,
+                       "999.1.1.1", "0.0.0.0", "fe80::1", "127.0.0.1:8420", "0.0.0.0:8420", "1::2::3", ":::1",
+                       "12345::1", "2001:db8::5"], capture_output=True, text=True).stdout.split()
+check("addresses render as systemd reads them; names, ports and bad or link-local addresses are refused "
+      "(run 3, F27)", _out,
       ["127.0.0.1=127.0.0.1:8420", "::1=[::1]:8420", "192.168.1.20=192.168.1.20:8420", "localhost=REFUSED",
-       "beef=REFUSED", "999.1.1.1=REFUSED", "0.0.0.0=0.0.0.0:8420", "fe80::1=[fe80::1]:8420"])
-check("the socket unit is rendered through listen_addr", 'ListenStream=$(listen_addr "$BIND_HOST" "$BIND_PORT")' in CONF, True)
+       "beef=REFUSED", "999.1.1.1=REFUSED", "0.0.0.0=0.0.0.0:8420", "fe80::1=REFUSED", "127.0.0.1:8420=REFUSED",
+       "0.0.0.0:8420=REFUSED", "1::2::3=REFUSED", ":::1=REFUSED", "12345::1=REFUSED", "2001:db8::5=[2001:db8::5]:8420"])
+_ll = cfunc("listen_lines") + "\n" + cfunc("listen_addr") + '\nlisten_lines "$1" 8420'
+check("audit run 3, N04: a loopback bind holds BOTH loopback families; another bind holds its own address",
+      [subprocess.run(["bash", "-c", _ll, "t", h], capture_output=True, text=True).stdout.split()
+       for h in ("127.0.0.1", "::1", "192.168.1.20")],
+      [["ListenStream=127.0.0.1:8420", "ListenStream=[::1]:8420", "BindIPv6Only=ipv6-only"]] * 2
+      + [["ListenStream=192.168.1.20:8420"]])
+check("the socket unit is rendered through listen_lines", '$(listen_lines "$BIND_HOST" "$BIND_PORT")' in CONF, True)
+check("audit run 3, N05: every path that lets the GUI port go signs everyone out",
+      (CONF.count("signout_everyone\n") >= 3, "revoke_all_sessions" in CLI[CLI.index("        disable)\n            systemctl disable"):][:600]),
+      (True, True))
 
 print("\n=== every Python snippet embedded in the bash scripts compiles (3.11 grammar) ===")
 import ast  # noqa: E402

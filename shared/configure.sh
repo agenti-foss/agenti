@@ -173,13 +173,23 @@ write_first_api_conf() {
 # A literal address only: a name ('localhost') or an out-of-range IPv4
 # renders a socket systemd refuses to load, so nothing holds the GUI's port
 # (audit run 2).
+# Parsed, not pattern-matched: "127.0.0.1:8420", "1::2::3" and a link-local
+# fe80:: (needs a %scope a socket unit cannot carry) passed the old character
+# check and left the GUI down (audit run 3, F27; run 2, F20).
 valid_bind() {
-    local o
-    if [[ "$1" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
-        for o in "${BASH_REMATCH[@]:1}"; do (( 10#$o <= 255 )) || return 1; done
-        return 0
-    fi
-    [[ "$1" == *:* && "$1" =~ ^[0-9A-Fa-f:.]{2,45}$ ]]
+    python3 -c 'import ipaddress, sys
+a = ipaddress.ip_address(sys.argv[1])
+sys.exit(1 if (a.version == 6 and a.is_link_local) else 0)' "$1" 2>/dev/null
+}
+
+# The ListenStream= lines for the GUI socket. A loopback bind holds BOTH
+# loopback families on the port, or another local account could take the
+# other one and answer anyone opening "localhost" (audit run 3, N04).
+listen_lines() {    # <host> <port>
+    case "$1" in
+        127.0.0.1|::1) printf 'ListenStream=127.0.0.1:%s\nListenStream=[::1]:%s\nBindIPv6Only=ipv6-only\n' "$2" "$2" ;;
+        *) printf 'ListenStream=%s\n' "$(listen_addr "$1" "$2")" ;;
+    esac
 }
 
 
@@ -366,7 +376,7 @@ configure_service_units() {
     # local process is a loopback peer and could otherwise pick the address
     # the login throttle sees (audit run 1, F33). Behind a proxy,
     # api/proxytrust.py applies one explicit rule instead.
-    local uvicorn_tls=" --no-proxy-headers" api_env="" authd_env="" scheme=http port origin
+    local uvicorn_tls="" api_env="" authd_env="" scheme=http port origin
     if [[ -n "$TLS_CERT" ]]; then
         uvicorn_tls+=" --ssl-certfile $TLS_CERT --ssl-keyfile $TLS_KEY"
         api_env="Environment=AGENTI_TLS=1"
@@ -443,7 +453,7 @@ EOF
     # systemd, not uvicorn, holds the GUI's port, from boot and across every
     # restart, upgrade and crash: a local process waiting for the port to come
     # free could otherwise take it and serve the real origin, receiving users'
-    # session cookies (audit run 1, F09). uvicorn is handed the socket (--fd 3).
+    # session cookies (audit run 1, F09). api/serve.py serves every socket it is handed.
     cat > "$API_SOCKET" <<EOF
 # Rendered by $AGENTI_LIBDIR/configure.sh — DO NOT hand-edit.
 # Regenerate: sudo dpkg-reconfigure agenti   (settings: sudo agenti gui configure --help)
@@ -451,7 +461,7 @@ EOF
 Description=Agenti API — the GUI's listening port, held by systemd
 
 [Socket]
-ListenStream=$(listen_addr "$BIND_HOST" "$BIND_PORT")
+$(listen_lines "$BIND_HOST" "$BIND_PORT")
 Accept=no
 FreeBind=yes
 NoDelay=yes
@@ -478,7 +488,7 @@ Group=$API_USER
 SupplementaryGroups=$SOCK_GROUP
 WorkingDirectory=$AGENTI_LIBDIR/api
 # The address is the socket unit's (agenti-api.socket: $BIND_HOST:$BIND_PORT).
-ExecStart=$API_PYTHON -m uvicorn main:app --fd 3 --app-dir $AGENTI_LIBDIR/api$uvicorn_tls
+ExecStart=$API_PYTHON $AGENTI_LIBDIR/api/serve.py$uvicorn_tls
 Environment=AGENTI_AUTHD_SOCKET=$AUTHD_SOCK
 Environment=AGENTI_BIN=$AGENTI_BIN
 $api_env
@@ -656,6 +666,7 @@ start_services() {
         systemctl restart agenti-relay.socket
         systemctl restart agenti-authd.service
         systemctl stop agenti-api.service 2>/dev/null || true     # a uvicorn still holding the port itself
+        signout_everyone
         systemctl restart agenti-api.socket
         systemctl restart agenti-api.service agenti-retention.timer
     else
@@ -809,6 +820,7 @@ or put a proxy in front: --behind-proxy --hostname <domain>."
         # A new address or port: the socket is re-bound (the one moment the
         # port changes hands, done by root, deliberately).
         systemctl stop agenti-api.service
+        signout_everyone
         systemctl restart agenti-api.socket
         systemctl restart agenti-authd.service agenti-api.service
         sleep 2
@@ -825,6 +837,17 @@ or put a proxy in front: --behind-proxy --hostname <domain>."
 # ---------------------------------------------------------------------------
 # remove
 # ---------------------------------------------------------------------------
+# Ends every web session. Whenever the GUI's port is let go (remove, a
+# re-bind, a first-install re-bind), whatever takes it next must not be met by
+# browsers still holding valid sessions (audit run 3, N05; `gui stop` did this
+# alone). Best-effort: no runtime store yet means no sessions.
+signout_everyone() {
+    local n
+    n=$(python3 -c 'import iam; rt = iam.open_runtime(); print(iam.revoke_all_sessions(rt)); rt.close()' 2>/dev/null) || return 0
+    [[ -n "$n" && "$n" != 0 ]] && ok "signed out $n web session(s): everyone signs in again"
+    return 0
+}
+
 cmd_remove() {
     step "stopping Agenti and removing its units:"
     if have_systemd; then
@@ -833,6 +856,7 @@ cmd_remove() {
             agenti-relay.socket agenti-keys.service 2>/dev/null || true
         systemctl stop agenti-retention.service agenti-relay.service 2>/dev/null || true
     fi
+    signout_everyone
     local p
     while read -r p; do rm -rf "${p:?}"; done < <(all_unit_paths)
     rm -f "${SERVICE_UNIT_FILES[@]}" "$SUDOERS_DST" "$SUDOERS_DST.agenti-new"

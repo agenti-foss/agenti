@@ -84,6 +84,10 @@ def split(name: str) -> tuple[str, str]:
     if sep and prefix in PROVIDERS:
         if not _MODEL_ID.match(rest):
             raise ModelNameError(f"'{rest}' is not a model name (letters, digits and . _ : / @ -, up to 128)")
+        if rest.partition(":")[0] in PROVIDERS:
+            # "anthropic:local:qwen3" once canonicalised to another provider's
+            # allowed entry and opened the run on the Claude engine (run 3, N07).
+            raise ModelNameError(f"'{name}' names two providers; write one: <provider>:<model>")
         if prefix == "anthropic" and rest in CLAUDE_ALIASES:
             return "anthropic", CLAUDE_ALIASES[rest]
         return prefix, rest
@@ -130,7 +134,7 @@ def allowed(name: str, entries: list[str]) -> bool:
         if sep and rest == "*" and prefix == provider:
             return True
         try:
-            if canonical(e) == want:
+            if split(e)[0] == provider and canonical(e) == want:   # same provider AND model (N07)
                 return True
         except ModelNameError:
             continue

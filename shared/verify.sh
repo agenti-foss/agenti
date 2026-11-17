@@ -296,15 +296,20 @@ except c.AuthdError as e:
         rmain=$(systemctl show -p MainPID --value agenti-relay.service 2>/dev/null || echo 0)
         rothers=$(ss -ltnpH "sport = :$rport" 2>/dev/null | grep -vE "pid=(1|$rmain)," || true)
         [[ -z "$rothers" ]] || { fail "another program listens on the relay's port $rport: $rothers"; rc=1; }
-        if [[ "$listen" == *"$want"* ]]; then
+        if [[ ( "$BIND_HOST" == 127.0.0.1 || "$BIND_HOST" == ::1 ) && \
+              ! ( "$listen" == *"127.0.0.1:$BIND_PORT"* && "$listen" == *"[::1]:$BIND_PORT"* ) ]]; then
+            fail "agenti-api.socket holds only one loopback family (listening: ${listen:-nothing}) — another local account could take the other and answer 'localhost'. Fix: sudo dpkg-reconfigure agenti"; rc=1
+        elif [[ "$listen" == *"$want"* ]]; then
             ok "systemd holds the GUI's port $want (agenti-api.socket), across restarts"
         else
             fail "agenti-api.socket does not hold $want (listening: ${listen:-nothing}) — a local process could take the port while the GUI restarts. Fix: sudo dpkg-reconfigure agenti"; rc=1
         fi
-        if [[ "$bound" == *"--fd 3"* && "$bound" == *"--no-proxy-headers"* ]]; then
-            ok "uvicorn serves the socket systemd hands it and never trusts a forwarding header itself"
+        # serve.py serves every socket systemd hands it, with no forwarded-header
+        # rewriting of its own (proxy_headers=False in the file itself).
+        if [[ "$bound" == *"/api/serve.py"* ]] && grep -q 'proxy_headers=False' "$AGENTI_LIBDIR/api/serve.py"; then
+            ok "the API serves the socket(s) systemd hands it and never trusts a forwarding header itself"
         else
-            fail "agenti-api.service does not use the held socket (--fd 3) with --no-proxy-headers — re-render it: sudo dpkg-reconfigure agenti"; rc=1
+            fail "agenti-api.service does not start through api/serve.py (the held sockets, no proxy headers) — re-render it: sudo dpkg-reconfigure agenti"; rc=1
         fi
 
         # The pairing this whole phase rests on: a bind anyone else can reach
@@ -595,9 +600,9 @@ PROBES
             [[ "$envp" == *"AGENTI_BEHIND_PROXY=1"* && "$envp" == *"AGENTI_HOSTNAME=$HOSTNAME"* ]] \
                 && ok "unit trusts a local proxy (AGENTI_BEHIND_PROXY=1, host $HOSTNAME)" \
                 || { fail "--behind-proxy is configured but the unit lacks AGENTI_BEHIND_PROXY/AGENTI_HOSTNAME — re-render it: sudo dpkg-reconfigure agenti"; rc=1; }
-            [[ "$execp" == *"--no-proxy-headers"* ]] \
+            [[ "$execp" == *"/api/serve.py"* ]] && grep -q 'proxy_headers=False' "$AGENTI_LIBDIR/api/serve.py" \
                 && ok "uvicorn's own forwarded-header rewriting is off (one explicit rule instead)" \
-                || { fail "unit lacks --no-proxy-headers — re-render it: sudo dpkg-reconfigure agenti"; rc=1; }
+                || { fail "the unit does not start through api/serve.py (proxy headers off) — re-render it: sudo dpkg-reconfigure agenti"; rc=1; }
             is_loopback "$BIND_HOST" \
                 && ok "proxy mode is bound to loopback only" \
                 || { fail "proxy mode but bound to $BIND_HOST — anyone on that network could forge the client-address header"; rc=1; }

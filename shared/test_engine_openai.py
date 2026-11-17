@@ -114,6 +114,18 @@ check("list_models names a provider's models the Agenti way",
 check("...Claude's as bare ids", mr.list_models("anthropic", api_key="k", opener=fake_opener({"data": [{"id": "claude-sonnet-5-5"}]})),
       ["claude-sonnet-5-5"])
 
+check("audit run 3, N07: a doubly prefixed name is refused, not matched to another provider's entry",
+      (mr.allowed("anthropic:local:qwen3", ["local:qwen3"]), mr.allowed("anthropic:openai:gpt-5.1", ["openai:gpt-5.1"])),
+      (False, False))
+try:
+    mr.split("anthropic:local:qwen3"); _r = "accepted"
+except mr.ModelNameError:
+    _r = "refused"
+check("...split refuses it outright", _r, "refused")
+check("...ordinary names still match (local:qwen3:32b, a Claude alias, a provider wildcard)",
+      (mr.allowed("local:qwen3:32b", ["local:qwen3:32b"]), mr.allowed("claude-sonnet-5-5", ["claude-sonnet-5-5"]),
+       mr.allowed("openai:gpt-5.1", ["openai:*"])), (True, True, True))
+
 # ---------------------------------------------------------------------------
 # A scripted model: each reply in turn, every request recorded.
 class Script:
