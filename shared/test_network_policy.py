@@ -176,6 +176,19 @@ else:
           "the default policy blocks it exactly as it would in production",
           ok, False)
 
+section("audit run 3, F48: the engagement's excluded networks refuse any resolved address")
+_deny = [ipaddress.ip_network("93.184.216.9/32")]
+ok, why, _ = npmod.pin_host("payroll.example", resolver=lambda h: [ip("93.184.216.9")], deny_networks=_deny)
+check("a name resolving to an excluded public address is refused", (ok, "excludes" in why), (False, True))
+ok, _, _ = npmod.pin_host("93.184.216.9", resolver=lambda h: [ip("93.184.216.9")], deny_networks=_deny)
+check("...and so is the address written as a literal", ok, False)
+ok, _, _ = npmod.pin_host("x.example", resolver=lambda h: [ip("93.184.216.10"), ip("::ffff:93.184.216.9")],
+                          deny_networks=_deny)
+check("...and a name with ANY excluded answer (an IPv4-mapped one too)", ok, False)
+ok, _, _ = npmod.pin_host("ok.example", resolver=lambda h: [ip("93.184.216.10")], deny_networks=_deny)
+check("an address outside the exclusions still passes", ok, True)
+
+
 section("F06: the connection goes to the address that was checked (no DNS rebind)")
 answers = iter([[ip("93.184.216.34")], [ip("127.0.0.1")]])   # public first, loopback on re-resolve
 ok, why, pinned = npmod.pin_host("rebind.example", resolver=lambda h: next(answers))

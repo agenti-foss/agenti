@@ -503,6 +503,31 @@ ctxe.extra.pop("engagement_ceiling")
 ctxe.scope, ctxe.scope_ceiling = _fake_scope, ["example.com"]
 check("...but a look-alike name is not caught by label-boundary matching",
       tr._host_under("notexample.org", ["example.org"]), None)
+section("audit run 3, F54: a host spelled with Unicode dots, invisible or fullwidth characters")
+import scope_domain as _sd  # noqa: E402
+check("canonical_host keeps ASCII names and addresses, refuses everything else",
+      [_sd.canonical_host(h) for h in ("WWW.Example.COM.", "93.184.216.9", "::1", "a\u3002b.example.com",
+                                       "payro\u00adll.example.com", "\uff50ayroll.example.com",
+                                       "pay\u200broll.example.com", "shop\uff0eexample\uff0ecom", "a\uff61b.com",
+                                       "-bad.example", "xn--bcher-kva.example")],
+      ["www.example.com", "93.184.216.9", "::1", None, None, None, None, None, None, None, "xn--bcher-kva.example"])
+_dscope = _sd.DomainScope("research")
+_ceil = _sd.DomainCeiling(["example.com"], ["payroll.example.com"])
+for _u in ("http://payro\u00adll.example.com/", "http://payroll\u3002example.com/", "http://\uff50ayroll.example.com/"):
+    check(f"the scope check refuses {_u!r}", _dscope.contains(_u, _ceil)[0], False)
+_ctxu = fresh_ctx(scope=_dscope, scope_ceiling=_sd.DomainCeiling(["www.example.com"], []))
+_ctxu.extra["engagement_ceiling"] = _sd.DomainCeiling(["example.com"], [])
+_got = []
+_fe = tr.REGISTRY["fetch_external"].build(_ctxu, http_get=lambda u: _got.append(u) or fake_http_get(u),
+                                          extract_html=fake_extract, page_filename=fake_page_filename,
+                                          max_external_per_run=5)
+for _u in ("http://payroll\u3002example.com/", "http://shop\uff0eexample\uff0ecom/", "http://pay\u200broll.example.com/"):
+    _r = run(_fe({"url": _u}))
+    check(f"fetch_external refuses {_u!r} and fetches nothing", (_r["is_error"], _got), (True, []))
+check("web_search tags such a result 'do not read'",
+      tr.urlsplit_host("http://payroll\u3002example.com/"), "")
+
+
 run(fetch_external({"url": "https://two.example.org/"}))
 r = run(fetch_external({"url": "https://three.example.org/"}))
 check("per-run cap enforced", "cap for one run" in r["content"][0]["text"], True)

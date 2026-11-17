@@ -359,7 +359,7 @@ record_run_exclusions() {    # <agent> <scope kind>
     local dir; dir=$(agent_dir "$agent")
     record_run_payloads "$agent" "$dir" "$kind"
     if [[ "$kind" != domain ]]; then
-        [[ $DRY_RUN -eq 1 ]] || rm -f "$dir/run-excluded"
+        [[ $DRY_RUN -eq 1 ]] || rm -f "$dir/run-excluded" "$dir/run-engagement"
         return 0
     fi
     local out rc=0
@@ -367,6 +367,12 @@ record_run_exclusions() {    # <agent> <scope kind>
     [[ $rc -eq 0 ]] || die "could not read the engagement's exclusions for $agent, so the run was not started:
 $out"
     _write_run_marker "$dir/run-excluded" "$out"
+    # What it loads about the whole engagement (client hosts, excluded
+    # networks): a later exclusion outside all of it stops the run (run 3, F51).
+    out=$(python3 "$LIBDIR/run_coverage.py" engagement --org-dir "$(org_dir)" --agent "$agent" 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || die "could not read the engagement for $agent, so the run was not started:
+$out"
+    _write_run_marker "$dir/run-engagement" "$out"
 }
 
 # Whether this run may capture payload contents, as of its start (root-owned,
@@ -1547,7 +1553,8 @@ _stop_uncovered_runs() {
         rc=0
         reason=$(python3 "$LIBDIR/run_coverage.py" check --org-dir "$(org_dir)" --agent "$agent" \
                     --kind "$kind" --target-file "$tf" --excluded-file "${tf%/run-target}/run-excluded" \
-                    --payloads-file "${tf%/run-target}/run-payloads" 2>&1) || rc=$?
+                    --payloads-file "${tf%/run-target}/run-payloads" \
+                    --engagement-file "${tf%/run-target}/run-engagement" 2>&1) || rc=$?
         [[ $rc -eq 3 ]] || continue          # covered (0), or the check itself broke: leave it
         systemctl stop --no-block "$u" 2>/dev/null || true
         logger -t agenti "RUN_STOPPED | $agent | $slot | the engagement no longer covers it: $reason" 2>/dev/null || true

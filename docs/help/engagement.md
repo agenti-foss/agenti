@@ -67,6 +67,25 @@ A run keeps working as long as the engagement still covers it. A change that
 takes away its cover stops it straight away, and it writes its partial report.
 The confirmation after saving names every run that was stopped and why.
 
+## Domains, exclusions and the research agent
+
+The research agent reads the target's own site, and it may also read other
+public sites for background. It never reads anything that belongs to the
+client as an "outside site":
+
+- **Every domain of the engagement counts**, in scope or excluded, including
+  one in a change still waiting for approval and one an admin narrowed out of
+  this agent. Only the run's own target is read as the target.
+- **Excluded networks count too.** If a site's name leads to an address in the
+  engagement's excluded networks, the research agent doesn't connect to it.
+  This applies whether the address is written out or reached by name.
+- **Host names must be plain.** A web address written with look-alike
+  characters (full-width letters, Unicode dots, invisible characters) is
+  refused. An internationalised name works in its `xn--` form.
+- **A new exclusion stops a research run** that would otherwise still read it:
+  for example, a domain that wasn't in the engagement when the run started, or
+  a newly excluded network. A run the new exclusion can't affect keeps going.
+
 ## Payload capture off (the default)
 
 With payload capture off, the Traffic monitor keeps what it saw, not what was

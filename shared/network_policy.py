@@ -132,6 +132,7 @@ def check_host(host: str, *,
 def pin_host(host: str, *,
              domain_allowlist: Iterable[str] | None = None,
              lan_allowlist: Iterable[IPNetwork] | None = None,
+             deny_networks: Iterable[IPNetwork] | None = None,
              resolver: Callable[[str], list[IPAddress]] = resolve_host,
              ) -> tuple[bool, str, IPAddress | None]:
     """Is `host` allowed to be connected to, under the default
@@ -165,6 +166,16 @@ def pin_host(host: str, *,
         return False, f"could not resolve {host!r}: {e}", None
     if not addrs:
         return False, f"{host!r} resolved to no addresses", None
+    # The engagement's excluded networks: refused whichever address the name
+    # gives (audit run 3, F48: a public excluded address was fetched by name
+    # and by literal), and before any allow-list can let it through.
+    deny = list(deny_networks or [])
+    for addr in addrs:
+        a = getattr(addr, "ipv4_mapped", None) or addr          # ::ffff:x.y.z.w is x.y.z.w
+        hit = next((net for net in deny if a.version == net.version and a in net), None)
+        if hit is not None:
+            return False, (f"{host!r} resolves to {a}, which the engagement excludes ({hit}). "
+                           f"It is never read."), None
     lan_nets = list(lan_allowlist or [])
     for addr in addrs:
         category = classify_ip(addr)

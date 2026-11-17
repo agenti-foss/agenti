@@ -45,6 +45,30 @@ def _normalize(d: str) -> str:
     return d.strip().lower().rstrip(".")
 
 
+_LABEL = r"(?!-)[a-z0-9-]{1,63}(?<!-)"
+_HOST_RE = re.compile(rf"^{_LABEL}(\.{_LABEL})*$")
+
+
+def canonical_host(host: str | None) -> str | None:
+    """`host` as the one form every check and the connection use, or None to
+    refuse it: lower case, no trailing dot, and plain ASCII letters, digits,
+    hyphens and dots (or an IP address). A name written with Unicode dots
+    (。．｡), invisible characters (soft hyphen, zero-width space) or fullwidth
+    letters compared as "not excluded" here but resolved to the excluded name
+    (audit run 3, F54). An internationalised name works in its xn-- form."""
+    if not host:
+        return None
+    h = host.strip().lower().rstrip(".")
+    try:
+        import ipaddress
+        return str(ipaddress.ip_address(h))
+    except ValueError:
+        pass
+    if len(h) > 253 or not h.isascii() or not _HOST_RE.match(h):
+        return None
+    return h
+
+
 def _valid_domain(d: str) -> bool:
     return bool(d) and len(d) <= 253 and bool(_DOMAIN_RE.match(d))
 
@@ -180,9 +204,8 @@ class DomainScope:
                 host = urlparse(target).hostname
             except ValueError:
                 return None
-            return _normalize(host) if host else None
-        host = _normalize(target.split("/")[0].split(":")[0])
-        return host or None
+            return canonical_host(host)
+        return canonical_host(target.split("/")[0].split(":")[0])
 
     def contains(self, target: str, scope: list[str]) -> tuple[bool, str]:
         host = self._extract_host(target)

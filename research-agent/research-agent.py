@@ -65,11 +65,12 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlencode, urljoin, urlsplit
 
-from engagement_context import (build_system_prompt, outside_window,
-                                load_engagement, EngagementError)
+from engagement_context import (build_system_prompt, engagement_entries, excluded_networks,
+                                outside_window, load_engagement, EngagementError)
 import agent_runtime
 import paths
 import network_policy
+import scope_domain
 import session_runner
 from agent_contract import AgentContract
 from agent_runtime import Profile
@@ -119,6 +120,9 @@ SHARED_DIR = AGENTI_ROOT / "shared"
 # 1. SCOPE + STATE
 # ---------------------------------------------------------------------------
 ALLOWED_DOMAINS: list = []      # populated by configure() — empty means fail closed
+# The engagement's excluded networks (approved + pending): no fetch connects to
+# an address in them, whatever name led there (audit run 3, F48).
+DENY_NETWORKS: list = []
 ENGAGEMENT = None
 PROFILE: Profile | None = None
 
@@ -179,8 +183,15 @@ def _http_get(url: str, timeout: int = 15,
         return None, f"unsupported scheme '{parts.scheme}' (only http/https allowed)"
     if not parts.hostname:
         return None, "URL has no host"
+    # The connection uses the same canonical name every scope check used: a
+    # Unicode or invisible-character spelling is refused, never resolved to
+    # a name the checks did not see (audit run 3, F54).
+    host = scope_domain.canonical_host(parts.hostname)
+    if host is None:
+        return None, ("the host name must be plain ASCII letters, digits, hyphens and dots "
+                      "(an internationalised name in its xn-- form)")
 
-    ip_ok, ip_reason, ip = network_policy.pin_host(parts.hostname)
+    ip_ok, ip_reason, ip = network_policy.pin_host(host, deny_networks=DENY_NETWORKS)
     if not ip_ok:
         return None, f"resolved-address check failed: {ip_reason}"
 
@@ -188,7 +199,7 @@ def _http_get(url: str, timeout: int = 15,
     # resolves to a moment later (DNS rebinding; audit run 1, F06).
     conn_cls = (network_policy.PinnedHTTPSConnection if parts.scheme == "https"
                 else network_policy.PinnedHTTPConnection)
-    conn = conn_cls(parts.hostname, parts.port, ip=ip, timeout=timeout)
+    conn = conn_cls(host, parts.port, ip=ip, timeout=timeout)
     try:
         path = parts.path or "/"
         if parts.query:
@@ -421,7 +432,16 @@ def configure(profile: Profile) -> Profile:
     # -- 4. per-run inputs: narrow the scope, apply run-config -----------------
     # fetch_external and web_search refuse ANY host of the engagement, not
     # only this run's narrowed target, so they keep the unnarrowed ceiling.
-    TOOL_CTX.extra["engagement_ceiling"] = ALLOWED_DOMAINS
+    # The whole engagement, approved record AND a pending change, before any
+    # per-agent narrowing (audit run 3, F47), plus this agent's own exclusions.
+    try:
+        _all = [_d for _d in (scope_domain.canonical_host(e) for e in
+                              engagement_entries(SCOPE.kind, org_dir=ORG_DIR)) if _d]
+        DENY_NETWORKS[:] = excluded_networks(org_dir=ORG_DIR)
+    except EngagementError as e:
+        sys.exit(f"REFUSING: {e}")
+    TOOL_CTX.extra["engagement_ceiling"] = scope_domain.DomainCeiling(
+        sorted({*_all, *ALLOWED_DOMAINS}), excluded=ALLOWED_DOMAINS.excluded)
     ALLOWED_DOMAINS = _load_run_target(ALLOWED_DOMAINS)
     # TOOL_CTX is what the registry-built fetch_page/read_page/web_search
     # actually read; ALLOWED_DOMAINS stays a module global too, unchanged,

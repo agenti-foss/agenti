@@ -627,9 +627,13 @@ def _build_fetch_page(ctx: ToolContext, *, http_get: Callable, extract_html: Cal
 
 
 def urlsplit_host(url: str) -> str:
+    """The URL's host in canonical form ("" when it has none or is not a plain
+    ASCII name or address: scope_domain.canonical_host, run 3 F54)."""
     from urllib.parse import urlsplit
+
+    import scope_domain
     try:
-        return (urlsplit(url).hostname or "")
+        return scope_domain.canonical_host(urlsplit(url).hostname) or ""
     except ValueError:
         return ""
 
@@ -704,7 +708,11 @@ def _build_fetch_external(ctx: ToolContext, *, http_get: Callable, extract_html:
             return deny("only absolute http/https URLs are allowed")
         if parts.username or parts.password:
             return deny("URLs carrying credentials are never fetched")
-        host = parts.hostname.lower()
+        import scope_domain
+        host = scope_domain.canonical_host(parts.hostname)
+        if host is None:
+            return deny("the host name must be plain ASCII letters, digits, hyphens and dots (an "
+                        "internationalised name in its xn-- form)")
         if ctx.scope.contains(url, ctx.scope_ceiling)[0]:
             return deny("this is the target's own site — use fetch_page for it")
         hit = _engagement_entry(ctx, host)
@@ -812,7 +820,7 @@ def _build_web_search(ctx: ToolContext, *, search_backend: Callable, api_key_env
         for r in results:
             if ctx.scope.contains(r["url"], ctx.scope_ceiling)[0]:
                 tag = "in scope"
-            elif _engagement_entry(ctx, urlsplit_host(r["url"])):
+            elif not urlsplit_host(r["url"]) or _engagement_entry(ctx, urlsplit_host(r["url"])):
                 tag = "excluded or outside this run's target — do not read"
             else:
                 tag = "outside — read with fetch_external"

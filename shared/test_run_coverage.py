@@ -147,6 +147,55 @@ check("the CLI: covered with the start-time marker",
 check("...and stopped with no marker (fails closed)",
       subprocess.run(cli + ["--excluded-file", str(org / "missing")], capture_output=True).returncode, 3)
 
+section("audit run 3, F48/F51: a new exclusion the live run would still read stops it")
+save(record(scope={"cidr": {"in_scope": ["10.0.0.0/24"], "out_of_scope": []},
+                   "domain": {"in_scope": ["acme.example", "partner.example"], "out_of_scope": []}}))
+started = run_coverage.engagement_marker(org)
+check("the start-time marker lists every client host", started.split(), ["host", "acme.example", "host",
+                                                                         "partner.example"])
+save(record(scope={"cidr": {"in_scope": ["10.0.0.0/24"], "out_of_scope": []},
+                   "domain": {"in_scope": ["acme.example"], "out_of_scope": ["vendor.example"]}}))
+check("a new exclusion outside every host it loaded: stopped",
+      "vendor.example is now excluded" in run_coverage.why_uncovered(
+          org, "research", "domain", "www.acme.example", started_engagement=started), True)
+save(record(scope={"cidr": {"in_scope": ["10.0.0.0/24"], "out_of_scope": []},
+                   "domain": {"in_scope": ["acme.example"], "out_of_scope": ["partner.example"]}}))
+check("an exclusion of a host it loaded (fetch_external already refuses it): covered",
+      run_coverage.why_uncovered(org, "research", "domain", "www.acme.example", started_engagement=started), "")
+save(record(scope={"cidr": {"in_scope": ["10.0.0.0/24"], "out_of_scope": []},
+                   "domain": {"in_scope": ["acme.example"], "out_of_scope": ["payroll.acme.example"]}}))
+check("a sibling inside a loaded host, not under the target: covered",
+      run_coverage.why_uncovered(org, "research", "domain", "www.acme.example", started_engagement=started), "")
+check("...the same exclusion with no marker at all (fails closed): stopped",
+      bool(run_coverage.why_uncovered(org, "research", "domain", "www.acme.example", started_engagement="")), True)
+save(record(scope={"cidr": {"in_scope": ["10.0.0.0/24"], "out_of_scope": ["93.184.216.9"]},
+                   "domain": {"in_scope": ["acme.example"], "out_of_scope": []}}))
+check("a newly excluded network stops a domain run",
+      "93.184.216.9/32 is now excluded" in run_coverage.why_uncovered(
+          org, "research", "domain", "www.acme.example", started_engagement=started), True)
+check("...and one in force at start does not",
+      run_coverage.why_uncovered(org, "research", "domain", "www.acme.example",
+                                 started_engagement=run_coverage.engagement_marker(org)), "")
+r = subprocess.run([sys.executable, str(HERE / "run_coverage.py"), "engagement", "--org-dir", str(org),
+                    "--agent", "research"], capture_output=True, text=True)
+check("'engagement' prints the marker the CLI writes", (r.returncode, r.stdout), (0, run_coverage.engagement_marker(org)))
+ef = org / "run-engagement"; ef.write_text(started)
+dtf.write_text("www.acme.example\n")
+check("the CLI passes the marker: a new excluded network stops the run",
+      subprocess.run(cli + ["--engagement-file", str(ef)], capture_output=True).returncode, 3)
+check("...and a missing marker file stops it too",
+      subprocess.run(cli + ["--engagement-file", str(org / "missing")], capture_output=True).returncode, 3)
+pend_rec = record(scope={"cidr": {"in_scope": ["10.0.0.0/24"]},
+                         "domain": {"in_scope": ["acme.example"], "out_of_scope": ["secret.example"]}})
+save(record())
+pending(pend_rec, author="bob")
+try:
+    check("F47: the whole engagement includes a pending change's hosts",
+          "secret.example" in ec.engagement_entries("domain", org_dir=org), True)
+finally:
+    (org / ec.PENDING_FILENAME).unlink()
+
+
 section("precheck: a start that would be refused is refused before a run slot exists")
 pre = lambda kind, target, model: run_coverage.why_refused(org, "enum" if kind == "cidr" else "research",
                                                            kind, target, model)

@@ -11,6 +11,9 @@ A run has lost cover when:
     in force when it started: the run's cached ceiling would never apply it
     (audit run 2). The start-time list is root's run-excluded marker; a
     missing one counts as "nothing was excluded", so the run is stopped, or
+  - (domain runs) a new exclusion lies outside every client host the run
+    loaded at start, or a new network is excluded: its fetch_external would
+    still read it (audit run 3, F48/F51; root's run-engagement marker), or
   - today is outside the engagement's window, or
   - it is an agent gated on an engagement capability (exploit) and that
     capability was switched off, or
@@ -24,6 +27,7 @@ does not stop it. A file-analysis run has no target scope and is never stopped.
 
     run_coverage.py check --org-dir DIR --agent NAME --kind cidr|domain \\
                           --target-file FILE [--excluded-file FILE] [--payloads-file FILE]
+                          [--engagement-file FILE]
 Exit 0 and print "covered", or exit 3 and print why not.
 
     run_coverage.py payloads --org-dir DIR --agent NAME --kind cidr|domain
@@ -33,6 +37,10 @@ to run-payloads at every start and resume).
     run_coverage.py exclusions --org-dir DIR --agent NAME
 Prints a domain agent's effective exclusions now, one per line (root writes
 them to run-excluded at every start and resume).
+
+    run_coverage.py engagement --org-dir DIR --agent NAME
+Prints what a domain run loads about the whole engagement: "host <name>" and
+"net <cidr>" lines (root writes them to run-engagement at every start and resume).
 
     run_coverage.py precheck --org-dir DIR --agent NAME --kind cidr|domain|files
                              [--target TEXT] [--model NAME]
@@ -56,13 +64,15 @@ CAPABILITY_GATED = {"exploit": "exploit"}
 
 def why_uncovered(org_dir: Path, agent: str, kind: str, target_text: str,
                   started_excluded: frozenset[str] = frozenset(), *, starting: bool = False,
-                  started_payloads: str = "") -> str:
+                  started_payloads: str = "", started_engagement: str | None = None) -> str:
     """'' while the run is covered, else a one-line reason. While a change
     waits for a second admin, a run must fit BOTH versions; when only the
     change refuses it, the reason says so (who made it, that it awaits
     approval) rather than leaving the reader to guess."""
     why = _why_uncovered(org_dir, agent, kind, target_text, started_excluded,
                          starting=starting, started_payloads=started_payloads, with_pending=True)
+    if not why and kind == "domain" and not starting and started_engagement is not None:
+        why = _outside_what_it_loaded(org_dir, agent, started_excluded, started_engagement)
     if why and "waiting for another admin" not in why and (org_dir / ec.PENDING_FILENAME).exists():
         try:
             pending = ec.read_pending(org_dir / ec.PENDING_FILENAME)
@@ -75,6 +85,42 @@ def why_uncovered(org_dir: Path, agent: str, kind: str, target_text: str,
                     f"another admin's approval, does not cover it ({why}); until it is approved, "
                     f"a run must fit both versions")
     return why
+
+
+def engagement_marker(org_dir: Path) -> str:
+    """What a domain run loads at start about the WHOLE engagement (approved
+    record and a pending change): every client host ("host <name>") and every
+    excluded network ("net <cidr>"). Root writes it to run-engagement at every
+    start and resume."""
+    import scope_domain
+    hosts = sorted({h for h in (scope_domain.canonical_host(e) for e in
+                                ec.engagement_entries("domain", org_dir=org_dir)) if h})
+    nets = [str(n) for n in ec.excluded_networks(org_dir=org_dir)]
+    return "".join(f"host {h}\n" for h in hosts) + "".join(f"net {n}\n" for n in nets)
+
+
+def _outside_what_it_loaded(org_dir: Path, agent: str, started_excluded: frozenset[str],
+                            marker: str) -> str:
+    """A live domain run refuses, as "the client's", only the hosts and
+    networks it loaded at start. A NEW exclusion outside all of them, or a new
+    excluded network, would still be read, so the run stops (audit run 3,
+    F48/F51). A missing marker loaded nothing: every new exclusion stops it."""
+    from scope_domain import DomainScope, domain_in
+    hosts = {ln[5:].strip() for ln in marker.splitlines() if ln.startswith("host ")}
+    nets = {ln[4:].strip() for ln in marker.splitlines() if ln.startswith("net ")}
+    try:
+        now_nets = [str(n) for n in ec.excluded_networks(org_dir=org_dir)]
+        eng = ec.load_engagement("domain", org_dir=org_dir, agent=agent)
+        ceiling = DomainScope(agent).ceiling_from_engagement(eng)
+    except (ec.EngagementError, SystemExit) as e:
+        return f"the engagement cannot be read: {str(getattr(e, 'code', e)).splitlines()[0]}"
+    for n in now_nets:
+        if n not in nets:
+            return f"the network {n} is now excluded, and this run, started before, would still reach it"
+    for ex in getattr(ceiling, "excluded", ()):
+        if ex not in started_excluded and not any(domain_in(ex, h) for h in hosts):
+            return f"{ex} is now excluded, and this run, started before, would still read it as an outside site"
+    return ""
 
 
 def _why_uncovered(org_dir: Path, agent: str, kind: str, target_text: str,
@@ -194,7 +240,11 @@ def main(argv=None) -> int:
                    help="root's run-excluded marker: the exclusions in force when the run started")
     c.add_argument("--payloads-file", default="",
                    help="root's run-payloads marker: whether payload capture was permitted at start")
+    c.add_argument("--engagement-file", default="",
+                   help="root's run-engagement marker: the client hosts and excluded networks a "
+                        "domain run loaded at start")
     verb("exclusions", "a domain agent's effective exclusions now, one per line", kind=False)
+    verb("engagement", "the client hosts and excluded networks a domain run loads now", kind=False)
     verb("payloads", "may a run starting now capture payloads? on/off")
     pc = verb("precheck", "would a start with this target and model be accepted?")
     pc.add_argument("--target", default="")
@@ -212,6 +262,13 @@ def main(argv=None) -> int:
             print("off")      # the start itself is refused, and says why
             return 0
         print("on" if eng.capture_payloads else "off")
+        return 0
+    if a.cmd == "engagement":
+        try:
+            print(engagement_marker(Path(a.org_dir)), end="")
+        except ec.EngagementError as e:
+            print(f"the engagement cannot be read: {e}")
+            return 1
         return 0
     if a.cmd == "exclusions":
         from scope_domain import DomainScope
@@ -231,7 +288,8 @@ def main(argv=None) -> int:
     text = _read(a.target_file)
     started = frozenset(line.strip() for line in _read(a.excluded_file).splitlines() if line.strip())
     reason = why_uncovered(Path(a.org_dir), a.agent, a.kind, text, started,
-                           started_payloads=_read(a.payloads_file).strip())
+                           started_payloads=_read(a.payloads_file).strip(),
+                           started_engagement=_read(a.engagement_file) if a.engagement_file else None)
     print(reason or "covered")
     return 3 if reason else 0
 

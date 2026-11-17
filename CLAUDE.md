@@ -207,7 +207,11 @@ from `/proc/<pid>/mountinfo`.
   `load_engagement` holds runs to `stricter_of` both. After a change root stops
   runs no longer covered (`run_coverage.py`, `run-excluded`, `run-payloads`).
   `policy` (caps, models, prices) is outside the digest. `require-separate-approver`
-  refuses a start by the approver. fetch_external/web_search refuse engagement hosts.
+  refuses a start by the approver. fetch_external/web_search refuse engagement hosts: every entry of the
+  approved record AND a pending change, unnarrowed (`engagement_entries`, run 3 F47); research refuses
+  any address in the cidr exclusions (`pin_host(deny_networks=)`, F48); hosts pass
+  `scope_domain.canonical_host` (ASCII LDH or IP) everywhere, connection included (F54); root's
+  `run-engagement` marker stops a domain run when a new exclusion lies outside what it loaded (F51).
 - **Launch:** `start -t <target> --model <m>`; `run_coverage.py precheck` (model, provider
   key/address/price, scope, window, approval) refuses BEFORE a slot exists (`--dry-run` is
   honest); a 2 s post-start recheck catches the rest. A file-analysis agent takes files, no

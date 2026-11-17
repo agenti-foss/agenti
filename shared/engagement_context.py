@@ -762,6 +762,52 @@ def stricter_of(live: Engagement, pending: Engagement, scope_kind: str) -> Engag
     )
 
 
+def _records_in_play(org_dir: Path) -> list[dict]:
+    """The approved record and, while one waits, the pending change's record."""
+    org_dir = Path(org_dir)
+    records = [read_record(org_dir / ORG_ENGAGEMENT_FILENAME)]
+    pending = read_pending(org_dir / PENDING_FILENAME)
+    if pending is not None:
+        records.append(pending["record"])
+    return records
+
+
+def engagement_entries(scope_kind: str, *, org_dir: Path) -> list[str]:
+    """Every in- and out-of-scope entry of `scope_kind` (its first word) in the
+    approved record AND a pending change, with no per-agent narrowing: what
+    belongs to the client and is never "an outside site" (audit run 3, F47:
+    the narrowed view let fetch_external read a host a pending change or the
+    agent's own scope had removed)."""
+    out: list[str] = []
+    for record in _records_in_play(org_dir):
+        eng = engagement_from_record(record, scope_kind)
+        for entry in (*eng.in_scope, *eng.out_of_scope):
+            token = entry.split()[0] if entry.strip() else ""
+            if token and token not in out:
+                out.append(token)
+    return out
+
+
+def excluded_networks(*, org_dir: Path) -> list:
+    """The cidr exclusions of the approved record and a pending change, as
+    networks: a domain-scoped run refuses any address in them (run 3, F48)."""
+    import scope_cidr
+    nets = []
+    for record in _records_in_play(org_dir):
+        for entry in engagement_from_record(record, "cidr").out_of_scope:
+            if not entry.strip():
+                continue
+            try:
+                net = scope_cidr.network(entry.split()[0])
+            except ValueError as e:
+                raise EngagementError(f"the excluded network {entry!r} cannot be read ({e}); an "
+                                      f"exclusion that cannot be honored stops the run. Fix it in "
+                                      f"Settings → Engagement.")
+            if net not in nets:
+                nets.append(net)
+    return nets
+
+
 def hold_to_pending(eng: Engagement, pending: dict, scope_kind: str) -> Engagement:
     """`eng` (the approved view) narrowed by a pending change, refusing a
     result that leaves nothing to act on — naming the change and its author."""
