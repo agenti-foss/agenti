@@ -474,13 +474,6 @@ def describe_built(root: Path, name: str) -> dict:
     md = master_dir(root, name)
     if not md.is_dir() or md.is_symlink():
         raise BuildError(f"no agent called '{name}' is deployed.")
-    if (paths.shipped_agents() / name).exists():
-        # A package agent took this name after it was built here: the runs,
-        # unit and instructions under the name are the package agent's now, and
-        # removing "the built agent" would delete them (audit run 3, F23).
-        raise BuildError(f"a package agent named '{name}' is installed and now owns this name, its runs "
-                         f"and its unit, so the built agent of that name cannot be removed from here. "
-                         f"Its leftover folder ({md}) can be deleted by hand at the server.")
     try:
         man = json.loads((md / "manifest.json").read_text())
     except (OSError, ValueError):
@@ -488,6 +481,13 @@ def describe_built(root: Path, name: str) -> dict:
     if not isinstance(man, dict) or not isinstance(man.get("built"), dict):
         raise BuildError(f"'{name}' was not built in Settings -> Agents, so it cannot be removed "
                          f"there. A hand-built agent is retired by removing its source and redeploying.")
+    if (paths.shipped_agents() / name).exists():
+        # A package agent took this name after it was built here: the runs,
+        # unit and instructions under the name are the package agent's now, and
+        # removing "the built agent" would delete them (audit run 3, F23).
+        raise BuildError(f"a package agent named '{name}' is installed and now owns this name, its runs "
+                         f"and its unit, so the built agent of that name cannot be removed from here. "
+                         f"Its leftover folder ({md}) can be deleted by hand at the server.")
     return {"ok": True, "name": name, "title": man.get("title") or name,
             "description": man.get("description") or "",
             "kind": man.get("kind") if man.get("kind") in KINDS else DEFAULT_KIND,
