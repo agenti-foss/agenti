@@ -570,6 +570,12 @@ Requires=agenti-relay.socket
 
 [Service]
 ExecStart=$AGENT_PYTHON $AGENTI_LIBDIR/egress_relay.py --fd 3
+# Room for egress_relay's connection cap (two descriptors per tunnel), and a
+# ceiling on what one busy relay may take (audit run 3, F28).
+LimitNOFILE=4096
+CPUQuota=50%
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=200
 Restart=on-failure
 RestartSec=2
 DynamicUser=yes

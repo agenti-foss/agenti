@@ -29,8 +29,12 @@
 Description=Agenti agent "__AGENT__" instance "%i" (authorized engagement only)
 Documentation=file:__MASTER__/__AGENT__-agent.py
 
-After=network-online.target time-sync.target
+After=network-online.target time-sync.target agenti-relay.socket
 Wants=network-online.target
+# Every run reaches its model only through agenti-relay (audit run 3, F31;
+# owner decision 2026-11-16): Anthropic, OpenAI and the self-hosted addresses
+# root allowed. A run without it refuses to start (engine, preflight).
+Requires=agenti-relay.socket
 
 # GATE 1 — the vault (this line is rendered only while the vault is enabled:
 # then the data root must be the unlocked container, never the bare disk
@@ -62,6 +66,7 @@ Environment=PYTHONUNBUFFERED=1
 # The engine's own auto-memory would let a run persist notes that steer later
 # runs outside our context files. Off: only files an admin controls feed an agent.
 Environment=CLAUDE_CODE_DISABLE_AUTO_MEMORY=1
+Environment=AGENTI_RELAY=http://__RELAY__
 
 # GATE 2 — credentials: platform, organization, agent, then slot; last wins.
 # Read by systemd (as root) before the filesystem rules below apply. The keys

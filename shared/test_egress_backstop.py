@@ -157,6 +157,34 @@ os.environ.pop("AGENTI_RELAY")
 if saved is not None:
     os.environ["AGENTI_RELAY"] = saved
 
+print("\n=== audit run 3, F28: idle connections cannot stall the relay ===")
+import egress_relay as _er  # noqa: E402
+
+
+async def _f28():
+    _er.HEADER_TIMEOUT_S = 0.5
+    server = await asyncio.start_server(_er.make_handler({"api.anthropic.com:443"}, max_connections=3),
+                                        "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    held = [await asyncio.open_connection("127.0.0.1", port) for _ in range(3)]
+    await asyncio.sleep(0.1)
+    r4, w4 = await asyncio.open_connection("127.0.0.1", port)
+    over = await asyncio.wait_for(r4.read(1), 2)                 # b"" = closed at once
+    await asyncio.sleep(0.8)                                      # past the header wait
+    idle = [await asyncio.wait_for(r.read(1), 2) for r, _ in held]
+    r5, w5 = await asyncio.open_connection("127.0.0.1", port)    # room again
+    w5.write(b"CONNECT evil.example:443 HTTP/1.1\r\n\r\n"); await w5.drain()
+    refused = await asyncio.wait_for(r5.read(64), 2)
+    for _, w in held + [(r4, w4), (r5, w5)]:
+        w.close()
+    server.close()
+    return over, idle, refused
+
+_over, _idle, _ref = asyncio.run(_f28())
+check("a connection past the cap is closed at once, never queued", _over, b"")
+check("an idle connection is dropped after the header wait", _idle, [b"", b"", b""])
+check("...and the relay serves (and refuses) normally once there is room", _ref.startswith(b"HTTP/1.1 403"), True)
+
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.stdout.flush()
 os._exit(1 if FAIL else 0)

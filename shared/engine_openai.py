@@ -211,6 +211,12 @@ class OpenAISession:
         self.base_url = (provider.base_url or env.get(provider.base_url_env, "")).rstrip("/")
         self.api_key = env.get(provider.key_env, "")
         self.relay = env.get("AGENTI_RELAY", "")
+        if not self.relay:
+            # No relay, no session: the model is reached only through
+            # agenti-relay's allow-list (audit run 3, F31).
+            raise EngineError("REFUSING: this run has no model relay (AGENTI_RELAY is not set), and a model "
+                              "is reached only through agenti-relay. Re-render the agent's unit: "
+                              "sudo dpkg-reconfigure agenti")
         self.model = model_registry.split(spec.model)[1]
         self.price = model_registry.price_for(spec.model, spec.model_prices)
         if self.price is None:

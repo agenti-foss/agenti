@@ -42,6 +42,12 @@ DEFAULT_LISTEN = "127.0.0.1:8429"
 DEFAULT_ALLOW = ("api.anthropic.com:443", "api.openai.com:443")
 CONF = "/etc/agenti/relay.conf"
 MAX_HEADER = 8192
+# Any local account can connect. Without a cap, idle connections held open
+# used up the descriptors and stalled every run's model traffic (audit run 3,
+# F28): at most MAX_CONNECTIONS at once (the unit's LimitNOFILE leaves room for
+# both ends of each), and a request must arrive within HEADER_TIMEOUT_S.
+MAX_CONNECTIONS = 512
+HEADER_TIMEOUT_S = 5
 IDLE_TIMEOUT_S = 900
 CONNECT_RE = re.compile(rb"^CONNECT ([A-Za-z0-9.-]{1,253}):([0-9]{1,5}) HTTP/1\.[01]\r$")
 
@@ -119,10 +125,22 @@ async def _refuse(writer: asyncio.StreamWriter, code: int, why: str) -> None:
         writer.close()
 
 
-def make_handler(allowed: set[str]):
+def make_handler(allowed: set[str], max_connections: int = MAX_CONNECTIONS):
+    open_now = [0]
+
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        if open_now[0] >= max_connections:
+            writer.close()            # full: refused at once, never queued
+            return
+        open_now[0] += 1
         try:
-            head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 30)
+            await _handle(reader, writer)
+        finally:
+            open_now[0] -= 1
+
+    async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), HEADER_TIMEOUT_S)
         except (asyncio.TimeoutError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, OSError):
             writer.close()
             return

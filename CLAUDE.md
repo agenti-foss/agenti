@@ -279,6 +279,10 @@ from `/proc/<pid>/mountinfo`.
   bounded); lines cut at 10,000 chars, docx refuses >4 MB. The API builds .docx in a
   child (`python3 -I docx.py`, own RLIMIT_CPU/AS, 20 s wall, 2 at once). test_docx times
   hostile lines in both.
+- **GUI port, relay, models (run-3 F27 F28 F31 F52 N04 N05 N07):** api/serve.py serves every socket systemd
+  hands over (loopback binds hold 127.0.0.1 AND ::1); the GUI port let go = everyone signed out; every run
+  unit has AGENTI_RELAY + Requires=agenti-relay.socket (engine/preflight refuse without); relay caps
+  connections, 5 s header wait, LimitNOFILE; `keystore.paired_local_key`; doubly prefixed models refused.
 - **Approvals (run-3 F22 F23 F29 F30):** dates only canonical YYYY-MM-DD; console approve of what someone
   else saved needs `--expect-digest`; under require-separate-approver root writes `run-approval-digest`
   and preflight/load_engagement refuse another approval; a built agent a package now owns isn't removable.

@@ -48,6 +48,14 @@ This keeps the existing destinations, or the cloud defaults when no custom
 list exists. It restarts an active relay; let current model requests finish
 before changing it. The web interface cannot add relay destinations.
 
+Every run, of every agent, reaches its model only through the relay. A run
+whose unit has no relay setting refuses to start and says how to fix it.
+
+**A self-hosted address and its key stay together.** When a key tier names a
+self-hosted address, it always holds the key line for it too (empty if the
+server needs no key), so a key saved in a broader tier is never sent to a
+different server named in a narrower one.
+
 **Settings → Engagement → Allowed models** accepts one name or wildcard
 per line: `anthropic:*`, `openai:gpt-5.1`, `local:*`. Existing Claude aliases
 `haiku`, `sonnet`, and `opus` still work. A provider's live list is filtered

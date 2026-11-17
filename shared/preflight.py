@@ -232,7 +232,12 @@ def check_egress() -> None:
     ctx = ssl.create_default_context()
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     relay = os.environ.get("AGENTI_RELAY", "")
-    via = f" via the relay ({relay})" if relay else ""
+    if not relay:
+        add(False, "api-egress", "this run has no model relay (AGENTI_RELAY is not set): a model is reached "
+                                 "only through agenti-relay (audit run 3, F31). Re-render the agent's unit: "
+                                 "sudo dpkg-reconfigure agenti")
+        return
+    via = f" via the relay ({relay})"
     try:
         from urllib.parse import urlsplit
         import model_registry

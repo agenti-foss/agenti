@@ -175,7 +175,7 @@ TMP = Path(tempfile.mkdtemp())
 def spec(**kw):
     base = dict(model="openai:gpt-5.1", system_prompt="You are a recon agent.", contract=CONTRACT,
                 pre_tool_hook=guard, post_tool_hook=inbox, max_turns=10, max_budget_usd=1.0,
-                state_dir=TMP, env={"OPENAI_API_KEY": "sk-test"},
+                state_dir=TMP, env={"OPENAI_API_KEY": "sk-test", "AGENTI_RELAY": "http://127.0.0.1:9"},
                 model_prices={"openai:gpt-5.1": [1.0, 2.0]})
     base.update(kw)
     return SessionSpec(**base)
@@ -343,7 +343,8 @@ try:
     check("no API key is refused", False, True)
 except EngineError as e:
     check("no API key is refused, naming the key", "OPENAI_API_KEY" in str(e), True)
-loc = spec(model="local:qwen3:32b", env={"LOCAL_LLM_BASE_URL": "http://10.9.9.9:11434/v1"}, model_prices={})
+loc = spec(model="local:qwen3:32b", env={"LOCAL_LLM_BASE_URL": "http://10.9.9.9:11434/v1",
+                                         "AGENTI_RELAY": "http://127.0.0.1:9"}, model_prices={})
 s = Script([say("hi")])
 ev = asyncio.run(run(engine_openai.OpenAISession(loc, provider("local"), post=s)))
 check("a self-hosted model needs no key and no price", (ev[-1].subtype, s.requests[0]["url"], s.requests[0]["headers"]),
@@ -353,6 +354,12 @@ try:
     check("self-hosted with no address is refused", False, True)
 except EngineError as e:
     check("self-hosted with no address is refused, naming the setting", "LOCAL_LLM_BASE_URL" in str(e), True)
+try:
+    engine_openai.OpenAISession(spec(env={"OPENAI_API_KEY": "sk-test"}), provider(), post=Script([]))
+    check("audit run 3, F31: a session with no model relay is refused", "opened", "refused")
+except EngineError as e:
+    check("audit run 3, F31: a session with no model relay is refused",
+          "refused" if "no model relay" in str(e) else str(e), "refused")
 
 section("interrupt, model switch, resume")
 

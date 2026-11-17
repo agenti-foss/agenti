@@ -422,8 +422,22 @@ def _install_kmk(kmk: bytes) -> None:
     _write(run_dir() / ".kmk", _b64(kmk).encode())
 
 
+def paired_local_key(text: str) -> str:
+    """A tier that names a self-hosted address always carries the key line
+    for it, empty when that server needs none. Otherwise a broader tier's
+    key filled the gap, and was sent to this tier's (different) server (audit
+    run 3, F52); an empty narrower line wins in every merge."""
+    lines = text.splitlines()
+    names = {ln.split("=", 1)[0] for ln in lines if "=" in ln and not ln.lstrip().startswith("#")}
+    if "LOCAL_LLM_BASE_URL" in names and "LOCAL_LLM_API_KEY" not in names:
+        lines.append("LOCAL_LLM_API_KEY=")
+        return "\n".join(lines) + "\n"
+    return text
+
+
 def _store_tier(kmk: bytes, root: Path, rel: str, text: str) -> None:
     """One tier: encrypted on disk, unlocked copy in memory, no plain file."""
+    text = paired_local_key(text)
     _write(root / rel / ENC, encrypt_tier(kmk, rel, text))
     _write(run_dir() / rel / PLAIN, text.encode())
     _shred(root / rel / PLAIN)
@@ -450,7 +464,8 @@ def _mirror(kmk: bytes, root: Path) -> int:
     for rel in all_tiers(root):
         enc = root / rel / ENC
         if enc.is_file():
-            _write(run_dir() / rel / PLAIN, decrypt_tier(kmk, rel, enc.read_bytes()).encode())
+            _write(run_dir() / rel / PLAIN,
+                   paired_local_key(decrypt_tier(kmk, rel, enc.read_bytes())).encode())
             n += 1
     return n
 
@@ -589,6 +604,7 @@ def put(rel: str, text: str, root=None, passphrase: str | None = None) -> dict:
 
 
 def _put(rel: str, text: str, root: Path, passphrase: str | None) -> dict:   # holds _lock()
+    text = paired_local_key(text)
     if len(text.encode()) > 65536:
         raise KeystoreError("a key file is limited to 64 KiB")
     if not _seal_info() and (passphrase is not None or not _tiers_with(root, PLAIN)):
@@ -633,6 +649,9 @@ def set_vars(rel: str, values: dict[str, str], root=None, passphrase: str | None
         kept = [line for line in get(rel, root).splitlines()
                 if VAR_RE.match(line) and "=" in line and line.split("=", 1)[0] not in values]
         new = [f"{k}={v}" for k, v in values.items() if v]
+        text0 = "\n".join([*kept, *new])
+        if "LOCAL_LLM_BASE_URL" in values:     # the address and its key stay one pair (F52)
+            new = [ln for ln in paired_local_key(text0).splitlines() if ln not in kept]
         text = "\n".join([f"# {rel} keys. Never commit or copy this anywhere.", *kept, *new]) + "\n"
         return _put(rel, text, root, passphrase)
 

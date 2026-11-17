@@ -115,6 +115,11 @@ keystore.set_vars("org", {"OPENAI_API_KEY": ""})
 check("an empty value removes the line", "OPENAI_API_KEY" not in keystore.get("org"))
 check("a bad variable name is refused", raises(lambda: keystore.set_vars("org", {"x=y": "1"}), "variable name"))
 check("whitespace in a value is refused", raises(lambda: keystore.set_vars("org", {"OPENAI_API_KEY": "a b"}), "whitespace"))
+keystore.set_vars("org", {"LOCAL_LLM_API_KEY": "", "LOCAL_LLM_BASE_URL": "http://10.0.0.9:11434/v1"})
+check("audit run 3, F52: a self-hosted address is saved WITH its key line (empty when it needs none)",
+      "LOCAL_LLM_API_KEY=\n" in keystore.get("org") + "\n" and "LOCAL_LLM_BASE_URL=" in keystore.get("org"))
+check("...so a broader tier's key never fills the gap", keystore.paired_local_key("LOCAL_LLM_BASE_URL=http://x\n")
+      == "LOCAL_LLM_BASE_URL=http://x\nLOCAL_LLM_API_KEY=\n")
 keystore.forget("org")
 
 print("== lock and unlock")

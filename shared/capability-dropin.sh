@@ -115,7 +115,7 @@ render_slot_template() {
     local packet=''
     [[ " $PACKET_CAPTURE_AGENTS " == *" $agent "* ]] && packet='s/^RestrictAddressFamilies=\(.*\)$/RestrictAddressFamilies=\1 AF_PACKET/;'
     # A sed failure renders nothing: never write a truncated unit (F04).
-    rendered=$(sed "${gate:+$gate;}${packet}s/__SVC_USER__/$acct/g; s/__AGENT__/$agent/g; s#__ROOT__#$AGENTI_ROOT#g; s#__KEYS__#$AGENTI_KEYS_RUN#g; s#__LIBDIR__#$AGENTI_LIBDIR#g; s#__MASTER__#$master#g; s#__PYTHON__#$AGENT_PYTHON#g" "$src") \
+    rendered=$(sed "${gate:+$gate;}${packet}s/__SVC_USER__/$acct/g; s/__AGENT__/$agent/g; s#__ROOT__#$AGENTI_ROOT#g; s#__KEYS__#$AGENTI_KEYS_RUN#g; s#__LIBDIR__#$AGENTI_LIBDIR#g; s#__MASTER__#$master#g; s#__PYTHON__#$AGENT_PYTHON#g; s#__RELAY__#${AGENTI_RELAY_ADDR:-127.0.0.1:8429}#g" "$src") \
         && [[ -n "$rendered" ]] || { warn "$agent: could not render its unit from $src"; return 1; }
     [[ -f "$path" && "$(cat "$path")" == "$rendered" ]] && return 0
     printf '%s\n' "$rendered" > "$path"
