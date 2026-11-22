@@ -358,8 +358,9 @@ def _caps_of(path: Path):
 check("enum ships an empty .capabilities file (no capabilities)",
       _caps_of(_repo / "enum-agent" / "enum.capabilities"), [])
 check("research too", _caps_of(_repo / "research-agent" / "research.capabilities"), [])
-check("trafficmon keeps the template's CAP_NET_RAW + CAP_NET_ADMIN (no file narrows it)",
-      _caps_of(_repo / "trafficmon-agent" / "trafficmon.capabilities"), None)
+check("trafficmon keeps CAP_NET_RAW + CAP_NET_ADMIN for its capture, plus CAP_SYS_ADMIN (bounding only) "
+      "for the sandbox its parsers run in (design item 7.1)",
+      _caps_of(_repo / "trafficmon-agent" / "trafficmon.capabilities"), ["CAP_NET_RAW", "CAP_NET_ADMIN", "CAP_SYS_ADMIN"])
 _tpl = (_repo / "shared" / "agenti-instance@.service").read_text().splitlines()
 check("every run unit is native-syscalls only (N13)", "SystemCallArchitectures=native" in _tpl, True)
 _exp = _repo.parent / "agenti-exploit" / "exploit-agent" / "exploit.capabilities"

@@ -387,7 +387,13 @@ _tm = (HERE.parent / "trafficmon-agent" / "trafficmon-agent.py").read_text()
 _tmt = _ast.parse(_tm)
 _fn = {n.name: _ast.get_source_segment(_tm, n) for n in _ast.walk(_tmt) if isinstance(n, _ast.FunctionDef)}
 check("zeek runs in a private temp folder; only allow-listed, scrubbed logs reach the evidence (F03)",
-      ("cwd=raw" in _fn["run_zeek"], "_scrub_zeek_log" in _fn["run_zeek"]), (True, True))
+      ("output_dir=raw" in _fn["run_zeek"], "_scrub_zeek_log" in _fn["run_zeek"]), (True, True))
+check("design item 7.1: every parser of the capture runs in the sandbox (zeek, suricata, each tshark pass)",
+      ("_parse(" in _fn["run_zeek"], "_parse(" in _fn["run_suricata"],
+       "_run_split" not in _fn["tshark_evidence"] and "_parse(" in _fn["tshark_evidence"],
+       "sandbox.run(" in _fn["_parse"]), (True, True, True, True))
+check("...and with no sandbox the parser does not run (126), it is never run unprotected",
+      ("SandboxUnavailable" in _fn["_parse"], "return 126" in _fn["_parse"]), (True, True))
 check("the capture window is capped to half the run's timeout", "profile.timeout_s // 2" in _fn["configure"], True)
 check("main takes no --window (a dev-only way past the window ceiling)", "--window" in _fn["main"], False)
 

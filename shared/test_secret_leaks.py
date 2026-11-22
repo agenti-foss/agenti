@@ -283,23 +283,29 @@ def _no_needles(folder):
 real_suricata = shutil.which("suricata")
 wd = tmp / "ev-suricata"
 if real_suricata is None:
-    # A stand-in that writes what the host config writes, plus the raw logs.
-    (bindir / "suricata").write_text(
-        "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = -l ] && L=$2; shift; done\n"
-        "printf '%s\\n' '{\"event_type\":\"ftp\",\"ftp\":{\"command\":\"PASS\",\"command_data\":\"dummy-pw-000\"}}'"
-        " > \"$L/eve.json\"\necho 'suricata dummy-pw-000' > \"$L/suricata.log\"\n"
-        "echo 'stats' > \"$L/stats.log\"\necho 'alert line' > \"$L/fast.log\"\nenv > \"$L/env.txt\"\n")
-    (bindir / "suricata").chmod(0o755)
-    print("  (no suricata installed: a stand-in writing the host config's FTP event runs instead)")
-logs = tm.run_suricata(pcap, wd)
-check("Suricata: only eve.json and fast.log reach the evidence folder",
-      sorted(p.name for p in wd.iterdir()), sorted(p.name for p in logs) or ["eve.json", "fast.log"])
-check("Suricata: no FTP password, token path or query value in the evidence", _no_needles(wd), [])
-check("Suricata: its raw output folder is gone (nothing left in a temp folder)",
-      [p for p in Path(tempfile.gettempdir()).glob("suricata-*") if p.stat().st_uid == os.getuid()
-       and (p / "eve.json").exists()], [])
-if real_suricata:
-    check("Suricata really ran (an eve.json came out)", (wd / "eve.json").exists(), True)
+    # Suricata runs in the sandbox (design item 7.1), which sees only the
+    # host's /usr: a stand-in program on PATH cannot run there.
+    skip("Suricata's evidence filter on a real run", "suricata not installed")
+else:
+    logs = tm.run_suricata(pcap, wd)
+    check("Suricata really ran, in the sandbox (an eve.json came out)", (wd / "eve.json").exists(), True)
+    check("Suricata: only eve.json and fast.log reach the evidence folder",
+          sorted(p.name for p in wd.iterdir()), sorted(p.name for p in logs))
+    check("Suricata: no FTP password, token path or query value in the evidence", _no_needles(wd), [])
+    check("Suricata: its raw output folder is gone (nothing left in a temp folder)",
+          [p for p in Path(tempfile.gettempdir()).glob("suricata-*") if p.stat().st_uid == os.getuid()
+           and (p / "eve.json").exists()], [])
+
+section("design item 7.1: trafficmon's parsers run in the sandbox: no key, no network, no slot HOME")
+_inside = tm._parse(["sh", "-c", "env; echo NET:; cat /proc/net/dev"], pcap)
+if _inside[0] == 126:
+    skip("a parser inside the sandbox", _inside[2])
+else:
+    check("a parser sees no provider key, relay or PYTHONPATH", [k for k in SECRET_VARS if f"{k}=" in _inside[1]], [])
+    check("...a throwaway HOME, never the run's slot", "HOME=/tmp" in _inside[1], True)
+    check("...and no network but loopback",
+          sorted(ln.split(":")[0].strip() for ln in _inside[1].split("NET:", 1)[1].splitlines()[2:] if ":" in ln),
+          ["lo"])
 
 real_tshark = shutil.which("tshark")
 if real_tshark is None:

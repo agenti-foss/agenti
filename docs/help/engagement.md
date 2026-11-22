@@ -107,6 +107,12 @@ the AI model or a report:
 - web addresses keep the page and the names of their parameters, but not the
   values: `/reset/a1b2c3d4e5?token=...` is kept as `/reset/{redacted}?token=`.
 
+Whatever the setting, the programs that read the captured traffic (tshark,
+Suricata, Zeek) run in the same sandbox as file analysis: no network, no API
+keys, no access to the run's folder beyond the capture itself. A booby-trapped
+packet that crashes one of them gets nothing it could use. If the sandbox isn't
+available on the machine, they don't run, and the report says so.
+
 ## Messages
 
 | Message | What it means | What to do |

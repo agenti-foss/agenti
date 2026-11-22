@@ -1,0 +1,12 @@
+# trafficmon.capabilities — Linux capabilities this agent's run units get.
+#
+# CAP_NET_RAW + CAP_NET_ADMIN: the capture itself (tcpdump/dumpcap), the only
+# agent that keeps them (audit run 3, F56/N03).
+# CAP_SYS_ADMIN: bounding set ONLY, never ambient — what bubblewrap needs to
+# build the sandbox every parser (tshark, Suricata, Zeek) now runs in, so no
+# dissector of hostile packets runs with these capabilities or the run's
+# environment (audit run 3, design item 7.1). capability-dropin.sh relaxes the
+# two hardening booleans the sandbox needs with it, as for file-analysis agents.
+CAP_NET_RAW
+CAP_NET_ADMIN
+CAP_SYS_ADMIN

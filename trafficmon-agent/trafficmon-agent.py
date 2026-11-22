@@ -53,7 +53,9 @@ from engagement_context import (build_system_prompt, outside_window,
 import agent_runtime
 import paths
 import run_secrets
+import sandbox
 import session_runner
+import suricata_offline
 from agent_contract import AgentContract
 from scope_cidr import CIDRScope
 
@@ -248,6 +250,33 @@ def _run_split(cmd: list[str], timeout: int, cwd: Path | None = None) -> tuple[i
         return 127, "", "not installed"
 
 
+# ---------------------------------------------------------------------------
+# Parsers run in the analysis sandbox (audit run 3, design item 7.1). tshark,
+# Suricata and Zeek dissect packets any in-scope host (or anything spoofing
+# one) chose. In the run unit they had CAP_NET_RAW, AF_PACKET, the slot as
+# HOME and the whole syscall surface: one dissector bug was a foothold. The
+# capture alone (tcpdump) runs here; every parser reads the saved file in
+# bubblewrap + seccomp with no network, no capabilities, no environment and a
+# throwaway HOME, the capture read-only at /in. No sandbox, no parsing: the
+# run says so instead of parsing unprotected.
+# ---------------------------------------------------------------------------
+PCAP_ARG = "{PCAP}"
+
+
+def _parse(cmd: list[str], pcap: Path, profile: str = "analysis", *,
+           output_dir: Path | None = None, binds=()) -> tuple[int, str, str]:
+    """(exit code, stdout, stderr) of a parser over `pcap` in the sandbox;
+    PCAP_ARG in `cmd` names the capture. 126 when the sandbox is unavailable."""
+    argv = [f"{sandbox.IN_DIR}/{pcap.name}" if a == PCAP_ARG else a for a in cmd]
+    try:
+        res = sandbox.run(argv, profile, input_dir=pcap.parent, output_dir=output_dir, binds=binds)
+    except sandbox.SandboxUnavailable as e:
+        return 126, "", f"the parser sandbox is unavailable, so {cmd[0]} did not run: {e}"
+    if res.limit_hit:
+        LOG.warning("PARSER | %s %s", cmd[0], res.summary())
+    return res.exit_code, res.stdout or "", res.stderr or ""
+
+
 def _run(cmd: list[str], timeout: int, cwd: Path | None = None) -> tuple[int, str]:
     """Combined output, for callers that only want a diagnostic string."""
     rc, out, err = _run_split(cmd, timeout, cwd)
@@ -320,7 +349,9 @@ def run_zeek(pcap: Path, workdir: Path) -> list[Path]:
     # the allow-listed logs come across, scrubbed (audit run 3, F03).
     raw = Path(tempfile.mkdtemp(prefix="zeek-"))
     try:
-        rc, out = _run(["zeek", "-C", "-r", str(pcap), "LogAscii::use_json=F"], timeout=600, cwd=raw)
+        rc, out, err = _parse(["zeek", "-C", "-r", PCAP_ARG, "LogAscii::use_json=F"], pcap, output_dir=raw)
+        if rc == 126:
+            FILTER_ERRORS.append(f"zeek: {err}")
         logs = [p for p in (_scrub_zeek_log(src, workdir / src.name) for src in sorted(raw.glob("*.log")))
                 if p is not None]
     finally:
@@ -340,9 +371,20 @@ def run_suricata(pcap: Path, workdir: Path) -> list[Path]:
     # copy of eve.json (event types and fields that are metadata) and the
     # alert lines of fast.log reach the evidence the model reads (audit run 3,
     # F03). suricata.log and stats.log stay behind and are deleted.
+    if not suricata_offline.available():
+        LOG.warning("SURICATA | its offline configuration is missing, so it did not run")
+        return []
     raw = Path(tempfile.mkdtemp(prefix="suricata-"))
+    rules_dir, _note = suricata_offline.rules_source()
+    spare = Path(tempfile.mkdtemp(prefix="suricata-norules-")) if rules_dir is None else None
     try:
-        rc, out = _run(["suricata", "-r", str(pcap), "-l", str(raw)], timeout=600, cwd=raw)
+        # Agenti's own offline config at a fixed path (the file-analysis
+        # agents' suricata), the capture read-only; output in a private folder.
+        rc, out, err = _parse(["suricata", "-c", f"{suricata_offline.CFG_DEST}/suricata.yaml",
+                               "-l", sandbox.OUT_DIR, "-r", PCAP_ARG], pcap, "suricata",
+                              output_dir=raw, binds=suricata_offline.binds(spare))
+        if rc == 126:
+            FILTER_ERRORS.append(f"suricata: {err}")
         logs = []
         if (raw / "eve.json").exists():
             logs.append(_filter_eve(raw / "eve.json", workdir / "eve.json"))
@@ -351,6 +393,8 @@ def run_suricata(pcap: Path, workdir: Path) -> list[Path]:
             logs.append(workdir / "fast.log")
     finally:
         shutil.rmtree(raw, ignore_errors=True)
+        if spare is not None:
+            shutil.rmtree(spare, ignore_errors=True)
     LOG.info("SURICATA | rc=%s | %d log(s)", rc, len(logs))
     return logs
 
@@ -511,8 +555,7 @@ def tshark_evidence(pcap: Path, base: Path) -> list[Path]:
         ran" — a silent hole in the assessment. A detector that can fail
         invisibly is worse than no detector, because its silence gets trusted.
         """
-        rc, out, err = _run_split(["tshark", "-r", str(pcap), "-n"] + args,
-                                  timeout=300)
+        rc, out, err = _parse(["tshark", "-r", PCAP_ARG, "-n"] + args, pcap)
         body = out.strip()
         if rc not in (0, 2):
             LOG.error("TSHARK | %s FAILED (rc=%s) — this detector did NOT run: %s",
@@ -625,8 +668,8 @@ def tshark_evidence(pcap: Path, base: Path) -> list[Path]:
     # 9 MB on a scan window because every probed port is its own conversation;
     # the agent could never read one without truncating. Port-level detail is
     # already in conn.log, where it can be grepped.
-    rc, sout, serr = _run_split(["tshark", "-r", str(pcap), "-n", "-q",
-                                 "-z", "io,phs", "-z", "endpoints,ip"], timeout=300)
+    rc, sout, serr = _parse(["tshark", "-r", PCAP_ARG, "-n", "-q",
+                             "-z", "io,phs", "-z", "endpoints,ip"], pcap)
     if sout.strip():
         outp = base / "summary.txt"
         outp.write_text(sout)

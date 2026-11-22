@@ -77,8 +77,8 @@ test creation/deletion, disabled afterwards.
    from the systemd unit's capabilities, narrowed per agent by a `.capabilities`
    file that can only *remove* from the template set (`CAP_NET_RAW`,
    `CAP_NET_ADMIN`: trafficmon only since run 3 F56/N03; enum, exploit and built recon agents ship an
-   empty file; AF_PACKET: trafficmon only; native syscalls only (N13); file-analysis agents get `CAP_SYS_ADMIN` in the **bounding
-   set only** for bubblewrap).
+   empty file; AF_PACKET: trafficmon only; native syscalls only (N13); file-analysis agents and trafficmon (its parsers) get `CAP_SYS_ADMIN` in the
+   **bounding set only** for bubblewrap).
 5. **Agent run units are never `systemctl enable`d** (only the GUI, the relay's port
    socket (2026-10-23), the retention timer and `agenti-keys` (a oneshot unlocking
    TPM-sealed keys) start on boot). **API keys are encrypted at all times**
@@ -274,6 +274,10 @@ from `/proc/<pid>/mountinfo`.
   `LimitCORE=0`. trafficmon's suricata/zeek write to a temp dir; only allow-listed eve
   events/fields and zeek logs/columns reach evidence; URIs go through `_scrub_uri`.
   A forbidden pcap is deleted in a `finally`, also from capture_host's worker thread.
+- **trafficmon parsers sandboxed (run-3 design item 7.1):** only tcpdump runs in the unit; tshark,
+  Suricata (offline yaml, `suricata_offline.binds`) and Zeek read the saved pcap through `_parse` →
+  `sandbox.run` (pcap ro at /in); no sandbox → rc 126, not run; trafficmon.capabilities adds
+  CAP_SYS_ADMIN (bounding only).
 - **Report rendering (run-3 F01):** docx.py and markdown.js share one grammar of LINEAR
   patterns only (heading #s trimmed with str methods, table separator cell by cell, link
   bounded); lines cut at 10,000 chars, docx refuses >4 MB. The API builds .docx in a
