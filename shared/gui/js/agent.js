@@ -305,8 +305,19 @@ document.addEventListener("DOMContentLoaded", async function () {
     const row = b.closest("[data-id]");
     b.disabled = true;
     try {
-      await Agenti.post(`${base}/tool-approvals/${encodeURIComponent(row.dataset.id)}`,
-        { slot: row.dataset.slot, decision: b.dataset.decide });
+      const url = `${base}/tool-approvals/${encodeURIComponent(row.dataset.id)}`;
+      const body = { slot: row.dataset.slot, decision: b.dataset.decide };
+      // Allowing a program widens what the run may do: it takes your password
+      // and a fresh 2FA code, or a passkey (decision 6). Declining is one click.
+      if (b.dataset.decide === "approve") {
+        const res = await Agenti.approvePost(url, body, {
+          title: "Allow this program for this run?",
+          description: "The agent may use it for this run only, on in-scope targets, with every safety check still applied.",
+        });
+        if (!res) { b.disabled = false; return; }
+      } else {
+        await Agenti.post(url, body);
+      }
       approvalKey = null; approvalBox.hidden = true; approvalBox.innerHTML = "";
     } catch (err) { b.disabled = false; Agenti.ask({ title: "The decision wasn't recorded", body: Agenti.errorText(err), notice: true }); }
   });

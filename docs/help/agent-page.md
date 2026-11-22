@@ -79,7 +79,9 @@ not use up the run's time limit (that limit counts only the time the agent is wo
 If nobody answers within 24 hours the run ends as incomplete, and its report names the
 question that was left unanswered.
 If the agent asks to use an extra program, **Allow for this run** applies to this
-run only. Scope and safety checks still apply to every command.
+run only. Scope and safety checks still apply to every command. Allowing it asks
+for your password and a fresh 2FA code (or a passkey), because it widens what
+the run may do; **Decline** is one click.
 
 ## Report and marking a run complete
 

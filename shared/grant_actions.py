@@ -89,6 +89,27 @@ def action_decision(op: str, agent: str, request_id: str, options_hash: str, own
             "owner": owner, "resource": resource}
 
 
+def agent_scope_digest(in_scope, out_of_scope) -> str:
+    """The SHA-256 a widening agent-scope grant is bound to: the exact lists,
+    in the order given (audit run 3, F57)."""
+    import hashlib
+    import json
+    return hashlib.sha256(json.dumps({"in": list(in_scope), "out": list(out_of_scope)},
+                                     separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
+
+
+def agent_scope(agent: str, scope_kind: str, sha256: str, resource: str) -> dict:
+    """A web save that widens an agent's own scope (decision 6)."""
+    return {"op": "agent-scope-set", "agent": agent, "scope_kind": scope_kind, "sha256": sha256,
+            "resource": resource}
+
+
+def tool_approve(agent: str, owner: str, slot: str, request_id: str, resource: str) -> dict:
+    """An operator allowing one offered program for one of their runs (decision 6)."""
+    return {"op": "tool-approve", "agent": agent, "owner": owner, "slot": slot, "request_id": request_id,
+            "resource": resource}
+
+
 def vault_enable(size: str, resource: str) -> dict:
     return {"op": "vault-enable", "size": size, "resource": resource}
 

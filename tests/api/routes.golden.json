@@ -965,9 +965,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:start",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:start"
      }
     ],
     [
@@ -1024,9 +1023,8 @@
      "authd",
      "authorize",
      {
-      "permission": "output:delete",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "output:delete"
      }
     ],
     [
@@ -1092,9 +1090,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:start",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:start"
      }
     ],
     [
@@ -1152,9 +1149,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -1208,9 +1204,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -1265,9 +1260,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:read"
      }
     ],
     [
@@ -1320,9 +1314,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:read"
      }
     ],
     [
@@ -1351,9 +1344,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:read"
      }
     ],
     [
@@ -1406,9 +1398,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:read"
      }
     ],
     [
@@ -1466,9 +1457,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:read"
      }
     ],
     [
@@ -1496,9 +1486,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:read"
      }
     ],
     [
@@ -1551,9 +1540,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:read"
      }
     ],
     [
@@ -1607,9 +1595,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:read"
      }
     ],
     [
@@ -1637,9 +1624,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:read"
      }
     ],
     [
@@ -1667,9 +1653,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:read"
      }
     ],
     [
@@ -1751,9 +1736,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:chat",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:chat"
      }
     ],
     [
@@ -1808,9 +1792,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:read"
      }
     ],
     [
@@ -1863,9 +1846,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:read"
      }
     ],
     [
@@ -1895,9 +1877,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:read"
      }
     ],
     [
@@ -1929,9 +1910,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:read"
      }
     ],
     [
@@ -1990,9 +1970,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:read"
      }
     ],
     [
@@ -2051,9 +2030,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:start",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:start"
      }
     ],
     [
@@ -2089,9 +2067,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:read"
      }
     ],
     [
@@ -2124,9 +2101,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:read"
      }
     ],
     [
@@ -2160,9 +2136,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:read"
      }
     ],
     [
@@ -2217,9 +2192,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:start",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:start"
      }
     ],
     [
@@ -2274,9 +2248,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:read"
      }
     ],
     [
@@ -2318,9 +2291,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:read"
      }
     ]
    ],
@@ -2365,9 +2337,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:chat",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:chat"
      }
     ],
     [
@@ -2423,9 +2394,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:read"
      }
     ],
     [
@@ -2573,9 +2543,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:read"
      }
     ],
     [
@@ -2773,9 +2742,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:read"
      }
     ],
     [
@@ -2868,9 +2836,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:read"
      }
     ],
     [
@@ -2927,9 +2894,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:read"
      }
     ],
     [
@@ -2984,9 +2950,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:read"
      }
     ],
     [
@@ -3092,9 +3057,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:read"
      }
     ],
     [
@@ -3149,9 +3113,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:read"
      }
     ],
     [
@@ -3207,9 +3170,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:read"
      }
     ],
     [
@@ -3265,9 +3227,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:read"
      }
     ],
     [
@@ -3298,9 +3259,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:read"
      }
     ],
     [
@@ -3336,9 +3296,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:read"
      }
     ],
     [
@@ -3371,9 +3330,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:read"
      }
     ],
     [
@@ -3429,9 +3387,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:read"
      }
     ],
     [
@@ -3475,9 +3432,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:read",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:read"
      }
     ]
    ],
@@ -3522,9 +3478,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -3578,9 +3533,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -3634,9 +3588,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -3717,9 +3670,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -3800,9 +3752,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -3884,9 +3835,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -3944,9 +3894,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -4018,9 +3967,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -4102,9 +4050,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -4158,9 +4105,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -4214,9 +4160,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -4298,9 +4243,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -4374,9 +4318,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -4452,9 +4395,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -4523,9 +4465,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -4594,9 +4535,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -4655,9 +4595,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -4734,9 +4673,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -4810,9 +4748,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -4883,9 +4820,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -4958,9 +4894,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -5031,9 +4966,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -5087,9 +5021,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -5162,9 +5095,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -5235,9 +5167,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -5310,9 +5241,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -5383,9 +5313,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -5439,9 +5368,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:note",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:note"
      }
     ],
     [
@@ -5501,9 +5429,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:chat",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:chat"
      }
     ],
     [
@@ -5588,9 +5515,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:start",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:start"
      }
     ],
     [
@@ -5647,9 +5573,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:stop",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:stop"
      }
     ],
     [
@@ -5704,9 +5629,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:start",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:start"
      }
     ],
     [
@@ -5764,9 +5688,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:start",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:start"
      }
     ],
     [
@@ -5826,9 +5749,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:note",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:note"
      }
     ],
     [
@@ -5868,9 +5790,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:pause",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:pause"
      }
     ],
     [
@@ -5925,9 +5846,8 @@
      "authd",
      "authorize",
      {
-      "permission": "output:promote",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "output:promote"
      }
     ],
     [
@@ -5987,9 +5907,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:start",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:start"
      }
     ],
     [
@@ -6025,9 +5944,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:resume",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:resume"
      }
     ],
     [
@@ -6082,9 +6000,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:chat",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:chat"
      }
     ],
     [
@@ -6144,9 +6061,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:start",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:start"
      }
     ],
     [
@@ -6206,9 +6122,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:chat",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:chat"
      }
     ],
     [
@@ -6268,9 +6183,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:start",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:start"
      }
     ],
     [
@@ -6331,9 +6245,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:stop",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:stop"
      }
     ],
     [
@@ -6388,9 +6301,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:chat",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:chat"
      }
     ],
     [
@@ -7004,9 +6916,8 @@
      "authd",
      "authorize",
      {
-      "permission": "iam:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
      }
     ],
     [
@@ -7080,9 +6991,8 @@
      "authd",
      "authorize",
      {
-      "permission": "engagement:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "engagement:manage"
      }
     ],
     [
@@ -7153,9 +7063,8 @@
      "authd",
      "authorize",
      {
-      "permission": "engagement:approve",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "engagement:approve"
      }
     ],
     [
@@ -7226,9 +7135,8 @@
      "authd",
      "authorize",
      {
-      "permission": "engagement:approve",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "engagement:approve"
      }
     ],
     [
@@ -7307,9 +7215,8 @@
      "authd",
      "authorize",
      {
-      "permission": "engagement:approve",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "engagement:approve"
      }
     ],
     [
@@ -7365,9 +7272,8 @@
      "authd",
      "authorize",
      {
-      "permission": "engagement:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "engagement:manage"
      }
     ],
     [
@@ -7440,9 +7346,8 @@
      "authd",
      "authorize",
      {
-      "permission": "output:delete",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "output:delete"
      }
     ],
     [
@@ -7576,9 +7481,8 @@
      "authd",
      "authorize",
      {
-      "permission": "team:manage",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "team:manage"
      }
     ],
     [
@@ -7636,9 +7540,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:stop",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:stop"
      }
     ],
     [
@@ -7696,9 +7599,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:start",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:start"
      }
     ],
     [
@@ -7756,9 +7658,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:note",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:note"
      }
     ],
     [
@@ -7819,9 +7720,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:pause",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:pause"
      }
     ],
     [
@@ -7877,9 +7777,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:resume",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:resume"
      }
     ],
     [
@@ -7935,9 +7834,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:chat",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:chat"
      }
     ],
     [
@@ -7998,9 +7896,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:start",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:start"
      }
     ],
     [
@@ -8058,9 +7955,8 @@
      "authd",
      "authorize",
      {
-      "permission": "agent:stop",
-      "principal": "alice",
-      "via": "api:session"
+      "assertion": "assert:alice",
+      "permission": "agent:stop"
      }
     ],
     [

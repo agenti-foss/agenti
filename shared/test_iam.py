@@ -2159,5 +2159,19 @@ check("...naming the op and its plain fields, never a secret",
        for r in _rt40.execute("SELECT resource FROM authz_log")], [(True, False)] * 3)
 _rt40.close()
 
+section("decision 6: web widenings are spent only by the right approver")
+import grant_actions as _ga  # noqa: E402
+_rt6 = iam.open_runtime(tmp / "runtime-d6.db")
+_a = _ga.agent_scope("enum", "cidr", "a" * 64, iam.ORG_RESOURCE)
+check("an admin's agent-scope grant is spent and names the admin",
+      iam.web_approve_agent_scope(conn, _rt6, _a, iam.mint_action_grant(_rt6, "alice", _a)), "alice")
+_t = _ga.tool_approve("enum", "bob", "bob.run-0123abcd", "0123456789ab", iam.ORG_RESOURCE)
+try:
+    iam.web_approve_tool(conn, _rt6, _t, iam.mint_action_grant(_rt6, "alice", _t)); _r = "spent"
+except iam.IAMError as e:
+    _r = "refused" if "only its owner" in str(e) else str(e)
+check("a program approval for bob's run, approved by someone else, is refused", _r, "refused")
+_rt6.close()
+
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)

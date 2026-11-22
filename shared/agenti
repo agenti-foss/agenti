@@ -1904,17 +1904,35 @@ cmd_agent_scope() {
         _run_engagement_store agent-scope-show --agent "$agent" --scope-kind "$kind"
         return 0
     fi
-    local -a args=(); local by_override="" via; via=$(_via)
+    local -a args=(); local by_override="" via grant=""; via=$(_via)
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --by)      [[ $# -ge 2 ]] || die "--by needs a value"; by_override="$2"; shift 2 ;;
             --via)     [[ $# -ge 2 ]] || die "--via needs a value: cli or api"; shift 2 ;;   # ignored: from sudo
             --in|--out) [[ $# -ge 2 ]] || die "$1 needs a value, e.g. $1 192.0.2.31"; args+=("$1" "$2"); shift 2 ;;
+            --grant=*) grant="${1#*=}"; shift ;;
             --dry-run) DRY_RUN=1; shift ;;
             *) die "unknown option '$1' for agent-scope set (use --in, --out)" ;;
         esac
     done
     local by; by="${by_override:-$(invoking_user)}"
+    # From the web a widening needs a re-authenticated grant bound to these
+    # exact lists; without one the store refuses it (decision 6, audit run 3 F57).
+    if _from_api; then
+        if [[ -n "$grant" ]]; then
+            local ins=() outs=() i
+            for ((i = 0; i < ${#args[@]}; i += 2)); do
+                [[ "${args[i]}" == --in ]] && ins+=("${args[i+1]}") || outs+=("${args[i+1]}")
+            done
+            local digest; digest=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import grant_actions as g
+n = int(sys.argv[2]); print(g.agent_scope_digest(sys.argv[3:3 + n], sys.argv[3 + n:]))' \
+                "$LIBDIR" "${#ins[@]}" "${ins[@]}" "${outs[@]}")
+            _consume_grant approve-agent-scope --agent "$agent" --scope-kind "$kind" --sha256 "$digest" "--grant=$grant"
+            by="$GRANT_BY"
+        else
+            args+=(--refuse-widening)
+        fi
+    fi
     if [[ $DRY_RUN -eq 1 ]]; then
         note '  %s$ engagement_store.py agent-scope-set --agent %s --by %s %s%s\n' "$c_d" "$agent" "$by" "${args[*]}" "$c_0"
         [[ $JSON -eq 1 ]] && printf '{"agent":%s,"dry_run":true}\n' "$(json_str "$agent")"
@@ -4256,13 +4274,13 @@ cmd_admin_tool_approvals() {
     ensure_vault
     local trp; trp=$(code_file tool_approvals.py) || missing_code tool_approvals.py
     local tverb="${2:-}"; shift 2 2>/dev/null || die "usage: agenti admin tool-approvals <pending|decide> ..."
-    local t_agent="" t_user="" t_slot="" t_id="" t_decision="" t_by=""
+    local t_agent="" t_user="" t_slot="" t_id="" t_decision="" t_by="" t_grant=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --agent=*) t_agent="${1#*=}"; shift ;;
             --user=*) t_user="${1#*=}"; shift ;;     --slot=*) t_slot="${1#*=}"; shift ;;
             --id=*) t_id="${1#*=}"; shift ;;         --decision=*) t_decision="${1#*=}"; shift ;;
-            --by=*) t_by="${1#*=}"; shift ;;
+            --by=*) t_by="${1#*=}"; shift ;;         --grant=*) t_grant="${1#*=}"; shift ;;
             *) die "unknown option '$1' for tool-approvals (options are --name=value)" ;;
         esac
     done
@@ -4302,6 +4320,14 @@ print(json.dumps(m))')
         case "$t_decision" in approve|deny) ;; *) die "--decision must be approve or deny" ;; esac
         local found=0; for sl in "${t_slots[@]}"; do [[ "$sl" == "$t_slot" ]] && found=1; done
         [[ $found -eq 1 ]] || die "'$t_slot' is not a run of $t_user's that is going now (a request ends with its run)."
+        # Allowing a program widens what the run may do: from the web it needs
+        # the owner's fresh re-authentication; declining stays one click
+        # (decision 6, audit run 3).
+        if _from_api && [[ "$t_decision" == approve ]]; then
+            [[ -n "$t_grant" ]] || die_code grant-required "allowing a program for a run needs your password and a fresh 2FA code, or a passkey. Nothing was changed."
+            _consume_grant approve-tool --agent "$t_agent" --owner "$t_user" --slot "$t_slot" --id "$t_id" "--grant=$t_grant"
+            t_by="$GRANT_BY"
+        fi
         tout=$(python3 "$trp" "${tcommon[@]}" --group "$SVC_USER" \
                     --slot-dir "$AGENTI_ROOT/org/$t_agent/instances/$t_slot" decide "$t_id" "$t_decision" --by "$t_by" 2>&1) || trc=$?
         [[ $trc -eq 0 ]] || _die_json "$tout" "the decision was not recorded: $tout"

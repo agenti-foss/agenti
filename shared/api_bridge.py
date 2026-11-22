@@ -36,6 +36,7 @@ grant checks): this is a second, independent gate in front of them.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -86,8 +87,14 @@ class Refused(Exception):
 
 
 def _read_request(fd: int = 0) -> list[str]:
-    """The first line of stdin, read one byte at a time so the rest of stdin
-    (a body some verbs take) is left untouched for agenti."""
+    """The argv of the request line (see read_request)."""
+    return read_request(fd)[0]
+
+
+def read_request(fd: int = 0) -> tuple[list[str], str]:
+    """(argv, caller assertion or "") from the first line of stdin, read one
+    byte at a time so the rest of stdin (a body some verbs take) is left
+    untouched for agenti."""
     buf = bytearray()
     while len(buf) <= MAX_INPUT_LINE:
         b = os.read(fd, 1)
@@ -105,7 +112,10 @@ def _read_request(fd: int = 0) -> list[str]:
         raise Refused('the request must be {"argv": ["verb", ...]}')
     if len(argv) > MAX_ARGS:
         raise Refused("too many arguments")
-    return argv
+    caller = req.get("caller", "")
+    if not isinstance(caller, str) or len(caller) > 2048:
+        raise Refused("the caller assertion is malformed")
+    return argv, caller
 
 
 def dispatched(argv: list[str]) -> list[str]:
@@ -217,6 +227,71 @@ def check(argv: list[str]) -> None:
     _need(not (argv[1] == "history" and "hide" in argv[2:3]), f"{first} history hide")
 
 
+# ---------------------------------------------------------------------------
+# Who is asking (audit run 3, design item 7.3). authd signs it; root verifies
+# it here, and every identity in the command must be that caller (or someone
+# the caller may act for). The web tier no longer chooses whose name root
+# writes into a record or whose run it touches.
+# ---------------------------------------------------------------------------
+LIBDIR = Path("/usr/lib/agenti")
+# The only commands the web tier sends with nobody signed in: first-run setup
+# and the one-time links (each carries its own single-use secret).
+CALLERLESS = frozenset({"setup-first-admin", "enrol-check", "enrol-consume",
+                        "password-reset-check", "password-reset-consume"})
+# Flags naming who acts: always the caller.
+ACTOR_FLAGS = ("--by", "--author")
+# Flags naming whose things are touched: the caller, or someone down the
+# dashboard ladder (iam.dashboard_access); admin reads by iam:read.
+SUBJECT_FLAGS = ("--owner", "--user")
+# admin verbs whose principal positional (index into the dispatched argv) is
+# the caller's own: the self-service flows.
+SELF_POSITIONAL = {"self": 3, "passkey-commit": 2, "passkey-list": 2}
+IAM_READ_SUBJECT_VERBS = frozenset({"bindings", "outputs-view"})
+
+
+def _flag_values(argv: list[str], names: tuple[str, ...]) -> list[str]:
+    out = []
+    for i, a in enumerate(argv):
+        name, eq, val = a.partition("=")
+        if name in names:
+            out.append(val if eq else (argv[i + 1] if i + 1 < len(argv) else ""))
+    return out
+
+
+def callerless(argv: list[str]) -> bool:
+    d = dispatched(argv)
+    return len(d) > 1 and d[0] == "admin" and d[1] in CALLERLESS
+
+
+def check_identities(argv: list[str], caller: str, may_act_for, may_read_iam) -> None:
+    """Raise Refused unless every identity in `argv` is `caller`, or one the
+    caller may act for. `may_act_for(target)` is iam.dashboard_access's
+    answer, `may_read_iam()` whether the caller holds iam:read."""
+    for value in _flag_values(argv, ACTOR_FLAGS):
+        _need(value == caller, f"an actor other than the caller ({value!r})")
+    d = dispatched(argv)
+    admin_read = len(d) > 1 and d[0] == "admin" and d[1] in IAM_READ_SUBJECT_VERBS
+    for value in _flag_values(argv, SUBJECT_FLAGS):
+        if value == caller:
+            continue
+        _need(may_act_for(value) or (admin_read and may_read_iam()),
+              f"another user's things ({value!r}) without the right to act for them")
+    if len(d) > 1 and d[0] == "admin" and d[1] in SELF_POSITIONAL:
+        pos = SELF_POSITIONAL[d[1]]
+        _need(len(d) > pos and d[pos] == caller, f"{d[1]} for someone other than the caller")
+
+
+def verified_caller(token: str) -> str:
+    """The principal authd vouched for; raises Refused otherwise."""
+    if str(LIBDIR) not in sys.path:
+        sys.path.insert(0, str(LIBDIR))
+    import iam
+    try:
+        return iam.verify_caller_assertion(iam.caller_key(), token)["p"]
+    except iam.IAMError as e:
+        raise Refused(f"who is asking could not be established ({e})")
+
+
 def _is_agent(name: str) -> bool:
     return bool(NAME.match(name)) and any(
         (base / name / f"{name}-agent.py").is_file() for base in (SHIPPED_AGENTS, BUILT_AGENTS))
@@ -266,9 +341,18 @@ def _refuse(message: str) -> int:
 def main() -> int:
     if os.geteuid() != 0:
         return _refuse("this runs only through sudo")
+    caller = ""
     try:
-        argv = _read_request()
+        argv, token = read_request()
         check(argv)
+        if token or not callerless(argv):
+            caller = verified_caller(token)
+            import iam
+            with contextlib.closing(iam.open_iam(readonly=True)) as conn:
+                check_identities(
+                    argv, caller,
+                    lambda t: bool(iam.dashboard_access(conn, caller, t).get("allowed")),
+                    lambda: iam.check(conn, caller, "iam:read", iam.ORG_RESOURCE).allowed)
     except Refused as e:
         return _refuse(str(e))
     argv, secret_env = hide_secrets(argv)
@@ -279,6 +363,8 @@ def main() -> int:
         if k in os.environ:
             env[k] = os.environ[k]
     env.update(secret_env)
+    if caller:
+        env["AGENTI_CALLER"] = caller      # verified above; the CLI may rely on it
     os.chdir("/")
     os.execve(AGENTI_BIN, [AGENTI_BIN, *argv], env)
     return 0                                       # not reached

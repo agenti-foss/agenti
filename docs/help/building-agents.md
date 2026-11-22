@@ -54,6 +54,11 @@ Scope, approval and the model/caps limits come from the organization's
 engagement and policy, exactly as for Network enumeration. Nothing typed into
 the builder can change them.
 
+An admin can also narrow an agent's own scope (Settings → Agents → Controls).
+Narrowing saves at once. A change that widens it (an added entry, a removed
+exclusion, or clearing the narrowing) asks for your password and a fresh 2FA
+code, or a passkey, first.
+
 ## Changing a built agent
 
 - **Name, description, programs:** press **Edit** on its card. The wizard opens

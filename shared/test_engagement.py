@@ -800,5 +800,19 @@ check("the approval it was checked against is still in force: fine",
 check("a different approval since (a save during the start): refused, naming who",
       "approved again (by dave)" in ec.run_approval_mismatch(_org22, str(_inst)), True)
 
+section("audit run 3, F57 / decision 6: from the web, a widening of an agent's scope needs a grant")
+import engagement_store as _es  # noqa: E402
+_w = _es.agent_scope_widens
+check("narrowing (fewer entries, more exclusions, a first narrowing) is not widening",
+      [_w({"in_scope": ["10.0.0.0/24", "10.0.1.0/24"], "out_of_scope": []}, {"in_scope": ["10.0.0.0/24"], "out_of_scope": []}),
+       _w({"in_scope": [], "out_of_scope": []}, {"in_scope": ["10.0.0.0/24"], "out_of_scope": ["10.0.0.9"]}),
+       _w({"in_scope": ["a"], "out_of_scope": ["x"]}, {"in_scope": ["a"], "out_of_scope": ["x", "y"]})],
+      [False, False, False])
+check("widening (an added entry, a removed exclusion, clearing the narrowing) is",
+      [_w({"in_scope": ["a"], "out_of_scope": []}, {"in_scope": ["a", "b"], "out_of_scope": []}),
+       _w({"in_scope": ["a"], "out_of_scope": ["x"]}, {"in_scope": ["a"], "out_of_scope": []}),
+       _w({"in_scope": ["a"], "out_of_scope": []}, {"in_scope": [], "out_of_scope": []})],
+      [True, True, True])
+
 print(f"\n{'=' * 52}\n  {PASS} passed, {FAIL} failed\n{'=' * 52}")
 sys.exit(1 if FAIL else 0)

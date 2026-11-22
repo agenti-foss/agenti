@@ -95,7 +95,9 @@ from iam import (
     web_approve_context_edit,
     web_approve_create_user,
     web_approve_engagement,
+    web_approve_agent_scope,
     web_approve_exploit_action,
+    web_approve_tool,
     web_approve_keys,
     web_approve_vault_enable,
     web_bind,
@@ -107,6 +109,38 @@ from iam import (
     web_reset_principal_mfa,
     web_reset_principal_password,
 )
+
+
+# The identity verbs the web tier may reach (audit run 3, design item 7.2):
+# the ones api_bridge.py forwards as `admin <verb>`, plus the ones the CLI runs
+# itself on the API's behalf (grant spends, permission and policy reads).
+# Called as the API account (SUDO_USER), anything else is refused HERE, at the
+# store, whatever the bash CLI or the bridge let through. test_api_bridge
+# keeps it in step with the bridge.
+WEB_CALLABLE = frozenset("""
+bindings create-user delete-user disable-user enable-user enrol-check enrol-consume list-users
+mint-enrolment-link outputs-delete outputs-view passkey-commit passkey-list
+password-reset-check password-reset-consume policy rename-user reset-user-mfa reset-user-password
+self set-webauthn setup-first-admin user-history web-bind
+approve-agent-build approve-api-key approve-context-edit approve-engagement approve-exploit-action
+approve-keys approve-vault-enable approve-agent-scope approve-tool
+can user-exists dashboard-access engagement-policy outputs-path outputs-list outputs-usage user
+""".split())
+# Of those, the ones with sub-verbs: only these sub-verbs.
+WEB_CALLABLE_SUB = {"user": frozenset({"list"})}
+
+
+def refuse_off_list_from_api(cmd: str | None, sub: str | None) -> str:
+    """'' when the call may proceed; else why not (the API account asked for a
+    verb outside WEB_CALLABLE)."""
+    if os.environ.get("SUDO_USER") != API_ACCOUNT:
+        return ""
+    if cmd not in WEB_CALLABLE:
+        return f"'{cmd}' is not an identity verb the web tier may use"
+    allowed = WEB_CALLABLE_SUB.get(cmd)
+    if allowed is not None and sub not in allowed:
+        return f"'{cmd} {sub}' is not an identity verb the web tier may use"
+    return ""
 
 
 def main() -> int:  # pragma: no cover - exercised via the CLI
@@ -482,6 +516,23 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
             q.add_argument("--owner", required=True, help="the user whose run holds the request")
             q.add_argument("--grant", required=True)
 
+        if _want("approve-agent-scope"):
+            q = add("approve-agent-scope", "consume an agent-scope-set approval grant for exactly these "
+                    "lists and return who approved it (decision 6) — agenti <agent> agent-scope set does the work")
+            q.add_argument("--agent", required=True)
+            q.add_argument("--scope-kind", required=True, choices=("cidr", "domain"))
+            q.add_argument("--sha256", required=True)
+            q.add_argument("--grant", required=True)
+
+        if _want("approve-tool"):
+            q = add("approve-tool", "consume a tool-approve grant: the run's owner allowing one offered "
+                    "program for it (decision 6) — admin tool-approvals decide does the work")
+            q.add_argument("--agent", required=True)
+            q.add_argument("--owner", required=True)
+            q.add_argument("--slot", required=True)
+            q.add_argument("--id", required=True)
+            q.add_argument("--grant", required=True)
+
         # ---- enrollment link consumption: no existing credential to prove, only
         # the link itself (single-use, short-lived, high-entropy; generic failures).
         if _want("enrol-check"):
@@ -576,6 +627,12 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
 
     ap = _build(_chosen_command(resolve_env_args(sys.argv[1:])))
     a = ap.parse_args(resolve_env_args(sys.argv[1:]))
+    why = refuse_off_list_from_api(a.cmd, getattr(a, "sub", None))
+    if why:
+        msg = f"REFUSING: {why} (called as {API_ACCOUNT})."
+        print(_json.dumps({"ok": False, "error": msg, "code": "not-web-callable"}) if a.json else msg,
+              file=sys.stdout if a.json else sys.stderr)
+        return 2
 
     writable = {}   # the iam.db connection, once a verb opened it for writing
 
@@ -1050,6 +1107,12 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
                 clear_setup_code(rt)
             return emit({"principal": a.name, "role": "admin", "enrolment_token": link},
                         [f"  ✓ '{a.name}' is the first admin; finish with the enrollment link"])
+
+        if a.cmd == "approve-agent-scope":
+            return approved(web_approve_agent_scope, ga.agent_scope(a.agent, a.scope_kind, a.sha256, ORG_RESOURCE))
+
+        if a.cmd == "approve-tool":
+            return approved(web_approve_tool, ga.tool_approve(a.agent, a.owner, a.slot, a.id, ORG_RESOURCE))
 
         if a.cmd == "approve-exploit-action":
             action = ga.action_decision(f"action-{a.decision}", a.agent, a.request_id, a.options_hash,

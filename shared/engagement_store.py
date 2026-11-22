@@ -93,7 +93,9 @@ LOCK_FILENAME = ".engagement.lock"
 
 
 class StoreError(Exception):
-    pass
+    def __init__(self, message: str, code: str = ""):
+        super().__init__(message)
+        self.code = code      # a stable name a page reacts to ("" = none)
 
 
 def _count(value: str) -> int:
@@ -640,6 +642,17 @@ def cmd_agent_scope_show(args) -> dict:
     return out
 
 
+def agent_scope_widens(old: dict, new: dict) -> bool:
+    """Does `new` let the agent touch anything `old` did not? An empty
+    in_scope is the whole organization scope, the widest of all."""
+    old_in, new_in = old.get("in_scope") or [], new.get("in_scope") or []
+    if old_in and not new_in:
+        return True
+    if old_in and any(e not in old_in for e in new_in):
+        return True
+    return any(e not in (new.get("out_of_scope") or []) for e in (old.get("out_of_scope") or []))
+
+
 def cmd_agent_scope_set(args) -> dict:
     """Replace the agent's own scope (both lists; empty in_scope = inherit the
     organization's). Refused if any in_scope entry is wider than the organization's."""
@@ -660,6 +673,12 @@ def cmd_agent_scope_set(args) -> dict:
         ec.check_agent_scope_narrows(args.scope_kind, eng.in_scope, new["in_scope"])
         path = ec.agent_scope_path(org_dir, args.agent)
         old = ec.read_agent_scope(path, args.scope_kind) or {"in_scope": [], "out_of_scope": []}
+        if args.refuse_widening and agent_scope_widens(old, new):
+            # From the web, a widening needs a fresh re-authentication; a
+            # narrowing stays one click (decision 6, audit run 3 F57).
+            raise StoreError(f"this change widens what {args.agent} may touch (it adds an entry, removes "
+                             f"an exclusion or clears the narrowing), so it needs your password and a "
+                             f"fresh 2FA code, or a passkey. Nothing was changed.", code="grant-required")
         if old["in_scope"] == new["in_scope"] and old["out_of_scope"] == new["out_of_scope"]:
             out = {"ok": True, "unchanged": True}
             out.update(_agent_scope_view(org_dir, rec_path, args.agent, args.scope_kind))
@@ -1066,6 +1085,8 @@ def _build_parser() -> argparse.ArgumentParser:
                    help="an entry the agent may touch (repeatable; none = inherit the organization's)")
     s.add_argument("--out", dest="out_of_scope", action="append", default=[], metavar="ENTRY",
                    help="an extra exclusion (repeatable)")
+    s.add_argument("--refuse-widening", action="store_true",
+                   help="refuse (code grant-required) a change that widens the agent's scope")
 
     s = sub.add_parser("approve", allow_abbrev=False, help="record an admin's approval of the record in force, as it stands")
     _actor(s, policy=True)
@@ -1126,7 +1147,8 @@ def main(argv: list[str]) -> int:
         # die()). --format text only shapes a SUCCESS; the caller is
         # shared/agenti's own wrapper, which parses this exact field to
         # build its own die() message.
-        print(json.dumps({"ok": False, "error": str(e)}))
+        code = getattr(e, "code", "")
+        print(json.dumps({"ok": False, "error": str(e), **({"code": code} if code else {})}))
         return 2
     if args.format == "text":
         print(_render_text(args.verb, out))

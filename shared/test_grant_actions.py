@@ -75,7 +75,15 @@ SHAPES = [
     ("vault-enable", ga.vault_enable("8G", R), {"op": "vault-enable", "size": "8G", "resource": R}),
     ("keys-unlock", ga.keys_op("keys-unlock", R), {"op": "keys-unlock", "resource": R}),
     ("set-api-key", ga.set_api_key(H64, R), {"op": "set-api-key", "sha256": H64, "resource": R}),
+    ("agent-scope-set (decision 6)", ga.agent_scope("enum", "cidr", H64, R),
+     {"op": "agent-scope-set", "agent": "enum", "scope_kind": "cidr", "sha256": H64, "resource": R}),
+    ("tool-approve (decision 6)", ga.tool_approve("enum", "alice", "alice.run-0123abcd", "0123456789ab", R),
+     {"op": "tool-approve", "agent": "enum", "owner": "alice", "slot": "alice.run-0123abcd",
+      "request_id": "0123456789ab", "resource": R}),
 ]
+check("the agent-scope digest covers both lists and their order",
+      len({ga.agent_scope_digest(["10.0.0.0/24"], []), ga.agent_scope_digest([], ["10.0.0.0/24"]),
+           ga.agent_scope_digest(["a", "b"], []), ga.agent_scope_digest(["b", "a"], [])}), 4)
 
 print("each shape is the dict the old code built (so the hash is the same)")
 for label, got, want in SHAPES:

@@ -96,9 +96,9 @@ def fake_authd(op: str, **fields) -> dict:
              for k, v in sorted(fields.items())}
     calls.append(["authd", op, shown])
     if op == "authenticate":
-        return {"principal": ME, "csrf": CSRF, "totp_enrolled": True}
+        return {"principal": ME, "csrf": CSRF, "totp_enrolled": True, "assertion": f"assert:{ME}"}
     if op == "authenticate_key":
-        return {"principal": ME}
+        return {"principal": ME, "assertion": f"assert:{ME}"}
     if op == "authorize":
         return {"allowed": True, "reason": "test"}
     if op == "permissions":

@@ -23,15 +23,17 @@ from __future__ import annotations
 
 import math
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from fastapi import Depends, HTTPException, Request
+from starlette.concurrency import run_in_threadpool
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import iam  # noqa: E402  — for the permission catalog and resource grammar ONLY; never opened
+import cli_bridge  # noqa: E402
 import sessions  # noqa: E402
 from authd_client import AuthdError, call as authd_call  # noqa: E402
 
@@ -45,6 +47,10 @@ class Caller:
     via: str                      # "key" | "session"
     totp_enrolled: bool = False
     mfa_setup_required: bool = False
+    # authd's signed statement of who this is, for authorize and for root
+    # (design item 7.3); `token` renews it for a long request (a live feed).
+    assertion: str = field(default="", repr=False)
+    token: object = field(default=None, repr=False, compare=False)
 
 
 # A session that is real but must not be used for anything except setting
@@ -100,7 +106,10 @@ def _authenticate(request: Request) -> Caller:
                                    "authenticator app in Settings before doing "
                                    "anything else"})
         return Caller(r["principal"], "session", totp_enrolled=bool(r.get("totp_enrolled")),
-                      mfa_setup_required=needs_mfa)
+                      mfa_setup_required=needs_mfa, assertion=r.get("assertion", ""),
+                      token=cli_bridge.CallerToken(
+                          r.get("assertion", ""),
+                          lambda: _authd("authenticate", session_id=sid).get("assertion", "")))
 
     authorization = request.headers.get("authorization", "")
     scheme, _, presented = authorization.partition(" ")
@@ -110,7 +119,20 @@ def _authenticate(request: Request) -> Caller:
             detail="not authenticated — sign in at /auth/login, or send "
                    "Authorization: Bearer agk_<prefix>_<secret>")
     r = _authd("authenticate_key", key=presented)
-    return Caller(r["principal"], "key")
+    return Caller(r["principal"], "key", assertion=r.get("assertion", ""),
+                  token=cli_bridge.CallerToken(
+                      r.get("assertion", ""),
+                      lambda: _authd("authenticate_key", key=presented).get("assertion", "")))
+
+
+async def _authenticate_for_request(request: Request) -> Caller:
+    """_authenticate, off the event loop, then the caller's assertion set for
+    every root call this request makes (cli_bridge.CALLER). Async on purpose:
+    a context variable set here reaches the route (run in a worker thread with
+    a copy of this context); one set in a sync dependency would not."""
+    caller = await run_in_threadpool(_authenticate, request)
+    cli_bridge.CALLER.set(caller.token)
+    return caller
 
 
 def require(permission: str):
@@ -129,10 +151,10 @@ def require(permission: str):
             f"route declares unknown permission {permission!r}. "
             f"Valid: {', '.join(iam.PERMISSIONS)}")
 
-    def dependency(request: Request) -> Caller:
-        caller = _authenticate(request)
-        r = _authd("authorize", principal=caller.principal, permission=permission,
-                   via=f"api:{caller.via}")
+    async def dependency(request: Request) -> Caller:
+        caller = await _authenticate_for_request(request)
+        r = await run_in_threadpool(_authd, "authorize", assertion=caller.assertion,
+                                    permission=permission)
         if not r["allowed"]:
             # 403 with the reason: the caller IS authenticated, so telling
             # them which permission they lack is helpful rather than leaky —
@@ -151,7 +173,7 @@ def authenticated():
 
     For the handful of routes that every valid principal must be able to call
     regardless of role: "who am I" and "what can I do"."""
-    return _authenticate
+    return _authenticate_for_request
 
 
 def resolved_access(principal: str) -> dict:

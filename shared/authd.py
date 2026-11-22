@@ -332,6 +332,7 @@ class Service:
     def __init__(self, iam_path: Path | None = None, runtime_path: Path | None = None):
         self.iam_path = iam_path
         self.runtime_path = runtime_path
+        self._key: bytes | None = None
 
     # -- plumbing ----------------------------------------------------------
     def _iam(self) -> sqlite3.Connection:
@@ -339,6 +340,16 @@ class Service:
 
     def _runtime(self) -> sqlite3.Connection:
         return iam.open_runtime(self.runtime_path)
+
+    def _caller_key(self) -> bytes:
+        """The caller-assertion key (created at start, beside runtime.db)."""
+        if self._key is None:
+            path = (self.runtime_path.parent / "caller.key") if self.runtime_path else None
+            self._key = iam.caller_key(create=True, path=path)
+        return self._key
+
+    def _assert(self, principal: str, via: str) -> str:
+        return iam.mint_caller_assertion(self._caller_key(), principal, via)
 
     @contextlib.contextmanager
     def _stores(self):
@@ -454,6 +465,7 @@ class Service:
             # an admin turns the policy on, every password-only session is
             # confined on its very next call.
             return {"principal": sess["principal"], "csrf": sess["csrf"],
+                    "assertion": self._assert(sess["principal"], "session"),
                     "totp_enrolled": bool(row["totp_secret"]),
                     "mfa_setup_required": (not row["totp_secret"]
                                            and iam.mfa_setup_required(conn, sess["principal"]))}
@@ -476,16 +488,25 @@ class Service:
                 raise AuthError(401, result.reason)
             if result.prefix:
                 iam.record_key_use(rt, result.prefix)
-            return {"principal": result.principal, "prefix": result.prefix}
+            return {"principal": result.principal, "prefix": result.prefix,
+                    "assertion": self._assert(result.principal, "key")}
 
     def op_authorize(self, req: dict) -> dict:
         """THE decision, and its audit row — written by this process, which
         the API cannot reach, so the record of what the web tier was allowed
         to do is no longer kept by the web tier."""
-        principal = _str(req, "principal", MAX_NAME)
+        # WHO is asking comes from this process's own assertion (minted when it
+        # checked the session or key), never from a name the API sends: the
+        # API could otherwise log decisions for anyone (audit run 3, F58).
+        try:
+            claim = iam.verify_caller_assertion(self._caller_key(),
+                                                _str(req, "assertion", MAX_TOKEN))
+        except iam.CallerAssertionError as e:
+            raise AuthError(401, f"{e} — sign in again")
+        principal = claim["p"]
         permission = _str(req, "permission", MAX_NAME)
         resource = iam.ORG_RESOURCE   # the organization is the only resource
-        via = _str(req, "via", MAX_NAME, required=False) or "api"
+        via = f"api:{claim.get('via', '?')}"
         with self._stores() as (conn, rt):
             decision = iam.check(conn, principal, permission, resource)
             iam.log_decision(rt, decision, via)
@@ -510,7 +531,7 @@ class Service:
                  "reset-password", "reset-mfa",
                  "edit-context", "build-agent", "remove-agent", "update-agent", "edit-catalog",
                  "action-approve", "action-reject", "vault-enable", "set-api-key",
-                 "keys-unlock", "keys-seal")
+                 "keys-unlock", "keys-seal", "agent-scope-set", "tool-approve")
 
     @staticmethod
     def _grant_field(action: dict, key: str, *, kind: str = "name", max_len: int = MAX_RESOURCE) -> str:
@@ -609,6 +630,26 @@ class Service:
                 raise AuthError(400, "action.change must be add, update or remove")
             return ga.edit_catalog(cls._grant_field(action, "name", kind="raw", max_len=64), change, resource,
                                    cls._grant_sha256(action) if change != "remove" else None)
+
+        if op == "agent-scope-set":
+            # Widening an agent's own scope from the web (decision 6, F57),
+            # bound to the SHA-256 of the exact lists.
+            kind = cls._grant_field(action, "scope_kind", kind="raw", max_len=16)
+            if kind not in ("cidr", "domain"):
+                raise AuthError(400, "action.scope_kind must be cidr or domain")
+            return ga.agent_scope(cls._grant_field(action, "agent"), kind, cls._grant_sha256(action), resource)
+
+        if op == "tool-approve":
+            # An operator allowing one offered program for one run (decision 6),
+            # bound to the run, the request and its owner.
+            slot = cls._grant_field(action, "slot", kind="raw", max_len=128)
+            if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,127}", slot):
+                raise AuthError(400, "action.slot is not a run")
+            request_id = cls._grant_field(action, "request_id", kind="raw", max_len=12)
+            if not re.fullmatch(r"[0-9a-f]{12}", request_id):
+                raise AuthError(400, "action.request_id is not a request id")
+            return ga.tool_approve(cls._grant_field(action, "agent"), cls._grant_field(action, "owner"),
+                                   slot, request_id, resource)
 
         if op == "vault-enable":
             # Turning the vault on from Settings → Platform (decision 6). Bound
@@ -1147,6 +1188,7 @@ def main(argv: list[str] | None = None) -> int:
     # were the one to create those sidecars they would be root-owned and this
     # unprivileged process could no longer open the database at all.
     keeper = service._runtime()
+    service._caller_key()          # created now, owned by this account (root reads it too)
 
     try:
         srv = serve(a.socket, service, allowed, a.socket_group or None)

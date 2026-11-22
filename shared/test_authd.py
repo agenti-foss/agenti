@@ -248,16 +248,26 @@ check("a key use is recorded", rt.execute("SELECT uses FROM key_usage").fetchone
 rt.close()
 
 section("authorize: the decision AND its audit row live here")
-r = H({"op": "authorize", "principal": "alice", "permission": "agent:start",
-       "resource": "org", "via": "api:session"})
+# WHO comes from authd's own caller assertion (design item 7.3, F58), never a name.
+_as = iam.mint_caller_assertion(svc._caller_key(), "alice", "session")
+r = H({"op": "authorize", "assertion": _as, "permission": "agent:start"})
 check("an operator may start an agent", r["allowed"], True)
-r = H({"op": "authorize", "principal": "alice", "permission": "iam:manage",
-       "resource": "org", "via": "api:session"})
+r = H({"op": "authorize", "assertion": _as, "permission": "iam:manage"})
 check("...but an operator may not manage users", r["allowed"], False)
 check("...with a reason", bool(r["reason"]), True)
-r = H({"op": "authorize", "principal": "alice", "permission": "not:a:permission",
-       "resource": "org", "via": "api:session"})
+r = H({"op": "authorize", "assertion": _as, "permission": "not:a:permission"})
 check("unknown permission -> denied, not error", r["allowed"], False)
+r = H({"op": "authorize", "principal": "admin", "permission": "iam:manage"})
+check("audit run 3, F58: a bare principal name is refused (the API cannot claim anyone)", r["status"], 400)
+r = H({"op": "authorize", "assertion": iam.mint_caller_assertion(b"k" * 32, "admin", "session"),
+       "permission": "iam:manage"})
+check("...and so is an assertion authd did not mint", r["status"], 401)
+r = H({"op": "authorize", "assertion": iam.mint_caller_assertion(svc._caller_key(), "alice", "session",
+                                                                now=time.time() - 120), "permission": "agent:start"})
+check("...or an expired one", r["status"], 401)
+check("a key's authentication hands the API an assertion for the key's principal",
+      iam.verify_caller_assertion(svc._caller_key(), H({"op": "authenticate_key", "key": svc_key})
+                                  ["assertion"])["p"], "svc")
 rt = iam.open_runtime(rt_path)
 rows = rt.execute("SELECT decision, via FROM authz_log WHERE principal='alice' ORDER BY id").fetchall()
 check("every authorize wrote an audit row (allow AND deny)",

@@ -33,9 +33,11 @@ router = APIRouter()
 # ---- per-agent scope: a NARROWING of the engagement ------------------------
 # Admin only (iam:read / iam:manage). The CLI/store re-check that every entry
 # lies inside the engagement's own scope.
-class AgentScopeRequest(BaseModel):
+class AgentScopeRequest(ReauthRequest):
     in_scope: list[ArgValue] = []      # empty = no narrowing (inherit the engagement's)
     out_of_scope: list[ArgValue] = []
+    # The re-proof (password + 2FA, or a passkey token) comes only when the
+    # first save was refused with grant-required: a widening (decision 6).
 
 
 @router.get("/admin/agent-scope/{scope_agent}")
@@ -47,11 +49,20 @@ def get_agent_scope(scope_agent: AgentName,
 
 
 @router.post("/admin/agent-scope/{scope_agent}")
-def set_agent_scope(scope_agent: AgentName, body: AgentScopeRequest,
+def set_agent_scope(scope_agent: AgentName, body: AgentScopeRequest, request: Request,
                     caller: Caller = Depends(require("iam:manage"))) -> dict:
+    """A narrowing saves at once. A widening is refused by root with
+    grant-required; the page then asks for a fresh re-proof and sends it here,
+    and the grant is bound to these exact lists (decision 6, audit run 3 F57)."""
     args = [scope_agent, "agent-scope", "set"]
     args += _each("--in", body.in_scope) + _each("--out", body.out_of_scope)
     args += ["--by", caller.principal, "--via", "api"]
+    if body.password or body.totp or body.reauth:
+        sid = _session_for_approval(request, caller, "Widening an agent's scope")
+        kind = _call(scope_agent, "agent-scope", "show").get("scope_kind", "")
+        action = iam.ga.agent_scope(scope_agent, kind, iam.ga.agent_scope_digest(body.in_scope, body.out_of_scope),
+                                    iam.ORG_RESOURCE)
+        args.append(f"--grant={_approve(sid, body, action, request)['grant']}")
     return _call(*args)
 
 

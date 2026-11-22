@@ -973,6 +973,28 @@ def web_approve_exploit_action(conn, runtime, action: dict, grant_id: str) -> st
     return approver
 
 
+def web_approve_agent_scope(conn, runtime, action: dict, grant_id: str) -> str:
+    """Consumes an 'agent-scope-set' grant for exactly these lists, re-checking
+    that the approver holds iam:manage (decision 6, audit run 3 F57). Returns
+    the approver; engagement_store.py does the work."""
+    if action.get("op") != "agent-scope-set" or action.get("resource") != ORG_RESOURCE:
+        raise IAMError("not an agent-scope-set action")
+    return _consume_admin_grant(conn, runtime, grant_id, action, ORG_RESOURCE)
+
+
+def web_approve_tool(conn, runtime, action: dict, grant_id: str) -> str:
+    """Consumes a 'tool-approve' grant: an operator allowing one offered
+    program for one of THEIR runs (decision 6). agent:chat, and the approver
+    must be the run's owner."""
+    if action.get("op") != "tool-approve" or action.get("resource") != ORG_RESOURCE:
+        raise IAMError("not a tool-approve action")
+    approver = _consume_admin_grant(conn, runtime, grant_id, action, ORG_RESOURCE, perm="agent:chat")
+    if approver != action.get("owner"):
+        raise IAMError(f"{approver!r} approved this, but the run belongs to {action.get('owner')!r}: only "
+                       f"its owner may allow a program for it. Nothing was changed.")
+    return approver
+
+
 def effective_role_name(conn: sqlite3.Connection, principal: str,
                         resource: str = ORG_RESOURCE) -> str | None:
     """The role this principal holds, or None if they have no account."""
@@ -983,6 +1005,66 @@ def effective_role_name(conn: sqlite3.Connection, principal: str,
 
 def _is_admin(conn: sqlite3.Connection, name: str) -> bool:
     return effective_role_name(conn, name) == "admin"
+
+
+# ---------------------------------------------------------------------------
+# Caller assertions (audit run 3, design item 7.3: caller identity passed once
+# per request). authd, which checked the caller's session or API key, hands
+# the API a short-lived statement of who is asking, MACed with a key only
+# authd and root can read. The API passes it to root with every command; root
+# verifies it and takes the caller's identity from it, never from argv. A
+# compromised API can still act for a user while that user's session is in
+# use (it terminates TLS), but no longer as anyone it likes.
+CALLER_KEY_PATH = RUNTIME_DB_PATH.parent / "caller.key"
+CALLER_ASSERTION_TTL_S = 60
+
+
+class CallerAssertionError(IAMError):
+    pass
+
+
+def caller_key(create: bool = False, path: Path | None = None) -> bytes:
+    """The MAC key. authd creates it (0600, its own) at start; root reads it."""
+    p = Path(path or CALLER_KEY_PATH)
+    try:
+        return p.read_bytes()
+    except FileNotFoundError:
+        if not create:
+            raise CallerAssertionError("the caller key does not exist yet (agenti-authd creates it at start)")
+    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(secrets.token_bytes(32))
+    return p.read_bytes()
+
+
+def mint_caller_assertion(key: bytes, principal: str, via: str, now: float | None = None) -> str:
+    body = json.dumps({"p": principal, "via": via, "exp": (time.time() if now is None else now) + CALLER_ASSERTION_TTL_S,
+                       "n": secrets.token_hex(8)}, separators=(",", ":")).encode()
+    mac = hmac.new(key, body, hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(body).decode().rstrip("=") + "." + \
+        base64.urlsafe_b64encode(mac).decode().rstrip("=")
+
+
+def verify_caller_assertion(key: bytes, token: str, now: float | None = None) -> dict:
+    """{"p", "via", "exp"} of a valid, unexpired assertion; raises otherwise."""
+    try:
+        b64, _, m64 = str(token).partition(".")
+        pad = lambda s: s + "=" * (-len(s) % 4)  # noqa: E731
+        body = base64.urlsafe_b64decode(pad(b64))
+        mac = base64.urlsafe_b64decode(pad(m64))
+    except (ValueError, TypeError):
+        raise CallerAssertionError("the caller assertion is malformed")
+    if not hmac.compare_digest(mac, hmac.new(key, body, hashlib.sha256).digest()):
+        raise CallerAssertionError("the caller assertion is not authd's")
+    try:
+        d = json.loads(body)
+    except ValueError:
+        raise CallerAssertionError("the caller assertion is malformed")
+    if not isinstance(d, dict) or not isinstance(d.get("p"), str) or not isinstance(d.get("exp"), (int, float)):
+        raise CallerAssertionError("the caller assertion is malformed")
+    if d["exp"] < (time.time() if now is None else now):
+        raise CallerAssertionError("the caller assertion has expired")
+    return d
 
 
 def dashboard_access(conn: sqlite3.Connection, viewer: str, target: str) -> dict:
@@ -3134,7 +3216,8 @@ def web_enable_principal(conn, runtime, name: str, resource: str, grant_id: str)
     + 2FA/passkey check, and the approver must hold iam:manage on `resource`."""
     action = ga.principal_op("enable-principal", name, resource)
     approver = _consume_admin_grant(conn, runtime, grant_id, action, resource, named=True)
-    n = set_principal_active(conn, name, True, runtime=runtime)
+    # The record names who approved it, not "console" (audit run 3, F58 d).
+    n = set_principal_active(conn, name, True, approver, runtime=runtime)
     return {"principal": name, "active": True, "approved_by": approver, "sessions_revoked": n}
 
 

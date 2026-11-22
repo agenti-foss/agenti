@@ -283,6 +283,12 @@ from `/proc/<pid>/mountinfo`.
   hands over (loopback binds hold 127.0.0.1 AND ::1); the GUI port let go = everyone signed out; every run
   unit has AGENTI_RELAY + Requires=agenti-relay.socket (engine/preflight refuse without); relay caps
   connections, 5 s header wait, LimitNOFILE; `keystore.paired_local_key`; doubly prefixed models refused.
+- **Caller identity (run-3 7.2 7.3 F57 F58, decision 6):** authd mints a 60 s caller assertion (HMAC,
+  `iam.CALLER_KEY_PATH`, authd 0600) with every authenticate; authorize takes it, never a name; the API
+  sends it in the bridge line (`cli_bridge.CALLER`, async rbac deps); `api_bridge` verifies it and binds
+  --by/--author to the caller and --owner/--user to the caller or the dashboard ladder (CALLERLESS: setup,
+  links). iam_cli refuses verbs off `WEB_CALLABLE` as agenti-api. Web widenings need grants:
+  agent-scope-set (store --refuse-widening, code grant-required) and tool-approve (owner only).
 - **Approvals (run-3 F22 F23 F29 F30):** dates only canonical YYYY-MM-DD; console approve of what someone
   else saved needs `--expect-digest`; under require-separate-approver root writes `run-approval-digest`
   and preflight/load_engagement refuse another approval; a built agent a package now owns isn't removable.

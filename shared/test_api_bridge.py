@@ -430,5 +430,65 @@ exec(_snip, _ns)
 check("proxy mode refuses the setup page even with no forwarding header",
       _ns["_setup_reachable"](_Req("127.0.0.1", {"host": "127.0.0.1:8420"})), False)
 
+print("\n=== audit run 3, design item 7.2: iam_cli's own allow-list of web-callable verbs ===")
+import iam_cli as _ic  # noqa: E402
+_iam_verbs = set(subprocess.run([sys.executable, str(HERE / "iam.py"), "--help"], capture_output=True, text=True)
+                 .stdout.split("{", 1)[1].split("}", 1)[0].split(","))
+check("every identity verb the bridge forwards as `admin <verb>` is web-callable",
+      sorted((ab.ADMIN_VERBS & _iam_verbs) - _ic.WEB_CALLABLE), [])
+check("...and no verb the web tier must never reach is",
+      sorted(_ic.WEB_CALLABLE & {"bind", "set-policy", "issue-key", "revoke-key", "list-keys", "bootstrap",
+                                 "set-limit", "authz-log", "setup-code", "permissions", "web-unbind"}), [])
+check("...every listed verb exists", sorted(_ic.WEB_CALLABLE - _iam_verbs), [])
+_env = {**os.environ, "SUDO_USER": "agenti-api", "AGENTI_STATE": tempfile.mkdtemp(), "AGENTI_ROOT": tempfile.mkdtemp()}
+for _args, _label in ((["--json", "set-policy", "require-2fa", "off"], "set-policy"),
+                      (["--json", "user", "set-password", "bob"], "user set-password"),
+                      (["--json", "bind", "user", "bob", "--role", "admin"], "bind")):
+    _r = subprocess.run([sys.executable, str(HERE / "iam.py"), *_args], capture_output=True, text=True, env=_env)
+    check(f"called as agenti-api, iam_cli refuses {_label} at the store itself",
+          (_r.returncode, "not-web-callable" in _r.stdout), (2, True))
+
+print("\n=== audit run 3, design item 7.3: root takes WHO from authd's assertion, never from argv ===")
+import iam as _iam  # noqa: E402
+_iam.CALLER_KEY_PATH = Path(tempfile.mkdtemp()) / "caller.key"
+_key = _iam.caller_key(create=True)
+_tok = _iam.mint_caller_assertion(_key, "alice", "session")
+check("a valid assertion names its principal", ab.verified_caller(_tok), "alice")
+for _bad, _why in ((_iam.mint_caller_assertion(b"x" * 32, "admin", "session"), "not minted by authd"),
+                   (_iam.mint_caller_assertion(_key, "alice", "session", now=0), "expired"),
+                   ("", "missing"), ("garbage.garbage", "malformed")):
+    try:
+        ab.verified_caller(_bad); _r = "accepted"
+    except ab.Refused:
+        _r = "refused"
+    check(f"an assertion that is {_why} is refused", _r, "refused")
+
+
+def _ids(argv, caller="alice", ladder=("bob",), iam_read=False):
+    try:
+        ab.check_identities(argv, caller, lambda t: t in ladder, lambda: iam_read)
+        return "ok"
+    except ab.Refused:
+        return "refused"
+
+
+check("the caller as actor and owner: fine",
+      _ids(["enum", "say", "-", "--author", "alice", "--owner", "alice"]), "ok")
+check("an actor other than the caller is refused (F58: a forged --by/--author)",
+      [_ids(["enum", "tool-settings", "set", "--enable", "curl", "--by", "root"]),
+       _ids(["team", "t", "say", "-", "--author=bob"])], ["refused", "refused"])
+check("another user's run: only down the dashboard ladder",
+      [_ids(["enum", "stop", "--owner", "bob"]), _ids(["enum", "stop", "--owner=carol"])], ["ok", "refused"])
+check("an admin read of another user's bindings needs iam:read",
+      [_ids(["admin", "bindings", "--user", "carol"], iam_read=True),
+       _ids(["admin", "bindings", "--user", "carol"])], ["ok", "refused"])
+check("self-service verbs act only for the caller",
+      [_ids(["admin", "self", "password-start", "alice"]), _ids(["admin", "self", "password-start", "carol"]),
+       _ids(["admin", "passkey-list", "carol"])], ["ok", "refused", "refused"])
+check("only setup and the one-time links may come with nobody signed in",
+      [ab.callerless(["admin", "enrol-consume", "tok"]), ab.callerless(["admin", "setup-first-admin", "x"]),
+       ab.callerless(["enum", "status", "--owner", "alice"]), ab.callerless(["admin", "list-users"])],
+      [True, True, False, False])
+
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)

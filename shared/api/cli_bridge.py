@@ -29,6 +29,7 @@ means a failure always comes back as clean, parseable {"error": "..."}.
 
 from __future__ import annotations
 
+import contextvars
 import copy
 import hashlib
 import json
@@ -121,13 +122,35 @@ class AgentiError(Exception):
         self.code = code            # a stable name for a refusal a page reacts to ("" = none)
 
 
+class CallerToken:
+    """authd's assertion of who this request is from (audit run 3, design
+    item 7.3), renewed through `refresh` (the same session or key, checked by
+    authd again) when it is close to expiry: a live feed outlasts one."""
+
+    def __init__(self, assertion: str, refresh=None):
+        self.assertion, self._refresh, self._at = assertion, refresh, time.monotonic()
+
+    def current(self) -> str:
+        if self._refresh is not None and time.monotonic() - self._at > 40:
+            self.assertion, self._at = self._refresh(), time.monotonic()
+        return self.assertion
+
+
+# Set by rbac for each authenticated request; every root call carries it.
+CALLER: contextvars.ContextVar = contextvars.ContextVar("agenti_caller", default=None)
+
+
 def _bridge(args: tuple, *, timeout: float, text: bool, stdin_text: str | None = None,
             stdin_file=None) -> subprocess.CompletedProcess:
     """Run `agenti <args> --json` as root through the bridge: one JSON line on
     stdin, then the body (an instruction text, or an attached file's bytes) if
     the verb takes one. Root never opens a path this account chose."""
     cmd = ["sudo", "-n", API_BRIDGE]
-    header = (json.dumps({"argv": [*args, "--json"]}) + "\n").encode("utf-8")
+    token = CALLER.get()
+    line = {"argv": [*args, "--json"]}
+    if token is not None:
+        line["caller"] = token.current()
+    header = (json.dumps(line) + "\n").encode("utf-8")
     try:
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE)

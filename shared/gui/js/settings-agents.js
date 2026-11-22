@@ -317,8 +317,20 @@ AgentiSettings.agents = function (ctx) {
       document.getElementById("agent-scope-save").addEventListener("click", async (e) => {
         e.target.disabled = true; banner.className = "banner";
         try {
-          const r = await Agenti.post(path("agent-scope"),
-            { in_scope: linesOf("agent-scope-in"), out_of_scope: linesOf("agent-scope-out") });
+          const body = { in_scope: linesOf("agent-scope-in"), out_of_scope: linesOf("agent-scope-out") };
+          let r;
+          try {
+            r = await Agenti.post(path("agent-scope"), body);
+          } catch (err) {
+            // A widening (an added entry, a removed exclusion, clearing the
+            // narrowing) takes a fresh re-authentication; narrowing saves at once.
+            if (err.code !== "grant-required") throw err;
+            r = await Agenti.approvePost(path("agent-scope"), body, {
+              title: "Widen this agent's scope?",
+              description: "This lets the agent touch more of the engagement's scope than it may now.",
+            });
+            if (!r) return;
+          }
           await load();
           Agenti.banner(banner, "ok", (r.unchanged ? "No change." : "Saved.") + stoppedNote(r));
         } catch (err) {

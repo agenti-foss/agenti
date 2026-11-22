@@ -89,6 +89,11 @@ def decide_memory_proposal(agent: AgentName, proposal_id: str,
 class ToolApprovalDecision(BaseModel):
     slot: ArgValue
     decision: Literal["approve", "deny"]
+    # Allowing a program widens what the run may do: the owner's fresh
+    # re-proof (decision 6). Declining needs none.
+    password: Optional[ArgValue] = None
+    totp: Optional[ArgValue] = None
+    reauth: Optional[ReauthToken] = None
 
 
 @router.get("/agents/{agent}/tool-approvals")
@@ -102,15 +107,21 @@ def list_tool_approvals(agent: AgentName,
 
 @router.post("/agents/{agent}/tool-approvals/{approval_id}")
 def decide_tool_approval(agent: AgentName, approval_id: str,
-                         body: ToolApprovalDecision,
+                         body: ToolApprovalDecision, request: Request,
                          caller: Caller = Depends(require("agent:chat"))) -> dict:
     """Allow ONE offered program for one run, or decline. The root verb checks
     the admin actually offered it and that it is still in the catalog."""
     if not re.fullmatch(r"[0-9a-f]{12}", approval_id):
         raise HTTPException(status_code=422, detail="not a request id")
-    return _call("admin", "tool-approvals", "decide", f"--agent={agent}",
-                 f"--user={caller.principal}", f"--slot={body.slot}", f"--id={approval_id}",
-                 f"--decision={body.decision}", f"--by={caller.principal}")
+    args = ["admin", "tool-approvals", "decide", f"--agent={agent}",
+            f"--user={caller.principal}", f"--slot={body.slot}", f"--id={approval_id}",
+            f"--decision={body.decision}", f"--by={caller.principal}"]
+    if body.decision == "approve" and (body.password or body.totp or body.reauth):
+        sid = _session_for_approval(request, caller, "Allowing a program for a run")
+        action = {"op": "tool-approve", "agent": agent, "owner": caller.principal, "slot": body.slot,
+                  "request_id": approval_id}
+        args.append(f"--grant={_approve(sid, body, action, request)['grant']}")
+    return _call(*args)
 
 
 # ---- exploit agent: per-action approval (invariant 3, carve-out B) ---------- Unlike the tool-approvals offers above, approving one of
