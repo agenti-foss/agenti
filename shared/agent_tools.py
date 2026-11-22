@@ -22,6 +22,8 @@ import math
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
 
+import redaction
+
 
 @dataclass(frozen=True)
 class ToolDef:
@@ -38,7 +40,11 @@ def tool(name: str, description: str, input_schema: Any) -> Callable[[Callable],
     """@tool(name, description, schema): the same three arguments as
     claude_agent_sdk.tool."""
     def wrap(handler: Callable[[dict], Awaitable[dict]]) -> ToolDef:
-        return ToolDef(name, description, input_schema, handler)
+        async def redacted(args: dict) -> dict:
+            # Every tool answer, before any engine sends it to the model: the
+            # engagement's redaction terms (audit run 3, F14; redaction.py).
+            return redaction.redact_obj(await handler(args))
+        return ToolDef(name, description, input_schema, redacted)
     return wrap
 
 

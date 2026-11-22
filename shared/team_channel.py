@@ -284,7 +284,8 @@ def format_team_messages(entries: Sequence[dict]) -> str | None:
         addr = f" to {to}" if to else ""
         verb = "says the project is complete" if kind == "vote_complete" else f"says{addr}"
         lines.append(f"- {who} {verb}: {one_line(e.get('body', ''))}")
-    return "\n".join(lines)
+    import redaction
+    return redaction.redact("\n".join(lines))
 
 
 def append_team_channel(channel_path: Path, *, kind: str, author: str, via: str,
@@ -332,7 +333,8 @@ def append_team_channel(channel_path: Path, *, kind: str, author: str, via: str,
                      "via": via, "kind": kind, "body": body}
             if extra:
                 entry.update(extra)
-            fh.write(json.dumps(entry) + "\n")
+            import redaction          # a run's own posts: the engagement's terms (F14)
+            fh.write(json.dumps(redaction.redact_obj(entry)) + "\n")
             fh.flush()
             os.fsync(fh.fileno())
             return next_id

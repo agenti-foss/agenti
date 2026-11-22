@@ -4135,7 +4135,7 @@ usage: sudo agenti admin retention-sweep [--dry-run] [--days N] [--agent A]" ;;
         [[ $JSON -eq 1 ]] || echo "  (no matching agent to sweep)"
         return 0
     fi
-    python3 - "$days" "$dry_run" "$JSON" "$(lib_dir)" "${dirs[@]}" <<'PY'
+    AGENTI_ORG_DIR="$(org_dir)" python3 - "$days" "$dry_run" "$JSON" "$(lib_dir)" "${dirs[@]}" <<'PY'
 import json, sys
 from pathlib import Path
 
@@ -4151,11 +4151,19 @@ except Exception as e:
     print(json.dumps({"error": f"could not load retention.py from {libdir} ({e}) — "
                                  f"reinstall: sudo apt install --reinstall agenti"}))
     sys.exit(1)
+# The engagement's own data terms (audit run 3, F14): its "keep N days" when
+# shorter, or nothing once it has closed under "destroy on close". A run going
+# now is never cut short: it keeps the platform period until it ends.
+import os
+work_days, work_why = retention.engagement_working_days(Path(os.environ["AGENTI_ORG_DIR"]), days)
 for entry in entries:
     agent, agent_dir = entry.split(":", 1)
     agent_dir = Path(agent_dir)
+    unit = f"agenti-{agent.split('/', 1)[0]}-instance@{agent_dir.name}.service"
+    live = retention.unit_state(unit) not in ("inactive", "failed")
     try:
-        r = retention.sweep_agent(agent_dir, retention_days=days, dry_run=dry_run)
+        r = retention.sweep_agent(agent_dir, retention_days=days, dry_run=dry_run,
+                                  working_days=None if live else work_days)
     except Exception as e:      # one bad slot never stops the others (audit run 1, F37)
         results.append({"agent": agent, "error": f"skipped: {e}"})
         continue
@@ -4178,12 +4186,14 @@ for entry in entries:
 if not dry_run and (totals["runs_archived"] or totals["dropins_removed"]):
     import subprocess
     subprocess.run(["systemctl", "daemon-reload"], check=False, capture_output=True)
-out = {"dry_run": dry_run, "retention_days": days, "totals": totals, "agents": results}
+out = {"dry_run": dry_run, "retention_days": days, "working_data_days": work_days,
+       "working_data_rule": work_why, "totals": totals, "agents": results}
 if as_json:
     print(json.dumps(out))
 else:
     label = "WOULD remove" if dry_run else "removed"
-    print(f"retention sweep ({days} days){' [dry run]' if dry_run else ''}:")
+    print(f"retention sweep ({days} days; run working data: {work_days} days, {work_why})"
+          f"{' [dry run]' if dry_run else ''}:")
     for r in results:
         if "error" in r:
             print(f"  {r['agent']}: {r['error']}")

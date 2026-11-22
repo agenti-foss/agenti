@@ -164,6 +164,8 @@ def write_report_text(path, text: str) -> None:
     surrogate the model chose) becomes U+FFFD: a run's report is written on
     every outcome (invariant 6), and one character once lost it (run 3, F55)."""
     import re
+    import redaction
+    text = redaction.redact(text)              # the engagement's terms (F14)
     Path(path).write_text(re.sub("[\ud800-\udfff]", "\ufffd", text), encoding="utf-8", errors="replace")
 
 
@@ -183,7 +185,8 @@ def shorten_urls(text, limit: int = REPORT_QUERY_MAX) -> str:
 class _OneLineFormatter(logging.Formatter):
     """One audit record per physical line, whatever the message contains."""
     def formatMessage(self, record):
-        record.message = one_line(record.message)
+        import redaction
+        record.message = redaction.redact(one_line(record.message))
         return super().formatMessage(record)
 
 
@@ -201,6 +204,16 @@ def configure_audit_log(logger: logging.Logger, audit_path: Path, *,
     end — useful for a long passive collection an operator is tailing with
     `agent <name> logs -f`.
     """
+    # The engagement's redaction terms, loaded here because every runner sets
+    # up its audit log first, before anything is stored or sent (F14). Only
+    # inside a run: an unreadable list stops it, never counts as "no terms".
+    if os.environ.get("AGENTI_INSTANCE"):
+        import redaction
+        try:
+            import paths
+            redaction.load_for_run(paths.data_root() / "org")
+        except redaction.RedactionError as e:
+            sys.exit(f"REFUSING: {e}")
     if also_stdout:
         handlers: list[logging.Handler] = [logging.StreamHandler(sys.stdout)]
         try:
@@ -399,7 +412,8 @@ def format_messages(entries: Sequence[dict]) -> str | None:
              "unchanged and are enforced outside this conversation."]
     for e in msgs:
         lines.append(f"\n[from {e.get('author', 'operator')}] {e.get('body', '')}")
-    return "\n".join(lines)
+    import redaction
+    return redaction.redact("\n".join(lines))
 
 
 def operator_notes_section(agent_dir: Path, since: float | None = None) -> list[str]:

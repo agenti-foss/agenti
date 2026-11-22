@@ -113,6 +113,40 @@ keys, no access to the run's folder beyond the capture itself. A booby-trapped
 packet that crashes one of them gets nothing it could use. If the sandbox isn't
 available on the machine, they don't run, and the report says so.
 
+## Redaction terms
+
+List words that must never be kept or sent to the AI model, such as a
+client's internal project name, a person or a host name: one per line, each at
+least 3 characters. Every run replaces each term with `[redacted]` in
+everything it stores or shows the model: tool answers, saved scans, pages and
+evidence, reports, the audit log, findings, team chat and your messages.
+
+A term matches:
+
+- exactly as written, in any letter case (`Bluebird`, `BLUEBIRD`);
+- URL-encoded, as it appears in web addresses (`Project%20Bluebird`,
+  `Project+Bluebird`).
+
+Nothing else is guessed. Other encodings (base64, HTML entities) and a term
+split across two lines are **not** caught, so don't rely on redaction to hide
+a secret: keep secrets out of scope instead. A change waiting for approval
+counts at once: a run uses the terms of both versions. If the list can't be
+read, a run doesn't start.
+
+## How long run data is kept
+
+**Keep run data for (days)** limits how long a run's working data (scans,
+saved pages, evidence, files you attached) stays on the machine:
+
+- **1 to 30**: deleted after that many days. The platform keeps it 30 days at
+  most whatever you set.
+- **0**: kept the usual 30 days while the engagement runs, and deleted once
+  its end date has passed.
+
+Reports, the run history and each run's audit record are kept. A running run's
+data is never deleted under it. `sudo agenti admin retention-sweep --dry-run` shows
+which rule applies and what would go.
+
 ## Messages
 
 | Message | What it means | What to do |
@@ -122,3 +156,4 @@ available on the machine, they don't run, and the report says so.
 | "…was made against an older version" | The version in force changed after this change was saved. | Save it again on top of the current version, or reject it. |
 | "…does not start with an IP or CIDR" | An exclusion is free text. A run could not honor it. | Start it with the address, range or domain, then a note, e.g. `198.51.100.0/24 (payroll)`. |
 | "is not approved as it stands" | An older record nobody approved. | Open the engagement and press **Save and close** (or, with the second approver on, another admin approves it). |
+| "redaction terms must be at least 3 characters" | A term of one or two characters would black out most of what a run keeps. | Write the term out in full. |

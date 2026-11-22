@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import fsutil
+import redaction
 import recon_programs
 from agent_tools import reply
 
@@ -451,7 +452,7 @@ def _build_run_scan(ctx: ToolContext, *, allowed_binaries: set, denied_patterns:
             full += f"{chr(10) if full else ''}--- error output (exit {proc.returncode}) ---\n{proc.stderr}"
         full = full or "(no output)"
         filename = _scan_filename(command)
-        (ctx.workdir / filename).write_text(full)
+        (ctx.workdir / filename).write_text(redaction.redact(full))
         ctx.actions.append({"command": ran, "verdict": "ok", "output": filename})
         n_lines = len(full.splitlines())
         body = summarize_text(full, ctx.trim_bytes)
@@ -587,7 +588,7 @@ def _build_fetch_page(ctx: ToolContext, *, http_get: Callable, extract_html: Cal
         # userinfo in the URL), and a hand-rolled re-derivation risked a
         # subtly different result for exactly the URLs where it matters.
         filename = page_filename(url)
-        (ctx.workdir / filename).write_text(result["text"])
+        (ctx.workdir / filename).write_text(redaction.redact(result["text"]))
 
         title, text, links = "", "", []
         if "html" in result["content_type"].lower():
@@ -732,7 +733,7 @@ def _build_fetch_external(ctx: ToolContext, *, http_get: Callable, extract_html:
             return reply(f"Fetch failed: {err}", error=True)
 
         filename = page_filename(url)
-        (ctx.workdir / filename).write_text(result["text"])
+        (ctx.workdir / filename).write_text(redaction.redact(result["text"]))
         title, text, links = "", "", []
         if "html" in result["content_type"].lower():
             title, text, links = extract_html(result["text"], url)
@@ -1099,7 +1100,7 @@ def _analyze_suricata(ctx: ToolContext, command: str, parsed, binary: str, agent
             files.append(f"  {saved[name].name}  ({n_lines:,} lines, {saved[name].stat().st_size:,} bytes) — {why}")
     body += ("\n\nSaved (search with read_output(file=..., pattern=...), or start_line/end_line for a range):\n"
              + "\n".join(files)) if files else ""
-    (ctx.workdir / summary_name).write_text(body + "\n")
+    (ctx.workdir / summary_name).write_text(redaction.redact(body + "\n"))
     ctx.actions.append({"command": command, "verdict": "ok" if res.ok else res.summary(),
                         "output": summary_name})
     return reply(body, error=not (res.ok))

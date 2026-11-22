@@ -67,7 +67,7 @@ CORE_FILES=(
     engagement_context.py engagement_store.py gen_capabilities.py help_docs.py iam.py
     disk_encryption.py egress_relay.py engine_claude.py engine_openai.py model_registry.py model_session.py provider_settings.py
     keystore.py network_policy.py new_agent.py outputs.py paths.py preflight.py qr.py
-    nikto_recon.py recon_programs.py
+    nikto_recon.py recon_programs.py redaction.py
     recon_runner.py
     retention.py run_coverage.py run_files.py grant_actions.py iam_cli.py run_records.py run_secrets.py scope_kinds.py run_signals.py run_tool_kit.py run_views.py sandbox.py slot_read.py sandbox_seccomp.py scope_cidr.py scope_domain.py
     scope_files.py session_runner.py state.py suricata_offline.py team_channel.py team_report.py

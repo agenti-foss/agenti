@@ -1,0 +1,124 @@
+"""
+redaction.py — the engagement's "redact before storing" terms, enforced.
+
+The engagement lets an admin name words or strings that must never be stored
+or sent to the model: a client's internal project name, a person, a host
+name. Until audit run 3 (F14) the list was shown to the model and the admin,
+and applied by nothing. Owner decisions 3 and 5 (2026-11-15): exact matching,
+never a heuristic, of each term
+
+  * as written,
+  * in any letter case,
+  * and URL-encoded (percent-encoding with and without '/' kept, and with
+    '+' for spaces), in any hex case.
+
+Other encodings (base64, HTML entities, a term split across lines) are not
+caught, and the help says so. Every match becomes MARK.
+
+One active list per process: a run loads it at start from the engagement
+record (and a change waiting for approval: both versions' terms apply), and
+every place that stores text or sends it to the model passes it through
+redact(): tool answers (agent_tools.tool), saved scan, page and evidence
+files, reports, the audit log, state ledgers, team chat, operator messages,
+the OpenAI engine's saved conversation. Stdlib only.
+"""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from urllib.parse import quote, quote_plus
+
+MARK = "[redacted]"
+ENGAGEMENT_FILE = "engagement.json"
+PENDING_FILE = "engagement-pending.json"
+
+
+class RedactionError(Exception):
+    """The terms could not be read: a run must not go on without them."""
+
+
+class Redactor:
+    def __init__(self, terms=()):
+        forms: set[str] = set()
+        clean = []
+        for t in terms:
+            t = str(t).strip()
+            if not t:
+                continue
+            clean.append(t)
+            forms |= {t, quote(t, safe=""), quote(t), quote_plus(t, safe=""), quote_plus(t)}
+        self.terms = clean
+        ordered = sorted((f for f in forms if f), key=len, reverse=True)   # longest first
+        self._rx = re.compile("|".join(re.escape(f) for f in ordered), re.IGNORECASE) if ordered else None
+
+    def __call__(self, text):
+        if self._rx is None or not isinstance(text, str) or not text:
+            return text
+        return self._rx.sub(MARK, text)
+
+    def obj(self, value):
+        """Every string inside a JSON-like value (dict keys too), redacted."""
+        if self._rx is None:
+            return value
+        if isinstance(value, str):
+            return self(value)
+        if isinstance(value, list):
+            return [self.obj(v) for v in value]
+        if isinstance(value, tuple):
+            return tuple(self.obj(v) for v in value)
+        if isinstance(value, dict):
+            return {self(k) if isinstance(k, str) else k: self.obj(v) for k, v in value.items()}
+        return value
+
+
+_ACTIVE = Redactor()
+
+
+def configure(terms) -> Redactor:
+    global _ACTIVE
+    _ACTIVE = Redactor(terms)
+    return _ACTIVE
+
+
+def active() -> Redactor:
+    return _ACTIVE
+
+
+def redact(text):
+    return _ACTIVE(text)
+
+
+def redact_obj(value):
+    return _ACTIVE.obj(value)
+
+
+def terms_from_org(org_dir) -> list[str]:
+    """The terms of the engagement record and of a change waiting for
+    approval. No record: none. A record that exists but cannot be read
+    raises: an unreadable list is never treated as an empty one."""
+    org = Path(org_dir)
+    out: list[str] = []
+    for name, inner in ((ENGAGEMENT_FILE, None), (PENDING_FILE, "record")):
+        p = org / name
+        try:
+            raw = p.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            continue
+        except OSError as e:
+            raise RedactionError(f"the engagement's redaction terms cannot be read ({p}: {e})")
+        try:
+            data = json.loads(raw)
+            if inner:
+                data = data.get(inner) or {}
+            terms = data.get("redact") or []
+        except (ValueError, AttributeError) as e:
+            raise RedactionError(f"the engagement's redaction terms cannot be read ({p}: {e})")
+        if not isinstance(terms, list):
+            raise RedactionError(f"the engagement's redaction terms in {p} are not a list")
+        out += [str(t) for t in terms if str(t).strip() and str(t) not in out]
+    return out
+
+
+def load_for_run(org_dir) -> Redactor:
+    return configure(terms_from_org(org_dir))

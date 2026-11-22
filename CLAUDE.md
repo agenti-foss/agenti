@@ -293,6 +293,11 @@ from `/proc/<pid>/mountinfo`.
   --by/--author to the caller and --owner/--user to the caller or the dashboard ladder (CALLERLESS: setup,
   links). iam_cli refuses verbs off `WEB_CALLABLE` as agenti-api. Web widenings need grants:
   agent-scope-set (store --refuse-widening, code grant-required) and tool-approve (owner only).
+- **Engagement data terms (run-3 F14):** `redaction.py` replaces each redact term (exact, any case,
+  URL-encoded; nothing guessed) with [redacted] at every store/model choke point (tool wrapper, saved
+  files, reports, audit formatter, state, team chat, messages, OpenAI save); loaded in
+  configure_audit_log when AGENTI_INSTANCE is set, unreadable → refuse. Terms ≥3 chars on save only.
+  retention-sweep: `retention.engagement_working_days` (N<30 → N; 0 + past end → 0; never a live unit).
 - **Approvals (run-3 F22 F23 F29 F30):** dates only canonical YYYY-MM-DD; console approve of what someone
   else saved needs `--expect-digest`; under require-separate-approver root writes `run-approval-digest`
   and preflight/load_engagement refuse another approval; a built agent a package now owns isn't removable.

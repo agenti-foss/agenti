@@ -169,7 +169,7 @@ DATA HANDLING
                       else "NOT PERMITTED — metadata only, never packet contents"}
   Retention:         {f"{eng.retention_days} days" if eng.retention_days
                       else "destroy on engagement close"}
-  Redact before storing: {", ".join(eng.redact) if eng.redact else "(none specified)"}
+  Redaction:         {f"{len(eng.redact)} term(s) the engagement names are replaced with [redacted] in everything stored or shown to you" if eng.redact else "(none specified)"}
   Never place credentials, session tokens, personal data or payload bytes into a
   report or a summary. Reference a finding by its location, not by quoting it.
 
@@ -666,6 +666,20 @@ def engagement_from_record(record: dict, scope_kind: str) -> Engagement:
         redact=list(rec["redact"]),
         enabled_capabilities=list(rec.get("enabled_capabilities", [])),
     )
+
+
+REDACT_MIN_LEN = 3
+
+
+def check_redaction_terms(record: dict) -> None:
+    """On save only: every redaction term at least REDACT_MIN_LEN characters.
+    Every match is replaced everywhere, so a one- or two-character term would
+    black out most of what a run stores (audit run 3, F14). A record saved
+    before this rule still reads, and its short terms are still applied."""
+    short = [t for t in record.get("redact") or [] if len(t.strip()) < REDACT_MIN_LEN]
+    if short:
+        raise EngagementError(f"redaction terms must be at least {REDACT_MIN_LEN} characters "
+                              f"(got {short[0]!r}): each one is replaced wherever it appears")
 
 
 def read_record(path: Path) -> dict:

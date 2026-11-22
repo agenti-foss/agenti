@@ -464,6 +464,7 @@ def _merged_record(base: dict | None, invalid: str | None, args) -> dict:
         new.pop(name, None)
     normalized = ec.normalize_record(new)          # EngagementError names the field
     ec.check_exclusions(normalized)
+    ec.check_redaction_terms(normalized)
     return normalized
 
 

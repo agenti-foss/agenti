@@ -68,6 +68,7 @@ from pathlib import Path
 from typing import Any
 
 import fsutil
+import redaction
 
 STATE_FILENAME = "state.json"
 FINDINGS_FILENAME = "findings.jsonl"
@@ -220,7 +221,7 @@ class StateStore:
             "ts": time.time(),
         }
         with self._findings_path.open("a") as f:
-            f.write(json.dumps(entry) + "\n")
+            f.write(json.dumps(redaction.redact_obj(entry)) + "\n")
         st = self._read()
         st["turn"] = turn
         if counts:
@@ -303,12 +304,12 @@ class StateStore:
         line.update({"status": status, "reason": reason, "ended": now})
         try:
             with self._history_path.open("a") as f:
-                f.write(json.dumps(line) + "\n")
+                f.write(json.dumps(redaction.redact_obj(line)) + "\n")
         except OSError:
             pass  # observability, never a reason to fail the run's own exit path
 
     def _write(self, fields: dict[str, Any]) -> None:
-        _atomic_write(self._state_path, json.dumps(fields, indent=2))
+        _atomic_write(self._state_path, json.dumps(redaction.redact_obj(fields), indent=2))
 
     def _read(self) -> dict[str, Any]:
         try:

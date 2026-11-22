@@ -245,11 +245,14 @@ def sweep_history(state_dir: Path, *, now: float | None = None,
 
 def sweep_agent(agent_dir: Path, *, now: float | None = None,
                 retention_days: int = DEFAULT_RETENTION_DAYS,
-                dry_run: bool = False) -> dict[str, Any]:
-    """Run both sweeps for one agent directory (its one state/ folder)."""
+                dry_run: bool = False, working_days: int | None = None) -> dict[str, Any]:
+    """Run both sweeps for one agent directory (its one state/ folder).
+    `working_days` (the engagement's own limit, engagement_working_days) ages
+    the run's working data out sooner; history keeps `retention_days`."""
     result: dict[str, Any] = {
-        "working_data": sweep_working_data(agent_dir, now=now,
-                                           retention_days=retention_days, dry_run=dry_run),
+        "working_data": sweep_working_data(
+            agent_dir, now=now, dry_run=dry_run,
+            retention_days=retention_days if working_days is None else min(working_days, retention_days)),
         "history": {},
     }
     sdir = agent_dir / "state"
@@ -257,6 +260,33 @@ def sweep_agent(agent_dir: Path, *, now: float | None = None,
         result["history"]["run"] = sweep_history(
             sdir, now=now, retention_days=retention_days, dry_run=dry_run)
     return result
+
+
+def engagement_working_days(org_dir: Path, default_days: int = DEFAULT_RETENTION_DAYS,
+                            today: str | None = None) -> tuple[int, str]:
+    """(days, why): how long run working data may be kept under the
+    engagement's signed terms (audit run 3, F14; owner decision 3: enforce).
+    retention_days N > 0 keeps it at most N days; 0 ("destroy on engagement
+    close") keeps the usual period while the engagement runs and nothing once
+    its end date has passed. The approved record and a change waiting for
+    approval both apply (the stricter wins). No engagement: the default."""
+    import datetime as _dt
+
+    import engagement_context as ec
+    today = today or _dt.date.today().isoformat()
+    days, why = default_days, f"the platform's {default_days} days"
+    try:
+        records = ec._records_in_play(Path(org_dir))
+    except ec.EngagementError:
+        return days, why + " (no readable engagement)"
+    for rec in records:
+        rd = rec.get("retention_days") or 0
+        until = str(rec.get("valid_until") or "")
+        if isinstance(rd, int) and rd > 0 and rd < days:
+            days, why = rd, f"the engagement's {rd} days"
+        elif rd == 0 and until and until < today:
+            days, why = 0, f"the engagement closed on {until} (destroy on close)"
+    return days, why
 
 
 # ---------------------------------------------------------------------------

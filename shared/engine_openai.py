@@ -46,6 +46,7 @@ from urllib.parse import urlsplit
 
 import agent_tools
 import model_registry
+import redaction
 from model_session import (AssistantMessage, EngineError, ResultMessage, SessionSpec,
                            SystemMessage, TextBlock, ToolResultBlock, ToolUseBlock,
                            UserMessage, require_same_provider)
@@ -243,7 +244,7 @@ class OpenAISession:
         p = self._path()
         tmp = p.with_name(p.name + ".tmp")
         tmp.write_text(json.dumps({"session_id": self.session_id, "model": self.spec.model,
-                                   "wire": self.wire.name, "items": self.items}))
+                                   "wire": self.wire.name, "items": redaction.redact_obj(self.items)}))
         os.chmod(tmp, 0o600)
         tmp.replace(p)
 

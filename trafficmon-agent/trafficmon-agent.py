@@ -53,6 +53,7 @@ from engagement_context import (build_system_prompt, outside_window,
 import agent_runtime
 import paths
 import run_secrets
+import redaction
 import sandbox
 import session_runner
 import suricata_offline
@@ -577,7 +578,7 @@ def tshark_evidence(pcap: Path, base: Path) -> list[Path]:
                         row[i] = fn(row[i])
             body = "\n".join("\t".join(r) for r in rows)
         out = base / name
-        out.write_text(header + "\n" + body + "\n")
+        out.write_text(redaction.redact(header + "\n" + body + "\n"))
         produced.append(out)
 
     F = ["-T", "fields", "-E", "separator=/t"]
@@ -672,7 +673,7 @@ def tshark_evidence(pcap: Path, base: Path) -> list[Path]:
                              "-z", "io,phs", "-z", "endpoints,ip"], pcap)
     if sout.strip():
         outp = base / "summary.txt"
-        outp.write_text(sout)
+        outp.write_text(redaction.redact(sout))
         produced.append(outp)
 
     LOG.info("TSHARK | %d evidence file(s)", len(produced))

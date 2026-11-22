@@ -613,7 +613,7 @@
       </div>
 
       <details class="disclosure eng-fold" id="eng-data-handling">
-        <summary><span class="fold-title">Data handling</span><span class="fold-sub">Capture, retention and the exploit agent</span></summary>
+        <summary><span class="fold-title">Data handling</span><span class="fold-sub">Capture, retention, redaction and the exploit agent</span></summary>
         <label class="check-row" data-eng="capture_payloads">
           <input type="checkbox" id="eng2-capture">
           <span><span class="check-title">Capture payload contents<button type="button" class="info-tip" aria-label="More information" data-tip="Not just metadata. For agents that record traffic."></button></span></span>
@@ -623,10 +623,12 @@
           <span><span class="check-title">Allow the exploit agent<button type="button" class="info-tip" aria-label="More information" data-tip="Every module it fires still needs approval, one at a time."></button></span></span>
         </label>
         <div class="field-row">
-          <div class="field" data-eng="retention_days"><label for="eng2-retention">Keep data for (days)<button type="button" class="info-tip" aria-label="More information" data-tip="0 destroys it when the engagement ends."></button></label>
-            <input type="number" id="eng2-retention" min="0" value="0"></div>
-          <div class="field" data-eng="redact"><label for="eng2-redact">Redacted fields<button type="button" class="info-tip" aria-label="More information" data-tip="Removed before anything is stored."></button></label>
-            <textarea id="eng2-redact" rows="2" placeholder="Optional, e.g. Authorization"></textarea></div>
+          <div class="field" data-eng="retention_days"><label for="eng2-retention">Keep run data for (days)<button type="button" class="info-tip" aria-label="More information" data-tip="A run's working data (scans, saved pages, evidence) is deleted after this many days, at most 30. 0 keeps it until the engagement's end date, then deletes it. Reports are kept."></button></label>
+            <input type="number" id="eng2-retention" min="0" max="30" value="0">
+            <p class="hint">0 = delete once the engagement ends. Reports are kept.</p></div>
+          <div class="field" data-eng="redact"><label for="eng2-redact">Redaction terms<button type="button" class="info-tip" aria-label="More information" data-tip="Each term is replaced with [redacted] in everything a run stores or shows the AI model: exact text, any letter case, and URL-encoded. Other encodings (base64, HTML) are not caught."></button></label>
+            <textarea id="eng2-redact" rows="2" placeholder="One per line, e.g. Project Bluebird"></textarea>
+            <p class="hint">One term per line, at least 3 characters.</p></div>
         </div>
       </details>
 
