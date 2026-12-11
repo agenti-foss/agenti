@@ -88,6 +88,40 @@ __all__ = ["SandboxProfile", "SandboxResult", "SandboxUnavailable", "run",
 BWRAP = os.environ.get("AGENTI_BWRAP", "/usr/bin/bwrap")
 PRLIMIT = os.environ.get("AGENTI_PRLIMIT", "/usr/bin/prlimit")
 
+SETPRIV = "/usr/bin/setpriv"
+
+
+def _holds_ambient_caps(status: str | None = None) -> bool:
+    """Does this process hold AMBIENT capabilities? trafficmon's run unit
+    grants CAP_NET_RAW/CAP_NET_ADMIN that way so tcpdump can capture; they
+    pass to every child, and bubblewrap, which is not setuid, refuses to
+    start holding any ("Unexpected capabilities but not setuid")."""
+    try:
+        status = status if status is not None else Path("/proc/self/status").read_text()
+    except OSError:
+        return False
+    for line in status.splitlines():
+        if line.startswith("CapAmb:"):
+            return int(line.split(":", 1)[1].strip() or "0", 16) != 0
+    return False
+
+
+def cap_drop_prefix() -> list[str]:
+    """What goes before prlimit so the sandbox's child holds no capability:
+    nothing for a process without ambient ones, else setpriv (util-linux),
+    never a preexec_fn in a threaded agent. Nothing a parser does needs a
+    capability, and bubblewrap will not start with one (found live on the
+    VM, 2026-12-11: trafficmon's parsers could not run in its unit).
+    Raises SandboxUnavailable rather than run holding them."""
+    if not _holds_ambient_caps():
+        return []
+    if not Path(SETPRIV).exists():
+        raise SandboxUnavailable(
+            f"{SETPRIV} not found. This process holds capabilities the sandbox must "
+            f"not inherit, and setpriv drops them — install util-linux (apt install util-linux).")
+    return [SETPRIV, "--ambient-caps=-all", "--inh-caps=-all", "--"]
+
+
 MB = 1024 * 1024
 _STDERR_BYTES = 64 * 1024     # how much of a program's stderr (its tail) comes back in the result
 
@@ -408,6 +442,13 @@ def run(command: list[str], profile: SandboxProfile | str = "light", *,
                f"--as={profile.memory_bytes}",
                f"--fsize={profile.output_bytes}",
                "--"] + final
+
+    try:
+        limited = cap_drop_prefix() + limited
+    except SandboxUnavailable:
+        for fd in pass_fds:
+            os.close(fd)
+        raise
 
     started = time.monotonic()
     limit_hit: str | None = None

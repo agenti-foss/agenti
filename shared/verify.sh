@@ -375,8 +375,19 @@ except c.AuthdError as e:
     # The web tier reaches root only through the bridge (api_bridge.py): the
     # command goes as one JSON line on stdin, never as sudo arguments. These run
     # a command exactly the way the API does.
+    # Since audit run 3 (7.3) every request also carries who is asking: a
+    # short-lived caller assertion authd mints at sign-in. Root holds the same
+    # key, so the probes carry one for a made-up name with no rights at all:
+    # each answer below is the bridge's answer to "the web account, acting for
+    # nobody in particular" (and no real account collects a failed password).
+    local VERIFY_CALLER="deploy-verify-probe"
+    verify_caller_assertion() {
+        python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import iam
+print(iam.mint_caller_assertion(iam.caller_key(), sys.argv[2], "verify"))' "$AGENTI_LIBDIR" "$VERIFY_CALLER"
+    }
     api_agenti_body() {      # this function's stdin goes after the line, as the body
-        local line; line=$(python3 -c 'import json,sys; print(json.dumps({"argv": sys.argv[1:]}))' "$@")
+        local line; line=$(python3 -c 'import json,sys; print(json.dumps({"argv": sys.argv[2:], "caller": sys.argv[1]}))' \
+                                "$(verify_caller_assertion 2>/dev/null)" "$@")
         { printf '%s\n' "$line"; cat; } | runuser -u "$API_USER" -- sudo -n "$API_BRIDGE"
     }
     api_agenti() { api_agenti_body "$@" </dev/null; }   # no body
@@ -455,7 +466,7 @@ except c.AuthdError as e:
                 _narrow_ok=0
             fi
         done <<VERBS
-self password|$API_USER --current wrong --new x|current password is incorrect|no user named
+self password|$VERIFY_CALLER --current wrong --new x|current password is incorrect|no user named
 create-user|deploy-verify-no-such-user --kind user --role operator --grant=not-a-real-grant|no such approval grant
 disable-user|__deploy_verify_no_such_user__|needs a fresh re-authentication
 disable-user|__deploy_verify_no_such_user__ --grant=not-a-real-grant|no such approval grant
@@ -468,10 +479,10 @@ reset-user-password|__deploy_verify_no_such_user__ --new=x --grant=not-a-real-gr
 reset-user-mfa|__deploy_verify_no_such_user__ --grant=not-a-real-grant|no such approval grant
 password-reset-check|not-a-real-token|invalid,? (or )?has expired
 password-reset-consume|not-a-real-token --new=x|invalid,? (or )?has expired
-bindings|--user __deploy_verify_no_such_user__|^\[\]$
+bindings|--user $VERIFY_CALLER|^\[\]$
 policy||require-separate-approver
-passkey-commit|__deploy_verify_no_such_user__ --credential-id=x --alg=ES256 --x=abc --y=def --sign-count 0 --grant=not-a-real-grant|no user named
-passkey-list|__deploy_verify_no_such_user__|^\[\]$
+passkey-commit|$VERIFY_CALLER --credential-id=x --alg=ES256 --x=abc --y=def --sign-count 0 --grant=not-a-real-grant|no user named
+passkey-list|$VERIFY_CALLER|^\[\]$
 set-webauthn|off|webauthn_enabled
 agent-build|tools|"programs"
 catalog|list|"programs"
@@ -488,6 +499,17 @@ VERBS
             fail "PRIVILEGE BOUNDARY BROKEN: sudo lets '$API_USER' pass arguments to the bridge"; rc=1
         else
             ok "sudo refuses the bridge with arguments (nothing reaches sudo's log but its name)"
+        fi
+        # ...and refuses a request that does not say who is asking, or names
+        # someone authd never vouched for (audit run 3, 7.3).
+        _out=$(printf '%s\n' '{"argv": ["agents", "--json"]}' | runuser -u "$API_USER" -- sudo -n "$API_BRIDGE" 2>&1 || true)
+        _out2=$(printf '%s\n' '{"argv": ["agents", "--json"], "caller": "eyJwIjoiYWRtaW4ifQ.AAAA"}' \
+                | runuser -u "$API_USER" -- sudo -n "$API_BRIDGE" 2>&1 || true)
+        if grep -q "who is asking could not be established" <<<"$_out" \
+           && grep -q "who is asking could not be established" <<<"$_out2"; then
+            ok "the bridge refuses a request with no caller, or one authd never signed"
+        else
+            fail "the bridge did NOT refuse a request without a valid caller: ${_out:0:120} / ${_out2:0:120}"; rc=1
         fi
         local _probe _why
         while IFS='|' read -r _why _probe; do

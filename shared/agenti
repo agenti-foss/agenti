@@ -803,7 +803,7 @@ agenti — control surface for scoped AI agents
       [--replace-scope cidr|domain] [--clear-scope cidr|domain]
       [--emergency-contact <text>] [--notes <text>] [--capture-payloads|--no-capture-payloads]
       [--enable-capability exploit|--disable-capability exploit]
-      [--retention-days <N>] [--redact <field> ...|--clear-redact]
+      [--retention-days <N>] [--redact <term> ...|--clear-redact]
       [--max-turns-ceiling N] [--max-budget-ceiling USD] [--timeout-ceiling S]
       [--allowed-models <name> ...] [--model-price <model>=<in>,<out> ...]
                                               create or edit the engagement; metadata

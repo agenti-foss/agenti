@@ -150,6 +150,31 @@ except sandbox.SandboxUnavailable as e:
 sandbox.PRLIMIT, sandbox.BWRAP = _real
 check("sandbox.run refuses, naming the package to install", _got, "refused")
 
+section("ambient capabilities never reach bubblewrap (live on the VM, 2026-12-11)")
+check("CapAmb read from /proc/self/status: none",
+      sandbox._holds_ambient_caps("Name:\tx\nCapAmb:\t0000000000000000\n"), False)
+check("CapAmb read from /proc/self/status: CAP_NET_RAW + CAP_NET_ADMIN (trafficmon's unit)",
+      sandbox._holds_ambient_caps("CapAmb:\t0000000000003000\n"), True)
+_real_amb, _real_sp = sandbox._holds_ambient_caps, sandbox.SETPRIV
+sandbox._holds_ambient_caps = lambda status=None: True
+try:
+    sandbox.SETPRIV = str(tmp / "no-setpriv")
+    try:
+        sandbox.run(["/bin/true"], "light", input_dir=IN)
+        _got = "ran"
+    except sandbox.SandboxUnavailable as e:
+        _got = "refused" if "util-linux" in str(e) else str(e)
+    check("holding capabilities and no setpriv: refused (never run holding them)", _got, "refused")
+    sandbox.SETPRIV = _real_sp
+    if sandbox.available() and Path(_real_sp).exists():
+        _r = sandbox.run(["/bin/sh", "-c", "grep -E '^Cap(Inh|Prm|Eff|Amb)' /proc/self/status"], "light")
+        check("...with setpriv, the program starts through it and runs", (_r.argv[0], _r.ok), (_real_sp, True))
+        if _r.ok:
+            check("...holding no capability at all",
+                  sorted({ln.split()[1] for ln in _r.stdout.splitlines()}), ["0000000000000000"])
+finally:
+    sandbox._holds_ambient_caps, sandbox.SETPRIV = _real_amb, _real_sp
+
 # ---------------------------------------------------------------------------
 if not sandbox.available():
     section("live containment")
@@ -316,7 +341,7 @@ else:
 
     section("live containment: a runaway process tree")
     proc = subprocess.Popen(
-        sandbox.build_argv(["/bin/sh", "-c", "sleep 120.731 & sleep 120.731 & sleep 120.731; wait"],
+        sandbox.cap_drop_prefix() + sandbox.build_argv(["/bin/sh", "-c", "sleep 120.731 & sleep 120.731 & sleep 120.731; wait"],
                            sandbox.PROFILES["light"])[0],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     time.sleep(1.5)

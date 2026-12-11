@@ -60,11 +60,14 @@ TEMPLATE_CAPS="CAP_NET_RAW CAP_NET_ADMIN"
 # unit) already blocks every OTHER path that could turn "present in the
 # bounding set" into "actually usable against the host".
 #
-# Only a file-analysis agent asks for it (its .capabilities file names
+# A file-analysis agent asks for it alone (its .capabilities file names
 # CAP_SYS_ADMIN and nothing else, so it also drops the raw-socket
-# capabilities recon agents need). Found by testing on the box, not by
-# reading documentation; the two booleans below are the whole reason it
-# works.
+# capabilities recon agents need). trafficmon asks for all three: tcpdump
+# captures with the AMBIENT raw-socket pair, and its parsers run in the
+# sandbox, whose child sandbox.cap_drop_prefix() strips of every ambient
+# capability first (bubblewrap refuses to start holding one). Found by
+# testing on the box, not by reading documentation; the two booleans below
+# are the whole reason it works.
 SANDBOX_CAP="CAP_SYS_ADMIN"
 
 # Two hardening booleans that must ALSO be relaxed alongside $SANDBOX_CAP,

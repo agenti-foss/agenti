@@ -277,7 +277,7 @@ from `/proc/<pid>/mountinfo`.
 - **trafficmon parsers sandboxed (run-3 design item 7.1):** only tcpdump runs in the unit; tshark,
   Suricata (offline yaml, `suricata_offline.binds`) and Zeek read the saved pcap through `_parse` →
   `sandbox.run` (pcap ro at /in); no sandbox → rc 126, not run; trafficmon.capabilities adds
-  CAP_SYS_ADMIN (bounding only).
+  CAP_SYS_ADMIN (bounding only). bwrap refuses ambient caps: `sandbox.cap_drop_prefix()` (setpriv).
 - **Report rendering (run-3 F01):** docx.py and markdown.js share one grammar of LINEAR
   patterns only (heading #s trimmed with str methods, table separator cell by cell, link
   bounded); lines cut at 10,000 chars, docx refuses >4 MB. The API builds .docx in a
@@ -291,7 +291,7 @@ from `/proc/<pid>/mountinfo`.
   `iam.CALLER_KEY_PATH`, authd 0600) with every authenticate; authorize takes it, never a name; the API
   sends it in the bridge line (`cli_bridge.CALLER`, async rbac deps); `api_bridge` verifies it and binds
   --by/--author to the caller and --owner/--user to the caller or the dashboard ladder (CALLERLESS: setup,
-  links). iam_cli refuses verbs off `WEB_CALLABLE` as agenti-api. Web widenings need grants:
+  links; verify's probes mint one for `deploy-verify-probe`). iam_cli refuses verbs off `WEB_CALLABLE` as agenti-api. Web widenings need grants:
   agent-scope-set (store --refuse-widening, code grant-required) and tool-approve (owner only).
 - **Engagement data terms (run-3 F14):** `redaction.py` replaces each redact term (exact, any case,
   URL-encoded; nothing guessed) with [redacted] at every store/model choke point (tool wrapper, saved
