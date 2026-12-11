@@ -118,7 +118,7 @@ def pro_item(path):
 
 PLUGIN_WANT = {"exploit": {"exploit_runner.py", "msf_client.py", "msf_module_catalog.py", "exploit",
                            "exploiting-a-target.md", "exploiting-a-target.json"},
-               "cracker": {"hash_extract.py", "cracker"}}
+               "cracker": {"cracker_programs.py", "hash_extract.py", "cracker"}}   # plugin API 2
 present = sorted(p.stem for p in (PKG / "plugins").glob("*.conf"))
 for name in present:
     pro_root = tmp / f"plugin-{name}"
