@@ -1,0 +1,70 @@
+# Hardening, by area
+
+How each defence added in the run-3 security audit works, one entry per area,
+with the finding numbers that led to it. The safety invariants themselves are
+in `CLAUDE.md`; the threat model is `docs/threat-model.md`. When you change one
+of these mechanisms, update its entry here.
+
+- **Child processes and evidence (run-3 F03/F20/F68/N09):** every program a run starts
+  gets `run_secrets.child_env()` (allow-list: no keys, AGENTI_*, PYTHONPATH); run units
+  `LimitCORE=0`. trafficmon's suricata/zeek write to a temp dir; only allow-listed eve
+  events/fields and zeek logs/columns reach evidence; URIs go through `_scrub_uri`.
+  A forbidden pcap is deleted in a `finally`, also from capture_host's worker thread.
+- **trafficmon parsers sandboxed (run-3 design item 7.1):** only tcpdump runs in the unit; tshark,
+  Suricata (offline yaml, `suricata_offline.binds`) and Zeek read the saved pcap through `_parse` →
+  `sandbox.run` (pcap ro at /in); no sandbox → rc 126, not run; trafficmon.capabilities adds
+  CAP_SYS_ADMIN (bounding only). bwrap refuses ambient caps: `sandbox.cap_drop_prefix()` (setpriv).
+- **Report rendering (run-3 F01):** docx.py and markdown.js share one grammar of LINEAR
+  patterns only (heading #s trimmed with str methods, table separator cell by cell, link
+  bounded); lines cut at 10,000 chars, docx refuses >4 MB. The API builds .docx in a
+  child (`python3 -I docx.py`, own RLIMIT_CPU/AS, 20 s wall, 2 at once). test_docx times
+  hostile lines in both.
+- **GUI port, relay, models (run-3 F27 F28 F31 F52 N04 N05 N07):** api/serve.py serves every socket systemd
+  hands over (loopback binds hold 127.0.0.1 AND ::1); the GUI port let go = everyone signed out; every run
+  unit has AGENTI_RELAY + Requires=agenti-relay.socket (engine/preflight refuse without); relay caps
+  connections, 5 s header wait, LimitNOFILE; `keystore.paired_local_key`; doubly prefixed models refused.
+- **Caller identity (run-3 7.2 7.3 F57 F58, decision 6):** authd mints a 60 s caller assertion (HMAC,
+  `iam.CALLER_KEY_PATH`, authd 0600) with every authenticate; authorize takes it, never a name; the API
+  sends it in the bridge line (`cli_bridge.CALLER`, async rbac deps); `api_bridge` verifies it and binds
+  --by/--author to the caller and --owner/--user to the caller or the dashboard ladder (CALLERLESS: setup,
+  links; verify's probes mint one for `deploy-verify-probe`). iam_cli refuses verbs off `WEB_CALLABLE` as agenti-api. Web widenings need grants:
+  agent-scope-set (store --refuse-widening, code grant-required) and tool-approve (owner only).
+- **Engagement data terms (run-3 F14):** `redaction.py` replaces each redact term (exact, any case,
+  URL-encoded; nothing guessed) with [redacted] at every store/model choke point (tool wrapper, saved
+  files, reports, audit formatter, state, team chat, messages, OpenAI save); output a program
+  writes straight to disk goes through `redaction.redact_file` (link-safe, JSON lines parsed, deleted if
+  it cannot be redacted): analyze_file output, Suricata's harvest, trafficmon's eve/fast/Zeek copies; loaded in
+  configure_audit_log when AGENTI_INSTANCE is set, unreadable → refuse. Terms ≥3 chars on save only.
+  retention-sweep: `retention.engagement_working_days` (N<30 → N; 0 + past end → 0; never a live unit).
+- **Approvals (run-3 F22 F23 F29 F30):** dates only canonical YYYY-MM-DD; console approve of what someone
+  else saved needs `--expect-digest`; under require-separate-approver root writes `run-approval-digest`
+  and preflight/load_engagement refuse another approval; a built agent a package now owns isn't removable.
+- **Audit trail (run-3 F13 F34 F37 F40 F59 F60):** anonymous junk-key failures are one authz_log row per
+  minute (`attempts`); grant mint/spend/refusal and failed re-proofs are logged (`_log_grant`); delete
+  writes+fsyncs the tombstone before commit; rename/delete refuse while the vault is locked; rename moves
+  sign-in state in one transaction first; a run's audit.log is `chattr +a` from every start.
+- **Forged records (run-3 F15 F18 F19 F61 N11):** model findings pass `agent_runtime.contain_findings`
+  (headings demoted to ###, open fence closed); team entries render one line each, member_ended from a
+  fixed text; root's text views print run-written fields through `cli_text.inert`; journal text goes
+  through session_runner `_j`; memory suggestions with Cf/Co/Cn/Cc characters are refused (`has_invisible`).
+- **Run limits (run-3 F12 F17 F32 F53):** caps are per RUN: `_FollowupGuard` (Claude: turns + usage-priced
+  spend) and engine_openai `_session_*` hold follow-ups to what is left; an early SIGUSR1 handler makes an
+  interrupt before the model a stop recorded "interrupted"; the OpenAI tool batch yields per call;
+  root's `run-programs` marker + `_stop_tightened_runs` stop runs a program-list/catalog change tightens.
+- **Run-written text and files (run-3 F21 F41 F55 F63-F67):** report/help/team-report patterns are linear,
+  report lines cut at 8,000 before the URL pattern; reports/audit lines never fail on a lone surrogate
+  (`write_report_text`, `_fallback_report`); ledgers, channel lines and history rows are untrusted
+  (`fsutil.safe_number`, `state._display_safe`, per-slot try in dashboard/history); a model regex runs
+  only in `fsutil.grep_fd`'s child (fd passed, env empty, killed) off the event loop; `open_regular`.
+- **Release expiry + archive (run-3 F45 F49 F50):** apt Release Valid-Until 90 d (`repo.sh refresh`, check
+  warns <45 d, refuses expired/none); the per-run archive streams every file in full minus transcripts,
+  and an entry it cannot archive exactly (link, FIFO, run-made hard link, changed size) keeps the folder.
+- **Vault moves + walkers (run-3 F62 F69 N10 N14):** vault ops flock; `/run/agenti-vault.moving` makes
+  agenti_data_ready false while data copies (runs re-checked after); copies re-apply +a, deletes clear
+  it and are checked (vault, postrm); runs' TMPDIR = slot/.tmp (emptied each start); `slot_read.walk_fd`
+  opens each folder O_NOFOLLOW|O_DIRECTORY|O_NONBLOCK from its parent fd (no os.fwalk).
+- **Engagement hosts in research (run-3 F47 F48 F51 F54):** `fetch_external`/`web_search` refuse engagement hosts: every entry of the
+  approved record AND a pending change, unnarrowed (`engagement_entries`, run 3 F47); research refuses
+  any address in the cidr exclusions (`pin_host(deny_networks=)`, F48); hosts pass
+  `scope_domain.canonical_host` (ASCII LDH or IP) everywhere, connection included (F54); root's
+  `run-engagement` marker stops a domain run when a new exclusion lies outside what it loaded (F51).

@@ -224,6 +224,43 @@ check("the commands table shows the refusal and the success",
 check("the saved output is listed with its size", "analysis/capinfos_1.txt" in text, True)
 check("the note is kept", "ended early" in text, True)
 
+section("analyze_file: a program's output is redacted on disk (F14)")
+import asyncio  # noqa: E402
+import analysis_programs  # noqa: E402
+import redaction  # noqa: E402
+import sandbox  # noqa: E402
+_ptools = dict(zip(ar.CONTRACT.tool_names, ar.CONTRACT.tools))
+
+
+class _FakeResult:
+    ok, exit_code, limit_hit, stderr = True, 0, None, "note: bluebird-plans seen"
+
+    def summary(self):
+        return "exit 0"
+
+
+def _fake_run(argv, profile, *, stdout_to=None, **_kw):
+    stdout_to.write(b"File name: cap.pcap\nComment: Project%20Bluebird on bluebird-plans.lan\n")
+    stdout_to.flush()
+    return _FakeResult()
+
+
+_real = (sandbox.run, analysis_programs.binary_path)
+sandbox.run, analysis_programs.binary_path = _fake_run, (lambda prog: "/usr/bin/" + prog)
+redaction.configure(["Project Bluebird", "bluebird-plans"])
+try:
+    t = _ptools["analyze_file"]
+    r = asyncio.run(getattr(t, "handler", t)({"command": "capinfos cap.pcap"}))
+    saved = sorted((slot / "analysis").glob("capinfos_*.txt"), key=lambda q: q.stat().st_mtime)[-1].read_text()
+    check("the saved output holds no term, in any form", "bluebird" in saved.lower(), False)
+    check("...each replaced by the mark",
+          saved.startswith("File name: cap.pcap\nComment: [redacted] on [redacted].lan\n"), True)
+    check("...and so does the stderr kept with it", "note: [redacted] seen" in saved, True)
+    check("the model's answer holds no term either", "bluebird" in r["content"][0]["text"].lower(), False)
+finally:
+    sandbox.run, analysis_programs.binary_path = _real
+    redaction.configure([])
+
 # ---------------------------------------------------------------------------
 # A cracking agent, end to end through the real tools. Run 183c7543fd9d
 # (2026-10-16) had the hashes and still cracked nothing: every john/hashcat

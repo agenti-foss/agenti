@@ -25,6 +25,7 @@ the OpenAI engine's saved conversation. Stdlib only.
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 from urllib.parse import quote, quote_plus
@@ -91,6 +92,65 @@ def redact(text):
 
 def redact_obj(value):
     return _ACTIVE.obj(value)
+
+
+def _redact_line(r: Redactor, line: str, json_lines: bool) -> str:
+    if json_lines:
+        body = line.rstrip("\r\n")
+        try:
+            value = json.loads(body)
+        except ValueError:
+            value = None
+        if isinstance(value, (dict, list)):
+            # Parsed, so a term written as JSON escapes (\u0042luebird) is caught too.
+            clean = r.obj(value)
+            out = json.dumps(clean, ensure_ascii=False, separators=(",", ":"))
+            try:
+                out.encode("utf-8", "surrogateescape")
+            except UnicodeEncodeError:       # an escaped lone surrogate: keep it escaped
+                out = json.dumps(clean, separators=(",", ":"))
+            return out + line[len(body):]
+    return r(line)
+
+
+def redact_file(path, *, json_lines: bool = False) -> None:
+    """Rewrite a saved file with every term replaced, for output a program
+    wrote straight to disk (a sandboxed analysis's stdout, Suricata's logs,
+    a copied log) rather than through redact(). Line by line, so a large
+    file streams; bytes that are not UTF-8 pass through unchanged. With
+    json_lines, each line that is JSON is parsed and every string in it
+    redacted (escaped forms included). No terms: the file is not touched.
+
+    Never through a link: the file is opened O_NOFOLLOW and the new one
+    created O_EXCL beside it, then renamed over it (same mode). If the
+    rewrite fails the file is DELETED and the error raised: output the terms
+    could not be taken out of is never kept."""
+    r = _ACTIVE
+    if r._rx is None:
+        return
+    p = Path(path)
+    tmp = p.with_name(p.name + ".redacting")
+    try:
+        with os.fdopen(os.open(p, os.O_RDONLY | os.O_NOFOLLOW), encoding="utf-8",
+                       errors="surrogateescape", newline="") as fin:
+            mode = os.fstat(fin.fileno()).st_mode & 0o777
+            try:
+                os.unlink(tmp)
+            except FileNotFoundError:
+                pass
+            dst = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+            with os.fdopen(dst, "w", encoding="utf-8", errors="surrogateescape", newline="") as fout:
+                for line in fin:
+                    fout.write(_redact_line(r, line, json_lines))
+        os.chmod(tmp, mode)
+        os.replace(tmp, p)
+    except BaseException:
+        for leftover in (tmp, p):
+            try:
+                os.unlink(leftover)
+            except OSError:
+                pass
+        raise
 
 
 def terms_from_org(org_dir) -> list[str]:

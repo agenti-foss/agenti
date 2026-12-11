@@ -1162,7 +1162,14 @@ def _build_analyze_file(ctx: ToolContext, *, programs: set, agent_dir: Path,
             return _refuse(ctx, command, "sandbox unavailable",
                            f"The analysis sandbox is not available on this host, so nothing was run: {e}")
 
-        err = "\n".join(ln for ln in res.stderr.splitlines() if not _ANALYSIS_STDERR_NOISE.match(ln)).strip()
+        try:
+            redaction.redact_file(out_path)  # written straight to disk by the program (F14)
+        except OSError as e:
+            return _refuse(ctx, command, "output not redacted",
+                           f"The output could not be checked for the engagement's redaction terms, "
+                           f"so it was deleted ({e}). Try the command again.")
+        err = redaction.redact("\n".join(ln for ln in res.stderr.splitlines()
+                                          if not _ANALYSIS_STDERR_NOISE.match(ln)).strip())
         n_lines, head = _count_lines_and_head(out_path, ctx.trim_bytes)
         size = out_path.stat().st_size
         if err:

@@ -35,6 +35,8 @@ import shutil
 from collections import Counter
 from pathlib import Path
 
+import redaction
+
 __all__ = ["CONFIG_PATH", "available", "rules_source", "binds", "harvest",
            "summarize", "warnings_only", "LOG_FILES", "RULES_DEST", "CFG_DEST", "OUT_DEST"]
 
@@ -104,7 +106,7 @@ def binds(empty_rules_dir: Path | None = None) -> list[tuple[str, str]]:
 
 def harvest(logdir: Path, dest: Path, stem: str) -> dict[str, Path]:
     """Move the files a run produced out of its private log directory into the
-    run's saved-output folder as <stem>_<name>. Returns {original name: path}.
+    run's saved-output folder as <stem>_<name>, redacted. Returns {original name: path}.
     Anything else in the directory is ignored and removed with it."""
     got: dict[str, Path] = {}
     for name in LOG_FILES:
@@ -112,6 +114,10 @@ def harvest(logdir: Path, dest: Path, stem: str) -> dict[str, Path]:
         if src.is_file() and not src.is_symlink():
             target = dest / f"{stem}_{name}"
             shutil.move(str(src), str(target))
+            try:    # the engagement's terms (F14); a log that cannot be redacted is deleted
+                redaction.redact_file(target, json_lines=name.endswith(".json"))
+            except OSError:
+                continue
             got[name] = target
     shutil.rmtree(logdir, ignore_errors=True)
     return got

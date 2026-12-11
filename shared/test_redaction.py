@@ -130,6 +130,64 @@ try:
     check("the audit log is redacted", log.read_text().strip(), f"scanning {M}")
     redaction.configure([])
 
+    section("files a program wrote straight to disk (redact_file)")
+    redaction.configure(["Project Bluebird", "bluebird-plans"])
+    f = tmp / "out.txt"
+    f.write_bytes(b"host bluebird-plans.example\nGET /Project%20Bluebird/x\nraw \xff\xfe bytes\n")
+    f.chmod(0o640)
+    redaction.redact_file(f)
+    check("every line redacted, other bytes kept as they were", f.read_bytes(),
+          f"host {M}.example\nGET /{M}/x\nraw ".encode() + b"\xff\xfe bytes\n")
+    check("the mode is kept", f.stat().st_mode & 0o777, 0o640)
+    check("no temp file left behind", sorted(x.name for x in tmp.iterdir() if x.name.startswith("out.")), ["out.txt"])
+    j = tmp / "eve.json"
+    j.write_text('{"http":{"hostname":"\\u0062luebird-plans.example","n":1}}\nnot json Project Bluebird\n')
+    redaction.redact_file(j, json_lines=True)
+    lines = j.read_text().splitlines()
+    check("a JSON line is parsed: an escaped term is caught", json.loads(lines[0]),
+          {"http": {"hostname": f"{M}.example", "n": 1}})
+    check("a line that is not JSON is redacted as text", lines[1], f"not json {M}")
+    link = tmp / "link.txt"
+    link.symlink_to(f)
+    try:
+        redaction.redact_file(link); check("a link is refused", "followed", "refused")
+    except OSError:
+        check("a link is refused, and the link removed (never kept unredacted)",
+              (link.is_symlink(), f.exists()), (False, True))
+    redaction.configure([])
+    g = tmp / "plain.txt"
+    g.write_text("Project Bluebird")
+    before = g.stat().st_mtime_ns
+    redaction.redact_file(g)
+    check("no terms: the file is not touched", (g.read_text(), g.stat().st_mtime_ns), ("Project Bluebird", before))
+
+    section("trafficmon's evidence and Suricata's harvested logs")
+    import importlib.util
+    os.environ.setdefault("AGENTI_INSTANCE", str(tmp / "slot"))
+    spec = importlib.util.spec_from_file_location("trafficmon_agent", HERE.parent / "trafficmon-agent" / "trafficmon-agent.py")
+    tm = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tm)
+    redaction.configure(["bluebird-plans", "Project Bluebird"])
+    raw = tmp / "eve-raw.json"
+    raw.write_text(json.dumps({"event_type": "http", "http": {"hostname": "bluebird-plans.example",
+                                                              "url": "/a", "http_user_agent": "Project Bluebird/1"}}) + "\n")
+    ev = json.loads(tm._filter_eve(raw, tmp / "eve-kept.json").read_text())
+    check("eve.json: hostname and user agent redacted",
+          (ev["http"]["hostname"], ev["http"]["http_user_agent"]), (f"{M}.example", f"{M}/1"))
+    zraw = tmp / "http.log"
+    zraw.write_text("#fields\tts\thost\turi\tuser_agent\n1.0\tbluebird-plans.example\t/x\tProject Bluebird\n")
+    z = tm._scrub_zeek_log(zraw, tmp / "zeek-http.log").read_text()
+    check("Zeek http.log: host and user agent redacted", z.splitlines()[1], f"1.0\t{M}.example\t/x\t{M}")
+    import suricata_offline
+    logdir = tmp / "suri-log"; logdir.mkdir()
+    (logdir / "eve.json").write_text(json.dumps({"dns": {"rrname": "bluebird-plans.example"}}) + "\n")
+    (logdir / "fast.log").write_text("alert for PROJECT BLUEBIRD\n")
+    dest = tmp / "suri-out"; dest.mkdir()
+    got = suricata_offline.harvest(logdir, dest, "cap")
+    check("harvest: eve.json redacted", json.loads(got["eve.json"].read_text()), {"dns": {"rrname": f"{M}.example"}})
+    check("harvest: fast.log redacted", got["fast.log"].read_text(), f"alert for {M}\n")
+    redaction.configure([])
+
     section("the briefing never lists the terms")
     eng = ec.Engagement("E-1", "Client", "A. Person", "CISO", "2026-01-01", "2099-01-01",
                         ["10.0.0.0/24"], redact=["Project Bluebird"])

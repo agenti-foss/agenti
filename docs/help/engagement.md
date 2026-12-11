@@ -133,6 +133,12 @@ a secret: keep secrets out of scope instead. A change waiting for approval
 counts at once: a run uses the terms of both versions. If the list can't be
 read, a run doesn't start.
 
+Some files are kept exactly as they are, because changing them would change
+what they are: the files you attach to a run, a packet capture the Traffic
+monitor keeps when the engagement allows payload capture, and the hash files
+a cracking agent extracts (the user names inside a hash are part of it). The
+text a run saves from them is redacted.
+
 ## How long run data is kept
 
 **Keep run data for (days)** limits how long a run's working data (scans,

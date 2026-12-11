@@ -391,7 +391,11 @@ def run_suricata(pcap: Path, workdir: Path) -> list[Path]:
             logs.append(_filter_eve(raw / "eve.json", workdir / "eve.json"))
         if (raw / "fast.log").exists():
             shutil.copyfile(raw / "fast.log", workdir / "fast.log")
-            logs.append(workdir / "fast.log")
+            try:    # a log that cannot be redacted is deleted, not kept (F14)
+                redaction.redact_file(workdir / "fast.log")
+                logs.append(workdir / "fast.log")
+            except OSError as e:
+                LOG.warning("SURICATA | fast.log not kept: it could not be redacted (%s)", e)
     finally:
         shutil.rmtree(raw, ignore_errors=True)
         if spare is not None:
@@ -473,7 +477,8 @@ def _eve_event(ev: dict) -> dict | None:
 
 
 def _filter_eve(src: Path, dst: Path) -> Path:
-    """Copy Suricata's eve.json line by line through the allow-list."""
+    """Copy Suricata's eve.json line by line through the allow-list, every
+    kept string redacted (the engagement's terms, F14)."""
     with open(src, encoding="utf-8", errors="replace") as fin, open(dst, "w") as fout:
         for line in fin:
             try:
@@ -482,7 +487,7 @@ def _filter_eve(src: Path, dst: Path) -> Path:
                 continue
             kept = _eve_event(ev) if isinstance(ev, dict) else None
             if kept is not None:
-                fout.write(json.dumps(kept, separators=(",", ":")) + "\n")
+                fout.write(json.dumps(redaction.redact_obj(kept), separators=(",", ":")) + "\n")
     return dst
 
 
@@ -499,7 +504,8 @@ _ZEEK_LOGS = {
 
 def _scrub_zeek_log(src: Path, dst: Path) -> Path | None:
     """Copy an allow-listed Zeek ASCII log, blanking and scrubbing columns by
-    the names its #fields header gives. None for a log that is not copied."""
+    the names its #fields header gives, every line redacted (F14). None for
+    a log that is not copied."""
     rule = _ZEEK_LOGS.get(src.name)
     if rule is None:
         return None
@@ -510,7 +516,7 @@ def _scrub_zeek_log(src: Path, dst: Path) -> Path | None:
             if line.startswith("#"):
                 if line.startswith("#fields\t"):
                     cols = line.rstrip("\n").split("\t")[1:]
-                fout.write(line)
+                fout.write(redaction.redact(line))
                 continue
             row = line.rstrip("\n").split("\t")
             if len(row) != len(cols):
@@ -520,7 +526,7 @@ def _scrub_zeek_log(src: Path, dst: Path) -> Path | None:
                     row[i] = "-"
                 elif name in uris:
                     row[i] = _scrub_uri(row[i])
-            fout.write("\t".join(row) + "\n")
+            fout.write(redaction.redact("\t".join(row) + "\n"))
     return dst
 
 
@@ -769,7 +775,7 @@ def _collect(profile, bpf, iface, stamp, base, pcap, started, seconds) -> dict:
                 "lines": _count_lines(p),
             })
     manifest["collect_seconds"] = round(time.time() - started, 1)
-    (base / "manifest.json").write_text(json.dumps(manifest, indent=2))
+    (base / "manifest.json").write_text(json.dumps(redaction.redact_obj(manifest), indent=2))
     return manifest
 
 

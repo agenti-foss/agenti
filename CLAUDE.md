@@ -149,23 +149,13 @@ from `/proc/<pid>/mountinfo`.
 - Packaging: `packaging/install-tree.sh` (the ONE file list; every shared/ file
   is classified or the build stops), `build-deb.sh`, `build-runtime.sh`,
   `runtime/*.lock` + `python.pin`, `debian/` maintainer scripts, `test-install.sh`.
-- Harness: `agent_runtime.py` (`Profile.placeholder`, state tracker, inbox/team pumps, hooks,
-  `run_tools`/`run_briefing`/`report_inputs`, `org_policy`; re-exports its split-out
-  parts: `team_channel.py`, `run_signals.py` SIGTERM/interrupt, `run_secrets.py` key
-  files, `run_tool_kit.py` shared tools + allow-list override),
-  `agent_tools.py` (`reply`), `agent_contract.py` (refuses to construct without tools +
-  scope), `session_runner.py` (the one run loop, one end path `_finish`; `recon_runner.py`,
-  `analysis_runner.py`, research and trafficmon run on it), `tool_registry.py`,
-  `recon_programs.py` (per-program option allow-lists + literal-IP targets for run_scan),
-  `scope_cidr.py scope_domain.py scope_files.py`, `engagement_context.py engagement_store.py`,
-  `state.py` (state.json, findings.jsonl, history.jsonl, acks, hidden), `run_files.py` (+ root's
-  link-safe slot reading in `slot_read.py`), `fsutil.py` (group id, root-owned atomic
-  write, jsonl reader), `scope_kinds.py` (class name → kind), `retention.py` (30-day sweep),
-  `preflight.py` (ExecStartPre), `network_policy.py`, `context_store.py` (instruction files,
-  history + revert), `team_report.py`, `tool_catalog.py tool-catalog.json catalog_admin.py
-  tool_approvals.py agent_controls.py`, `agent_builder.py`, `sandbox.py sandbox_seccomp.py
-  analysis_programs.py suricata_offline.py`, `gen_capabilities.py` (descriptor →
-  capabilities.json), `new_agent.py` (`agenti new`; its scaffold runs on `session_runner`).
+- Harness (the rest of `shared/*.py` is named for what it does): `agent_runtime.py` (state
+  tracker, inbox/team pumps, hooks, `run_tools`/`run_briefing`/`report_inputs`, `org_policy`;
+  re-exports `team_channel` `run_signals` `run_secrets` `run_tool_kit`), `agent_contract.py`
+  (no tools + scope, no agent), `session_runner.py` (the one run loop, one end path `_finish`;
+  recon, analysis, research and trafficmon run on it), `recon_programs.py` (run_scan option
+  allow-lists), `state.py`, `run_files.py` + `slot_read.py` (root's link-safe slot reading),
+  `fsutil.py`, `preflight.py` (ExecStartPre), `sandbox.py`, `gen_capabilities.py`, `new_agent.py`.
 - CLI helpers in Python (the CLI shells to them): `run_views.py` (read views, team
   lists/results, agents catalog), `run_records.py` (ledger writes), `cli_text.py`
   (colours, `JsonAwareArgumentParser`). `agenti <agent> <verb>` is ONE table in
@@ -197,8 +187,8 @@ from `/proc/<pid>/mountinfo`.
   (Original, Arcade), fonts shipped locally.
 - Agents: `enum-agent/ research-agent/ trafficmon-agent/` (stub + manifest or
   hand-written file, `<name>.capabilities`, `<name>.deps`, `context/`).
-- `docs/contributing-agents.md` (how to add an agent in code),
-  `docs/help/*.md` (user help), `docs/remote-access.md`, `docs/ci.md`.
+- `docs/contributing-agents.md` (how to add an agent in code), `docs/hardening.md` (run-3
+  defences by area), `docs/help/*.md` (user help), `docs/remote-access.md`, `docs/ci.md`.
 
 ### How the pieces behave (one line each)
 - **Engagement:** one record (Settings → Engagement, `agenti engagement set`);
@@ -208,11 +198,7 @@ from `/proc/<pid>/mountinfo`.
   `load_engagement` holds runs to `stricter_of` both. After a change root stops
   runs no longer covered (`run_coverage.py`, `run-excluded`, `run-payloads`).
   `policy` (caps, models, prices) is outside the digest. `require-separate-approver`
-  refuses a start by the approver. fetch_external/web_search refuse engagement hosts: every entry of the
-  approved record AND a pending change, unnarrowed (`engagement_entries`, run 3 F47); research refuses
-  any address in the cidr exclusions (`pin_host(deny_networks=)`, F48); hosts pass
-  `scope_domain.canonical_host` (ASCII LDH or IP) everywhere, connection included (F54); root's
-  `run-engagement` marker stops a domain run when a new exclusion lies outside what it loaded (F51).
+  refuses a start by the approver. Engagement hosts in research: `docs/hardening.md`.
 - **Launch:** `start -t <target> --model <m>`; `run_coverage.py precheck` (model, provider
   key/address/price, scope, window, approval) refuses BEFORE a slot exists (`--dry-run` is
   honest); a 2 s post-start recheck catches the rest. A file-analysis agent takes files, no
@@ -248,7 +234,7 @@ from `/proc/<pid>/mountinfo`.
 - **Agent controls (Settings → Agents):** system prompt / skills / org
   instructions / per-user memory with history and revert; per-agent scope that
   can only narrow; a reviewed **program catalog** (`tool-catalog.json` +
-  admin-added `tool-catalog.admin.json`, hard block-list of shells,
+  admin-added `tool-catalog.admin.json`; one reader, `tool_settings_store.catalog_for`; hard block-list of shells,
   interpreters, package managers, compilers…); per-agent allow-list overrides
   (any that cannot be read or applied stop the run, preflight and harness both:
   operator decision 2026-10-21, `tss.settings_for_run`);
@@ -269,62 +255,10 @@ from `/proc/<pid>/mountinfo`.
   **seccomp deny-list on by default** (no libseccomp → refuses to run);
   `analysis_programs.py` is a getopt-style option allow-list per program
   (`-r` required, no writing/capturing options exist in the table).
-- **Child processes and evidence (run-3 F03/F20/F68/N09):** every program a run starts
-  gets `run_secrets.child_env()` (allow-list: no keys, AGENTI_*, PYTHONPATH); run units
-  `LimitCORE=0`. trafficmon's suricata/zeek write to a temp dir; only allow-listed eve
-  events/fields and zeek logs/columns reach evidence; URIs go through `_scrub_uri`.
-  A forbidden pcap is deleted in a `finally`, also from capture_host's worker thread.
-- **trafficmon parsers sandboxed (run-3 design item 7.1):** only tcpdump runs in the unit; tshark,
-  Suricata (offline yaml, `suricata_offline.binds`) and Zeek read the saved pcap through `_parse` →
-  `sandbox.run` (pcap ro at /in); no sandbox → rc 126, not run; trafficmon.capabilities adds
-  CAP_SYS_ADMIN (bounding only). bwrap refuses ambient caps: `sandbox.cap_drop_prefix()` (setpriv).
-- **Report rendering (run-3 F01):** docx.py and markdown.js share one grammar of LINEAR
-  patterns only (heading #s trimmed with str methods, table separator cell by cell, link
-  bounded); lines cut at 10,000 chars, docx refuses >4 MB. The API builds .docx in a
-  child (`python3 -I docx.py`, own RLIMIT_CPU/AS, 20 s wall, 2 at once). test_docx times
-  hostile lines in both.
-- **GUI port, relay, models (run-3 F27 F28 F31 F52 N04 N05 N07):** api/serve.py serves every socket systemd
-  hands over (loopback binds hold 127.0.0.1 AND ::1); the GUI port let go = everyone signed out; every run
-  unit has AGENTI_RELAY + Requires=agenti-relay.socket (engine/preflight refuse without); relay caps
-  connections, 5 s header wait, LimitNOFILE; `keystore.paired_local_key`; doubly prefixed models refused.
-- **Caller identity (run-3 7.2 7.3 F57 F58, decision 6):** authd mints a 60 s caller assertion (HMAC,
-  `iam.CALLER_KEY_PATH`, authd 0600) with every authenticate; authorize takes it, never a name; the API
-  sends it in the bridge line (`cli_bridge.CALLER`, async rbac deps); `api_bridge` verifies it and binds
-  --by/--author to the caller and --owner/--user to the caller or the dashboard ladder (CALLERLESS: setup,
-  links; verify's probes mint one for `deploy-verify-probe`). iam_cli refuses verbs off `WEB_CALLABLE` as agenti-api. Web widenings need grants:
-  agent-scope-set (store --refuse-widening, code grant-required) and tool-approve (owner only).
-- **Engagement data terms (run-3 F14):** `redaction.py` replaces each redact term (exact, any case,
-  URL-encoded; nothing guessed) with [redacted] at every store/model choke point (tool wrapper, saved
-  files, reports, audit formatter, state, team chat, messages, OpenAI save); loaded in
-  configure_audit_log when AGENTI_INSTANCE is set, unreadable → refuse. Terms ≥3 chars on save only.
-  retention-sweep: `retention.engagement_working_days` (N<30 → N; 0 + past end → 0; never a live unit).
-- **Approvals (run-3 F22 F23 F29 F30):** dates only canonical YYYY-MM-DD; console approve of what someone
-  else saved needs `--expect-digest`; under require-separate-approver root writes `run-approval-digest`
-  and preflight/load_engagement refuse another approval; a built agent a package now owns isn't removable.
-- **Audit trail (run-3 F13 F34 F37 F40 F59 F60):** anonymous junk-key failures are one authz_log row per
-  minute (`attempts`); grant mint/spend/refusal and failed re-proofs are logged (`_log_grant`); delete
-  writes+fsyncs the tombstone before commit; rename/delete refuse while the vault is locked; rename moves
-  sign-in state in one transaction first; a run's audit.log is `chattr +a` from every start.
-- **Forged records (run-3 F15 F18 F19 F61 N11):** model findings pass `agent_runtime.contain_findings`
-  (headings demoted to ###, open fence closed); team entries render one line each, member_ended from a
-  fixed text; root's text views print run-written fields through `cli_text.inert`; journal text goes
-  through session_runner `_j`; memory suggestions with Cf/Co/Cn/Cc characters are refused (`has_invisible`).
-- **Run limits (run-3 F12 F17 F32 F53):** caps are per RUN: `_FollowupGuard` (Claude: turns + usage-priced
-  spend) and engine_openai `_session_*` hold follow-ups to what is left; an early SIGUSR1 handler makes an
-  interrupt before the model a stop recorded "interrupted"; the OpenAI tool batch yields per call;
-  root's `run-programs` marker + `_stop_tightened_runs` stop runs a program-list/catalog change tightens.
-- **Run-written text and files (run-3 F21 F41 F55 F63-F67):** report/help/team-report patterns are linear,
-  report lines cut at 8,000 before the URL pattern; reports/audit lines never fail on a lone surrogate
-  (`write_report_text`, `_fallback_report`); ledgers, channel lines and history rows are untrusted
-  (`fsutil.safe_number`, `state._display_safe`, per-slot try in dashboard/history); a model regex runs
-  only in `fsutil.grep_fd`'s child (fd passed, env empty, killed) off the event loop; `open_regular`.
-- **Release expiry + archive (run-3 F45 F49 F50):** apt Release Valid-Until 90 d (`repo.sh refresh`, check
-  warns <45 d, refuses expired/none); the per-run archive streams every file in full minus transcripts,
-  and an entry it cannot archive exactly (link, FIFO, run-made hard link, changed size) keeps the folder.
-- **Vault moves + walkers (run-3 F62 F69 N10 N14):** vault ops flock; `/run/agenti-vault.moving` makes
-  agenti_data_ready false while data copies (runs re-checked after); copies re-apply +a, deletes clear
-  it and are checked (vault, postrm); runs' TMPDIR = slot/.tmp (emptied each start); `slot_read.walk_fd`
-  opens each folder O_NOFOLLOW|O_DIRECTORY|O_NONBLOCK from its parent fd (no os.fwalk).
+- **Run-3 audit defences** (child env, trafficmon parser sandbox, report rendering, relay,
+  caller identity, redaction, approvals, audit trail, forged records, run limits, run-written
+  text, release expiry, vault moves): one entry per area in `docs/hardening.md`. Read the
+  entry before touching that area, and update it with the code.
 - **Retention:** run working data, history rows, files and analysis output age
   out after 30 days (`agenti-retention.timer`); reports stay; kept outputs are
   permanent and quota-gated (`output:promote`, Keep this report).
@@ -388,32 +322,21 @@ needs the real origin.
 - bwrap applies mounts in order: nothing mounts inside a ro-bind, and anything
   before `--tmpfs /` is hidden. Test sandbox programs through `analyze_file`.
 
-## Current state (2026-11-08)
+## Current state (2026-12-11)
 
-- **Security audits:** two full runs (2026-10), every fix shipped and live-checked; public
-  summary in `docs/help/security-testing.md`. CodeQL gate: `.github/codeql-reviewed.json`.
-- **Network by default:** a fresh install listens on 0.0.0.0, HTTPS, self-signed
-  (`write_first_api_conf`); the setup page answers direct browsers only (`_setup_reachable`).
-- **Released: 0.1.4** (2026-11-08) on GitHub and the hand-signed apt repo apt.agenti-foss.org.
-  Open core public at `agenti-foss/agenti`; this repo's `main` fast-forwards it.
+- **Released: 0.1.4** (2026-11-08) on GitHub and the hand-signed apt repo apt.agenti-foss.org;
+  `main` (open core, fast-forwards `agenti-foss/agenti`) holds the run-3 audit fixes for 0.1.5.
   `agenti-runtime` fetches Claude Code at install (pinned by SHA-256), never ships it.
-- CI (`bash shared/ci.sh all`): every suite, ruff, shellcheck, `node --check`, old-name guard;
-  gitleaks and `package.yml` run in the workflows (`docs/ci.md`).
-  `sudo ./shared/deploy.sh` installs the WORKING TREE, so another session's unfinished
-  edits ship with yours — check `git status` first.
-- **Package layout:** `docs/packaging.md`; console-only verbs refuse agenti-api.
-  `tool_settings_store.catalog_for` is the one catalog reader.
-- **Docs page:** `shared/help_docs.py` serves `docs/help/*.md` to `agenti docs` and
-  (in-process) `/docs…` and `gui/docs.html`. FastAPI's explorer and `/openapi.json` are OFF.
-- **API keys** resolve per-user (the slot's `userkey.conf`, `admin set-user-key`) →
-  per-agent → org → shared.
-- **Plugins:** `agenti-exploit` / `agenti-cracker`, described by `packaging/plugins/<agent>.conf`;
-  plugin API 2 (manifest `programs_module`, `slot_dirs`, `module_catalog`; generic
-  action-approval flow; `enabled_capabilities`) in `docs/open-core-split.md`;
-  `test_plugin_isolation.py` proves the core works alone.
-- **Every start is its own run:** slot `<owner>.run-<8 hex>` (`--copy` pins it; the GUI
-  always sends `?copy=`); no `--copy` = the run going, else the latest; `attach` with no
-  `--copy` stages in `<owner>` for the next unlabeled start.
+- **Security audits:** three runs; public summary in `docs/help/security-testing.md` (a finding is
+  listed only once its fix is released). CodeQL gate: `.github/codeql-reviewed.json`.
+- **Network by default:** a fresh install listens on 0.0.0.0, HTTPS, self-signed
+  (`write_first_api_conf`); the setup page answers direct browsers only.
+- `deploy.sh` installs the WORKING TREE: check `git status` for another session's edits first.
+- **Plugins:** `agenti-exploit` / `agenti-cracker` (`packaging/plugins/<agent>.conf`); plugin API 2
+  (manifest `programs_module`, `slot_dirs`, `module_catalog`, generic action approval,
+  `enabled_capabilities`) in `docs/open-core-split.md`; `test_plugin_isolation.py` proves the core alone.
+- **Every start is its own run:** slot `<owner>.run-<8 hex>` (`--copy` pins it; the GUI always sends
+  `?copy=`); no `--copy` = the run going, else the latest; `attach` without `--copy` stages in `<owner>`.
 
 ### Open questions / next work
 1. **Model providers:** `docs/model-providers.md` (phases B and C, their proof).
