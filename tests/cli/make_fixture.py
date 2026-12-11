@@ -136,7 +136,7 @@ def main() -> None:
                         "--format", "json", "set", "--by", "alice", "--via", "cli", "--second-approver", "off",
                         "--engagement-id", "TEST-01", "--client", "Example Org",
                         "--authorizing-party", "Dana Example", "--authorizing-title", "CISO",
-                        "--valid-from", "2026-10-01", "--valid-until", "2027-03-31",
+                        "--valid-from", "2026-10-01", "--valid-until", "2099-12-31",
                         "--cidr-in", "192.0.2.0/24", "--cidr-out", "192.0.2.99", "--domain-in", "example.com",
                         "--emergency-contact", "+1 555 0100", "--notes", "Fixture engagement."],
                        capture_output=True, text=True, env=env)
@@ -189,10 +189,12 @@ def main() -> None:
         agent_runtime.append_team_channel(chan / "channel.jsonl", kind="message", author="alice", via="api",
                                           body="Focus on the mail server.")
         # As the team_message and propose_complete tools write them (agent_runtime).
-        agent_runtime.append_team_channel(chan / "member-research.jsonl", kind="message", author="agent:research",
-                                          via="tool", body="MX is mail.example.com.", extra={"to": "enum"})
-        agent_runtime.append_team_channel(chan / "member-research.jsonl", kind="vote_complete",
-                                          author="agent:research", via="tool", body="Done on my side.")
+        agent_runtime.append_team_channel(chan / "channel.jsonl", kind="message", author="agent:research",
+                                          via="tool", body="MX is mail.example.com.", extra={"to": "enum"},
+                                          member="research")
+        agent_runtime.append_team_channel(chan / "channel.jsonl", kind="vote_complete",
+                                          author="agent:research", via="tool", body="Done on my side.",
+                                          member="research")
 
     (org / "outputs" / "alice").mkdir(parents=True)
     (org / "outputs" / "alice" / "kept-report.md").write_text("# Kept\n\nA kept report.\n")

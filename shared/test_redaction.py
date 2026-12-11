@@ -209,7 +209,7 @@ try:
     (agent / "scans" / "old.xml").write_text("x"); os.utime(agent / "scans" / "old.xml", (t, t))
     retention.sweep_agent(agent, now=now, retention_days=30, working_days=None)
     check("no engagement limit: the platform's 30 days keep it", agent.joinpath("scans/old.xml").exists(), True)
-    retention.sweep_agent(agent, now=now, retention_days=30, working_days=0)
+    retention.sweep_agent(agent, now=time.time() + 1, retention_days=30, working_days=0)
     check("working_days=0 (closed, destroy on close): every scan goes, the report stays",
           (sorted(p.name for p in (agent / "scans").iterdir()), agent.joinpath("reports/report.md").exists()),
           ([], True))

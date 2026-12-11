@@ -86,7 +86,10 @@ READS = [
     ("engagement", "show", J), ("engagement", "history", J), ("engagement", "digest", J),
     ("admin", "list-users", J), ("admin", "outputs-list", "--user", "alice", J),
     ("admin", "outputs-usage", "--user", "alice", J), ("admin", "outputs-view", "--user", "alice", J),
-    ("admin", "retention-sweep", "--dry-run", J),
+    # The fixture's dates are fixed (built "now" = 2026-10-26): a 30-day window
+    # would count them once the calendar moved on, so a century keeps this
+    # pinned to the answer's shape, not today's date.
+    ("admin", "retention-sweep", "--dry-run", "--days", "36500", J),
 ]
 # Write verbs: each on a fresh copy; the files it touched are pinned too.
 WRITES = [
