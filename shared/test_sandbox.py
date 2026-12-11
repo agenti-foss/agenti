@@ -158,14 +158,17 @@ check("CapAmb read from /proc/self/status: CAP_NET_RAW + CAP_NET_ADMIN (trafficm
 _real_amb, _real_sp = sandbox._holds_ambient_caps, sandbox.SETPRIV
 sandbox._holds_ambient_caps = lambda status=None: True
 try:
-    sandbox.SETPRIV = str(tmp / "no-setpriv")
+    # A stand-in bubblewrap, as above: the refusal must come from setpriv's
+    # absence even where bubblewrap is not installed (GitHub's runners).
+    _real_bw = sandbox.BWRAP
+    sandbox.SETPRIV, sandbox.BWRAP = str(tmp / "no-setpriv"), "/bin/true"
     try:
         sandbox.run(["/bin/true"], "light", input_dir=IN)
         _got = "ran"
     except sandbox.SandboxUnavailable as e:
-        _got = "refused" if "util-linux" in str(e) else str(e)
+        _got = "refused" if "setpriv" in str(e) else str(e)
     check("holding capabilities and no setpriv: refused (never run holding them)", _got, "refused")
-    sandbox.SETPRIV = _real_sp
+    sandbox.SETPRIV, sandbox.BWRAP = _real_sp, _real_bw
     if sandbox.available() and Path(_real_sp).exists():
         _r = sandbox.run(["/bin/sh", "-c", "grep -E '^Cap(Inh|Prm|Eff|Amb)' /proc/self/status"], "light")
         check("...with setpriv, the program starts through it and runs", (_r.argv[0], _r.ok), (_real_sp, True))
