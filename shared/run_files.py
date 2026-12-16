@@ -474,10 +474,8 @@ def read_text(slot, name: str, *, pattern: str | None = None,
                 found = fsutil.grep_fd(fd, pattern, cap=READ_MAX_LINES + 1, timeout=GREP_TIMEOUT_S)
             except re.error as e:
                 raise FilesError(f"that pattern is not a valid regular expression: {e}")
-            except fsutil.PatternTimeout:
-                raise FilesError(f"that pattern took longer than {GREP_TIMEOUT_S}s on '{name}' and was "
-                                 "stopped. Use a simpler pattern (no nested repeats such as (a+)+), "
-                                 "or a line range.")
+            except fsutil.PatternTimeout as e:
+                raise FilesError(f"that pattern on '{name}' {e}")
             hits = set(found["lines"])
             more = found["more"]
         rx = hits is not None

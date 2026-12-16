@@ -229,6 +229,7 @@ class OpenAISession:
         self.tools = {t.name: t for t in spec.contract.tools}
         self.wire = WIRES[provider.wire](spec.system_prompt, list(spec.contract.tools))
         self.items: list[dict] = []
+        self._redacted: list[dict] = []     # items as saved: only new ones are redacted each save
         self.session_id = ""
         self._queued: list[str] = []
         self._interrupted = False
@@ -243,8 +244,9 @@ class OpenAISession:
     def _save(self) -> None:
         p = self._path()
         tmp = p.with_name(p.name + ".tmp")
+        self._redacted += redaction.redact_obj(self.items[len(self._redacted):])
         tmp.write_text(json.dumps({"session_id": self.session_id, "model": self.spec.model,
-                                   "wire": self.wire.name, "items": redaction.redact_obj(self.items)}))
+                                   "wire": self.wire.name, "items": self._redacted}))
         os.chmod(tmp, 0o600)
         tmp.replace(p)
 
@@ -258,6 +260,7 @@ class OpenAISession:
                     and isinstance(saved.get("items"), list)):
                 self.session_id = self.spec.resume
                 self.items = saved["items"]
+                self._redacted = list(redaction.redact_obj(self.items))
         if not self.session_id:
             self.session_id = secrets.token_hex(16)
         return self

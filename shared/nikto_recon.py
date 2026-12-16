@@ -90,6 +90,7 @@ def skip_ids(db_text: str) -> tuple[list[str], int]:
     """(ids to skip, tests kept) for nikto's db_tests. Columns: id, refs,
     classes, uri, method, match, message, data, headers."""
     skip, kept = list(ALWAYS_SKIP), 0
+    seen = set(skip)
     for row in csv.reader(line for line in db_text.splitlines() if line.startswith('"')):
         if len(row) < 5 or not row[0].isdigit():
             continue
@@ -98,7 +99,8 @@ def skip_ids(db_text: str) -> tuple[list[str], int]:
         if (not classes.strip() or any(c in classes for c in BAD_CLASSES)
                 or method not in SAFE_METHODS or (len(row) > 7 and row[7].strip())
                 or PAYLOAD.search(sent)):
-            if row[0] not in skip:
+            if row[0] not in seen:
+                seen.add(row[0])
                 skip.append(row[0])
         elif row[0] not in ALWAYS_SKIP:
             kept += 1
@@ -107,17 +109,24 @@ def skip_ids(db_text: str) -> tuple[list[str], int]:
     return skip, kept
 
 
+_FILTERED: dict = {}     # one run's scans share the filtered list of the same db
+
+
 def write_config(cwd: str | Path) -> int:
     """Write the run's nikto config into `cwd` (run_scan's own empty folder).
     Returns how many database tests stay."""
     conf = _template()
     db = Path(_setting(conf, "DBDIR")) / "db_tests"
     try:
-        db_text = db.read_text(encoding="latin-1")
+        st = db.stat()
+        key = (str(db), st.st_ino, st.st_size, st.st_mtime_ns)    # an updated db is filtered again
+        if key not in _FILTERED:
+            _FILTERED.clear()
+            _FILTERED[key] = skip_ids(db.read_text(encoding="latin-1"))
     except OSError as e:
         raise NiktoUnavailable(f"nikto's test database ({db}) cannot be read, so its tests cannot be "
                                f"filtered to recon: {e}. Is nikto installed?")
-    skip, kept = skip_ids(db_text)
+    skip, kept = _FILTERED[key]
     conf = re.sub(r"^SKIPIDS=.*$", "SKIPIDS=" + " ".join(skip), conf, flags=re.M)
     if "SKIPIDS=" + " ".join(skip) not in conf:
         raise NiktoUnavailable("nikto's recon configuration has no SKIPIDS line")

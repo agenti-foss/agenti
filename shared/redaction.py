@@ -82,10 +82,6 @@ def configure(terms) -> Redactor:
     return _ACTIVE
 
 
-def active() -> Redactor:
-    return _ACTIVE
-
-
 def redact(text):
     return _ACTIVE(text)
 
@@ -95,6 +91,8 @@ def redact_obj(value):
 
 
 def _redact_line(r: Redactor, line: str, json_lines: bool) -> str:
+    if json_lines and "\\" not in line and not r._rx.search(line):
+        return line          # no escape can hide a term in it, and none is there as written
     if json_lines:
         body = line.rstrip("\r\n")
         try:

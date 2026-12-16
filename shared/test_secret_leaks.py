@@ -320,8 +320,8 @@ else:
           http.exists() and "/account/reset/{redacted}?token=" in http.read_text(), True)
 
 # trafficmon's own children: a stand-in tcpdump-like program dumps its env.
-rc, out, err = tm._run_split(["envdump"], timeout=10)
-check("trafficmon's programs (tcpdump, zeek, suricata, tshark) see no key",
+rc, out = tm._run(["envdump"], timeout=10)
+check("trafficmon's capture program (tcpdump; the parsers run in the sandbox) sees no key",
       [k for k in SECRET_VARS if f"{k}=" in out], [])
 
 # ---------------------------------------------------------------------------

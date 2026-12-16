@@ -108,6 +108,13 @@ agenti_installed_agents() {
 }
 
 # agenti_vault_conf <KEY>: a value from vault.conf (its first KEY= line).
+# Ends every web session; prints how many. Whenever the GUI's port is let go
+# (stop, disable, a re-bind), no session may wait for whatever takes it
+# (audit run 3, N05). Fails if runtime.db could not be changed.
+agenti_signout_everyone() {
+    python3 -c 'import iam; rt = iam.open_runtime(); print(iam.revoke_all_sessions(rt)); rt.close()' 2>/dev/null
+}
+
 agenti_vault_conf() { sed -n "s/^$1=//p" "$AGENTI_VAULT_CONF" | sed -n 1p; }
 # agenti_vault_enabled: true when `agenti vault enable` has been run. The data
 # root is then an encrypted container's mount point, and nothing that needs

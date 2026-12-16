@@ -8,6 +8,7 @@ error class, so a failure still reads in that store's own words.
 """
 from __future__ import annotations
 
+import errno
 import grp
 import json
 import math
@@ -99,6 +100,24 @@ def open_regular(path) -> int:
     return fd
 
 
+def read_regular_text(path, default: str = "") -> str:
+    """The text of `path` when it is a regular file; `default` when it is
+    missing, a link, a FIFO, a device or a folder. Race-free (open_regular),
+    where `is_file() and not is_symlink()` then `read_text()` was not: for
+    root's run markers inside a slot the run can write. Other read errors
+    and bad UTF-8 raise."""
+    try:
+        fd = open_regular(path)
+    except FileNotFoundError:
+        return default
+    except OSError as e:
+        if e.errno in (None, errno.ELOOP, errno.ENXIO):
+            return default
+        raise
+    with os.fdopen(fd, encoding="utf-8") as f:
+        return f.read()
+
+
 GREP_TIMEOUT_S = 10
 GREP_MAX_MATCHES = 5000
 # The model's pattern runs here, in a child: Python's re cannot be interrupted,
@@ -126,7 +145,9 @@ print(json.dumps({"lines": hits, "total": n, "more": more}))
 
 
 class PatternTimeout(Exception):
-    """The pattern ran longer than GREP_TIMEOUT_S and was stopped."""
+    """The pattern ran longer than GREP_TIMEOUT_S and was stopped. The message
+    ("took longer than ... and was stopped. Use ...") carries the advice and
+    follows the caller's own subject."""
 
 
 def grep_fd(fd: int, pattern: str, *, splitlines: bool = False, timeout: float = GREP_TIMEOUT_S,
@@ -144,7 +165,8 @@ def grep_fd(fd: int, pattern: str, *, splitlines: bool = False, timeout: float =
                               pass_fds=(fd,), env={}, stdin=subprocess.DEVNULL,
                               capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
-        raise PatternTimeout(f"the pattern took longer than {timeout:g}s")
+        raise PatternTimeout(f"took longer than {timeout:g}s and was stopped. Use a simpler pattern "
+                             f"(no nested repeats such as (a+)+), or a line range.")
     finally:
         os.lseek(fd, 0, os.SEEK_SET)
     try:

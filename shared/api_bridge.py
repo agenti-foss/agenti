@@ -36,7 +36,7 @@ grant checks): this is a second, independent gate in front of them.
 """
 from __future__ import annotations
 
-import contextlib
+import functools
 import json
 import os
 import re
@@ -91,11 +91,6 @@ TOKEN_VERBS = frozenset({"enrol-check", "enrol-consume", "password-reset-check",
 
 class Refused(Exception):
     pass
-
-
-def _read_request(fd: int = 0) -> list[str]:
-    """The argv of the request line (see read_request)."""
-    return read_request(fd)[0]
 
 
 def read_request(fd: int = 0) -> tuple[list[str], str, int]:
@@ -166,11 +161,10 @@ def check(argv: list[str]) -> None:
     _need(argv, "an empty command")
     # An author is a user's name, never a path or "agent:<x>" (F08), and
     # --to names an installed agent (F04): root builds file names from both.
-    for i, a in enumerate(argv):
-        name, eq, val = a.partition("=")
-        if name in ("--author", "--to"):
-            value = val if eq else (argv[i + 1] if i + 1 < len(argv) else "")
-            _need(NAME.fullmatch(value) and (name != "--to" or _is_agent(value)), f"{name} {value}")
+    for value in _flag_values(argv, ("--author",)):
+        _need(NAME.fullmatch(value), f"--author {value}")
+    for value in _flag_values(argv, ("--to",)):
+        _need(NAME.fullmatch(value) and _is_agent(value), f"--to {value}")
     first = argv[0]
     if first in ("agents",):
         return
@@ -358,11 +352,16 @@ def main() -> int:
         if token or not callerless(argv):
             caller = verified_caller(token)
             import iam
-            with contextlib.closing(iam.open_iam(readonly=True)) as conn:
+            # Opened only when an identity in argv is not the caller's own.
+            conn = functools.cache(lambda: iam.open_iam(readonly=True))
+            try:
                 check_identities(
                     argv, caller,
-                    lambda t: bool(iam.dashboard_access(conn, caller, t).get("allowed")),
-                    lambda: iam.check(conn, caller, "iam:read", iam.ORG_RESOURCE).allowed)
+                    lambda t: bool(iam.dashboard_access(conn(), caller, t).get("allowed")),
+                    lambda: iam.check(conn(), caller, "iam:read", iam.ORG_RESOURCE).allowed)
+            finally:
+                if conn.cache_info().currsize:
+                    conn().close()
     except Refused as e:
         return _refuse(str(e))
     argv, secret_env = hide_secrets(argv)

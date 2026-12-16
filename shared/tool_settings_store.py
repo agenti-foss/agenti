@@ -244,7 +244,7 @@ def why_tightened(org_dir: Path, shared_dir: Path, agent: str, started: dict) ->
     applied any more stop it too."""
     try:
         now = run_rules(org_dir, shared_dir, agent)
-    except (StoreError, Exception) as e:  # noqa: BLE001 - unreadable settings: the run loses cover
+    except Exception as e:  # noqa: BLE001 - unreadable settings: the run loses cover
         return f"its program settings cannot be applied any more ({e})"
     lost = sorted(set(started.get("programs") or []) - set(now["programs"]))
     if lost:
@@ -289,7 +289,8 @@ def main(argv: list[str]) -> int:
     if args.verb == "tightened":
         p = Path(args.started_file)
         try:
-            started = json.loads(p.read_text()) if p.is_file() and not p.is_symlink() else None
+            text = fsutil.read_regular_text(p)
+            started = json.loads(text) if text else None
         except (OSError, ValueError):
             started = None
         if not isinstance(started, dict):

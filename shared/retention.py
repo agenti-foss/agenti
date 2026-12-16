@@ -230,8 +230,7 @@ def sweep_history(state_dir: Path, *, now: float | None = None,
             kept_lines.append(line)
             continue
         ended = e.get("ended")
-        if ended is not None and (isinstance(ended, bool) or not isinstance(ended, (int, float))
-                                  or not fsutil.safe_number(ended) or ended > now + 86400
+        if ended is not None and (not fsutil.safe_number(ended) or ended > now + 86400
                                   or not isinstance(e.get("run_id", ""), (str, type(None)))):
             ended = None
         if ended is not None and ended >= cutoff:

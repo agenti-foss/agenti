@@ -130,11 +130,13 @@ class CallerToken:
     item 7.3), renewed through `refresh` (the same session or key, checked by
     authd again) when it is close to expiry: a live feed outlasts one."""
 
+    RENEW_AFTER_S = 40          # of iam.CALLER_ASSERTION_TTL_S (60): renewed with time to spare
+
     def __init__(self, assertion: str, refresh=None):
         self.assertion, self._refresh, self._at = assertion, refresh, time.monotonic()
 
     def current(self) -> str:
-        if self._refresh is not None and time.monotonic() - self._at > 40:
+        if self._refresh is not None and time.monotonic() - self._at > self.RENEW_AFTER_S:
             self.assertion, self._at = self._refresh(), time.monotonic()
         return self.assertion
 

@@ -25,6 +25,8 @@ import sys
 import time
 from pathlib import Path
 
+import help_docs
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # agent_runtime, run_files: beside this file
 
 # Sections of an agent report that follow its Findings.
@@ -36,7 +38,6 @@ _AFTER_FINDINGS = ("Commands executed", "Actions taken", "Raw scan files",
 # F65). Blanks and closing #s are trimmed in code.
 _END_OF_FINDINGS = re.compile(r"\n-{3,}[ \t]*\n(?:[ \t]*\n)*## (?:%s)\b" % "|".join(map(re.escape, _AFTER_FINDINGS)))
 _FIELD = r"^\*\*%s:\*\*[ \t]*(.*)$"
-_HEADING = re.compile(r"^(#{1,6})[ \t]+(.*)$")
 # What team_report reads of one member's report (a run writes it).
 MAX_MEMBER_REPORT_BYTES = 512 * 1024
 
@@ -65,8 +66,8 @@ def findings_of(text: str) -> str:
     body = (rest[:end.start()] if end else rest).strip()
     lines = []
     for ln in body.split("\n"):
-        h = _HEADING.match(ln)
-        lines.append(f"#### {h.group(2).rstrip().rstrip('#').rstrip()}" if h else ln)
+        h = help_docs.HEADING.match(ln)
+        lines.append(f"#### {help_docs.heading_text(h.group(2))}" if h else ln)
     body = "\n".join(lines).strip()
     # The model often opens with its own title line; the member heading above
     # already says whose findings these are.

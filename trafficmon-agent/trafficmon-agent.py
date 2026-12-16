@@ -228,27 +228,19 @@ def _snaplen() -> int:
 # ---------------------------------------------------------------------------
 # 3. COLLECTION  (runs BEFORE the model — no agent involvement)
 # ---------------------------------------------------------------------------
-def _run_split(cmd: list[str], timeout: int, cwd: Path | None = None) -> tuple[int, str, str]:
-    """Run a command, keeping stdout and stderr SEPARATE.
-
-    The separation is not cosmetic. Evidence files are built from stdout, and
-    tshark writes diagnostics to stderr — Kali's build emits a harmless
-    'Couldn't load plugin falco-events.so' warning on every single invocation.
-    Folded together, that warning was appended to the bottom of every extracted
-    log: noise inside the evidence, counted against the agent's truncation
-    budget, and shipped in a client deliverable.
-    """
+def _run(cmd: list[str], timeout: int) -> tuple[int, str]:
+    """(exit code, stdout + stderr) of the capture program (tcpdump: the one
+    program run in the unit; every parser runs in the sandbox, below). An
+    allow-listed environment: it reads live, attacker-controlled packets and
+    must hold no provider key (audit run 3, N09)."""
     try:
-        # An allow-listed environment: tcpdump and the parsers read live,
-        # attacker-controlled packets and must hold no provider key (audit
-        # run 3, N09).
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=cwd,
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
                            env=run_secrets.child_env())
-        return p.returncode, p.stdout or "", p.stderr or ""
+        return p.returncode, (p.stdout or "") + (p.stderr or "")
     except subprocess.TimeoutExpired:
-        return 124, "", "timed out"
+        return 124, "timed out"
     except FileNotFoundError:
-        return 127, "", "not installed"
+        return 127, "not installed"
 
 
 # ---------------------------------------------------------------------------
@@ -276,12 +268,6 @@ def _parse(cmd: list[str], pcap: Path, profile: str = "analysis", *,
     if res.limit_hit:
         LOG.warning("PARSER | %s %s", cmd[0], res.summary())
     return res.exit_code, res.stdout or "", res.stderr or ""
-
-
-def _run(cmd: list[str], timeout: int, cwd: Path | None = None) -> tuple[int, str]:
-    """Combined output, for callers that only want a diagnostic string."""
-    rc, out, err = _run_split(cmd, timeout, cwd)
-    return rc, out + err
 
 
 # An empty pcap still contains a 24-byte global header, so "zero packets" is a
@@ -466,7 +452,7 @@ def _eve_event(ev: dict) -> dict | None:
         obj = ev.get(name)
         if not isinstance(obj, dict):
             continue
-        fields = _EVE_EVENTS.get(name) if name != "flow" else None
+        fields = _EVE_EVENTS.get(name)
         obj = dict(obj) if fields is None else {k: obj[k] for k in fields if k in obj}
         if name == "http":
             for k in ("url", "redirect"):

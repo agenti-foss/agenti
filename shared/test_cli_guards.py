@@ -192,8 +192,11 @@ check("audit run 3, N04: a loopback bind holds BOTH loopback families; another b
       + [["ListenStream=192.168.1.20:8420"]])
 check("the socket unit is rendered through listen_lines", '$(listen_lines "$BIND_HOST" "$BIND_PORT")' in CONF, True)
 check("audit run 3, N05: every path that lets the GUI port go signs everyone out",
-      (CONF.count("signout_everyone\n") >= 3, "revoke_all_sessions" in CLI[CLI.index("        disable)\n            systemctl disable"):][:600]),
-      (True, True))
+      (CONF.count("signout_everyone\n") >= 3,
+       "agenti_signout_everyone" in CLI[CLI.index("        disable)\n            systemctl disable"):][:600],
+       "agenti_signout_everyone" in CLI[CLI.index("        stop)\n            systemctl stop agenti-api"):][:600],
+       "revoke_all_sessions" in (HERE / "paths.sh").read_text()),
+      (True, True, True, True))
 
 print("\n=== every Python snippet embedded in the bash scripts compiles (3.11 grammar) ===")
 import ast  # noqa: E402

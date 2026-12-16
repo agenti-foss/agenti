@@ -649,9 +649,7 @@ def set_vars(rel: str, values: dict[str, str], root=None, passphrase: str | None
         kept = [line for line in get(rel, root).splitlines()
                 if VAR_RE.match(line) and "=" in line and line.split("=", 1)[0] not in values]
         new = [f"{k}={v}" for k, v in values.items() if v]
-        text0 = "\n".join([*kept, *new])
-        if "LOCAL_LLM_BASE_URL" in values:     # the address and its key stay one pair (F52)
-            new = [ln for ln in paired_local_key(text0).splitlines() if ln not in kept]
+        # (_put keeps a self-hosted address and its key one pair, F52)
         text = "\n".join([f"# {rel} keys. Never commit or copy this anywhere.", *kept, *new]) + "\n"
         return _put(rel, text, root, passphrase)
 

@@ -62,6 +62,8 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import fsutil
+
 
 @dataclass(frozen=True)
 class Engagement:
@@ -922,7 +924,7 @@ def run_approval_mismatch(org_dir: Path, instance: str | None = None) -> str:
         return ""
     marker = Path(inst) / "run-approval-digest"
     try:
-        want = marker.read_text().strip() if marker.is_file() and not marker.is_symlink() else ""
+        want = fsutil.read_regular_text(marker).strip()
     except OSError:
         want = ""
     if not want:

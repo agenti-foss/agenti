@@ -260,12 +260,6 @@
    "reason": "Test helper printing a check's label and values; the values are test fixtures, never real secrets."
   },
   {
-   "rule": "py/overly-permissive-file",
-   "path": "shared/iam.py",
-   "line": "os.chmod(PRINCIPAL_HISTORY_PATH, 0o640)",
-   "reason": "The account-deletion tombstone file (audit run 3, F13): root-owned, readable by the service account's group like every other audit file here (_append_jsonl); nobody else can read it and only root can change it."
-  },
-  {
    "rule": "py/incomplete-url-substring-sanitization",
    "path": "shared/test_nikto_recon.py",
    "line": "check(\"...and never contacted cirt.net for updates\", \"cirt.net\" in p.stdout + p.stderr, False)",

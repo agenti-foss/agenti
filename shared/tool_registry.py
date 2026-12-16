@@ -157,9 +157,8 @@ def retrieve(path: Path, *, pattern: str | None, start_line: Any, end_line: Any,
             label = f"grep '{pattern}'"
             try:
                 found = fsutil.grep_fd(fd, pattern, splitlines=True, timeout=GREP_TIMEOUT_S)
-            except fsutil.PatternTimeout:
-                return (f"The pattern took longer than {GREP_TIMEOUT_S}s on this file and was stopped. Use a "
-                        f"simpler pattern (no nested repeats such as (a+)+), or a line range.", label)
+            except fsutil.PatternTimeout as e:
+                return f"The pattern on this file {e}", label
             lines = fh.read().splitlines() if found["lines"] else []
             body = "\n".join(f"L{i}: {lines[i - 1]}" for i in found["lines"] if i <= len(lines)) or "(no matches)"
         else:
@@ -416,7 +415,7 @@ def _build_run_scan(ctx: ToolContext, *, allowed_binaries: set, denied_patterns:
             # e.g. nikto's recon config, written where only this scan reads it
             # (audit run 3, F02). Anything it cannot do refuses the scan.
             try:
-                prog.prepare(run_cwd)
+                await asyncio.to_thread(prog.prepare, run_cwd)     # off the event loop (the run's clock)
             except Exception as e:  # noqa: BLE001 - every failure refuses
                 shutil.rmtree(run_cwd, ignore_errors=True)
                 return _refuse(ctx, ran, f"cannot prepare {prog.name}: {e}",
@@ -450,9 +449,11 @@ def _build_run_scan(ctx: ToolContext, *, allowed_binaries: set, denied_patterns:
         full = proc.stdout or ""
         if proc.stderr.strip():
             full += f"{chr(10) if full else ''}--- error output (exit {proc.returncode}) ---\n{proc.stderr}"
-        full = full or "(no output)"
+        # Redacted once, before it is saved, counted, trimmed or indexed: a term
+        # cut at the trim boundary survived in part when only the reply was.
+        full = redaction.redact(full or "(no output)")
         filename = _scan_filename(command)
-        (ctx.workdir / filename).write_text(redaction.redact(full))
+        (ctx.workdir / filename).write_text(full)
         ctx.actions.append({"command": ran, "verdict": "ok", "output": filename})
         n_lines = len(full.splitlines())
         body = summarize_text(full, ctx.trim_bytes)

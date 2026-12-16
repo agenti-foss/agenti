@@ -435,27 +435,37 @@ record_run_programs() {    # <agent>
     _write_run_marker "$dir/run-programs" "$out"
 }
 
-# After a program-list save or a catalog change: stop each live run whose
-# programs or blocked arguments that change tightened. Prints a JSON list of
-# {"agent", "slot", "reason"} like _stop_uncovered_runs.
-_stop_tightened_runs() {    # [only-agent]
-    local only="${1:-}" u agent slot reason rc
+# Stops each live run (units still starting count too: "activating", since
+# preflight can take seconds and a unit already past building its mount
+# namespace would miss the change) that <check> rules out, and prints a JSON
+# list of {"agent", "slot", "reason"}. <check> <agent> <slot> prints the reason
+# and exits 3 to stop the run; any other exit (covered, or the check itself
+# broke) leaves it. Each stop writes the run's partial report and is logged.
+_stop_runs_where() {    # <only-agent or ""> <log reason prefix> <check>
+    local only="$1" why="$2" check="$3" u agent slot reason rc
     local -a rows=()
     while read -r u _; do
         [[ "$u" =~ ^agenti-(.+)-instance@(.+)\.service$ ]] || continue
         agent="${BASH_REMATCH[1]}"; slot="${BASH_REMATCH[2]}"
         [[ -z "$only" || "$agent" == "$only" ]] || continue
         rc=0
-        reason=$(python3 "$LIBDIR/tool_settings_store.py" --org-dir "$(org_dir)" \
-                    --shared-dir "$AGENTI_ROOT/shared" --agent "$agent" tightened \
-                    --started-file "$(org_dir)/$agent/instances/$slot/run-programs" 2>&1) || rc=$?
+        reason=$("$check" "$agent" "$slot") || rc=$?
         [[ $rc -eq 3 ]] || continue
         systemctl stop --no-block "$u" 2>/dev/null || true
-        logger -t agenti "RUN_STOPPED | $agent | $slot | its program rules changed: $reason" 2>/dev/null || true
+        logger -t agenti "RUN_STOPPED | $agent | $slot | $why: $reason" 2>/dev/null || true
         rows+=("{\"agent\": $(json_str "$agent"), \"slot\": $(json_str "$slot"), \"reason\": $(json_str "$reason")}")
     done < <(systemctl list-units --plain --no-legend --state=active,activating 'agenti-*-instance@*.service' 2>/dev/null)
     local IFS=,; printf '[%s]\n' "${rows[*]}"
 }
+
+# After a program-list save or a catalog change: the runs whose programs or
+# blocked arguments that change tightened.
+_check_programs_tightened() {    # <agent> <slot>
+    python3 "$LIBDIR/tool_settings_store.py" --org-dir "$(org_dir)" \
+        --shared-dir "$AGENTI_ROOT/shared" --agent "$1" tightened \
+        --started-file "$(org_dir)/$1/instances/$2/run-programs" 2>&1
+}
+_stop_tightened_runs() { _stop_runs_where "${1:-}" "its program rules changed" _check_programs_tightened; }
 
 # Prints a command's JSON with "runs_stopped" merged in (--json), or the text
 # and one line per stopped run.
@@ -465,6 +475,7 @@ _with_runs_stopped() {    # <json output> <runs_stopped json>
 d = json.load(sys.stdin); d["runs_stopped"] = json.loads(sys.argv[1]); print(json.dumps(d))' "$2"
         return 0
     fi
+    [[ "$2" != "[]" ]] || return 0
     printf '%s' "$2" | python3 -c 'import json,sys
 for r in json.load(sys.stdin):
     print("  ■ stopped %s run %s: %s (a partial report was written)" % (r["agent"], r["slot"], r["reason"]))'
@@ -713,9 +724,15 @@ _iam_can() {
 
 # True iff this user exists in the identity store. Fails closed: an unreadable
 # store reads as "no such user".
+# One lookup per name per command: a web say/note names the same user as
+# --owner and --author, and each lookup is a python start plus an iam.db open.
+declare -A _USERS_FOUND=()
 _user_exists() {
+    valid_name "$1" || return 1           # (no user has any other name)
+    [[ -n "${_USERS_FOUND[$1]:-}" ]] && return 0
     [[ -f "$IAM_PY" ]] || return 1
-    [[ "$(iam_run --json user-exists "$1" 2>/dev/null | agenti_json_field exists)" == True ]]
+    [[ "$(iam_run --json user-exists "$1" 2>/dev/null | agenti_json_field exists)" == True ]] || return 1
+    _USERS_FOUND[$1]=1
 }
 
 # An --author is a user's name: never a path, never "agent:<x>" (audit run 3,
@@ -1639,30 +1656,17 @@ print(hashlib.sha256(json.dumps(d.split("\0")[:-1] if d else []).encode()).hexdi
 # Runs the record still covers keep going. Prints one JSON array of
 # {agent, slot, reason}; each stop writes the run's partial report and is
 # logged to the journal. [agent] limits it to one agent's runs.
-# Units still starting count too ("activating": preflight can take seconds,
-# and a unit already past building its mount namespace would miss the change).
-_stop_uncovered_runs() {
-    local only="${1:-}" u agent slot kind tf reason rc
-    local -a rows=()
-    while read -r u _; do
-        [[ "$u" =~ ^agenti-(.+)-instance@(.+)\.service$ ]] || continue
-        agent="${BASH_REMATCH[1]}"; slot="${BASH_REMATCH[2]}"
-        [[ -z "$only" || "$agent" == "$only" ]] || continue
-        kind=$(_agent_scope_kind "$agent")
-        [[ "$kind" == cidr || "$kind" == domain ]] || continue
-        tf="$(org_dir)/$agent/instances/$slot/run-target"
-        rc=0
-        reason=$(python3 "$LIBDIR/run_coverage.py" check --org-dir "$(org_dir)" --agent "$agent" \
-                    --kind "$kind" --target-file "$tf" --excluded-file "${tf%/run-target}/run-excluded" \
-                    --payloads-file "${tf%/run-target}/run-payloads" \
-                    --engagement-file "${tf%/run-target}/run-engagement" 2>&1) || rc=$?
-        [[ $rc -eq 3 ]] || continue          # covered (0), or the check itself broke: leave it
-        systemctl stop --no-block "$u" 2>/dev/null || true
-        logger -t agenti "RUN_STOPPED | $agent | $slot | the engagement no longer covers it: $reason" 2>/dev/null || true
-        rows+=("{\"agent\": $(json_str "$agent"), \"slot\": $(json_str "$slot"), \"reason\": $(json_str "$reason")}")
-    done < <(systemctl list-units --plain --no-legend --state=active,activating 'agenti-*-instance@*.service' 2>/dev/null)
-    local IFS=,; printf '[%s]\n' "${rows[*]}"
+_check_engagement_covers() {    # <agent> <slot>
+    local kind tf
+    kind=$(_agent_scope_kind "$1")
+    [[ "$kind" == cidr || "$kind" == domain ]] || return 0
+    tf="$(org_dir)/$1/instances/$2/run-target"
+    python3 "$LIBDIR/run_coverage.py" check --org-dir "$(org_dir)" --agent "$1" \
+        --kind "$kind" --target-file "$tf" --excluded-file "${tf%/run-target}/run-excluded" \
+        --payloads-file "${tf%/run-target}/run-payloads" \
+        --engagement-file "${tf%/run-target}/run-engagement" 2>&1
 }
+_stop_uncovered_runs() { _stop_runs_where "${1:-}" "the engagement no longer covers it" _check_engagement_covers; }
 
 # Runs an engagement-changing store verb, then _stop_uncovered_runs, and
 # reports both: --json merges "runs_stopped" into the store's JSON; text
@@ -1673,15 +1677,8 @@ _engagement_change_then_enforce() {      # <only-agent or ""> <store args...>
     out=$(_run_engagement_store "$@") || rc=$?
     if [[ $rc -ne 0 ]]; then printf '%s\n' "$out"; exit "$rc"; fi
     local stopped; stopped=$(_stop_uncovered_runs "$only")
-    if [[ $JSON -eq 1 ]]; then
-        printf '%s' "$out" | python3 -c 'import json,sys
-d = json.load(sys.stdin); d["runs_stopped"] = json.loads(sys.argv[1]); print(json.dumps(d))' "$stopped"
-        return 0
-    fi
-    printf '%s\n' "$out"
-    printf '%s' "$stopped" | python3 -c 'import json,sys
-for r in json.load(sys.stdin):
-    print("  ■ stopped %s run %s: %s (a partial report was written)" % (r["agent"], r["slot"], r["reason"]))'
+    [[ $JSON -eq 1 ]] || printf '%s\n' "$out"
+    _with_runs_stopped "$out" "$stopped"
 }
 
 # From the web, who acted is the approval grant's approver and how is sudo's
@@ -1990,7 +1987,7 @@ cmd_tool_settings() {
         if [[ "$verb" == set ]]; then _with_runs_stopped "$out" "$stopped"; else printf '%s\n' "$out"; fi
         return 0
     fi
-    [[ "$stopped" == "[]" ]] || _with_runs_stopped "$out" "$stopped"
+    _with_runs_stopped "$out" "$stopped"
     TOOL_SETTINGS_JSON="$out" python3 - <<'PY'
 import json, os
 d = json.loads(os.environ["TOOL_SETTINGS_JSON"])
@@ -3989,7 +3986,7 @@ see why:  sudo agenti gui logs -n 60"
                 || die "systemctl stop failed for the GUI's services.
 see why:  sudo agenti gui logs -n 60"
             # The port is free now: no session may outlive the stop.
-            local n; n=$(python3 -c 'import iam; rt = iam.open_runtime(); print(iam.revoke_all_sessions(rt)); rt.close()' 2>/dev/null) \
+            local n; n=$(agenti_signout_everyone) \
                 || warn "could not sign everyone out (runtime.db); sessions end at their own expiry"
             [[ -z "${n:-}" || $JSON -eq 1 ]] || note '  signed out %s session(s): everyone signs in again after the next start\n' "$n" ;;
         disable)
@@ -3997,7 +3994,7 @@ see why:  sudo agenti gui logs -n 60"
                 || die "systemctl disable failed for the GUI's services."
             # From the next boot nothing holds the port: no session may wait
             # for whatever takes it (audit run 3, N05).
-            local n; n=$(python3 -c 'import iam; rt = iam.open_runtime(); print(iam.revoke_all_sessions(rt)); rt.close()' 2>/dev/null) \
+            local n; n=$(agenti_signout_everyone) \
                 || warn "could not sign everyone out (runtime.db); sessions end at their own expiry"
             [[ -z "${n:-}" || $JSON -eq 1 ]] || note '  signed out %s session(s): everyone signs in again after it is enabled\n' "$n" ;;
     esac
@@ -4160,7 +4157,8 @@ for entry in entries:
     agent, agent_dir = entry.split(":", 1)
     agent_dir = Path(agent_dir)
     unit = f"agenti-{agent.split('/', 1)[0]}-instance@{agent_dir.name}.service"
-    live = retention.unit_state(unit) not in ("inactive", "failed")
+    # Asked only when the engagement's terms are shorter: they never are longer.
+    live = work_days < days and retention.unit_state(unit) not in ("inactive", "failed")
     try:
         r = retention.sweep_agent(agent_dir, retention_days=days, dry_run=dry_run,
                                   working_days=None if live else work_days)

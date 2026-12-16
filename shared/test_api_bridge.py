@@ -183,7 +183,7 @@ section("the request line is read without touching the body")
 r, w = os.pipe()
 os.write(w, b'{"argv": ["enum", "attach", "-"]}\nBODY-BYTES')
 os.close(w)
-check("the argv comes from the first line", ab._read_request(r), ["enum", "attach", "-"])
+check("the argv comes from the first line", ab.read_request(r)[0], ["enum", "attach", "-"])
 check("the body is still there for agenti", os.read(r, 100), b"BODY-BYTES")
 
 def _deadline(line: bytes):
@@ -203,7 +203,7 @@ check("...never zero, longer than the longest web request, a string or a flag",
 for bad in (b"not json\n", b'{"argv": "enum"}\n', b'{"argv": []}\n', b'["enum"]\n'):
     r, w = os.pipe(); os.write(w, bad); os.close(w)
     try:
-        ab._read_request(r)
+        ab.read_request(r)[0]
         check(f"a malformed request is refused: {bad!r}", "accepted", "refused")
     except ab.Refused:
         check(f"a malformed request is refused: {bad!r}", True, True)

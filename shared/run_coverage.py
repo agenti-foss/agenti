@@ -57,6 +57,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import engagement_context as ec  # noqa: E402
+import fsutil  # noqa: E402
 
 # Agents that may run only while the engagement enables a capability.
 CAPABILITY_GATED = {"exploit": "exploit"}
@@ -295,8 +296,7 @@ def main(argv=None) -> int:
 
 
 def _read(path: str) -> str:
-    p = Path(path) if path else None
-    return p.read_text() if p and p.is_file() and not p.is_symlink() else ""
+    return fsutil.read_regular_text(path) if path else ""
 
 
 if __name__ == "__main__":

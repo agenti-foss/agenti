@@ -849,7 +849,7 @@ or put a proxy in front: --behind-proxy --hostname <domain>."
 # alone). Best-effort: no runtime store yet means no sessions.
 signout_everyone() {
     local n
-    n=$(python3 -c 'import iam; rt = iam.open_runtime(); print(iam.revoke_all_sessions(rt)); rt.close()' 2>/dev/null) || return 0
+    n=$(agenti_signout_everyone) || return 0
     [[ -n "$n" && "$n" != 0 ]] && ok "signed out $n web session(s): everyone signs in again"
     return 0
 }

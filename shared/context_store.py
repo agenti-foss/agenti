@@ -48,6 +48,8 @@ import sys
 import time
 from pathlib import Path
 
+from cli_text import has_invisible
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paths as agenti_paths  # noqa: E402  (where Agenti's files live)
 import fsutil  # noqa: E402
@@ -298,13 +300,6 @@ def _decided(root, agent, user) -> dict:
         return {}
 
 
-def _has_invisible(text: str) -> bool:
-    """A character a person approving the text cannot see or that changes how
-    the rest reads (format, private-use, unassigned, surrogate, control)."""
-    import unicodedata
-    return any(unicodedata.category(c) in ("Cc", "Cf", "Co", "Cn", "Cs") for c in text)
-
-
 def list_proposals(root, *, agent: str, user: str) -> dict:
     _need(agent, NAME_RE, "agent name"); _need(user, USER_RE, "user name")
     decided = _decided(root, agent, user)
@@ -319,7 +314,7 @@ def list_proposals(root, *, agent: str, user: str) -> dict:
             if not isinstance(text, str) or not text.strip() or not isinstance(ts, (int, float)):
                 continue
             text = " ".join(text.split())[:MAX_PROPOSAL_CHARS]
-            if _has_invisible(text):
+            if has_invisible(text):
                 continue          # never offered for approval (audit run 3, N11)
             pid = hashlib.sha256(f"{slot.name}|{ts}|{text}".encode()).hexdigest()[:12]
             if pid in decided:

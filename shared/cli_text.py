@@ -57,9 +57,12 @@ class JsonAwareArgumentParser(argparse.ArgumentParser):
 # text views. Raw, an escape sequence could move the cursor, erase or recolour
 # lines, and a newline or bidi control could forge a row (audit run 3, F61).
 # Every such field is printed through one of these.
+# Also written out: C1 controls, the Unicode line and paragraph separators, and
+# the bidi controls that reorder what a reader sees (audit run 3, F15/F61).
+INVISIBLE_CONTROLS = (*range(0x80, 0xa0), 0x2028, 0x2029, 0x061c, 0x200e, 0x200f,
+                      *range(0x202a, 0x202f), *range(0x2066, 0x206a))
 _INERT = {c: f"\\x{c:02x}" for c in (*range(0x20), 0x7f)}
-_INERT.update({c: f"\\u{c:04x}" for c in (*range(0x80, 0xa0), 0x2028, 0x2029, 0x061c, 0x200e, 0x200f,
-                                          *range(0x202a, 0x202f), *range(0x2066, 0x206a))})
+_INERT.update({c: f"\\u{c:04x}" for c in INVISIBLE_CONTROLS})
 _INERT.update({0x0a: "\\n", 0x0d: "\\r", 0x09: "\\t"})
 _INERT_DOC = {k: v for k, v in _INERT.items() if k not in (0x0a, 0x09)}
 
@@ -73,3 +76,13 @@ def inert(value) -> str:
 def inert_doc(value) -> str:
     """The same, keeping newlines and tabs: for a multi-line document."""
     return str(value).translate(_INERT_DOC)
+
+
+def has_invisible(text: str) -> bool:
+    """True when `text` holds a character a person reading it cannot see or
+    that changes how the rest reads: Unicode format characters (zero-width,
+    bidi, tag characters), private-use or unassigned code points, or a
+    control. An approval of such text approves something nobody saw (run 3,
+    N11)."""
+    import unicodedata
+    return any(unicodedata.category(c) in ("Cc", "Cf", "Co", "Cn", "Cs") for c in str(text))

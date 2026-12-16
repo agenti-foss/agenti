@@ -48,9 +48,17 @@ class Caller:
     totp_enrolled: bool = False
     mfa_setup_required: bool = False
     # authd's signed statement of who this is, for authorize and for root
-    # (design item 7.3); `token` renews it for a long request (a live feed).
-    assertion: str = field(default="", repr=False)
+    # (design item 7.3), renewed for a long request (a live feed).
     token: object = field(default=None, repr=False, compare=False)
+
+    @property
+    def assertion(self) -> str:
+        return self.token.current() if self.token is not None else ""
+
+
+def _caller_token(r: dict, op: str, **fields):
+    """authd's assertion from its answer `r`, renewed by asking `op` again."""
+    return cli_bridge.CallerToken(r.get("assertion", ""), lambda: _authd(op, **fields).get("assertion", ""))
 
 
 # A session that is real but must not be used for anything except setting
@@ -106,10 +114,8 @@ def _authenticate(request: Request) -> Caller:
                                    "authenticator app in Settings before doing "
                                    "anything else"})
         return Caller(r["principal"], "session", totp_enrolled=bool(r.get("totp_enrolled")),
-                      mfa_setup_required=needs_mfa, assertion=r.get("assertion", ""),
-                      token=cli_bridge.CallerToken(
-                          r.get("assertion", ""),
-                          lambda: _authd("authenticate", session_id=sid).get("assertion", "")))
+                      mfa_setup_required=needs_mfa,
+                      token=_caller_token(r, "authenticate", session_id=sid))
 
     authorization = request.headers.get("authorization", "")
     scheme, _, presented = authorization.partition(" ")
@@ -119,10 +125,7 @@ def _authenticate(request: Request) -> Caller:
             detail="not authenticated — sign in at /auth/login, or send "
                    "Authorization: Bearer agk_<prefix>_<secret>")
     r = _authd("authenticate_key", key=presented)
-    return Caller(r["principal"], "key", assertion=r.get("assertion", ""),
-                  token=cli_bridge.CallerToken(
-                      r.get("assertion", ""),
-                      lambda: _authd("authenticate_key", key=presented).get("assertion", "")))
+    return Caller(r["principal"], "key", token=_caller_token(r, "authenticate_key", key=presented))
 
 
 async def _authenticate_for_request(request: Request) -> Caller:

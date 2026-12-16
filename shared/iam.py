@@ -1707,32 +1707,35 @@ PRINCIPAL_HISTORY_PATH = Path(os.environ.get(
     "AGENTI_PRINCIPAL_HISTORY_PATH", str(paths.state() / "principal-history.jsonl")))
 
 
+def _write_jsonl(path: Path, row: dict, *, mkdir: bool = False, durable: bool = False) -> None:
+    """Append one record (0640 when this creates it); `durable` flushes it to
+    disk first. Raises OSError."""
+    existed = path.is_file()
+    if mkdir:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        if durable:
+            f.flush()
+            os.fsync(f.fileno())
+    if not existed:
+        os.chmod(path, 0o640)
+
+
 def _append_jsonl(path: Path, row: dict, *, mkdir: bool = False) -> None:
-    """Append one record to an audit file (0640 when this creates it).
-    Best-effort: the change it records has already committed, so a logging
-    failure must never turn it into a reported failure."""
+    """Append one record to an audit file. Best-effort: the change it records
+    has already committed, so a logging failure must never turn it into a
+    reported failure."""
     try:
-        existed = path.is_file()
-        if mkdir:
-            path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(row, ensure_ascii=False) + "\n")
-        if not existed:
-            os.chmod(path, 0o640)
+        _write_jsonl(path, row, mkdir=mkdir)
     except OSError:
         pass
 
 
 def _write_tombstone(row: dict) -> None:
-    """Append a deletion record and flush it to disk; raises OSError."""
-    existed = PRINCIPAL_HISTORY_PATH.is_file()
-    PRINCIPAL_HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with open(PRINCIPAL_HISTORY_PATH, "a", encoding="utf-8") as f:
-        f.write(json.dumps(row, ensure_ascii=False) + "\n")
-        f.flush()
-        os.fsync(f.fileno())
-    if not existed:
-        os.chmod(PRINCIPAL_HISTORY_PATH, 0o640)
+    """Append a deletion record and flush it to disk; raises OSError (the
+    delete must not commit without it, audit run 3, F34)."""
+    _write_jsonl(PRINCIPAL_HISTORY_PATH, row, mkdir=True, durable=True)
 
 
 def _append_principal_history(row: dict) -> None:
