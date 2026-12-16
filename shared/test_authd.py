@@ -762,6 +762,26 @@ try:
     except authd_client.AuthdError as e:
         check("wrong peer uid -> refused (403)", e.status, 403)
         check("...names the uid", str(me) in e.message, True)
+    # authd answers a refused caller and closes before reading: a client that
+    # sends after that close got a broken pipe (a 500) instead of the 403.
+    import select
+    _real_sendall = socket.socket.sendall
+
+    def _send_after_close(self, data, *a):
+        if self.getpeername():                  # the client's end (authd's own replies pass)
+            select.select([self], [], [], 5)    # authd's answer is in, then it closes
+            time.sleep(0.2)
+        return _real_sendall(self, data, *a)
+    socket.socket.sendall = _send_after_close
+    try:
+        try:
+            authd_client.call("ping", socket_path=sock)
+            check("a refusal sent before the request is read still reaches the client", False, True)
+        except authd_client.AuthdError as e:
+            check("a refusal sent before the request is read still reaches the client (403, not a broken pipe)",
+                  e.status, 403)
+    finally:
+        socket.socket.sendall = _real_sendall
 finally:
     srv.shutdown(); srv.server_close()
 

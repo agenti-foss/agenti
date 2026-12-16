@@ -70,13 +70,20 @@ def call(op: str, *, socket_path: str | None = None, timeout: float = TIMEOUT_S,
     payload = (json.dumps({"op": op, **fields}) + "\n").encode()
     s = _connect(path, timeout)
     try:
-        s.sendall(payload)
-        s.shutdown(socket.SHUT_WR)
+        try:
+            s.sendall(payload)
+            s.shutdown(socket.SHUT_WR)
+        except (BrokenPipeError, ConnectionResetError):
+            # authd answers a refused caller (peer uid) before reading and
+            # closes: its answer is still waiting in our receive buffer.
+            pass
         chunks: list[bytes] = []
         total = 0
         while True:
             try:
                 chunk = s.recv(65536)
+            except ConnectionResetError:
+                break
             except socket.timeout:
                 raise AuthdError(504, f"the authentication service did not answer "
                                       f"within {timeout}s — check: journalctl -u agenti-authd")
