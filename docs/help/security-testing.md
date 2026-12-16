@@ -6,9 +6,10 @@
 
 - Before its first public release, every line of Agenti's code was reviewed by
   two full, structured security audits, then attacked on a freshly installed
-  machine.
-- Problems are fixed **before** they are described here. Every finding so far
-  was fixed before release 0.1.0 (below).
+  machine. A third full audit covered everything added since, up to 0.1.4.
+- Problems are fixed **before** they are described here. The first two audits'
+  findings were fixed before release 0.1.0; the third audit's are fixed in
+  **0.1.5**: if you run an earlier version, upgrade (below).
 - Found something yourself? See **Reporting a problem** below.
 
 ## What is checked
@@ -46,7 +47,107 @@ The audit follows Cloudflare's open-source security-audit method
 "Needs checking" means the code suggests a problem but it depends on how the
 machine is set up; it is settled on the test machine.
 
-## What the audit found
+## What the third audit found (fixed in 0.1.5)
+
+The third full audit (November and December 2026) covered all of Agenti as of
+0.1.4: everything added since the first release (AI providers, the session
+console, the engagement's second approver, API key encryption) and everything
+reviewed before. It ended with test runs on a freshly installed machine,
+including complete agent runs. **Every finding below is fixed in 0.1.5, and
+0.1.4 and earlier have them: upgrade** (`sudo apt update && sudo apt upgrade`).
+Each fix has a test that keeps it fixed.
+
+| | Run 3 |
+|---|---|
+| High | 0 |
+| Medium | 11 |
+| Low | 58 |
+| "Needs checking" leads, followed up and fixed | 14 |
+
+Nothing was rated Critical or High: no one without an account could take over
+the machine or its data, and no finding let an agent leave its approved scope.
+
+### The web server's limits
+
+The web server is treated as if an attacker already controls it, so the
+command-line tool, running as root, re-checks everything it asks for.
+
+| Rating | What could happen | Fixed by |
+|---|---|---|
+| Medium | The web server could make root write files outside an agent's own folder, by naming an agent or a message author that doesn't exist. | Every name is checked at every layer before it becomes part of a path. |
+| Low | It could record whatever name it liked as the person behind some changes, clear an admin's narrowing of an agent's scope without a fresh sign-in, and reach a few sub-commands by moving options around. | Root takes who is asking from the sign-in service, never from the request; widening anything needs a fresh sign-in; options are judged the way the command line reads them. |
+| Low | Engagement details and console messages were passed on root's command line, where other programs on the machine can read them. | Private text goes to root through a private channel. |
+| Low ("needs checking") | A request could keep a root process running long after the web page gave up on it, for example while a slow self-hosted model server answered a byte at a time. | Every web request has a time limit on the root side too. |
+| Low ("needs checking") | A huge request sent before signing in could use up the server's memory. | Oversized requests are refused before they are read, and the web server has a memory ceiling. |
+| Low ("needs checking") | Another account on the machine could take the web interface's address on the IPv6 loopback, or its port while it was being moved, and collect sign-in cookies; a mistyped address setting left the interface down. | The interface holds both loopback addresses; letting its port go signs everyone out; addresses are checked before they are saved. |
+
+### Signing in and accounts
+
+| Rating | What could happen | Fixed by |
+|---|---|---|
+| Medium | After an admin reset someone's two-factor, anyone with only that person's password could enroll their own authenticator first and take the account. | A two-factor reset comes with a one-time set-up link, and only that link can enroll the new authenticator. |
+| Medium | One-time sign-up and password-reset links were written in full to the web server's log. | Link tokens travel after `#`, which browsers never send to the server. |
+| Low | An older set-up link stayed valid after a new one was issued; disabling an account or adding a passkey left existing sessions alive; demoting an admin took no fresh sign-in; renaming could carry over the old name's lockout state or leave its data behind, and a deleted name could be given out again with the old account's runs. | New links end old ones; disable, enable and every new factor end sessions; demoting needs a fresh sign-in; renames move everything or refuse; a deleted name is retired for good. |
+| Low | The first-run setup code outlived the setup. | The code is used once, expires in 24 hours, and setup never reopens once an admin can sign in. |
+| Low ("needs checking") | Another program on the same machine could receive the browser's sign-in cookie (browsers send it to every port of the same host). | Every request from a browser must also carry a value only the Agenti page knows; the cookie alone reads nothing. |
+
+### Installing and updating
+
+| Rating | What could happen | Fixed by |
+|---|---|---|
+| Medium | The install script checked the release key's fingerprint but then trusted every key in the downloaded file. | Only the release key itself is trusted. |
+| Medium | The first-run setup code was printed into apt's log, which some other users can read. | The installer never prints it; `agenti setup-code` shows it to an admin. |
+| Medium | A fresh install created the user database readable by everyone for a moment. | It is created private from the start. |
+| Low | The signed package list had no expiry date, so whoever controls the download server could quietly keep machines on an old version. | The signed list now expires after 90 days and is renewed with each release (and in between). |
+
+### Keeping secrets out of runs and evidence
+
+| Rating | What could happen | Fixed by |
+|---|---|---|
+| Medium | The Traffic monitor's evidence could hold passwords sent in clear text on the network (for example FTP logins), which the AI model then read. | Evidence keeps only an allow-list of events and fields; passwords, tokens and keys in web addresses are removed. |
+| Medium | A program in the file-analysis sandbox could read the AI provider keys. | Sandboxed programs start with an empty environment. |
+| Low | Model text and notes reached the system log; a capture the engagement forbids could stay on disk after a stopped call; the engagement's "redact" and "keep data N days" terms were shown to the model but not enforced. | The log gets short fixed lines; the capture is always removed; redaction and retention are enforced by code (see Redaction terms in the engagement help). |
+| Low ("needs checking") | Provider keys could end up in crash dumps; run data could reach unencrypted swap through the shared temporary folder. | Crash dumps are off for runs; each run's temporary files live in its own folder inside the data root. |
+
+### Traffic to the AI model
+
+| Rating | What could happen | Fixed by |
+|---|---|---|
+| Low | Any account on the machine could stall the relay all runs use to reach the model; a self-hosted model address saved from the web worked for some runs without root allowing it; a self-hosted model's key could be sent to a different self-hosted server. | The relay limits connections; every run goes through it and its allow-list; a self-hosted key and its address must be set together. |
+| Low ("needs checking") | A model name with two provider prefixes sent the task to the wrong provider before it was refused. | Such names are refused before anything is sent. |
+
+### Keeping agents inside their limits
+
+| Rating | What could happen | Fixed by |
+|---|---|---|
+| Medium | The enum agent's reviewed `nikto` scan uploaded a file and sent code-execution and default-password probes to the target: more than reconnaissance. | nikto runs only a fixed set of read-only checks, and every test that sends data is skipped. |
+| Low | `dig` could ask an unchecked DNS server; a `netexec ssh` check ran commands on the target; a run's targets and owner were readable by every account on the machine; a run could spend almost twice its budget through follow-up questions, or keep a removed program; the research agent could read hosts the engagement excluded. | dig asks only its checked server; netexec ssh is removed; run settings are private to root; limits count for the whole run; admin changes reach live runs; the research agent refuses every engagement host and exclusion. |
+| Low ("needs checking") | Recon runs had raw network privileges they didn't need (one could read other local traffic); a 32-bit program could open a packet socket. | Only the Traffic monitor keeps raw network access; runs may use native system calls only. |
+
+### Records that can be trusted
+
+| Rating | What could happen | Fixed by |
+|---|---|---|
+| Low | Text written by the AI model or a scanned target could fake lines in a report ("Operator input", "Commands executed"), in team chat or in the console; a run could rewrite its own audit log; some refused actions and approvals were not logged, while junk sign-in attempts could fill the access log. | Model text is contained wherever it is shown; the audit log is append-only; every grant and refusal is logged; repeated junk attempts are counted in one line. |
+| Medium | Downloading a hostile report as a Word file could freeze the whole web server. | The Word export reads reports in linear time and has a time limit. |
+| Low | One malformed line or odd character written by a run could break its owner's dashboard, a teammate's run, or the run's own report; some patterns took very long on hostile text, in the server or in the browser. | Readers skip bad lines and odd characters; every pattern runs in linear time. |
+| Low | An admin could start a run under an engagement version only they had approved, despite "require a separate approver"; an end date in an unusual format kept authorizing runs. | The approval binds the exact version; dates must be YYYY-MM-DD. |
+| Low ("needs checking") | Invisible characters in a suggested memory note hid what the approve button would save. | They are refused. |
+
+### Data kept and deleted
+
+| Rating | What could happen | Fixed by |
+|---|---|---|
+| Low | The 30-day clean-up's archive could miss very large or linked files before deleting the run, and kept the model conversation whole; turning the vault on while writes were going could lose them; cleanup could follow a link a run planted; removing an agent built in Settings could delete the runs of a paid agent that later took its name. | The archive is complete or the run is kept, and holds what the run's own records hold; vault moves hold every writer; cleanup never follows links; removal touches only what that agent owns. |
+
+### The advanced (paid) agents
+
+| Rating | What could happen | Fixed by |
+|---|---|---|
+| Low | An approved Metasploit option could carry extra console input (a trailing backslash) or be replaced by a local file's contents (`file:`); the connection check to the Metasploit service ran only once; session commands could reach the Agenti machine itself; a module that failed to load left its typed credentials set for later modules. | Option values are checked exactly; every connection is checked; session commands are a short read-only list; nothing is set unless the module loaded. |
+| Low | A file left in the cracking sandbox could freeze the agent. | Only regular files are read. |
+
+## What the first two audits found
 
 Two full audit runs (October 2026), each followed by attacks on a freshly
 installed machine. **Every finding below was fixed before the first release,
