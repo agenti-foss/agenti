@@ -27,7 +27,9 @@ jobs:
     # so the release is held to exactly what main is.
     # Releases come only from the public repo: a tag in the private dev twin
     # would fail at attestation (unavailable on private repos) and publish nothing.
-    if: github.repository == 'agenti-foss/agenti'
+    # A dry run (Actions tab) works in either repo: the checks and the packages,
+    # never an attestation (a dry run's package must not pass `repo.sh add`).
+    if: github.repository == 'agenti-foss/agenti' || github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/ci.yml
 
   package:
@@ -40,6 +42,7 @@ jobs:
   attest:
     name: Checksums and provenance
     needs: package
+    if: github.repository == 'agenti-foss/agenti' && github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

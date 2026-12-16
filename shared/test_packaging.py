@@ -260,6 +260,16 @@ check("the signing job downloads artifacts by name only (no merge of every artif
        + _attest.count("name: runtime-arm64")), (False, 3))
 check("...signs the digests the build jobs reported (subject-checksums), not a file glob",
       ("subject-checksums: dist/SHA256SUMS" in _attest, "subject-path" in _attest), (True, False))
+_checks = _rel[_rel.index("  checks:"):_rel.index("  package:")]
+check("a dry run (workflow_dispatch) runs the checks in either repo; a tag only in the public one",
+      "if: github.repository == 'agenti-foss/agenti' || github.event_name == 'workflow_dispatch'" in _checks, True)
+check("...the attestation and the GitHub Release only for a tag in the public repo (a dry run attests nothing)",
+      ("if: github.repository == 'agenti-foss/agenti' && github.event_name == 'push'\n" in _attest,
+       "if: github.event_name == 'push' && vars.RELEASE_PUBLISH == 'true'" in _rel), (True, True))
+for _job, _j in (("lintian", _pkg[_pkg.index("  lintian:"):_pkg.index("  install-test:")]),
+                 ("install-test", _pkg[_pkg.index("  install-test:"):])):
+    check(f"package.yml {_job}: artifacts fetched by name, checked against the build jobs' digests",
+          ("merge-multiple" in _j, "name: agenti-deb" in _j, "sha256sum --check --strict" in _j), (False, True, True))
 check("...and refuses any file no build job made", "files no build job made" in _attest, True)
 _imgs = _re.findall(r"(?:container:|image:)\s*\"?([^\s\",}]+)", _pkg)
 _ci = (_wf / "ci.yml").read_text()

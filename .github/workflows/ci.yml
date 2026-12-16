@@ -18,8 +18,10 @@ permissions:
   contents: read
 
 # A newer push to the same branch makes an older, still-running one pointless.
+# (github.workflow is the caller's name when release.yml runs these checks, so a
+# release dry run on main and a push to main never cancel each other.)
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

@@ -161,11 +161,18 @@ jobs:
       # zstd first: the cache action falls back to gzip without it, and an entry
       # saved with zstd (on the plain runner) then reads as a miss.
       - run: apt-get update -qq && apt-get install -y -qq zstd lintian >/dev/null
+      # A release run: exactly the two artifacts by name, never every artifact in
+      # the run merged (any job can upload one; audit run 3, like the signing job).
       - if: ${{ inputs.version }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: agenti-deb
           path: dist/
-          merge-multiple: true
+      - if: ${{ inputs.version }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: runtime-amd64
+          path: dist/
       - if: ${{ !inputs.version }}       # the packages came through the cache, not an artifact
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -178,6 +185,19 @@ jobs:
           path: dist/
           key: ${{ needs.deb.outputs.cache_key }}
           fail-on-cache-miss: true
+      - name: Only the packages the build jobs made, by their reported digests
+        shell: bash
+        env:
+          A_DEB: ${{ needs.deb.outputs.name }}
+          A_SHA: ${{ needs.deb.outputs.sha256 }}
+          R_DEB: ${{ needs.runtime-amd64.outputs.name }}
+          R_SHA: ${{ needs.runtime-amd64.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          cd dist
+          printf '%s  %s\n' "$A_SHA" "$A_DEB" "$R_SHA" "$R_DEB" | sha256sum --check --strict -
+          extra=$(ls -1A | grep -vxF -e "$A_DEB" -e "$R_DEB" || true)
+          [[ -z "$extra" ]] || { echo "files no build job made: $extra"; exit 1; }
       # Warnings are printed for review; an error fails the run.
       - run: lintian --fail-on error --info --no-tag-display-limit dist/agenti_*_all.deb dist/agenti-runtime_*_amd64.deb
 
@@ -209,11 +229,18 @@ jobs:
             if [ -f "$f" ]; then sed -i 's#http://http.kali.org/kali#http://kali.download/kali#' "$f"; fi
           done
           apt-get update -qq && apt-get install -y -qq bash zstd >/dev/null
+      # A release run: exactly the two artifacts by name, never every artifact in
+      # the run merged (any job can upload one; audit run 3, like the signing job).
       - if: ${{ inputs.version }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: agenti-deb
           path: dist/
-          merge-multiple: true
+      - if: ${{ inputs.version }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: runtime-${{ matrix.arch }}
+          path: dist/
       - if: ${{ !inputs.version }}       # this CPU's runtime, through the cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -226,4 +253,17 @@ jobs:
           path: dist/
           key: ${{ needs.deb.outputs.cache_key }}
           fail-on-cache-miss: true
+      - name: Only the packages the build jobs made, by their reported digests
+        shell: bash
+        env:
+          A_DEB: ${{ needs.deb.outputs.name }}
+          A_SHA: ${{ needs.deb.outputs.sha256 }}
+          R_DEB: ${{ matrix.arch == 'arm64' && needs.runtime-arm64.outputs.name || needs.runtime-amd64.outputs.name }}
+          R_SHA: ${{ matrix.arch == 'arm64' && needs.runtime-arm64.outputs.sha256 || needs.runtime-amd64.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          cd dist
+          printf '%s  %s\n' "$A_SHA" "$A_DEB" "$R_SHA" "$R_DEB" | sha256sum --check --strict -
+          extra=$(ls -1A | grep -vxF -e "$A_DEB" -e "$R_DEB" || true)
+          [[ -z "$extra" ]] || { echo "files no build job made: $extra"; exit 1; }
       - run: bash packaging/test-install.sh dist/

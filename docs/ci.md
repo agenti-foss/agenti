@@ -49,7 +49,10 @@ test images are pinned by digest; refresh them with `packaging/image-digests.sh`
 The result is kept as a workflow artifact, and the GitHub Release is created
 because the public repo's variable `RELEASE_PUBLISH` is `true` (unset it to make
 tags build without publishing). `workflow_dispatch` is a dry run and never
-publishes. The apt repository is updated and signed by hand afterwards
+publishes: in either repo it runs the checks and builds and proves the packages
+(`gh workflow run release.yml`), and attests nothing, so `repo.sh add` can never
+take a dry run's package. Lintian and the install tests also fetch exactly the
+build jobs' artifacts by name and check their reported digests. The apt repository is updated and signed by hand afterwards
 (`packaging/apt/repo.sh`, `docs/release-signing.md`).
 
 ## Download page
