@@ -422,6 +422,26 @@ def code_checks() -> int:
         if got.get("headers", {}).get("x-agenti-code") != "totp-reused":
             bad += 1
             print(f"FAIL: authd's code did not reach X-Agenti-Code: {got}")
+        # Allowing a program: no grant is minted for a request that is not pending
+        # in a run going now (it used to be minted, then refused by the root verb).
+        patch_everywhere("authd_call", fake_authd)
+        rbac.authd_call = fake_authd
+        url, slot = "/agents/enum/tool-approvals/0123456789ab", "alice.run-0123abcd"
+        for rows, want_status, why in (
+                ([], 404, "a request whose run has ended"),
+                ([{"id": "0123456789ab", "slot": slot, "program": "curl", "offered": False}], 409,
+                 "a program no longer offered"),
+                ([{"id": "0123456789ab", "slot": slot, "program": "curl", "offered": True}], 200,
+                 "a request still waiting")):
+            cli_bridge._bridge = (lambda rows: lambda args, **kw: subprocess.CompletedProcess(
+                ["agenti"], 0, json.dumps({"ok": True, "requests": rows} if "pending" in args else {"ok": True}), ""))(rows)
+            del calls[:]
+            got = asyncio.run(headers_of("POST", url, {"slot": slot, "decision": "approve",
+                                                       "password": "correct horse battery", "totp": "123456"}))
+            minted = any(c[0] == "authd" and c[1] not in ("authenticate", "authorize", "permissions") for c in calls)
+            if (got.get("status"), minted) != (want_status, want_status == 200):
+                bad += 1
+                print(f"FAIL: allowing a program, {why}: status {got.get('status')}, grant minted {minted}")
     finally:
         cli_bridge._bridge = real_bridge
         rbac.authd_call = real_authd

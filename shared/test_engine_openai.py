@@ -98,9 +98,10 @@ check("cost is tokens x price per million", round(mr.cost_usd((2.0, 8.0), 1_000_
 def fake_opener(payload, status=200):
     class R:
         def __init__(self):
-            self.status = status
+            self.status, self.left = status, json.dumps(payload).encode()
         def read(self, n=-1):
-            return json.dumps(payload).encode()
+            out, self.left = (self.left, b"") if n < 0 else (self.left[:n], self.left[n:])
+            return out
         def __enter__(self):
             return self
         def __exit__(self, *a):
@@ -113,6 +114,27 @@ check("list_models names a provider's models the Agenti way",
       ["openai:gpt-5.1", "openai:gpt-5.1-mini"])
 check("...Claude's as bare ids", mr.list_models("anthropic", api_key="k", opener=fake_opener({"data": [{"id": "claude-sonnet-5-5"}]})),
       ["claude-sonnet-5-5"])
+
+
+class _Drip:
+    """A server sending one byte at a time, forever (audit run 3, N01)."""
+    def read(self, n=-1):
+        time.sleep(0.01)
+        return b" "
+    def __enter__(self):
+        return self
+    def __exit__(self, *a):
+        return False
+
+
+_t0 = time.monotonic()
+try:
+    mr.list_models("local", base_url="http://192.0.2.1:8000/v1", opener=lambda req, timeout=0: _Drip(), timeout=0.2)
+    _r = "answered"
+except RuntimeError as e:
+    _r = "refused" if "could not reach" in str(e) else str(e)
+check("N01: a server that answers a byte at a time is cut off by the whole exchange's deadline",
+      (_r, time.monotonic() - _t0 < 3), ("refused", True))
 
 check("audit run 3, N07: a doubly prefixed name is refused, not matched to another provider's entry",
       (mr.allowed("anthropic:local:qwen3", ["local:qwen3"]), mr.allowed("anthropic:openai:gpt-5.1", ["openai:gpt-5.1"])),
@@ -224,6 +246,19 @@ check("the key goes in the Authorization header", s.requests[0]["headers"], {"Au
 r = ev[-1]
 check("the result: success, its text, two turns", (r.subtype, r.is_error, r.result, r.num_turns), ("success", False, "Done: 1 host.", 2))
 check("cost = tokens x the stated price", r.total_cost_usd, round(2 * (100 * 1.0 + 50 * 2.0) / 1e6, 6))
+
+import redaction  # noqa: E402
+redaction.configure(["Project Bluebird"])
+RAN.clear()
+s = Script([call(("run_scan", '{"command": "nmap 10.0.0.1"}'), text="Looking for Project Bluebird."),
+            say("Done.")])
+ev = asyncio.run(run(engine_openai.OpenAISession(spec(), provider(), post=s)))
+check("the model's own earlier words go back to it with the engagement's terms out",
+      ("Bluebird" in json.dumps(s.requests[1]["body"]), "[redacted]" in json.dumps(s.requests[1]["body"]["messages"])),
+      (False, True))
+check("...while the run sees what the model said (its own logs redact on write)",
+      ev[1].content[0].text, "Looking for Project Bluebird.")
+redaction.configure([])
 
 section("the guard: a refused tool never runs, and the model is told why")
 RAN.clear()

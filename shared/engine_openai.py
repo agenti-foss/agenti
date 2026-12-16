@@ -339,7 +339,9 @@ class OpenAISession:
                 blocks.append(ToolUseBlock(id=call_id or secrets.token_hex(6),
                                            name=self._qualified(name), input=args))
             yield AssistantMessage(content=blocks, model=self.spec.model)
-            self.items += reply.kept
+            # The model's own words go back to it with the engagement's terms
+            # out too, like every tool result: what is sent never holds a term.
+            self.items += redaction.redact_obj(reply.kept)
             if reply.text:
                 last_text = reply.text
             if not reply.calls:

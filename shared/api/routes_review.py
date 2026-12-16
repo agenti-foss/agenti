@@ -118,6 +118,21 @@ def decide_tool_approval(agent: AgentName, approval_id: str,
             f"--decision={body.decision}", f"--by={caller.principal}"]
     if body.decision == "approve" and (body.password or body.totp or body.reauth):
         sid = _session_for_approval(request, caller, "Allowing a program for a run")
+        # Only a request still waiting in a run going now: authd would mint a
+        # single-use grant first and the root verb refuse it after (live check, run 3).
+        rows = _call("admin", "tool-approvals", "pending", f"--agent={agent}",
+                     f"--user={caller.principal}").get("requests", [])
+        row = next((r for r in rows if isinstance(r, dict) and r.get("id") == approval_id
+                    and r.get("slot") == body.slot), None)
+        if row is None:
+            raise HTTPException(status_code=404,
+                                detail=f"No pending request {approval_id!r} in {body.slot} — it may have "
+                                       f"been decided already, or its run has ended. Nothing was changed.")
+        if not row.get("offered"):
+            raise HTTPException(status_code=409,
+                                detail=f"{row.get('program')} is not something operators may approve for "
+                                       f"this agent right now (an admin has not offered it, or already "
+                                       f"enabled it). Ask an admin. Nothing was changed.")
         action = {"op": "tool-approve", "agent": agent, "owner": caller.principal, "slot": body.slot,
                   "request_id": approval_id}
         args.append(f"--grant={_approve(sid, body, action, request)['grant']}")
