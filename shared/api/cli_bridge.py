@@ -29,10 +29,12 @@ means a failure always comes back as clean, parseable {"error": "..."}.
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import copy
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -48,6 +50,7 @@ import time
 # or the process list. See shared/api_bridge.py.
 API_BRIDGE = os.environ.get("AGENTI_API_BRIDGE", "/usr/lib/agenti/api_bridge.py")
 DEFAULT_TIMEOUT_S = 30.0
+KILL_GRACE_S = 15.0     # after a timeout: root's own deadline is 5 s later, its kill 5 s after that
 
 # ---------------------------------------------------------------------------
 # Input validation for anything that becomes an argv element.
@@ -147,7 +150,8 @@ def _bridge(args: tuple, *, timeout: float, text: bool, stdin_text: str | None =
     the verb takes one. Root never opens a path this account chose."""
     cmd = ["sudo", "-n", API_BRIDGE]
     token = CALLER.get()
-    line = {"argv": [*args, "--json"]}
+    # Root ends the command itself a little after this side stops waiting (N01).
+    line = {"argv": [*args, "--json"], "deadline": min(1800, math.ceil(timeout) + 5)}
     if token is not None:
         line["caller"] = token.current()
     header = (json.dumps(line) + "\n").encode("utf-8")
@@ -178,8 +182,13 @@ def _bridge(args: tuple, *, timeout: float, text: bool, stdin_text: str | None =
     try:
         out, err = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.communicate()
+        proc.kill()             # sudo; root's own deadline ends the command it ran
+        try:
+            proc.communicate(timeout=KILL_GRACE_S)
+        except subprocess.TimeoutExpired:
+            for f in (proc.stdout, proc.stderr):    # never wait on a straggler holding the pipes
+                with contextlib.suppress(OSError):
+                    f.close()
         raise AgentiError(f"agenti {' '.join(args[:2])} did not finish within {timeout}s", 504)
     finally:
         writer.join(timeout=5)

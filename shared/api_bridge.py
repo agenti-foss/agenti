@@ -51,6 +51,13 @@ SHIPPED_AGENTS = Path("/usr/lib/agenti/agents")
 BUILT_AGENTS = Path("/var/lib/agenti/data/shared/agents")
 MAX_INPUT_LINE = 1 << 20        # the argv line; a body follows on stdin
 MAX_ARGS = 400
+# Root's own deadline for one request (audit run 3, N01): the web tier's kill
+# reaches only sudo, so the CLI runs under timeout(1), which ends its whole
+# process group. The web tier asks for its own wait plus a little; never more
+# than its longest request (turning the vault on).
+TIMEOUT_BIN = "/usr/bin/timeout"
+MAX_DEADLINE_S = 1800
+DEFAULT_DEADLINE_S = 300
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
@@ -91,8 +98,8 @@ def _read_request(fd: int = 0) -> list[str]:
     return read_request(fd)[0]
 
 
-def read_request(fd: int = 0) -> tuple[list[str], str]:
-    """(argv, caller assertion or "") from the first line of stdin, read one
+def read_request(fd: int = 0) -> tuple[list[str], str, int]:
+    """(argv, caller assertion or "", deadline in seconds) from the first line of stdin, read one
     byte at a time so the rest of stdin (a body some verbs take) is left
     untouched for agenti."""
     buf = bytearray()
@@ -115,7 +122,10 @@ def read_request(fd: int = 0) -> tuple[list[str], str]:
     caller = req.get("caller", "")
     if not isinstance(caller, str) or len(caller) > 2048:
         raise Refused("the caller assertion is malformed")
-    return argv, caller
+    deadline = req.get("deadline", DEFAULT_DEADLINE_S)
+    if isinstance(deadline, bool) or not isinstance(deadline, int) or not 1 <= deadline <= MAX_DEADLINE_S:
+        raise Refused(f"the deadline must be whole seconds from 1 to {MAX_DEADLINE_S}")
+    return argv, caller, deadline
 
 
 def dispatched(argv: list[str]) -> list[str]:
@@ -343,7 +353,7 @@ def main() -> int:
         return _refuse("this runs only through sudo")
     caller = ""
     try:
-        argv, token = read_request()
+        argv, token, deadline = read_request()
         check(argv)
         if token or not callerless(argv):
             caller = verified_caller(token)
@@ -366,7 +376,7 @@ def main() -> int:
     if caller:
         env["AGENTI_CALLER"] = caller      # verified above; the CLI may rely on it
     os.chdir("/")
-    os.execve(AGENTI_BIN, [AGENTI_BIN, *argv], env)
+    os.execve(TIMEOUT_BIN, [TIMEOUT_BIN, "--kill-after=5", str(deadline), AGENTI_BIN, *argv], env)
     return 0                                       # not reached
 
 

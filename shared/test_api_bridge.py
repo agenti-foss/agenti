@@ -22,6 +22,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -184,6 +185,21 @@ os.write(w, b'{"argv": ["enum", "attach", "-"]}\nBODY-BYTES')
 os.close(w)
 check("the argv comes from the first line", ab._read_request(r), ["enum", "attach", "-"])
 check("the body is still there for agenti", os.read(r, 100), b"BODY-BYTES")
+
+def _deadline(line: bytes):
+    r, w = os.pipe(); os.write(w, line); os.close(w)
+    try:
+        return ab.read_request(r)[2]
+    except ab.Refused:
+        return "refused"
+
+
+check("root's deadline (N01): the web tier's figure, whole seconds",
+      (_deadline(b'{"argv": ["agents"], "deadline": 35}\n'), _deadline(b'{"argv": ["agents"]}\n')),
+      (35, ab.DEFAULT_DEADLINE_S))
+check("...never zero, longer than the longest web request, a string or a flag",
+      [_deadline(b'{"argv": ["agents"], "deadline": %s}\n' % v) for v in (b"0", b"1801", b'"30"', b"true", b"2.5")],
+      ["refused"] * 5)
 for bad in (b"not json\n", b'{"argv": "enum"}\n', b'{"argv": []}\n', b'["enum"]\n'):
     r, w = os.pipe(); os.write(w, bad); os.close(w)
     try:
@@ -211,11 +227,30 @@ try:
     out = cli_bridge.run_agenti("admin", "enrol-consume", "TOK", "--new", "pw")
     check("sudo is given the bridge and nothing else", seen_cmd[-1], ["sudo", "-n", cli_bridge.API_BRIDGE])
     check("the bridge itself got no arguments", out["argv_given"], [])
-    check("the command arrived as one JSON line", out["request"], {"argv": ["admin", "enrol-consume", "TOK", "--new", "pw", "--json"]})
+    check("the command arrived as one JSON line, with root's deadline just past this side's wait",
+          out["request"], {"argv": ["admin", "enrol-consume", "TOK", "--new", "pw", "--json"],
+                           "deadline": int(cli_bridge.DEFAULT_TIMEOUT_S) + 5})
     out = cli_bridge.run_agenti("enum", "attach", "-", stdin_file=io.BytesIO(b"file-bytes"))
     check("a body follows the line", out["body"], "file-bytes")
+    # N01: killing sudo does not end what it started; a child still holding the
+    # pipes kept the web tier waiting as long as it lived.
+    fake.write_text("import subprocess,sys,time\nsys.stdin.buffer.readline()\n"
+                    "subprocess.Popen([sys.executable,'-c','import time; time.sleep(20)'])\ntime.sleep(20)\n")
+    cli_bridge.subprocess.Popen, cli_bridge.KILL_GRACE_S = fake_popen, 1.0
+    _t0 = time.monotonic()
+    try:
+        cli_bridge.run_agenti("agents", timeout=0.5)
+        check("a command past its time ends in 504", False, True)
+    except cli_bridge.AgentiError as e:
+        check("a command past its time ends in 504, and a leftover child holding the pipes "
+              "does not keep the web tier waiting", (e.status_code, time.monotonic() - _t0 < 10), (504, True))
 finally:
     cli_bridge.subprocess.Popen = _real
+
+section("the bridge runs the CLI under root's own deadline (N01)")
+_src = (HERE / "api_bridge.py").read_text()
+check("timeout(1) ends the CLI's whole process group, then kills it",
+      'os.execve(TIMEOUT_BIN, [TIMEOUT_BIN, "--kill-after=5", str(deadline), AGENTI_BIN, *argv], env)' in _src, True)
 
 section("the API and the CLI hash an engagement change the same way (F13)")
 import hashlib  # noqa: E402

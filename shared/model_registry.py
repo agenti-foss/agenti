@@ -22,6 +22,7 @@ import json
 import hashlib
 import http.client
 import re
+import time
 import urllib.request
 from urllib.parse import urlsplit
 from dataclasses import dataclass
@@ -209,6 +210,25 @@ def setup_problems(p: Provider, values: dict) -> list[str]:
 # What a key can use, live from the provider (GET /models). Through the relay
 # when a run or the CLI has one (HTTPS_PROXY); the caller supplies the key.
 # ---------------------------------------------------------------------------
+MODELS_MAX_BYTES = 2_000_001
+
+
+def _read_by(response, deadline: float) -> bytes:
+    """The body, capped in size AND in total time: a socket timeout bounds one
+    read, so a server sending a byte every few seconds held root's process for
+    days (audit run 3, N01)."""
+    chunks, total = [], 0
+    while total < MODELS_MAX_BYTES:
+        if time.monotonic() > deadline:
+            raise TimeoutError("the model list took too long")
+        chunk = response.read1(65536) if hasattr(response, "read1") else response.read(65536)
+        if not chunk:
+            break
+        chunks.append(chunk)
+        total += len(chunk)
+    return b"".join(chunks)[:MODELS_MAX_BYTES]
+
+
 def list_models(provider: str, *, api_key: str = "", base_url: str = "",
                 opener=urllib.request.urlopen, timeout: float = 15, relay: str = "") -> list[str]:
     """The model ids the provider says this key can use, as Agenti names them
@@ -226,6 +246,7 @@ def list_models(provider: str, *, api_key: str = "", base_url: str = "",
     elif api_key:
         headers["Authorization"] = f"Bearer {api_key}"
     req = urllib.request.Request(url + "/models", headers=headers)
+    deadline = time.monotonic() + 2 * timeout
     try:
         if relay:
             endpoint, proxy = urlsplit(url), urlsplit(relay)
@@ -237,12 +258,12 @@ def list_models(provider: str, *, api_key: str = "", base_url: str = "",
                 response = conn.getresponse()
                 if response.status >= 400:
                     raise RuntimeError(f"{p.label} returned HTTP {response.status}; check the provider key and relay allow-list")
-                data = json.loads(response.read(2_000_001))
+                data = json.loads(_read_by(response, deadline))
             finally:
                 conn.close()
         else:
             with opener(req, timeout=timeout) as r:
-                data = json.loads(r.read(2_000_001))
+                data = json.loads(_read_by(r, deadline))
     except Exception as e:  # noqa: BLE001 - one plain message for the person
         code = getattr(e, "code", None)
         if code in (401, 403):

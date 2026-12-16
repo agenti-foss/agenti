@@ -23,15 +23,21 @@ of these mechanisms, update its entry here.
   hands over (loopback binds hold 127.0.0.1 AND ::1); the GUI port let go = everyone signed out; every run
   unit has AGENTI_RELAY + Requires=agenti-relay.socket (engine/preflight refuse without); relay caps
   connections, 5 s header wait, LimitNOFILE; `keystore.paired_local_key`; doubly prefixed models refused.
+- **Web request deadlines (run-3 N01):** the web tier sends its wait + 5 s as `deadline` (1-1800, default
+  300) and api_bridge execs the CLI under `timeout --kill-after=5` (the whole process group); after its
+  own timeout cli_bridge waits at most `KILL_GRACE_S` for the pipes; `model_registry.list_models` caps the
+  whole exchange (2 x timeout), not one read.
 - **Caller identity (run-3 7.2 7.3 F57 F58, decision 6):** authd mints a 60 s caller assertion (HMAC,
   `iam.CALLER_KEY_PATH`, authd 0600) with every authenticate; authorize takes it, never a name; the API
   sends it in the bridge line (`cli_bridge.CALLER`, async rbac deps); `api_bridge` verifies it and binds
   --by/--author to the caller and --owner/--user to the caller or the dashboard ladder (CALLERLESS: setup,
   links; verify's probes mint one for `deploy-verify-probe`). iam_cli refuses verbs off `WEB_CALLABLE` as agenti-api. Web widenings need grants:
-  agent-scope-set (store --refuse-widening, code grant-required) and tool-approve (owner only).
+  agent-scope-set (store --refuse-widening, code grant-required) and tool-approve (owner only; the route
+  checks the request is pending in a live run before authd mints the grant).
 - **Engagement data terms (run-3 F14):** `redaction.py` replaces each redact term (exact, any case,
   URL-encoded; nothing guessed) with [redacted] at every store/model choke point (tool wrapper, saved
-  files, reports, audit formatter, state, team chat, messages, OpenAI save); output a program
+  files, reports, audit formatter, state, team chat, messages, OpenAI save and the model's own replies
+  sent back to it); output a program
   writes straight to disk goes through `redaction.redact_file` (link-safe, JSON lines parsed, deleted if
   it cannot be redacted): analyze_file output, Suricata's harvest, trafficmon's eve/fast/Zeek copies; loaded in
   configure_audit_log when AGENTI_INSTANCE is set, unreadable → refuse. Terms ≥3 chars on save only.
