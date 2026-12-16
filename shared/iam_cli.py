@@ -749,11 +749,20 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
                     print("   user have just been invalidated.")
                     print("  ============================================================")
                 return 0
-            if a.sub == "reset-2fa":
+            if a.sub in ("reset-2fa", "reset-passkeys"):
                 with runtime_or_none() as rt:
-                    reset_totp(conn, a.name, rt)
+                    if a.sub == "reset-2fa":
+                        reset_totp(conn, a.name, rt)
+                        lines = [f"  ✓ 2FA cleared for '{a.name}'"]
+                        doc = {"principal": a.name, "totp": False}
+                    else:
+                        n = reset_passkeys(conn, rt, a.name)
+                        lines = [f"  ✓ {n} passkey(s) removed for '{a.name}'" + (" — signed out everywhere" if n else "")]
+                        doc = {"principal": a.name, "passkeys_removed": n}
+                    # Either reset can leave a 2FA-required account with no
+                    # factor: it comes back only through the link (F11; the
+                    # passkey reset missed this until the 0.1.5 cleanup).
                     link = _mark_reenrol(conn, rt, a.name, a.actor)
-                lines = [f"  ✓ 2FA cleared for '{a.name}'"]
                 if reenrol_required(conn, a.name):
                     lines += ["    2FA is required for this account, so its password alone no longer",
                               "    signs in: it sets 2FA up again with a one-time set-up link (which",
@@ -762,16 +771,10 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
                     lines += ([f"    ONE-TIME SET-UP LINK (shown once, valid {ENROLMENT_TOKEN_TTL_S // 3600}h, "
                                f"open enrol.html#token=<this> on the GUI): {link}"] if link else
                               [f"    issue the link: sudo agenti admin mint-enrolment-link {a.name}"])
-                else:
+                elif a.sub == "reset-2fa":
                     lines += ["    next sign-in is password-only (2FA is not required for it, or it still has a passkey)",
                               f"    re-enroll: sudo agenti admin user enroll-2fa {a.name}"]
-                return emit({"principal": a.name, "totp": False, "enrolment_token": link}, lines)
-            if a.sub == "reset-passkeys":
-                with runtime_or_none() as rt:
-                    n = reset_passkeys(conn, rt, a.name)
-                return emit({"principal": a.name, "passkeys_removed": n},
-                            [f"  ✓ {n} passkey(s) removed for '{a.name}'"
-                             + (" — signed out everywhere" if n else "")])
+                return emit({**doc, "enrolment_token": link}, lines)
             if a.sub == "set-password":
                 # Checked BEFORE prompting, not after the password was typed twice.
                 if conn.execute("SELECT 1 FROM principals WHERE name=?",
@@ -1086,7 +1089,7 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
         if a.cmd == "setup-code":
             with runtime_store() as rt:
                 if a.check:
-                    done = note_setup_done(conn) or not setup_needed(conn)
+                    done = note_setup_done(conn)
                     if done:
                         clear_setup_code(rt)
                     return emit({"setup_needed": not done},

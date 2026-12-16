@@ -38,8 +38,9 @@ with or without the dash.
 **I've used all my recovery codes / I never saved them.** An admin has to reset
 your two-factor authentication: ask them to run
 `sudo agenti admin user reset-2fa <your-username>` on the host, or to use
-*Reset MFA* in your user's security settings. Where 2FA is required, the reset
-gives them a **one-time link** to send you (valid 48 hours). Open it, type your
+*Reset MFA* in your user's security settings (a lost passkey: `reset-passkeys`
+instead of `reset-2fa`). Where 2FA is required and no second factor is left,
+the reset gives them a **one-time link** to send you (valid 48 hours). Open it, type your
 current password (it stays the same) and set up an authenticator app; then sign
 in as usual. Until you use the link, your password alone does not sign you in:
 otherwise someone who knew it could set up their own 2FA on your account first.

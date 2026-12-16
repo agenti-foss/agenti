@@ -224,7 +224,7 @@ from `/proc/<pid>/mountinfo`.
   actions (grants, rename/delete user, build/remove/edit agent, catalog edits,
   instruction edits) need a fresh re-auth → single-use grant bound to the
   action's SHA-256, consumed by the root CLI; every action asks again (no grace).
-  2FA reset → `mfa_reenrol` + set-up link (password + new TOTP); disable, enable and
+  2FA or passkey reset leaving no factor → `mfa_reenrol` + set-up link (password + new TOTP); disable, enable and
   a new factor end sessions; demoting takes a grant (run 3).
   **First run:** `setup.html`, direct browsers only (`_setup_reachable`: no proxy
   headers or cross-site requests) + the setup code (`agenti setup-code`; hash in

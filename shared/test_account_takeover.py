@@ -143,6 +143,31 @@ check("no mark and no link", (iam.reenrol_required(conn, "relaxed"), out["enrolm
 check("...the password signs in, as the policy allows", iam.verify_login(conn, rt, "relaxed",
                                                                           "relaxed-password").ok, True)
 
+section("F11: a console passkey reset needs the one-time link too (found in the 0.1.5 cleanup)")
+import json  # noqa: E402
+import subprocess  # noqa: E402
+import time  # noqa: E402
+iam.add_principal(conn, "pk", "user", "test")
+iam.set_principal_password(conn, "pk", "pk-password-1")
+conn.execute("INSERT INTO passkeys(credential_id, principal, alg, pubkey_x, pubkey_y, name, created_at, created_by)"
+             " VALUES ('Y3JlZC1waw', 'pk', '-7', 'eA', 'eQ', 'key', ?, 'pk')", (time.time(),))
+conn.commit()
+_env = dict(os.environ, AGENTI_IAM_DB=str(iam_path), AGENTI_RUNTIME_DB=str(rt_path),
+            PYTHONPATH=str(Path(__file__).resolve().parent))
+_p = subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "iam.py"), "--json",
+                     "--actor", "adm", "user", "reset-passkeys", "pk"],
+                    capture_output=True, text=True, env=_env)
+try:
+    _out = json.loads(_p.stdout)
+except ValueError:
+    _out = {"raw": _p.stdout[-300:] + _p.stderr[-300:]}
+check("the passkey-only account loses its passkey", _out.get("passkeys_removed", _out), 1)
+check("...gets a one-time set-up link and is marked waiting for it",
+      (bool(_out.get("enrolment_token")), iam.reenrol_required(conn, "pk")), (True, True))
+r = H({"op": "login", "principal": "pk", "password": "pk-password-1", "addr": "192.0.2.9"})
+check("...so the password alone neither signs in nor enrolls an authenticator", (r["ok"], r["status"]),
+      (False, 401))
+
 section("F11 defence in depth: a session confined to 2FA setup approves nothing")
 iam.add_principal(conn, "fresh", "user", "test")
 iam.set_principal_password(conn, "fresh", "fresh-password")     # set at a terminal, no factor yet
