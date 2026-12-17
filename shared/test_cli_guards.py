@@ -14,6 +14,7 @@ loaded from shared/agenti and run with journalctl/exec stubbed.
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -261,6 +262,33 @@ check("a team start waits once for all its members, not 2 s per member",
        _ts.index("sleep 2") > _ts.index("done\n\n    # One shared recheck")), (1, True, True, True))
 check("...and a member whose unit failed in that wait is reported failed, with its start reasons",
       ("_start_failed" in _ts, 'failed+=("$agent")' in _ts[_ts.index("sleep 2"):]), (True, True))
+
+print("\n=== a start that fails says why, with a log command naming the owner (user's notes, 2026-12-17) ===")
+
+
+def _start_failed_says(journal: str) -> str:
+    stubs = ('die() { printf "%s\\n" "$*"; exit 1; }\n_files_back() { :; }\nunit() { echo u; }\n'
+             f'journalctl() {{ printf "%s" {shlex.quote(journal)}; }}\nOWNER=cesar COPY=run-425a3f3c\n')
+    r = subprocess.run(["bash", "-c", "set -euo pipefail\n" + stubs + func("_start_failed")
+                        + '\n_start_failed enum /x 10.0.0.5/32'], capture_output=True, text=True)
+    return r.stdout
+
+
+_said = _start_failed_says("[PASS] secrets: ok\npreflight OK; starting harness.\n[system] init\n"
+                           "[ERROR] ChatGPT (OpenAI) says the account behind this API key has no credit left.\n"
+                           "\n[ERROR] ChatGPT (OpenAI) says the account behind this API key has no credit left.\n")
+check("a run the provider refused at once: the provider's reason, once, not 'no reason was recorded'",
+      (_said.startswith("'enum' stopped right after it started:"), _said.count("no credit left"),
+       "no reason" in _said), (True, 1, False))
+check("...and its log command names the run's owner and copy",
+      "Full log: sudo agenti enum logs --owner cesar --copy run-425a3f3c -n 40" in _said, True)
+_said = _start_failed_says("  [FAIL] scope: 10.0.0.5 is outside the engagement\n     fix: ask an admin\n")
+check("a setup check that failed is still reported as 'did not start', with its fix",
+      (_said.startswith("'enum' did not start"), "  - scope: 10.0.0.5" in _said, "fix: ask an admin" in _said),
+      (True, True, True))
+_rs = func("require_slot")
+check("a --copy that is someone else's run says whose it is, with the command",
+      ("is $other's, not $OWNER's" in _rs, "--owner $other --copy $COPY" in _rs), (True, True))
 
 print("\n=== team start / fan-out results: one JSON document, whatever the members printed ===")
 def _team_result(records: bytes, *extra: str) -> dict:

@@ -436,8 +436,12 @@ AgentiSettings.platform = function (ctx) {
           const d = await Agenti.get("models?" + new URLSearchParams({ provider: p.id }));
           const n = (d.models || []).length;
           result.className = "check-result ok";
-          result.textContent = n ? `Working: ${n} model${n === 1 ? "" : "s"} on the allowed list.`
-            : "Working, but none of its models is on the allowed list (Settings → Engagement).";
+          // Listing models costs nothing, so it cannot tell an account with no
+          // credit left from one with plenty: say so, since that is the next
+          // refusal a run meets (user's notes, 2026-12-17).
+          const credit = p.selfHosted ? "" : " This check can't see the account's credit: if runs stop for lack of credit, add some with the provider.";
+          result.textContent = (n ? `Working: ${n} model${n === 1 ? "" : "s"} ready for operators.`
+            : "Working, but no model is offered to operators. An admin chooses them in Settings → Engagement.") + credit;
         } catch (err) {
           result.className = "check-result err"; result.textContent = Agenti.errorText(err);
         } finally { btn.disabled = false; }

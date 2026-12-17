@@ -650,7 +650,20 @@ list them:  sudo agenti $agent copies"
 # For a verb that acts on an EXISTING run: the owner must have run this agent.
 require_slot() {
     require_agent "$1"
-    [[ -d "$(agent_dir "$1")" ]] || die "'$OWNER' has no runs of '$1'${COPY:+ (copy '$COPY')} yet.
+    [[ -d "$(agent_dir "$1")" ]] && return 0
+    # A run named by --copy that belongs to someone else: say whose it is. The
+    # web's own hints once omitted --owner, so on the box they looked up the
+    # Linux account's runs ("'kali' has no runs") instead of the person's.
+    local other=""
+    if [[ -n "$COPY" ]]; then
+        local d; for d in "$AGENTI_ROOT/org/$1/instances"/*."$COPY"; do
+            [[ -d "$d" && ! -L "$d" ]] || continue
+            other=$(basename "$d"); other=${other%."$COPY"}; break
+        done
+    fi
+    [[ -z "$other" ]] || die "run '$COPY' of '$1' is $other's, not $OWNER's. Name its owner:
+  sudo agenti $1 ${VERB:-logs} --owner $other --copy $COPY"
+    die "'$OWNER' has no runs of '$1'${COPY:+ called '$COPY'} yet.
 start one:  sudo agenti $1 start ... --owner $OWNER"
 }
 
@@ -1008,16 +1021,30 @@ help_for() {
 _start_failed() {
     local agent="$1" dir="$2" target="$3" reasons
     _files_back "$dir"
-    reasons=$(journalctl -u "$(unit "$agent")" -o cat --no-pager -n 120 2>/dev/null \
+    local journal
+    journal=$(journalctl -u "$(unit "$agent")" -o cat --no-pager -n 120 2>/dev/null) || journal=""
+    reasons=$(printf '%s\n' "$journal" \
         | awk '/^[[:space:]]*\[FAIL\]/ { keep = 1; print; next }
                keep && /^[[:space:]][[:space:]][[:space:]][[:space:]][[:space:]]/ { print; next }
                { keep = 0 }
                /REFUSING/ { print }' \
         | sed -e 's/^[[:space:]]*\[FAIL\][[:space:]]*/  - /' -e 's/^[[:space:]][[:space:]][[:space:]][[:space:]]*/      /' \
         | sed -n '1,20p') || reasons=""
+    local log_hint="sudo agenti $agent logs ${OWNER:+--owner $OWNER }${COPY:+--copy $COPY }-n 40"
+    if [[ -z "$reasons" ]]; then
+        # Past its setup checks: the run itself ended at once, most often
+        # because the AI provider refused it (no credit, a revoked key). Its
+        # own [ERROR] line already says so in plain words.
+        local errors
+        errors=$(printf '%s\n' "$journal" | sed -n 's/^[[:space:]]*\[ERROR\][[:space:]]*/  - /p' \
+            | awk '!seen[$0]++' | sed -n '1,5p') || errors=""
+        [[ -z "$errors" ]] || die "'$agent' stopped right after it started:
+$errors
+Full log: $log_hint"
+    fi
     die "'$agent' did not start, so nothing ran against '${target:-its files}'.
-${reasons:-  It stopped during its own setup checks (no reason was recorded).}
-Full log: sudo agenti $agent logs ${COPY:+--copy $COPY }-n 40"
+${reasons:-  It stopped during its own setup checks, and its log gives no reason.}
+Full log: $log_hint"
 }
 
 # Who may start or revive a run (start, and both resume paths: a resume is a

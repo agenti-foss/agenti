@@ -396,6 +396,45 @@ except EngineError as e:
     check("audit run 3, F31: a session with no model relay is refused",
           "refused" if "no model relay" in str(e) else str(e), "refused")
 
+section("a provider's refusal, in plain words (user's notes, 2026-12-17)")
+P = mr.provider_problem
+check("OpenAI's 'no credits' (HTTP 429, insufficient_quota) is a billing problem with the page to fix it",
+      P("openai", 429, "insufficient_quota", "You have no credits remaining."),
+      "ChatGPT (OpenAI) says the account behind this API key has no credit left (out of credits, or over "
+      "its spending limit). Add credit at platform.openai.com → Settings → Billing, then run again.")
+check("...also known by its words when the code is missing",
+      "no credit left" in P("openai", 429, "", "You exceeded your current quota, please check your plan and billing details."), True)
+check("Claude's SDK error kind billing_error names Anthropic's billing page",
+      "console.anthropic.com" in P("anthropic", code="billing_error"), True)
+check("a plain rate limit is not mistaken for billing",
+      "limiting how fast" in P("openai", 429, "rate_limit_exceeded", "Rate limit reached for requests per min"), True)
+check("a refused key says who fixes it and where", P("openai", 401, "invalid_api_key", "Incorrect API key"),
+      "ChatGPT (OpenAI) refused the API key: it is wrong, revoked or expired. An admin enters a new one "
+      "in Settings → AI providers.")
+check("a model the key cannot use names the model",
+      "'gpt-9'" in P("openai", 404, "model_not_found", "The model gpt-9 does not exist", model="gpt-9"), True)
+check("...and a 403 about model access is a model problem, not a key problem",
+      "does not offer" in P("openai", 403, "", "Project does not have access to model gpt-9"), True)
+check("the provider's own trouble says to try later", "on its side (HTTP 503)" in P("openai", 503), True)
+check("anything shaped like a key in an unknown refusal is hidden",
+      P("openai", 400, "", "bad thing with sk-proj-abcdef123456 in it"),
+      "ChatGPT (OpenAI) refused the request (HTTP 400): bad thing with [key hidden] in it")
+
+
+def _refusing_post(status, code, message):
+    def post(*_a):
+        raise engine_openai.ProviderRefused(status, code, message)
+    return post
+
+
+try:
+    asyncio.run(run(engine_openai.OpenAISession(spec(), provider(),
+                                                post=_refusing_post(429, "insufficient_quota", "You have no credits remaining."))))
+    check("a run whose provider refuses ends in an EngineError", False, True)
+except EngineError as e:
+    check("a run whose provider refuses ends in the plain sentence, not the raw HTTP answer",
+          (str(e).startswith("ChatGPT (OpenAI) says the account"), "HTTP 429" in str(e)), (True, False))
+
 section("interrupt, model switch, resume")
 
 

@@ -192,6 +192,21 @@ def journal_line(message) -> str:
     return f"[{who}] " + ("; ".join(parts) or "(empty)")
 
 
+def provider_refusal(message, model: str) -> str:
+    """The plain sentence for a Claude reply that carries the SDK's error kind
+    (billing_error, authentication_failed, rate_limit, ...); "" otherwise."""
+    if type(message).__name__ != "AssistantMessage":
+        return ""
+    kind = getattr(message, "error", None)
+    if not kind:
+        return ""
+    try:
+        provider, bare = model_registry.split(model)
+    except model_registry.ModelNameError:
+        provider, bare = "", model
+    return model_registry.provider_problem(provider, code=str(kind), model=bare)
+
+
 class _FollowupGuard:
     """Holds a follow-up query to what the run has LEFT of its caps (audit
     run 3, F12; owner decision 2026-11-16: one cap per run). The engine's own
@@ -426,6 +441,12 @@ async def run_session(s: Session) -> int:
                     while True:
                         async for message in client.receive_response():
                             print(journal_line(message))
+                            problem = provider_refusal(message, profile.model)
+                            if problem:
+                                # Said once, in words: the operator sees this line
+                                # when a run ends in its first seconds (_start_failed).
+                                print(f"[ERROR] {problem}")
+                                note = note or problem
                             if type(message).__name__ == "ResultMessage":
                                 result = message
                                 agent_runtime.note_result(message)
@@ -504,7 +525,9 @@ async def run_session(s: Session) -> int:
     except* Exception as eg:
         inner = eg.exceptions[0] if eg.exceptions else eg
         reason = "error"
-        note = f"Run failed unexpectedly: {type(inner).__name__}: {inner}"
+        # An engine error already says what happened and what fixes it.
+        note = (str(inner) if isinstance(inner, model_session.EngineError)
+                else f"Run failed unexpectedly: {type(inner).__name__}: {inner}")
         print(f"\n[ERROR] {_j(note, 300)}")
         log.exception("run failed unexpectedly")
         _unexpected_error = True

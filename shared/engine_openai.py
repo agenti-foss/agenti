@@ -101,10 +101,19 @@ def _post_json(url: str, body: dict, headers: dict, relay: str, timeout: float) 
     if resp.status >= 400:
         err = data.get("error")
         msg = (err.get("message") if isinstance(err, dict) else err) or raw[:300].decode("utf-8", "replace")
-        if resp.status in (401, 403):
-            raise EngineError(f"the provider refused the API key (HTTP {resp.status}): {msg}")
-        raise EngineError(f"the provider answered HTTP {resp.status}: {msg}")
+        code = (err.get("code") or err.get("type")) if isinstance(err, dict) else ""
+        raise ProviderRefused(resp.status, str(code or ""), str(msg))
     return data
+
+
+class ProviderRefused(EngineError):
+    """The provider answered with an error. OpenAISession turns it into
+    model_registry.provider_problem's plain sentence, which knows the
+    provider and the model; this class only carries what came back."""
+
+    def __init__(self, status: int, code: str, message: str):
+        super().__init__(model_registry.provider_problem("", status, code, message))
+        self.status, self.code, self.message = status, code, message
 
 
 # ---------------------------------------------------------------------------
@@ -322,9 +331,13 @@ class OpenAISession:
                 return
             headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
             t0 = time.monotonic()
-            raw = await asyncio.to_thread(self._post, self.base_url + self.wire.endpoint,
-                                          self.wire.body(self.model, self.items), headers,
-                                          self.relay, TIMEOUT_S)
+            try:
+                raw = await asyncio.to_thread(self._post, self.base_url + self.wire.endpoint,
+                                              self.wire.body(self.model, self.items), headers,
+                                              self.relay, TIMEOUT_S)
+            except ProviderRefused as e:
+                raise EngineError(model_registry.provider_problem(
+                    self.provider.name, e.status, e.code, e.message, model=self.model)) from None
             api_ms += int((time.monotonic() - t0) * 1000)
             turns += 1
             reply = self.wire.parse(raw)

@@ -23,7 +23,8 @@ An administrator connects providers in **Settings → AI providers**: one
 card each for Claude, ChatGPT and a self-hosted server. Saving requires a
 fresh approval. Keys are never shown again; replacing one affects future
 runs. **Check connection** asks the provider which of its models are on the
-allowed list, without starting a run. For a self-hosted server, the card
+allowed list, without starting a run. It confirms the key works, but it cannot
+see the account's credit balance. For a self-hosted server, the card
 shows the relay command for the address you type. Provider keys resolve independently:
 user, agent, organization, then shared. Setting a user's Claude key does
 not hide the organization's OpenAI key.
@@ -85,6 +86,23 @@ progress, and the console says when it does. A run keeps its provider: a Claude
 run can switch to another Claude model, but not to a ChatGPT one. The new model
 must be on the allowed list at the moment of the switch, and an OpenAI model
 needs a price.
+
+## When the provider refuses a run
+
+A run that the provider refuses stops in its first seconds, and Launch says
+why in plain words, for example:
+
+| Launch says | What to do |
+|---|---|
+| *…says the account behind this API key has no credit left* | Add credit in the provider's billing page (OpenAI: platform.openai.com → Settings → Billing; Anthropic: console.anthropic.com → Settings → Billing), then run again. |
+| *…refused the API key* | The key is wrong, revoked or expired. An administrator enters a new one in **Settings → AI providers**. |
+| *…does not offer the model …* | Pick another model on Launch. |
+| *…is limiting how fast this API key may be used* | Wait a minute and run again, or raise the key's limits with the provider. |
+| *…had a problem on its side* | Try again in a few minutes. |
+
+The message ends with the command that shows the run's whole log, including
+the run's owner, for example
+`sudo agenti enum logs --owner alice --copy run-1a2b3c4d -n 40`.
 
 If the live list fails, check the provider key, server availability and relay
 allow-list. A key does not override allowed models, scope, budgets, tool

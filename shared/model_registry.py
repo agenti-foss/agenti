@@ -168,6 +168,54 @@ def cost_usd(price: tuple[float, float], prompt_tokens: int, completion_tokens: 
     return (prompt_tokens * price[0] + completion_tokens * price[1]) / 1_000_000
 
 
+# ---------------------------------------------------------------------------
+# A provider's refusal, in words a person can act on. Both engines and the
+# launch failure message use this: "HTTP 429: You have no credits remaining"
+# reached the operator as "no reason was recorded" (user's notes, 2026-12-17).
+# ---------------------------------------------------------------------------
+BILLING_PAGES = {
+    "openai": "platform.openai.com → Settings → Billing",
+    "anthropic": "console.anthropic.com → Settings → Billing",
+}
+# Anything shaped like a key in a provider's message is masked: the text goes
+# to the journal and the browser (OpenAI echoes part of a wrong key back).
+_KEYISH = re.compile(r"\b(sk|key|api)[-_][A-Za-z0-9_*.-]{6,}", re.IGNORECASE)
+_BILLING_CODES = {"insufficient_quota", "billing_error", "billing_not_active", "billing_hard_limit_reached"}
+_BILLING_WORDS = re.compile(r"credit|quota|billing|payment", re.IGNORECASE)
+_MODEL_WORDS = re.compile(r"model\b.*(does not exist|not found|not supported)|not have access to (the )?model",
+                          re.IGNORECASE)
+
+
+def provider_problem(provider: str, status: int | None = None, code: str = "", message: str = "",
+                     model: str = "") -> str:
+    """One plain sentence for a provider's refusal, with what fixes it.
+    `code` is the provider's error code or the Claude SDK's error kind
+    (billing_error, authentication_failed, rate_limit, server_error, ...)."""
+    p = PROVIDERS.get(provider)
+    who = p.label if p else "The AI provider"
+    code = str(code or "").lower()
+    message = _KEYISH.sub("[key hidden]", str(message or "")).strip()
+    what = f"the model '{model}'" if model else "the chosen model"
+    if code in _BILLING_CODES or (status in (None, 400, 402, 403, 429) and _BILLING_WORDS.search(message)):
+        page = BILLING_PAGES.get(provider, "the provider's billing page")
+        return (f"{who} says the account behind this API key has no credit left (out of credits, or over "
+                f"its spending limit). Add credit at {page}, then run again.")
+    if code == "model_not_found" or status == 404 or _MODEL_WORDS.search(message):
+        return (f"{who} does not offer {what} to this API key. Choose another model on the launch page "
+                f"(the list shows what the key can use).")
+    if status in (401, 403) or code in ("authentication_failed", "invalid_api_key", "authentication_error",
+                                        "permission_error"):
+        return (f"{who} refused the API key: it is wrong, revoked or expired. An admin enters a new one "
+                f"in Settings → AI providers.")
+    if status == 429 or code in ("rate_limit", "rate_limit_exceeded", "rate_limit_error"):
+        return (f"{who} is limiting how fast this API key may be used. Wait a minute and run again, or "
+                f"raise the key's limits in the provider's account.")
+    if (status or 0) >= 500 or code in ("server_error", "overloaded_error", "api_error"):
+        return f"{who} had a problem on its side{f' (HTTP {status})' if status else ''}. Try again in a few minutes."
+    detail = f": {message[:200]}" if message else ""
+    return f"{who} refused the request{f' (HTTP {status})' if status else ''}{detail}"
+
+
 def secret_digest(provider: str, key: str, base_url: str = "") -> str:
     """Bind approval to the provider, address and key without exposing the key."""
     return hashlib.sha256(json.dumps([provider, base_url, key], separators=(",", ":")).encode()).hexdigest()
