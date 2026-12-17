@@ -322,19 +322,20 @@ needs the real origin.
 - bwrap applies mounts in order: nothing mounts inside a ro-bind, and anything
   before `--tmpfs /` is hidden. Test sandbox programs through `analyze_file`.
 
-## Current state (2026-12-11)
+## Current state (2026-12-17)
 
-- **Released: 0.1.4** (2026-11-08) on GitHub and the hand-signed apt repo apt.agenti-foss.org;
-  `main` (open core, fast-forwards `agenti-foss/agenti`) holds the run-3 audit fixes for 0.1.5.
-  `agenti-runtime` fetches Claude Code at install (pinned by SHA-256), never ships it.
-- **Security audits:** three runs; public summary in `docs/help/security-testing.md` (a finding is
-  listed only once its fix is released). CodeQL gate: `.github/codeql-reviewed.json`.
+- **Released: 0.1.5** (2026-12-17) on GitHub and the hand-signed apt repo apt.agenti-foss.org; `main`
+  fast-forwards `agenti-foss/agenti`. `agenti-runtime` fetches Claude Code at install (SHA-256 pinned).
+- **Security audits:** three runs, all fixed and released; summary in `docs/help/security-testing.md`
+  (a finding is listed only once its fix is released). CodeQL gate: `.github/codeql-reviewed.json`.
+- **Docs search** (`js/docs.js`): "This page | All docs", results in a panel, the docked bar field searches
+  in place (`tests/gui/behaviour.js`). The website's `static/docs.js` is a port: change both.
 - **Network by default:** a fresh install listens on 0.0.0.0, HTTPS, self-signed
   (`write_first_api_conf`); the setup page answers direct browsers only.
 - `deploy.sh` installs the WORKING TREE: check `git status` for another session's edits first.
 - **Plugins:** `agenti-exploit` / `agenti-cracker` (`packaging/plugins/<agent>.conf`); plugin API 2
-  (manifest `programs_module`, `slot_dirs`, `module_catalog`, generic action approval,
-  `enabled_capabilities`) in `docs/open-core-split.md`; `test_plugin_isolation.py` proves the core alone.
+  (manifest `programs_module`, `slot_dirs`, `module_catalog`, `enabled_capabilities`: `docs/open-core-split.md`);
+  `test_plugin_isolation.py` proves the core alone.
 - **Every start is its own run:** slot `<owner>.run-<8 hex>` (`--copy` pins it; the GUI always sends
   `?copy=`); no `--copy` = the run going, else the latest; `attach` without `--copy` stages in `<owner>`.
 
