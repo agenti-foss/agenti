@@ -553,6 +553,35 @@ async function setupFinishChecks(ctx) {
   await p.close();
 }
 
+// The agent builder's program search (user's notes, 2026-12-17: "type nma and find nmap"): one
+// ranked list, a match of the other kind offers to switch, Enter ticks the top result.
+async function builderSearchChecks(ctx) {
+  const { p, errors } = await openPage(ctx, "signed-in", "/settings.html#agents");
+  await p.click("#build-agent-btn");
+  await p.waitForSelector("#wiz-kinds input[data-kind=analysis]");
+  await p.check("#wiz-kinds input[data-kind=analysis]");
+  await p.fill("#wiz-title-in", "Search check");
+  await p.fill("#wiz-desc", "Checks the program search.");
+  await p.click("[data-wiz-next]");
+  await p.waitForSelector("#wiz-prog-search", { state: "visible" });
+  await p.fill("#wiz-prog-search", "nma");
+  check("builder search: a file-analysis agent searching nma is told nmap is a recon program, with a switch",
+    /nmap/.test(await p.textContent("#wiz-programs .wiz-elsewhere")) && await p.isVisible("[data-switch-kind=recon]"),
+    await p.textContent("#wiz-programs"));
+  await p.click("[data-switch-kind=recon]");
+  const names = await p.$$eval("#wiz-programs input[data-program]", (els) => els.map((e) => e.dataset.program));
+  check("builder search: after the switch, nmap is the top result", names[0] === "nmap", names);
+  check("builder search: the kind really switched", await p.isChecked("#wiz-kinds input[data-kind=recon]"));
+  await p.press("#wiz-prog-search", "Enter");
+  check("builder search: Enter ticks the top result", await p.isChecked("#wiz-programs input[data-program=nmap]"));
+  await p.fill("#wiz-prog-search", "smb");
+  const smb = await p.$$eval("#wiz-programs input[data-program]", (els) => els.map((e) => e.dataset.program));
+  check("builder search: names that start with the text come before names that only contain it",
+    smb.indexOf("smbclient") < smb.indexOf("enum4linux-ng") || !smb.includes("enum4linux-ng"), smb);
+  check("builder search: no script errors", errors.length === 0, errors);
+  await p.close();
+}
+
 // A refusal's stable code (the server's X-Agenti-Code header) is on the error, so a page reacts
 // to the code and never to the words.
 async function errorCodeChecks(p) {
@@ -675,6 +704,7 @@ async function docsSearchChecks(ctx) {
     await modelMenuChecks(ctx);
     await engagementModelChecks(ctx);
     await setupFinishChecks(ctx);
+    await builderSearchChecks(ctx);
     const missed = await (await fetch(`${BASE}/__misses`)).json();
     check("every API call was recorded", missed.length === 0, missed);
     await ctx.close();

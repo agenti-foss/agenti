@@ -2052,6 +2052,9 @@ dialog.wizard::backdrop { background: rgba(0, 0, 0, 0.5); }
 .wiz-callout { display: flex; gap: 10px; padding: var(--space-3); border-radius: var(--radius-sm);
   background: var(--accent-soft); font-size: 0.86rem; line-height: 1.45; }
 .wiz-callout svg { flex: 0 0 auto; color: var(--accent); margin-top: 1px; }
+.wiz-elsewhere { align-items: center; justify-content: space-between; flex-wrap: wrap; margin-top: var(--space-2); }
+.wiz-elsewhere .btn { flex: 0 0 auto; }
+.wiz-elsewhere .hint { margin: 0; flex-basis: 100%; }
 .wiz-done { text-align: center; padding: var(--space-5) 0 var(--space-3); }
 .wiz-done-icon { display: inline-grid; place-items: center; width: 56px; height: 56px; border-radius: 50%;
   background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); }

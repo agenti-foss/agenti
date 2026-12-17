@@ -155,11 +155,7 @@
     descIn.addEventListener("input", () => { state.description = descIn.value; paintDescCount(); });
     $("#wiz-kinds").addEventListener("change", (e) => {
       const id = e.target && e.target.dataset && e.target.dataset.kind;
-      if (!id || id === state.kind || state.edit) return;
-      state.kind = id;
-      state.programs = [];                 // the two kinds offer different programs
-      if (!state.promptEdited) state.prompt = starterPrompt(state);
-      paintPrograms(kindPrograms(state.cat, id)); paintProgramsHint(); paintNameHint();
+      if (id) switchKind(id);
     });
     promptIn.addEventListener("input", () => { state.prompt = promptIn.value; state.promptEdited = true; paintPromptCount(); });
     $("#wiz-prompt-reset").addEventListener("click", async () => {
@@ -174,6 +170,22 @@
       paintProgramCount();
     });
     $("#wiz-prog-search").addEventListener("input", () => paintPrograms(state.catalog));
+    // Type-ahead, like the Kali menu: Enter ticks the top result.
+    $("#wiz-prog-search").addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      const top = $("#wiz-programs input[data-program]:not(:disabled)");
+      if (top && !top.checked) { top.checked = true; top.dispatchEvent(new Event("change", { bubbles: true })); }
+    });
+    // A program of the other kind, found by the search: switch to that kind.
+    $("#wiz-programs").addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-switch-kind]");
+      if (!b) return;
+      if (state.programs.length && !(await A.ask({ title: "Switch the kind of agent?",
+        body: "The programs you picked belong to the other kind, so they are cleared.", ok: "Switch" }))) return;
+      switchKind(b.dataset.switchKind);
+      $("#wiz-prog-search").focus();
+    });
     $("[data-wiz-close]").addEventListener("click", close);
     $("[data-wiz-cancel]").addEventListener("click", close);
     $("[data-wiz-back]").addEventListener("click", () => go(state.edit && state.step === 3 ? 1 : state.step - 1));
@@ -222,6 +234,23 @@
     $("#wiz-programs-count").classList.toggle("warn", !n);
   }
 
+  function switchKind(id) {
+    if (!id || id === state.kind || state.edit) return;
+    state.kind = id;
+    state.programs = [];                 // the two kinds offer different programs
+    if (!state.promptEdited) state.prompt = starterPrompt(state);
+    paintKinds();
+    paintPrograms(kindPrograms(state.cat, id)); paintProgramsHint(); paintNameHint();
+  }
+  // How well a program matches what was typed, Kali-menu style: its name
+  // starting with it first, then its name containing it, then its purpose.
+  function rank(p, q) {
+    const n = p.name.toLowerCase();
+    if (n.startsWith(q)) return 0;
+    if (n.includes(q)) return 1;
+    if (p.purpose.toLowerCase().includes(q) || (p.group || "").toLowerCase().includes(q)) return 2;
+    return -1;
+  }
   function kindPrograms(cat, kind) {
     const k = ((cat && cat.kinds) || []).find((x) => x.id === kind);
     return k ? k.programs : ((cat && cat.programs) || []);
@@ -244,12 +273,25 @@
   function paintPrograms(programs) {
     state.catalog = programs;
     const q = ($("#wiz-prog-search").value || "").trim().toLowerCase();
-    const shown = programs.filter((p) => !q || p.name.toLowerCase().includes(q)
-      || p.purpose.toLowerCase().includes(q) || (p.group || "").toLowerCase().includes(q));
+    const shown = q
+      ? programs.map((p) => [rank(p, q), p]).filter(([r]) => r >= 0).sort((a, b) => a[0] - b[0] || a[1].name.localeCompare(b[1].name)).map(([, p]) => p)
+      : programs;
+    // With a search, one ranked list (best match first); without, by group.
     const groups = {};
-    for (const p of shown) (groups[p.group || ""] = groups[p.group || ""] || []).push(p);
-    $("#wiz-programs").innerHTML = Object.entries(groups).map(([g, list]) => `
-      <fieldset class="wiz-tool-group"><legend>${esc(GROUP_LABEL[g] || g)}</legend>
+    if (q) groups[""] = shown;
+    else for (const p of shown) (groups[p.group || ""] = groups[p.group || ""] || []).push(p);
+    // The same search over the other kind(s): an agent's programs all come from its kind.
+    const elsewhere = !q ? [] : ((state.cat && state.cat.kinds) || []).filter((k) => k.id !== state.kind)
+      .map((k) => ({ kind: k, hits: k.programs.filter((p) => rank(p, q) >= 0) })).filter((x) => x.hits.length);
+    const other = elsewhere.map(({ kind, hits }) => `
+      <div class="wiz-callout wiz-elsewhere">
+        <span>${hits.slice(0, 3).map((p) => `<code>${esc(p.name)}</code>`).join(", ")}${hits.length > 3 ? ` and ${hits.length - 3} more` : ""}
+          ${hits.length === 1 ? "is a program" : "are programs"} for a <strong>${esc(kind.title)}</strong> agent.</span>
+        ${state.edit ? `<span class="hint">An agent's kind can't change: build a new agent for ${hits.length === 1 ? "it" : "them"}.</span>`
+          : `<button type="button" class="btn btn-sm" data-switch-kind="${esc(kind.id)}">Switch to ${esc(kind.title)}</button>`}
+      </div>`).join("");
+    $("#wiz-programs").innerHTML = (Object.entries(groups).filter(([, list]) => list.length).map(([g, list]) => `
+      <fieldset class="wiz-tool-group"><legend${q ? ' class="sr-only"' : ""}>${q ? "Matching programs" : esc(GROUP_LABEL[g] || g)}</legend>
         ${list.map((p) => {
           const off = !p.installed;
           const src = p.source === "admin" ? `<span class="wiz-tag" title="Added by an admin to the program catalog">Added by an admin</span>` : "";
@@ -260,7 +302,7 @@
               <span class="wiz-tool-desc">${off ? `Not installed on this server — <code>sudo apt install ${esc(p.package || p.name)}</code>` : esc(p.purpose)}</span>
             </span></label>`;
         }).join("")}
-      </fieldset>`).join("") || `<p class="hint">No programs match.</p>`;
+      </fieldset>`).join("") || (other ? "" : `<p class="hint">No programs match.</p>`)) + other;
     paintProgramCount();
   }
 

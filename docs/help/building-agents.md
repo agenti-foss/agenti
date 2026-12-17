@@ -29,7 +29,10 @@
      `web-server-check`. It's used in commands and links and can't be changed
      later.
    - **What it does:** one sentence.
-2. **Programs.** Tick the programs it may run. Search by name or purpose. A
+2. **Programs.** Tick the programs it may run. Start typing to search, as in
+   the Kali menu: `nma` finds `nmap`, best matches first, and **Enter** ticks
+   the top one. A program that belongs to the other kind of agent (`nmap` while
+   building a file-analysis agent) is shown with a **Switch to …** button. A
    program that isn't installed on the server is grayed out and shows the
    `sudo apt install …` command. Only reviewed programs are listed. For network
    recon that is the baseline recon set and the program catalog (see below). For

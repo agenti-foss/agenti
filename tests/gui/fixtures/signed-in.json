@@ -2649,6 +2649,425 @@
      "local:*"
     ]
    }
+  },
+  "GET /admin/agent-builder/catalog": {
+   "status": 200,
+   "body": {
+    "ok": true,
+    "programs": [
+     {
+      "name": "nmap",
+      "group": "network",
+      "purpose": "port/service scanner and NSE script host \u2014 the primary recon tool",
+      "source": "baseline",
+      "installed": true
+     },
+     {
+      "name": "ping",
+      "group": "network",
+      "purpose": "basic reachability check",
+      "source": "baseline",
+      "installed": true
+     },
+     {
+      "name": "dig",
+      "group": "network",
+      "purpose": "DNS lookups (records, zone data where allowed)",
+      "source": "baseline",
+      "installed": true
+     },
+     {
+      "name": "nikto",
+      "group": "web",
+      "purpose": "web server scanner for known issues and misconfigurations",
+      "source": "baseline",
+      "installed": true
+     },
+     {
+      "name": "gobuster",
+      "group": "web",
+      "purpose": "directory/vhost/DNS brute-forcer for content discovery",
+      "source": "baseline",
+      "installed": true
+     },
+     {
+      "name": "whatweb",
+      "group": "web",
+      "purpose": "web technology fingerprinter",
+      "source": "baseline",
+      "installed": true
+     },
+     {
+      "name": "enum4linux-ng",
+      "group": "windows",
+      "purpose": "SMB/NetBIOS enumeration (shares, users, policies)",
+      "source": "baseline",
+      "installed": true
+     },
+     {
+      "name": "rpcclient",
+      "group": "windows",
+      "purpose": "MS-RPC client for querying Windows services",
+      "source": "baseline",
+      "installed": true
+     },
+     {
+      "name": "smbclient",
+      "group": "windows",
+      "purpose": "SMB client for listing and reading allowed shares",
+      "source": "baseline",
+      "installed": true
+     },
+     {
+      "name": "netexec",
+      "group": "windows",
+      "purpose": "network service enumeration across SMB/LDAP/WinRM/etc.",
+      "source": "baseline",
+      "installed": true
+     },
+     {
+      "name": "GetUserSPNs.py",
+      "group": "windows",
+      "purpose": "Impacket: request service tickets (Kerberoasting)",
+      "source": "baseline",
+      "installed": true
+     },
+     {
+      "name": "GetNPUsers.py",
+      "group": "windows",
+      "purpose": "Impacket: find accounts without pre-auth (AS-REP roasting)",
+      "source": "baseline",
+      "installed": true
+     },
+     {
+      "name": "curl",
+      "group": "web",
+      "purpose": "fetch a web page or response headers over HTTP(S) \u2014 GET only",
+      "source": "reviewed",
+      "installed": true
+     },
+     {
+      "name": "sslscan",
+      "group": "tls",
+      "purpose": "list the TLS versions and ciphers a service accepts",
+      "source": "reviewed",
+      "installed": true
+     },
+     {
+      "name": "sslyze",
+      "group": "tls",
+      "purpose": "analyze a service's TLS configuration",
+      "source": "reviewed",
+      "installed": true
+     },
+     {
+      "name": "testssl.sh",
+      "group": "tls",
+      "purpose": "test a service's TLS ciphers and known TLS flaws",
+      "source": "reviewed",
+      "installed": false
+     },
+     {
+      "name": "whois",
+      "group": "network",
+      "purpose": "look up who an address is registered to",
+      "source": "reviewed",
+      "installed": true
+     },
+     {
+      "name": "traceroute",
+      "group": "network",
+      "purpose": "show the network path to a host",
+      "source": "reviewed",
+      "installed": true
+     },
+     {
+      "name": "nbtscan",
+      "group": "windows",
+      "purpose": "list NetBIOS names on a network",
+      "source": "reviewed",
+      "installed": true
+     },
+     {
+      "name": "showmount",
+      "group": "unix",
+      "purpose": "list a host's NFS exports",
+      "source": "reviewed",
+      "installed": true
+     },
+     {
+      "name": "smbmap",
+      "group": "windows",
+      "purpose": "list SMB shares and their permissions",
+      "source": "reviewed",
+      "installed": true
+     },
+     {
+      "name": "snmpwalk",
+      "group": "network",
+      "purpose": "read a device's SNMP data (read-only)",
+      "source": "reviewed",
+      "installed": true
+     },
+     {
+      "name": "ldapsearch",
+      "group": "windows",
+      "purpose": "read directory entries over LDAP (anonymous only)",
+      "source": "reviewed",
+      "installed": true
+     },
+     {
+      "name": "ike-scan",
+      "group": "network",
+      "purpose": "detect and fingerprint IPsec VPN gateways",
+      "source": "reviewed",
+      "installed": true
+     },
+     {
+      "name": "wafw00f",
+      "group": "web",
+      "purpose": "detect which web application firewall protects a site",
+      "source": "reviewed",
+      "installed": true
+     }
+    ],
+    "kinds": [
+     {
+      "id": "recon",
+      "title": "Network recon",
+      "blurb": "Probes hosts and networks inside the organization's engagement scope with reviewed command-line programs. Started with a target.",
+      "programs": [
+       {
+        "name": "nmap",
+        "group": "network",
+        "purpose": "port/service scanner and NSE script host \u2014 the primary recon tool",
+        "source": "baseline",
+        "installed": true
+       },
+       {
+        "name": "ping",
+        "group": "network",
+        "purpose": "basic reachability check",
+        "source": "baseline",
+        "installed": true
+       },
+       {
+        "name": "dig",
+        "group": "network",
+        "purpose": "DNS lookups (records, zone data where allowed)",
+        "source": "baseline",
+        "installed": true
+       },
+       {
+        "name": "nikto",
+        "group": "web",
+        "purpose": "web server scanner for known issues and misconfigurations",
+        "source": "baseline",
+        "installed": true
+       },
+       {
+        "name": "gobuster",
+        "group": "web",
+        "purpose": "directory/vhost/DNS brute-forcer for content discovery",
+        "source": "baseline",
+        "installed": true
+       },
+       {
+        "name": "whatweb",
+        "group": "web",
+        "purpose": "web technology fingerprinter",
+        "source": "baseline",
+        "installed": true
+       },
+       {
+        "name": "enum4linux-ng",
+        "group": "windows",
+        "purpose": "SMB/NetBIOS enumeration (shares, users, policies)",
+        "source": "baseline",
+        "installed": true
+       },
+       {
+        "name": "rpcclient",
+        "group": "windows",
+        "purpose": "MS-RPC client for querying Windows services",
+        "source": "baseline",
+        "installed": true
+       },
+       {
+        "name": "smbclient",
+        "group": "windows",
+        "purpose": "SMB client for listing and reading allowed shares",
+        "source": "baseline",
+        "installed": true
+       },
+       {
+        "name": "netexec",
+        "group": "windows",
+        "purpose": "network service enumeration across SMB/LDAP/WinRM/etc.",
+        "source": "baseline",
+        "installed": true
+       },
+       {
+        "name": "GetUserSPNs.py",
+        "group": "windows",
+        "purpose": "Impacket: request service tickets (Kerberoasting)",
+        "source": "baseline",
+        "installed": true
+       },
+       {
+        "name": "GetNPUsers.py",
+        "group": "windows",
+        "purpose": "Impacket: find accounts without pre-auth (AS-REP roasting)",
+        "source": "baseline",
+        "installed": true
+       },
+       {
+        "name": "curl",
+        "group": "web",
+        "purpose": "fetch a web page or response headers over HTTP(S) \u2014 GET only",
+        "source": "reviewed",
+        "installed": true
+       },
+       {
+        "name": "sslscan",
+        "group": "tls",
+        "purpose": "list the TLS versions and ciphers a service accepts",
+        "source": "reviewed",
+        "installed": true
+       },
+       {
+        "name": "sslyze",
+        "group": "tls",
+        "purpose": "analyze a service's TLS configuration",
+        "source": "reviewed",
+        "installed": true
+       },
+       {
+        "name": "testssl.sh",
+        "group": "tls",
+        "purpose": "test a service's TLS ciphers and known TLS flaws",
+        "source": "reviewed",
+        "installed": false
+       },
+       {
+        "name": "whois",
+        "group": "network",
+        "purpose": "look up who an address is registered to",
+        "source": "reviewed",
+        "installed": true
+       },
+       {
+        "name": "traceroute",
+        "group": "network",
+        "purpose": "show the network path to a host",
+        "source": "reviewed",
+        "installed": true
+       },
+       {
+        "name": "nbtscan",
+        "group": "windows",
+        "purpose": "list NetBIOS names on a network",
+        "source": "reviewed",
+        "installed": true
+       },
+       {
+        "name": "showmount",
+        "group": "unix",
+        "purpose": "list a host's NFS exports",
+        "source": "reviewed",
+        "installed": true
+       },
+       {
+        "name": "smbmap",
+        "group": "windows",
+        "purpose": "list SMB shares and their permissions",
+        "source": "reviewed",
+        "installed": true
+       },
+       {
+        "name": "snmpwalk",
+        "group": "network",
+        "purpose": "read a device's SNMP data (read-only)",
+        "source": "reviewed",
+        "installed": true
+       },
+       {
+        "name": "ldapsearch",
+        "group": "windows",
+        "purpose": "read directory entries over LDAP (anonymous only)",
+        "source": "reviewed",
+        "installed": true
+       },
+       {
+        "name": "ike-scan",
+        "group": "network",
+        "purpose": "detect and fingerprint IPsec VPN gateways",
+        "source": "reviewed",
+        "installed": true
+       },
+       {
+        "name": "wafw00f",
+        "group": "web",
+        "purpose": "detect which web application firewall protects a site",
+        "source": "reviewed",
+        "installed": true
+       }
+      ]
+     },
+     {
+      "id": "analysis",
+      "title": "File analysis",
+      "blurb": "Analyzes files you attach to a run, such as a packet capture, in a sandbox with no network. Needs no target or engagement.",
+      "programs": [
+       {
+        "name": "tshark",
+        "group": "analysis",
+        "purpose": "Wireshark's engine: decode a capture and print packets, fields, conversations and statistics. The main tool for reading a pcap.",
+        "source": "reviewed",
+        "installed": true,
+        "examples": [
+         "tshark -r capture.pcap -q -z io,phs",
+         "tshark -r capture.pcap -q -z conv,tcp",
+         "tshark -r capture.pcap -Y 'http.request' -T fields -e frame.number -e ip.src -e http.host -e http.request.uri",
+         "tshark -r capture.pcap -q -z follow,tcp,ascii,3",
+         "tshark -r capture.pcap -Y 'frame contains \"password\"' -x",
+         "tshark -r capture.pcap -q -z credentials"
+        ],
+        "package": "tshark"
+       },
+       {
+        "name": "capinfos",
+        "group": "analysis",
+        "purpose": "Summarize a capture file: packet count, duration, size, time range, file hashes.",
+        "source": "reviewed",
+        "installed": true,
+        "examples": [
+         "capinfos capture.pcap",
+         "capinfos -c -u -H capture.pcap"
+        ],
+        "package": "tshark"
+       },
+       {
+        "name": "suricata",
+        "group": "analysis",
+        "purpose": "Run an intrusion-detection engine over a capture: signature alerts, protocol anomalies and per-protocol records (dns, http, tls, smb, ssh, flows ...).",
+        "source": "reviewed",
+        "installed": true,
+        "examples": [
+         "suricata -r capture.pcap"
+        ],
+        "package": "suricata"
+       }
+      ]
+     }
+    ],
+    "limits": {
+     "title": 60,
+     "description": 200,
+     "prompt_bytes": 20000,
+     "name": 32
+    }
+   }
   }
  }
 }
