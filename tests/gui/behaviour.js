@@ -16,7 +16,8 @@
 //     (fixtures/dashboard-cards.json);
 //   - the team chat repainting only what a new snapshot changed
 //     (fixtures/team-chat.json);
-//   - Settings reading each admin tab's data when the tab first opens.
+//   - Settings reading each admin tab's data when the tab first opens;
+//   - the Docs search: in place from the bar, This page / All docs, the panel.
 // Each check prints ok/FAIL; any FAIL exits 1.
 const { chromium } = require("playwright-core");
 const { spawn } = require("child_process");
@@ -472,6 +473,86 @@ async function errorCodeChecks(p) {
   check("an error with no code has an empty one", JSON.stringify(got.without) === JSON.stringify([400, ""]), got.without);
 }
 
+// The Docs page search: typing in the bar searches in place, a help page offers
+// "This page | All docs", and the list page shows its answers where the list is.
+async function docsSearchChecks(ctx) {
+  const { p, errors } = await openPage(ctx, "signed-in", "/docs.html?page=installing");
+  await p.evaluate(() => { try { localStorage.setItem("agenti.docs.scope", "page"); } catch (_) { /* none */ } });
+  await p.reload({ waitUntil: "networkidle" });
+  await p.waitForSelector("#docs-article h1");
+  const live = (sel) => p.evaluate((s) => [...document.querySelectorAll(s)].filter((e) => e.getBoundingClientRect().width > 0).length, sel);
+  const popText = () => p.evaluate(() => [...document.querySelectorAll(".docs-pop:not([hidden]) .docs-pop-status")].map((e) => e.textContent).join("|"));
+  const marks = () => p.evaluate(() => document.querySelectorAll("#docs-article mark.docs-mark").length);
+  const onMark = () => p.evaluate(() => [...document.querySelectorAll("#docs-article mark.docs-mark")].findIndex((m) => m.classList.contains("docs-mark-on")));
+
+  // The real field: focusing it offers the choice, typing marks the page.
+  await p.focus("#docs-q");
+  check("docs search: focusing the field offers This page / All docs", (await live(".docs-pop:not([hidden]) .docs-scope")) === 1);
+  check("docs search: This page is the default", await p.evaluate(() => document.querySelector(".docs-pop:not([hidden]) [data-scope=page]").classList.contains("active")));
+  await p.keyboard.type("apt");
+  await p.waitForTimeout(100);
+  const n = await marks();
+  check("docs search: the matches on the page are highlighted", n > 3, n);
+  check("docs search: it says which match you are on", /^\d+ of \d+ matches$/.test(await popText()), await popText());
+  const first = await onMark();
+  await p.keyboard.press("Enter");
+  check("docs search: Enter steps to the next match", (await onMark()) === (first + 1) % n, [first, await onMark()]);
+  await p.keyboard.press("Shift+Enter");
+  check("docs search: Shift+Enter steps back", (await onMark()) === first);
+  await p.fill("#docs-q", "zzzz");
+  await p.waitForTimeout(100);
+  check("docs search: no matches says so and marks nothing", (await popText()) === "No matches on this page" && (await marks()) === 0, await popText());
+  await p.fill("#docs-q", "");
+  await p.keyboard.press("Escape");
+
+  // Scrolled away: the docked field searches in place, it never throws you to the top.
+  await p.evaluate(() => window.scrollTo(0, 1800));
+  await p.waitForSelector(".topnav.has-search");
+  await p.click(".nav-search-input");
+  await p.keyboard.type("apt");
+  await p.waitForTimeout(150);
+  const y1 = await p.evaluate(() => window.scrollY);
+  check("docs search: typing in the bar keeps you where you are", y1 > 300, y1);
+  check("docs search: the bar's panel offers the choice and counts matches",
+    (await live(".docs-pop-fixed:not([hidden]) .docs-scope")) === 1 && /^\d+ of \d+ matches$/.test(await popText()), await popText());
+  check("docs search: the real field shows the same words", (await p.inputValue("#docs-q")) === "apt");
+  await p.fill(".nav-search-input", "passkey");
+  await p.click(".docs-pop-fixed [data-scope=all]");
+  await p.waitForSelector(".docs-pop-fixed .docs-hit");
+  const y2 = await p.evaluate(() => window.scrollY);
+  check("docs search: All docs lists the sections in the panel", (await live(".docs-pop-fixed .docs-hit")) >= 1 && /results? for/.test(await popText()), await popText());
+  check("docs search: the page did not move, its highlights are gone", y2 > 300 && (await marks()) === 0, [y2, await marks()]);
+  check("docs search: the panel scrolls (a window, not the page)", await p.evaluate(() => getComputedStyle(document.querySelector(".docs-pop-fixed .docs-pop-results")).overflowY === "auto"));
+  check("docs search: a result links to its page with the words to highlight", await p.evaluate(() => /docs\.html\?page=[a-z0-9-]+&hl=passkey/.test(document.querySelector(".docs-pop-fixed .docs-hit").getAttribute("href"))));
+  await p.keyboard.press("Escape");
+  check("docs search: Escape clears the words and the answers", (await p.inputValue(".nav-search-input")) === "" && (await live(".docs-pop-fixed .docs-hit")) === 0);
+  await p.keyboard.press("Escape");
+  await p.waitForTimeout(100);
+  check("docs search: a second Escape closes the panel", (await live(".docs-pop-fixed:not([hidden])")) === 0);
+  check("docs search: the choice is remembered", await p.evaluate(() => localStorage.getItem("agenti.docs.scope") === "all"));
+  check("docs search: no script errors on a help page", errors.length === 0, errors);
+  await p.close();
+
+  // The list page has no "this page": its field shows the answers where the list is.
+  const list = await openPage(ctx, "signed-in", "/docs.html");
+  await list.p.waitForSelector(".docs-row");
+  await list.p.fill("#docs-q", "passkey");
+  await list.p.waitForSelector("#docs-results .docs-hit");
+  check("docs search: the list page answers where the list is", await list.p.evaluate(() => document.getElementById("docs-list").hidden && !document.getElementById("docs-results").hidden));
+  check("docs search: the list page has no This page switch", (await list.p.$$(".docs-scope")).length === 0);
+  await list.p.fill("#docs-q", "");
+  await list.p.setViewportSize({ width: 1440, height: 320 });
+  await list.p.evaluate(() => window.scrollTo(0, 600));
+  await list.p.waitForSelector(".topnav.has-search");
+  await list.p.click(".nav-search-input");
+  await list.p.keyboard.type("passkey");
+  await list.p.waitForSelector(".docs-pop-fixed .docs-hit");
+  const y = await list.p.evaluate(() => window.scrollY);
+  check("docs search: from the bar, the list page answers in the panel without moving", y > 100 && await list.p.evaluate(() => !document.getElementById("docs-list").hidden), y);
+  check("docs search: no script errors on the list page", list.errors.length === 0, list.errors);
+  await list.p.close();
+}
+
 (async () => {
   if (!CHROME) { console.error("no Chrome or Chromium found: set CHROME=<path>"); process.exit(2); }
   const srv = await startServer();
@@ -491,6 +572,7 @@ async function errorCodeChecks(p) {
     await settingsPaneChecks(ctx);
     await teamChatChecks(ctx, false);
     await teamChatChecks(ctx, true);
+    await docsSearchChecks(ctx);
     const missed = await (await fetch(`${BASE}/__misses`)).json();
     check("every API call was recorded", missed.length === 0, missed);
     await ctx.close();

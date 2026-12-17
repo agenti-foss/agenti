@@ -406,6 +406,8 @@
 [data-skin="arcade"] .docs-search input[type=search]:focus { box-shadow: 2px 2px 0 var(--accent); }
 [data-skin="arcade"] .docs-empty, [data-skin="arcade"] .docs-hl { border: 2px solid var(--border-strong); border-radius: var(--radius-sm); }
 [data-skin="arcade"] .docs-clear { border-radius: var(--radius-sm); }
+[data-skin="arcade"] .docs-pop { border: 2px solid var(--border-strong); border-radius: var(--radius-sm); box-shadow: 3px 3px 0 var(--border-strong); }
+[data-skin="arcade"] .docs-step { border-radius: var(--radius-sm); border-width: 2px; }
 
 /* (i) flyouts and the advisory banner card, in the skin's blocky style. */
 [data-skin="arcade"] .info-bubble { border-radius: var(--radius-sm); border-width: 2px; box-shadow: 3px 3px 0 var(--border-strong); }

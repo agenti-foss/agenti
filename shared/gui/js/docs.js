@@ -1,5 +1,6 @@
 // docs.js — the Docs page: every help page listed as on agenti-foss.org/docs,
-// one page at a time, and a search across all of them as you type.
+// one page at a time, and a search as you type: across every page, or (on a
+// help page) just the words on the page you are reading.
 //
 // GET /docs, /docs/{page} and /docs/search all shell to `agenti docs`, so the
 // list, the page and the ranking are exactly what the host's CLI prints.
@@ -20,6 +21,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const banner = $("docs-banner");
   const hlBar = $("docs-hl");
   const MIN_CHARS = 2;
+  let hlTerms = []; // the words a result link asked to highlight (?hl=)
 
   // The back link must exist before renderNav, which mirrors it into the bar.
   if (slug) {
@@ -115,8 +117,9 @@ document.addEventListener("DOMContentLoaded", () => {
         return m ? `docs.html?page=${m[1]}${m[2] || ""}` : "";
       };
       article.innerHTML = AgentiMarkdown.render(d.markdown, { docLink, headingId });
-      view.hidden = !results.hidden;
-      highlight(termsOf(params.get("hl")));
+      view.hidden = false;
+      hlTerms = termsOf(params.get("hl"));
+      highlight(hlTerms);
       scrollToTarget();
     } catch (e) {
       showError(e);
@@ -131,6 +134,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   $("docs-hl-clear").addEventListener("click", () => {
     unmark(article);
+    hlTerms = [];
     hlBar.hidden = true;
     const u = new URL(location.href);
     u.searchParams.delete("hl");
@@ -151,42 +155,123 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+
   // ---- search ---------------------------------------------------------------
+  // One query, two fields: the real one at the top and a copy docked in the
+  // bar once the page scrolls the real one away. Typing in the bar searches in
+  // place; nothing scrolls you to the top.
+  //  * On a help page a toggle appears when a field is focused: "This page"
+  //    marks the words in the text (Enter steps through them), "All docs" lists
+  //    every matching section in a small scrollable panel under the field.
+  //  * On the list of pages there is no "this page": the real field shows the
+  //    results where the list is, the docked field shows them in the panel.
+  const form = $("docs-search");
+  const clearBtn = $("docs-clear");
+  const bar = $("topnav");
+  const barBottom = () => (bar ? bar.getBoundingClientRect().bottom : 0);
+  const SCOPE_KEY = "agenti.docs.scope";
+  const readScope = () => { try { return localStorage.getItem(SCOPE_KEY) === "all" ? "all" : "page"; } catch (_) { return "page"; } };
+
+  let scope = slug ? readScope() : "all"; // "page" | "all"
+  let query = "";                          // what is typed, trimmed
   let seq = 0;
   let timer = 0;
   let pending = null;
+  let matches = [];                        // the marks of an in-page search
+  let cur = -1;
+  const fields = [];                       // { input, pop }: pop is null for the real field on the list page
+  let active = null;                       // the field being typed in
 
+  // ---- answer panels (under the field in use) ----
+  function makePop(fixed) {
+    const el = document.createElement("div");
+    el.className = `docs-pop${fixed ? " docs-pop-fixed" : ""}`;
+    el.hidden = true;
+    const step = Agenti.icon("chevron-right", 12);
+    el.innerHTML = `${slug ? `<div class="docs-scope segmented" role="group" aria-label="Where to search">
+        <button type="button" data-scope="page">This page</button>
+        <button type="button" data-scope="all">All docs</button>
+      </div>` : ""}
+      <div class="docs-pop-row" hidden>
+        <span class="docs-pop-status" role="status" aria-live="polite"></span>
+        <span class="docs-steps" hidden>
+          <button type="button" class="docs-step docs-step-prev" data-step="-1" aria-label="Previous match" title="Previous match (Shift+Enter)">${step}</button>
+          <button type="button" class="docs-step docs-step-next" data-step="1" aria-label="Next match" title="Next match (Enter)">${step}</button>
+        </span>
+      </div>
+      <div class="list docs-pop-results" hidden></div>`;
+    return {
+      el, fixed, wanted: false,
+      row: el.querySelector(".docs-pop-row"), status: el.querySelector(".docs-pop-status"),
+      steps: el.querySelector(".docs-steps"), results: el.querySelector(".docs-pop-results"),
+    };
+  }
+  const pops = () => fields.map((f) => f.pop).filter(Boolean);
+
+  function placePop(f) {
+    const r = f.input.getBoundingClientRect();
+    const w = Math.min(440, innerWidth - 24);
+    f.pop.el.style.width = `${w}px`;
+    f.pop.el.style.left = `${Math.max(12, Math.min(r.left, innerWidth - w - 12))}px`;
+    f.pop.el.style.top = `${r.bottom + 8}px`;
+  }
+  function showPop(f) {
+    const p = f.pop;
+    if (!p) return;
+    // On a help page the panel always has the toggle; elsewhere it exists only to hold an answer.
+    p.el.hidden = !(p.wanted && (slug || !p.row.hidden || !p.results.hidden));
+    if (!p.el.hidden && p.fixed) placePop(f);
+  }
+  const openPop = (f) => { if (f.pop) { f.pop.wanted = true; showPop(f); } };
+  const closePop = (f) => { if (f.pop) { f.pop.wanted = false; showPop(f); } };
+  const showPops = () => fields.forEach(showPop);
+
+  function setStatus(text, withSteps) {
+    for (const p of pops()) { p.status.textContent = text; p.steps.hidden = !withSteps; p.row.hidden = !text; }
+    showPops();
+  }
+  function setResults(d) {
+    for (const p of pops()) {
+      p.results.hidden = !d;
+      if (d) fillHits(p.results, d); else p.results.innerHTML = "";
+    }
+    showPops();
+  }
+  function paintScope() {
+    for (const p of pops()) {
+      p.el.querySelectorAll("[data-scope]").forEach((b) => {
+        const on = b.dataset.scope === scope;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+    }
+  }
+
+  // ---- search results (rows shared by the page and the panels) ----
+  function fillHits(box, d) {
+    const terms = d.terms.join(" ");
+    box.innerHTML = d.results.map((r) => `
+      <a class="list-row docs-hit" href="${pageHref(r.page, terms, r.anchor)}">
+        <span class="list-icon">${icon(r.icon, 16)}</span>
+        <div class="list-main">
+          <div class="list-title">${esc(r.title)}${r.heading ? `<span class="docs-crumb">${Agenti.icon("chevron-right", 12)}${esc(r.heading)}</span>` : ""}</div>
+          <div class="list-sub docs-snippet"></div>
+        </div>
+      </a>`).join("");
+    const hl = termsOf(terms);
+    box.querySelectorAll(".docs-snippet").forEach((el, i) => {
+      el.textContent = d.results[i].snippet;
+      markTerms(el, hl);
+    });
+  }
+
+  // The list page's own results, where the list was.
   function setSearching(on) {
-    // Results show under the real field: if it is above the screen, go up to it.
-    if (on && results.hidden && $("docs-search").getBoundingClientRect().top < 0) window.scrollTo(0, 0);
     results.hidden = !on;
-    if (slug) view.hidden = on || !article.innerHTML;
-    else list.hidden = on;
+    list.hidden = on;
     if (!on) { status.textContent = ""; status.classList.remove("sr-only"); results.innerHTML = ""; }
   }
-
-  function syncUrl(q) {
-    const u = new URL(location.href);
-    if (q.length >= MIN_CHARS) u.searchParams.set("search", q); else u.searchParams.delete("search");
-    history.replaceState(null, "", u.pathname + u.search + u.hash);
-  }
-
-  function runSearch(q) {
-    const my = ++seq;
-    const slow = setTimeout(() => { if (my === seq) status.textContent = "Searching…"; }, 300);
-    pending = Agenti.get(`docs/search?q=${encodeURIComponent(q)}`).then((d) => {
-      if (my === seq) showResults(d);
-    }).catch((e) => {
-      if (my !== seq) return;
-      setSearching(true);
-      status.textContent = "";
-      showError(e);
-    }).finally(() => { clearTimeout(slow); if (my === seq) pending = null; });
-    return pending;
-  }
-
   function showResults(d) {
-    clearError();
     setSearching(true);
     const quoted = `“${d.query}”`;
     if (!d.results.length) {
@@ -202,82 +287,209 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     status.classList.remove("sr-only");
     status.textContent = `${d.count} ${d.count === 1 ? "result" : "results"} for ${quoted}`;
-    const terms = d.terms.join(" ");
     results.className = "list docs-results";
-    results.innerHTML = d.results.map((r) => `
-      <a class="list-row docs-hit" href="${pageHref(r.page, terms, r.anchor)}">
-        <span class="list-icon">${icon(r.icon, 16)}</span>
-        <div class="list-main">
-          <div class="list-title">${esc(r.title)}${r.heading ? `<span class="docs-crumb">${Agenti.icon("chevron-right", 12)}${esc(r.heading)}</span>` : ""}</div>
-          <div class="list-sub docs-snippet"></div>
-        </div>
-      </a>`).join("");
-    const hl = termsOf(terms);
-    results.querySelectorAll(".docs-snippet").forEach((el, i) => {
-      el.textContent = d.results[i].snippet;
-      markTerms(el, hl);
-    });
+    fillHits(results, d);
+  }
+  function showPopResults(d) {
+    const quoted = `“${d.query}”`;
+    if (!d.results.length) { setResults(null); setStatus(`No matches for ${quoted}`); return; }
+    setResults(d);
+    setStatus(`${d.count} ${d.count === 1 ? "result" : "results"} for ${quoted}`);
   }
 
-  const clearBtn = $("docs-clear");
+  function runSearch() {
+    timer = 0;
+    const my = ++seq;
+    const f = active;
+    const slow = setTimeout(() => {
+      if (my !== seq) return;
+      if (f.pop) setStatus("Searching…"); else status.textContent = "Searching…";
+    }, 300);
+    pending = Agenti.get(`docs/search?q=${encodeURIComponent(query)}`).then((d) => {
+      if (my !== seq) return;
+      clearError();
+      if (f.pop) showPopResults(d); else showResults(d);
+    }).catch((e) => {
+      if (my !== seq) return;
+      if (f.pop) { setResults(null); setStatus(""); } else { setSearching(true); status.textContent = ""; }
+      showError(e);
+    }).finally(() => { clearTimeout(slow); if (my === seq) pending = null; });
+    return pending;
+  }
+
+  // ---- "this page": mark the words in the text, step through them ----
+  function unmarkFind() { unmark(article); matches = []; cur = -1; }
+  function restoreHl() { highlight(hlTerms); }
+  const canAutoScroll = () => !bar || (dockInput && getComputedStyle(dockInput).display !== "none");
+
+  // The top of the page you can actually read: below the bar, and below the
+  // panel when it hangs over the text from the real field.
+  function coverBottom() {
+    const p = active && active.pop;
+    const panel = p && !p.fixed && !p.el.hidden ? p.el.getBoundingClientRect().bottom : 0;
+    return Math.max(barBottom(), panel) + 8;
+  }
+  function showCurrent(scrollTo) {
+    matches.forEach((m, i) => m.classList.toggle("docs-mark-on", i === cur));
+    const n = matches.length;
+    setStatus(`${cur + 1} of ${n} ${n === 1 ? "match" : "matches"}`, n > 1);
+    if (!scrollTo) return;
+    const r = matches[cur].getBoundingClientRect();
+    if (r.top < coverBottom() || r.bottom > innerHeight - 8) matches[cur].scrollIntoView({ block: "center" });
+  }
+  function findInPage() {
+    unmarkFind();
+    hlBar.hidden = true;
+    const terms = termsOf(query).filter((t) => t.length >= MIN_CHARS);
+    if (!terms.length || !markTerms(article, terms)) { setStatus("No matches on this page"); return; }
+    matches = [...article.querySelectorAll("mark.docs-mark")];
+    // Start at the first match you can already see, else the first one.
+    cur = 0;
+    showCurrent(false); // puts the status line up, so the panel has its full height
+    cur = Math.max(0, matches.findIndex((m) => m.getBoundingClientRect().top >= coverBottom()));
+    showCurrent(canAutoScroll());
+  }
+  function stepMatch(d) {
+    if (!matches.length) return;
+    cur = (cur + d + matches.length) % matches.length;
+    showCurrent(true);
+  }
+
+  // ---- the query changed (typed, cleared, or the scope switched) ----
+  const searchesPage = () => !!slug && scope === "page";
+  function syncUrl() {
+    const u = new URL(location.href);
+    // A page-only search is not worth restoring with Back; an all-docs one is.
+    if (query.length >= MIN_CHARS && !searchesPage()) u.searchParams.set("search", query); else u.searchParams.delete("search");
+    history.replaceState(null, "", u.pathname + u.search + u.hash);
+  }
+  function refresh() {
+    clearTimeout(timer); timer = 0;
+    seq++; pending = null;
+    clearError();
+    syncUrl();
+    const f = active;
+    if (!f.pop) {                                    // the list page's own field
+      if (query.length < MIN_CHARS) setSearching(false);
+      else timer = setTimeout(runSearch, 160);
+      return;
+    }
+    if (!slug) setSearching(false);                  // the list shows again; the answer is in the panel
+    if (query.length < MIN_CHARS) { unmarkFind(); restoreHl(); setResults(null); setStatus(""); return; }
+    if (searchesPage()) { setResults(null); findInPage(); return; }
+    unmarkFind(); restoreHl();
+    timer = setTimeout(runSearch, 160);
+  }
+  function setQuery(raw, from) {
+    active = from;
+    query = raw.trim();
+    for (const f of fields) if (f.input.value !== raw) f.input.value = raw; // one query, both fields
+    clearBtn.hidden = !raw;
+    if (from.pop) openPop(from);
+    refresh();
+  }
+  function setScope(next) {
+    if (next === scope) return;
+    scope = next;
+    try { localStorage.setItem(SCOPE_KEY, next); } catch (_) { /* a convenience only */ }
+    paintScope();
+    refresh();
+  }
+
+  async function submit(f, backwards) {
+    if (query.length < MIN_CHARS) return;
+    if (searchesPage()) { stepMatch(backwards ? -1 : 1); return; }
+    if (timer) { clearTimeout(timer); await runSearch(); }
+    else if (pending) await pending;
+    const box = f.pop ? f.pop.results : results;
+    const first = box.hidden ? null : box.querySelector("a.docs-hit");
+    if (first) location.href = first.href;
+  }
+
+  // ---- wiring one field ----
+  function wireHits(box, input) {
+    box.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      const hits = [...box.querySelectorAll("a.docs-hit")];
+      const i = hits.indexOf(document.activeElement);
+      if (i < 0) return;
+      e.preventDefault();
+      if (e.key === "ArrowDown") (hits[i + 1] || hits[i]).focus();
+      else (i === 0 ? input : hits[i - 1]).focus();
+    });
+  }
+  function addField(input, pop) {
+    const f = { input, pop };
+    fields.push(f);
+    input.addEventListener("input", () => setQuery(input.value, f));
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        if (input.value) {
+          e.preventDefault();
+          input.value = "";
+          setQuery("", f);
+        } else input.blur();
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        submit(f, e.shiftKey);
+      } else if (e.key === "ArrowDown") {
+        const box = pop ? pop.results : results;
+        const first = box.hidden ? null : box.querySelector("a.docs-hit");
+        if (first) { e.preventDefault(); first.focus(); }
+      }
+    });
+    if (pop) {
+      if (pop.fixed) document.body.append(pop.el);
+      input.setAttribute("aria-controls", pop.el.id);
+      input.addEventListener("focus", () => { active = f; openPop(f); });
+      input.addEventListener("click", () => openPop(f));
+      const leave = () => setTimeout(() => {
+        const a = document.activeElement;
+        if (a !== input && !pop.el.contains(a)) closePop(f);
+      }, 0);
+      input.addEventListener("blur", leave);
+      pop.el.addEventListener("focusout", leave);
+      // Keep the typing focus while its panel is used, and let the keyboard leave it.
+      pop.el.addEventListener("mousedown", (e) => e.preventDefault());
+      pop.el.addEventListener("click", (e) => {
+        const sc = e.target.closest("[data-scope]");
+        if (sc) { active = f; setScope(sc.dataset.scope); return; }
+        const st = e.target.closest("[data-step]");
+        if (st) stepMatch(Number(st.dataset.step));
+      });
+      pop.el.addEventListener("keydown", (e) => { if (e.key === "Escape") { input.focus(); closePop(f); } });
+      wireHits(pop.results, input);
+    } else {
+      input.addEventListener("focus", () => { active = f; });
+      wireHits(results, input);
+    }
+    return f;
+  }
+
+  const mainPop = slug ? makePop(false) : null;
+  if (mainPop) { mainPop.el.id = "docs-pop"; form.append(mainPop.el); }
+  const main = addField(input, mainPop);
+  active = main;
   clearBtn.addEventListener("click", () => {
     input.value = "";
-    input.dispatchEvent(new Event("input"));
+    setQuery("", main);
     input.focus();
   });
-
-  input.addEventListener("input", () => {
-    clearTimeout(timer);
-    clearBtn.hidden = !input.value;
-    const q = input.value.trim();
-    syncUrl(q);
-    if (q.length < MIN_CHARS) { seq++; pending = null; clearError(); setSearching(false); return; }
-    timer = setTimeout(() => runSearch(q), 160);
-  });
-
-  $("docs-search").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const q = input.value.trim();
-    if (q.length < MIN_CHARS) return;
-    if (timer) { clearTimeout(timer); timer = 0; await runSearch(q); }
-    else if (pending) await pending;
-    const first = results.querySelector("a.docs-hit");
-    if (first && !results.hidden) location.href = first.href;
-  });
-
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      if (input.value) {
-        e.preventDefault();
-        input.value = "";
-        input.dispatchEvent(new Event("input"));
-      } else input.blur();
-    } else if (e.key === "ArrowDown") {
-      const first = results.hidden ? null : results.querySelector("a.docs-hit");
-      if (first) { e.preventDefault(); first.focus(); }
+  form.addEventListener("submit", (e) => { e.preventDefault(); submit(main, false); });
+  // A click anywhere else closes a panel the keyboard did not.
+  document.addEventListener("mousedown", (e) => {
+    for (const f of fields) {
+      if (f.pop && f.pop.wanted && e.target !== f.input && !f.pop.el.contains(e.target)) closePop(f);
     }
-  });
-
-  results.addEventListener("keydown", (e) => {
-    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-    const hits = [...results.querySelectorAll("a.docs-hit")];
-    const i = hits.indexOf(document.activeElement);
-    if (i < 0) return;
-    e.preventDefault();
-    if (e.key === "ArrowDown") (hits[i + 1] || hits[i]).focus();
-    else (i === 0 ? input : hits[i - 1]).focus();
   });
 
   // ---- the search docks into the top bar ---------------------------------------
   // Like the back pill (nav.js): once the page scrolls the search field away, a
-  // copy slides into the bar. Typing there hands the words to the real field at
-  // the top, so there is one search and one set of results; clearing it returns
-  // you to where you were reading. On a phone the docked search is a round
-  // button. agenti-foss.org's docs.js does the same.
-  const form = $("docs-search");
-  const bar = $("topnav");
-  let readingAt = null; // what you were reading when a search started from the bar
-  let dock = null, dockInput = null;
+  // copy slides into the bar and works exactly like the real one, in place.
+  // On a phone the docked search is a round button that takes you up to the real field.
+  // agenti-foss.org's docs.js does the same.
+  let readingAt = null; // what you were reading when the button took you up to search
+  let dock = null, dockInput = null, dockF = null;
   if (bar) {
     dock = document.createElement("div");
     dock.className = "nav-search";
@@ -286,43 +498,52 @@ document.addEventListener("DOMContentLoaded", () => {
       <input type="search" class="nav-search-input" tabindex="-1" placeholder="Search the docs" aria-label="Search the docs" maxlength="200" spellcheck="false" enterkeyhint="search">`;
     dockInput = dock.querySelector("input");
     $("nav-back").after(dock);
+    const dockPop = makePop(true);
+    dockPop.el.id = "docs-pop-bar";
+    dockF = addField(dockInput, dockPop);
   }
+  paintScope();
   const dockField = () => !!dockInput && getComputedStyle(dockInput).display !== "none";
   let docked = null;
   function placeDock() {
     if (!bar) return;
-    const gone = form.getBoundingClientRect().bottom < bar.getBoundingClientRect().bottom;
-    // While the docked field is in use it stays, even if the page moves.
-    const on = gone || document.activeElement === dockInput;
+    const gone = form.getBoundingClientRect().bottom < barBottom();
+    // While the docked field (or its panel) is in use it stays, even if the page moves.
+    const busy = document.activeElement === dockInput || dockF.pop.el.contains(document.activeElement);
+    const on = gone || busy;
+    if (on === docked) { if (on && !dockF.pop.el.hidden) placePop(dockF); return; }
     // Only when it changes: writing attributes on every scroll frame made the
     // browser restyle the bar each frame, and scrolling felt slow.
-    if (on === docked) return;
     docked = on;
     bar.classList.toggle("has-search", on);
     dock.setAttribute("aria-hidden", on ? "false" : "true");
     dock.querySelectorAll("button, input").forEach((c) => { c.tabIndex = on ? 0 : -1; });
+    if (!on) closePop(dockF);
+    // Searching this page scrolled the real field away while you were typing in it: carry on in the bar.
+    else if (slug && document.activeElement === input && dockField()) {
+      dockInput.focus({ preventScroll: true });
+      dockInput.setSelectionRange(dockInput.value.length, dockInput.value.length);
+    }
+    // The bar slides its field in: put the panel where the field ends up.
+    if (on) setTimeout(() => { if (!dockF.pop.el.hidden) placePop(dockF); }, 280);
   }
   let ticking = false;
   window.addEventListener("scroll", () => { if (!ticking) { ticking = true; requestAnimationFrame(() => { ticking = false; placeDock(); }); } }, { passive: true });
   window.addEventListener("resize", placeDock, { passive: true });
   placeDock();
 
-  // Up to the real field, remembering where you were reading.
-  function toSearch(value) {
+  // Phone: up to the real field, remembering where you were reading.
+  function toSearch() {
     if (readingAt === null && slug) {
       // The block at the top of the screen, not a scroll offset: the bar
       // un-compacts at the top and compacts again, which moves the page.
-      const under = bar ? bar.getBoundingClientRect().bottom : 0;
+      const under = barBottom();
       const el = [...article.children].find((c) => c.getBoundingClientRect().bottom > under);
       readingAt = { y: window.scrollY, el, top: el ? el.getBoundingClientRect().top : 0 };
     }
     window.scrollTo(0, 0);
     input.focus({ preventScroll: true });
-    if (value !== undefined) {
-      input.value = value;
-      input.setSelectionRange(value.length, value.length);
-      input.dispatchEvent(new Event("input"));
-    } else input.select();
+    input.select();
     placeDock();
   }
   function backToReading() {
@@ -339,12 +560,6 @@ document.addEventListener("DOMContentLoaded", () => {
     dock.querySelector("button").addEventListener("click", () => {
       if (dockField()) dockInput.focus(); else toSearch();
     });
-    dockInput.addEventListener("input", () => {
-      const v = dockInput.value;
-      dockInput.value = "";
-      toSearch(v);
-    });
-    dockInput.addEventListener("keydown", (e) => { if (e.key === "Escape") dockInput.blur(); });
     dockInput.addEventListener("blur", () => setTimeout(placeDock, 0));
   }
   // The search ended (field emptied, or left empty): back to the page as it was.
@@ -364,8 +579,11 @@ document.addEventListener("DOMContentLoaded", () => {
   if (slug) loadPage(slug); else loadList();
   const initial = (params.get("search") || "").trim();
   if (initial.length >= MIN_CHARS) {
-    input.value = initial;
+    // Back from a result: the words and the answers you came from.
+    for (const f of fields) f.input.value = initial;
+    query = initial;
     clearBtn.hidden = false;
-    runSearch(initial);
+    if (slug) { scope = "all"; paintScope(); openPop(main); }
+    runSearch();
   }
 });
