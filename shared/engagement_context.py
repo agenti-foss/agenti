@@ -304,7 +304,10 @@ PLATFORM_DEFAULT_POLICY: dict[str, Any] = {
     "max_turns_ceiling": 40,
     "max_budget_usd_ceiling": 10.00,
     "timeout_s_ceiling": 3600,
-    "allowed_models": ["anthropic:*", "haiku", "sonnet", "opus"],
+    # Every provider an admin has connected, every model it offers (user's
+    # decision, 2026-12-17): a key is the admin's choice of provider; an admin
+    # narrows the list with Settings → Engagement's checkboxes.
+    "allowed_models": ["anthropic:*", "openai:*", "local:*"],
 }
 
 # Same shape as every other project identifier that becomes a filename/log

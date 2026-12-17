@@ -556,6 +556,9 @@ document.addEventListener("DOMContentLoaded", async function () {
       try { localStorage.setItem(LAST_MODEL_KEY, model); } catch (e) { /* no persistence */ }
       AgentiModels.remember(model);
       const body = { model };
+      const effort = runModelSel.effort;
+      if (effort) body.effort = effort;
+      AgentiModels.rememberEffort(effort);
       if (target) body.target = target;
       const runName = runNameInput.value.trim();
       if (runName) body.name = runName;

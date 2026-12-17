@@ -121,6 +121,8 @@ check("model views cannot replace the trusted data root",
       allowed(["models", "--root", "/tmp/other"]), False)
 check("model views cannot choose an arbitrary provider",
       allowed(["models", "--provider", "other"]), False)
+check("...and --all, the whole list for Settings → Engagement's checkboxes",
+      allowed(["models", "--provider", "openai", "--owner", "alice", "--all", "--json"]), True)
 
 section("everything else is refused")
 for argv in (["enum", "export"], ["enum", "set-key"], ["enum", "purge"], ["vault", "lock"],

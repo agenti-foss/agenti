@@ -224,13 +224,19 @@ def _spec_json(spec: BaseModel, **dump: bool) -> str:
 
 @router.get("/models")
 def list_provider_models(provider: Literal["anthropic", "openai", "local"] = "anthropic",
-                         agent: Optional[AgentName] = None, status: bool = False,
+                         agent: Optional[AgentName] = None, status: bool = False, all: bool = False,
                          caller: Caller = Depends(require("agent:read"))) -> dict:
+    """The provider's models as a menu (readable names, main / "More
+    models", effort levels, whether a price is known), within the allowed
+    list; ?all=true lists every agent-capable model the key can use, for
+    Settings → Engagement's checkboxes."""
     args = ["models", "--provider", provider, *_slot(caller.principal)]
     if agent:
         args += ["--agent", agent]
     if status:
         args.append("--status")
+    if all:
+        args.append("--all")
     return _call(*args)
 
 

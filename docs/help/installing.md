@@ -204,10 +204,10 @@ not hide an OpenAI key at the organization or shared level. An explicitly
 exported environment value takes priority over files. Every secrets file
 that is read must still have restricted permissions.
 Before creating a run, Agenti checks that its provider has a key (if required)
-and that a self-hosted provider has an HTTP or HTTPS address. OpenAI models
-also need an administrator-configured price so the run can enforce its budget:
-`sudo agenti engagement set --model-price openai:<model>=<input>,<output>`
-(USD per million tokens). A refusal includes the command to fix the setting.
+and that a self-hosted provider has an HTTP or HTTPS address. A refusal
+includes the command to fix the setting. Prices are built in for well-known
+models; a model without one runs with its cost not tracked (see
+[Choosing a model](choosing-a-model.md)).
 Renaming a user takes their key (and their memory notes) with them; deleting
 a user deletes their key. These per-agent and per-user keys are set only at the
 server's terminal; the web interface sets only the shared one.

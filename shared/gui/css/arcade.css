@@ -198,7 +198,7 @@
 }
 /* A field's caption, not a label that IS the control's text (a provider tile,
  * a wizard choice, a file name, a checkbox sentence): :where keeps (0,1,1). */
-[data-skin="arcade"] label:where(:not(.provider-choice, .wiz-kit, .wiz-tool, .send-item, .check-row, .chat-toggle, .row)) {
+[data-skin="arcade"] label:where(:not(.provider-choice, .wiz-kit, .wiz-tool, .send-item, .check-row, .chat-toggle, .row, .mm-row, .mm-level)) {
   font-weight: 600; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; }
 [data-skin="arcade"] .choice { text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 0.9rem; }
 [data-skin="arcade"] th { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em; }
@@ -250,6 +250,15 @@
 [data-skin="arcade"] .menu-item { border-radius: 3px; font-weight: 500; }
 [data-skin="arcade"] .menu-item.active { background: var(--accent); color: var(--accent-text); }
 [data-skin="arcade"] .menu-sep { height: 2px; }
+[data-skin="arcade"] .model-button { border-width: 2px; border-color: var(--border-strong); border-radius: var(--radius-sm); }
+[data-skin="arcade"] .model-button:focus-visible { outline-color: var(--hi); }
+[data-skin="arcade"] .mm-effort-levels { border-width: 2px; border-color: var(--border-strong); border-radius: var(--radius-sm); }
+[data-skin="arcade"] .mm-level { border-radius: 3px; }
+[data-skin="arcade"] .mm-level.active { background: var(--accent); color: var(--accent-text); box-shadow: none; }
+[data-skin="arcade"] .mm-tag { border-radius: 3px; }
+[data-skin="arcade"] .menu-item.active .mm-tag { background: var(--accent-text); color: var(--accent); }
+[data-skin="arcade"] .mm-level { font-size: 0.8rem; }
+@media (max-width: 600px) { [data-skin="arcade"] .mm-level { font-size: 0.72rem; letter-spacing: -0.02em; } }
 
 /* ---------- panels and cards ---------- */
 [data-skin="arcade"] .panel, [data-skin="arcade"] .agent-card {

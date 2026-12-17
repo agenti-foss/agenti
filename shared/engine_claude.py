@@ -18,8 +18,9 @@ from model_session import EngineError, SessionSpec, require_same_provider
 
 
 class _ClaudeSession:
-    def __init__(self, client: ClaudeSDKClient):
+    def __init__(self, client: ClaudeSDKClient, effort: str | None = None):
         self._client = client
+        self._effort = effort
 
     async def __aenter__(self):
         await self._client.__aenter__()
@@ -39,7 +40,13 @@ class _ClaudeSession:
 
     async def set_model(self, model: str) -> None:
         require_same_provider(model_registry.PROVIDERS["anthropic"], model, "Claude")
-        await self._client.set_model(model_registry.canonical(model))
+        canon = model_registry.canonical(model)
+        if self._effort and self._effort not in model_registry.effort_levels("anthropic", canon):
+            # The session's effort stays with it; a model without that level
+            # would refuse every request after the switch.
+            raise EngineError(f"this run thinks at effort '{self._effort}', which {canon} does not take; "
+                              f"choose a model that does")
+        await self._client.set_model(canon)
 
 
 def open_session(spec: SessionSpec) -> _ClaudeSession:
@@ -60,6 +67,7 @@ def open_session(spec: SessionSpec) -> _ClaudeSession:
         model=model_registry.canonical(spec.model),
         max_turns=spec.max_turns,            # stop after N agentic turns
         max_budget_usd=spec.max_budget_usd,  # hard stop on spend
+        effort=spec.effort,                  # None: the model's own default
         # Attach to the previous conversation when resuming. Per-run caps are
         # deliberately NOT carried over: they are re-read from run-config.json
         # every time, so a resume can never inherit a looser budget than the
@@ -67,4 +75,4 @@ def open_session(spec: SessionSpec) -> _ClaudeSession:
         resume=spec.resume,
         env=spec.env,
     )
-    return _ClaudeSession(ClaudeSDKClient(options=options))
+    return _ClaudeSession(ClaudeSDKClient(options=options), spec.effort)

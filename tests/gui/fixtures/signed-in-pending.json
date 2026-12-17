@@ -438,6 +438,299 @@
     "require-2fa": "on",
     "engagement-second-approver": "on"
    }
+  },
+  "GET /models?status=true": {
+   "status": 200,
+   "body": {
+    "providers": {
+     "anthropic": {
+      "label": "Claude (Anthropic)",
+      "key": "set",
+      "ready": true,
+      "base_url": "https://api.anthropic.com/v1"
+     },
+     "openai": {
+      "label": "ChatGPT (OpenAI)",
+      "key": "set",
+      "ready": true,
+      "base_url": "https://api.openai.com/v1"
+     },
+     "local": {
+      "label": "Self-hosted (OpenAI-compatible)",
+      "key": "missing",
+      "ready": false,
+      "base_url": ""
+     }
+    }
+   }
+  },
+  "GET /models?provider=anthropic&all=true": {
+   "status": 200,
+   "body": {
+    "provider": "anthropic",
+    "models": [
+     "claude-fable-5-2",
+     "claude-opus-5-5",
+     "claude-sonnet-5-5",
+     "claude-haiku-5-5",
+     "claude-opus-5",
+     "claude-sonnet-5",
+     "claude-haiku-4-5-20251001"
+    ],
+    "menu": [
+     {
+      "id": "claude-fable-5-2",
+      "name": "Fable 5.2",
+      "group": "main",
+      "effort": [
+       "low",
+       "medium",
+       "high",
+       "xhigh",
+       "max"
+      ],
+      "priced": true,
+      "recommended": false
+     },
+     {
+      "id": "claude-opus-5-5",
+      "name": "Opus 5.5",
+      "group": "main",
+      "effort": [
+       "low",
+       "medium",
+       "high",
+       "xhigh",
+       "max"
+      ],
+      "priced": true,
+      "recommended": true
+     },
+     {
+      "id": "claude-sonnet-5-5",
+      "name": "Sonnet 5.5",
+      "group": "main",
+      "effort": [
+       "low",
+       "medium",
+       "high",
+       "xhigh",
+       "max"
+      ],
+      "priced": true,
+      "recommended": false
+     },
+     {
+      "id": "claude-haiku-5-5",
+      "name": "Haiku 5.5",
+      "group": "main",
+      "effort": [
+       "low",
+       "medium",
+       "high",
+       "xhigh",
+       "max"
+      ],
+      "priced": true,
+      "recommended": false
+     },
+     {
+      "id": "claude-opus-5",
+      "name": "Opus 5",
+      "group": "more",
+      "effort": [
+       "low",
+       "medium",
+       "high",
+       "xhigh",
+       "max"
+      ],
+      "priced": true,
+      "recommended": false
+     },
+     {
+      "id": "claude-sonnet-5",
+      "name": "Sonnet 5",
+      "group": "more",
+      "effort": [
+       "low",
+       "medium",
+       "high",
+       "xhigh",
+       "max"
+      ],
+      "priced": true,
+      "recommended": false
+     },
+     {
+      "id": "claude-haiku-4-5-20251001",
+      "name": "Haiku 4.5",
+      "group": "more",
+      "effort": [],
+      "priced": true,
+      "recommended": false
+     }
+    ],
+    "allowed_models": [
+     "anthropic:*",
+     "openai:*",
+     "local:*"
+    ]
+   }
+  },
+  "GET /models?provider=openai&all=true": {
+   "status": 200,
+   "body": {
+    "provider": "openai",
+    "models": [
+     "openai:gpt-6.3-astra",
+     "openai:gpt-6.2-sol",
+     "openai:gpt-6.1-terra",
+     "openai:gpt-6-luna",
+     "openai:gpt-6.2-astra",
+     "openai:gpt-6.1-sol",
+     "openai:gpt-5.6-sol",
+     "openai:gpt-5.5",
+     "openai:gpt-4o-mini",
+     "openai:gpt-4.1",
+     "openai:chat-latest"
+    ],
+    "menu": [
+     {
+      "id": "openai:gpt-6.3-astra",
+      "name": "GPT-6.3 Astra",
+      "group": "main",
+      "effort": [
+       "low",
+       "medium",
+       "high",
+       "xhigh"
+      ],
+      "priced": true,
+      "recommended": false
+     },
+     {
+      "id": "openai:gpt-6.2-sol",
+      "name": "GPT-6.2 Sol",
+      "group": "main",
+      "effort": [
+       "low",
+       "medium",
+       "high",
+       "xhigh"
+      ],
+      "priced": true,
+      "recommended": true
+     },
+     {
+      "id": "openai:gpt-6.1-terra",
+      "name": "GPT-6.1 Terra",
+      "group": "main",
+      "effort": [
+       "low",
+       "medium",
+       "high",
+       "xhigh"
+      ],
+      "priced": true,
+      "recommended": false
+     },
+     {
+      "id": "openai:gpt-6-luna",
+      "name": "GPT-6 Luna",
+      "group": "main",
+      "effort": [
+       "low",
+       "medium",
+       "high",
+       "xhigh"
+      ],
+      "priced": true,
+      "recommended": false
+     },
+     {
+      "id": "openai:gpt-6.2-astra",
+      "name": "GPT-6.2 Astra",
+      "group": "more",
+      "effort": [
+       "low",
+       "medium",
+       "high",
+       "xhigh"
+      ],
+      "priced": true,
+      "recommended": false
+     },
+     {
+      "id": "openai:gpt-6.1-sol",
+      "name": "GPT-6.1 Sol",
+      "group": "more",
+      "effort": [
+       "low",
+       "medium",
+       "high",
+       "xhigh"
+      ],
+      "priced": true,
+      "recommended": false
+     },
+     {
+      "id": "openai:gpt-5.6-sol",
+      "name": "GPT-5.6 Sol",
+      "group": "more",
+      "effort": [
+       "low",
+       "medium",
+       "high",
+       "xhigh"
+      ],
+      "priced": true,
+      "recommended": false
+     },
+     {
+      "id": "openai:gpt-5.5",
+      "name": "GPT-5.5",
+      "group": "more",
+      "effort": [
+       "low",
+       "medium",
+       "high",
+       "xhigh"
+      ],
+      "priced": true,
+      "recommended": false
+     },
+     {
+      "id": "openai:gpt-4o-mini",
+      "name": "GPT-4o mini",
+      "group": "more",
+      "effort": [],
+      "priced": true,
+      "recommended": false
+     },
+     {
+      "id": "openai:gpt-4.1",
+      "name": "GPT-4.1",
+      "group": "more",
+      "effort": [],
+      "priced": true,
+      "recommended": false
+     },
+     {
+      "id": "openai:chat-latest",
+      "name": "ChatGPT latest",
+      "group": "more",
+      "effort": [],
+      "priced": true,
+      "recommended": false
+     }
+    ],
+    "allowed_models": [
+     "anthropic:*",
+     "openai:*",
+     "local:*"
+    ]
+   }
   }
  }
 }

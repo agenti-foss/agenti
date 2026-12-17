@@ -90,7 +90,48 @@ check("...and no Claude model", mr.allowed("sonnet", ["openai:*"]), False)
 check("an alias in the list allows its model by id", mr.allowed("claude-sonnet-5", ["sonnet"]), True)
 check("an exact entry allows only itself", mr.allowed("openai:gpt-5.1-mini", ["openai:gpt-5.1"]), False)
 check("a self-hosted model is free", mr.price_for("local:llama3", {}), (0.0, 0.0))
-check("a cloud model with no stated price has none", mr.price_for("openai:gpt-5.1", {}), None)
+check("a known cloud model has Agenti's list price with no admin price", mr.price_for("openai:gpt-5.1", {}), (1.25, 10.0))
+check("...a dated id takes its family's price", mr.price_for("openai:gpt-4.1-2025-04-14", None), (2.0, 8.0))
+check("...a Claude alias its model's", mr.price_for("haiku", None), (1.0, 5.0))
+check("...and an unknown model has none", mr.price_for("openai:gpt-9-unknown", {}), None)
+check("the admin's price wins over the list", mr.price_for("openai:gpt-5.1", {"openai:gpt-5.1": [1, 2]}), (1.0, 2.0))
+check("a long request is charged at the long rates, all of it",
+      round(mr.cost_usd(mr.price_for("openai:gpt-6.1-sol", None), 300_000, 1_000), 6),
+      round((300_000 * 4.0 + 1_000 * 15.0) / 1e6, 6))
+check("...a short one at the short rates", round(mr.cost_usd(mr.price_for("openai:gpt-6.1-sol", None), 1_000, 1_000), 6),
+      round((1_000 * 2.0 + 1_000 * 10.0) / 1e6, 6))
+check("every built-in price has a provider prefix the registry knows and a valid shape",
+      all(p in mr.PROVIDERS and all(mr._price_tuple(v) for v in t.values()) for p, t in mr.builtin_prices().items()), True)
+
+section("the model menu (user's notes, 2026-12-17: a clean dropdown)")
+_ids = ["gpt-4.1", "gpt-4.1-2025-04-14", "gpt-4o-mini-tts", "gpt-4o-transcribe", "text-embedding-3-large",
+        "gpt-image-1", "gpt-5-search-api", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.1-terra",
+        "gpt-6-luna", "chat-latest", "o3", "my-finetune"]
+_menu = mr.menu("openai", ["openai:" + i for i in _ids])
+check("models that cannot run an agent are left out (speech, transcription, embeddings, images, search)",
+      sorted(m["id"] for m in _menu if any(w in m["id"] for w in ("tts", "transcribe", "embedding", "image", "search"))), [])
+check("the main list is the newest of each family from the newest generation, dearest first",
+      [m["name"] for m in _menu if m["group"] == "main"], ["GPT-6.3 Astra", "GPT-6.2 Sol", "GPT-6.1 Terra", "GPT-6 Luna"])
+check("...the everyday model is the one chosen first, not the dearest",
+      [m["name"] for m in _menu if m["recommended"]], ["GPT-6.2 Sol"])
+check("everything else is under More models, older and dated last",
+      [m["name"] for m in _menu if m["group"] == "more"][:2], ["GPT-6.1 Sol", "GPT-4.1"])
+check("a model with no known price says so", [m["id"] for m in _menu if not m["priced"]], ["openai:o3", "openai:my-finetune"])
+_claude = mr.menu("anthropic", ["claude-opus-5-5", "claude-opus-4-8", "claude-sonnet-5-5", "claude-haiku-5-5",
+                                "claude-haiku-4-5-20251001", "claude-fable-5-2"], {"claude-opus-5-5": "Claude Opus 5.5"})
+check("Claude reads like the Claude app: Fable, Opus, Sonnet, Haiku; Opus first chosen",
+      ([m["name"] for m in _claude if m["group"] == "main"], [m["name"] for m in _claude if m["recommended"]]),
+      (["Fable 5.2", "Opus 5.5", "Sonnet 5.5", "Haiku 5.5"], ["Opus 5.5"]))
+check("readable names", [mr.display_name("openai", i) for i in ("gpt-4o-mini", "gpt-4.1-2025-04-14", "gpt-5.5-pro")],
+      ["GPT-4o mini", "GPT-4.1 (2025-04-14)", "GPT-5.5 Pro"])
+check("effort: newer Claude models take all five levels, Haiku 4.5 none, Opus 4.6 four",
+      (mr.effort_levels("anthropic", "claude-opus-5-5"), mr.effort_levels("anthropic", "claude-haiku-4-5-20251001"),
+       mr.effort_levels("anthropic", "claude-opus-4-6")),
+      (["low", "medium", "high", "xhigh", "max"], [], ["low", "medium", "high", "max"]))
+check("effort: OpenAI reasoning models low-high (+ xhigh from GPT-5.2), older chat models none",
+      (mr.effort_levels("openai", "gpt-6.1-sol"), mr.effort_levels("openai", "o3"), mr.effort_levels("openai", "gpt-4.1"),
+       mr.effort_levels("local", "qwen3:32b")),
+      (["low", "medium", "high", "xhigh"], ["low", "medium", "high"], [], []))
 check("a stated price is found by any spelling", mr.price_for("openai:gpt-5.1", {"openai:gpt-5.1": [1.25, 10]}), (1.25, 10.0))
 check("cost is tokens x price per million", round(mr.cost_usd((2.0, 8.0), 1_000_000, 500_000), 6), 6.0)
 
@@ -368,11 +409,11 @@ _ev = asyncio.run(_interrupt_midway(engine_openai.OpenAISession(spec(contract=_c
 check("...and once interrupted, the rest of the batch is answered, not run",
       (len(RAN), sum(1 for e in _ev if type(e).__name__ == "UserMessage"), _ev[-1].subtype),
       (2, 10, "error_during_execution"))
-try:
-    engine_openai.OpenAISession(spec(model_prices={}), provider(), post=Script([]))
-    check("a cloud model with no price is refused", False, True)
-except EngineError as e:
-    check("a cloud model with no price is refused, naming the fix", "--model-price openai:gpt-5.1" in str(e), True)
+s = Script([say("hi")])
+ev = asyncio.run(run(engine_openai.OpenAISession(spec(model="openai:gpt-9-unknown", model_prices={}), provider(), post=s)))
+check("a cloud model with no known price runs; its cost is not tracked rather than $0",
+      (ev[-1].subtype, ev[-1].total_cost_usd, ev[-1].session_cost_usd, "not tracked" in (ev[-1].cost_note or "")),
+      ("success", None, None, True))
 try:
     engine_openai.OpenAISession(spec(env={}), provider(), post=Script([]))
     check("no API key is refused", False, True)
@@ -395,6 +436,16 @@ try:
 except EngineError as e:
     check("audit run 3, F31: a session with no model relay is refused",
           "refused" if "no model relay" in str(e) else str(e), "refused")
+
+section("effort reaches OpenAI as reasoning.effort, and only when chosen")
+_rw = engine_openai.ResponsesWire("be brief", [])
+check("a chosen effort is sent as reasoning.effort", _rw.body("gpt-6.1-sol", [], "high").get("reasoning"), {"effort": "high"})
+check("...none chosen, none sent (the model's own default)", "reasoning" in _rw.body("gpt-6.1-sol", []), False)
+check("Chat Completions (self-hosted) never sends one", "reasoning" in engine_openai.ChatWire("x", []).body("m", [], "high"), False)
+s = Script([say("hi")])
+_es = engine_openai.OpenAISession(spec(effort="high"), provider(), post=s)
+asyncio.run(run(_es))
+check("the session carries the run's effort to its wire", _es.effort, "high")
 
 section("a provider's refusal, in plain words (user's notes, 2026-12-17)")
 P = mr.provider_problem

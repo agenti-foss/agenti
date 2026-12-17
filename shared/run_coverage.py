@@ -174,7 +174,7 @@ def _why_uncovered(org_dir: Path, agent: str, kind: str, target_text: str,
 
 
 def why_refused(org_dir: Path, agent: str, kind: str, target_text: str, model: str,
-                owner: str | None = None) -> list[str]:
+                owner: str | None = None, effort: str = "") -> list[str]:
     """Every reason a start of `agent` against `target_text` with `model`
     would be refused by preflight or the harness, in plain words."""
     reasons: list[str] = []
@@ -190,9 +190,15 @@ def why_refused(org_dir: Path, agent: str, kind: str, target_text: str, model: s
     elif model:
         import model_registry as mr
         provider = mr.provider_of(model)
-        if provider.engine == "openai" and mr.price_for(model, policy.get("model_prices")) is None:
-            reasons.append(f"no price configured for '{model}'; set USD per million input/output tokens: "
-                           f"sudo agenti engagement set --model-price {model}=INPUT,OUTPUT")
+        # A model with no known price runs too (user's decision, 2026-12-17):
+        # its turn and time caps bound it and its cost reads "not tracked".
+        if effort:
+            p_name, bare = mr.split(model)
+            levels = mr.effort_levels(p_name, bare)
+            if effort not in levels:
+                reasons.append(f"effort '{effort}' is not one {model} takes"
+                               + (f" (it takes: {', '.join(levels)})" if levels
+                                  else "; it has no effort setting, so leave --effort out"))
         if owner is not None:
             if owner in (".", "..") or not owner or Path(owner).name != owner:
                 reasons.append("invalid run owner; use an existing Agenti username with --owner")
@@ -250,10 +256,11 @@ def main(argv=None) -> int:
     pc = verb("precheck", "would a start with this target and model be accepted?")
     pc.add_argument("--target", default="")
     pc.add_argument("--model", default="")
+    pc.add_argument("--effort", default="")
     pc.add_argument("--owner", required=True, help="run owner whose provider keys take priority")
     a = ap.parse_args(argv)
     if a.cmd == "precheck":
-        reasons = why_refused(Path(a.org_dir), a.agent, a.kind, a.target, a.model, a.owner)
+        reasons = why_refused(Path(a.org_dir), a.agent, a.kind, a.target, a.model, a.owner, effort=a.effort)
         print("\n".join(reasons) if reasons else "ok")
         return 3 if reasons else 0
     if a.cmd == "payloads":

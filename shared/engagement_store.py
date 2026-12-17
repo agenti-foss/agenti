@@ -1065,9 +1065,10 @@ def _build_parser() -> argparse.ArgumentParser:
                    help="repeatable; replaces the WHOLE allowed-model list (a curated pick, "
                         "not an incremental add) — e.g. --allowed-models haiku --allowed-models sonnet")
     s.add_argument("--model-price", action="append", default=None, metavar="MODEL=IN,OUT",
-                   help="what a cloud model costs, US dollars per million input and output tokens "
-                        "(e.g. openai:gpt-5.1=1.25,10). The budget cap of a run on an OpenAI model "
-                        "needs it; Claude's spend comes from the Claude SDK, a self-hosted model is free")
+                   help="override what a cloud model costs, US dollars per million input and output "
+                        "tokens (e.g. openai:gpt-5.1=1.25,10). Agenti ships list prices for known models; "
+                        "this replaces one (a negotiated rate, a model it does not know). A model with no "
+                        "price still runs, bounded by turns and time, its cost not tracked")
     s.add_argument("--clear-model-price", action="append", default=None, metavar="MODEL",
                    help="forget one model's price")
     s.add_argument("--clear-model-prices", action="store_true", help="clear all prices before applying --model-price entries")

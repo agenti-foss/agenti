@@ -290,6 +290,20 @@ try:
 except SystemExit as e:
     check("a NaN cap is refused (it passed both '<= 0' and '> ceiling')", "not a positive number" in str(e.code), True)
 
+section("effort (user's notes, 2026-12-17): a level the model takes is the run's; any other is refused")
+(_wd / "run-config.json").write_text(json.dumps({"model": "claude-opus-5-5", "effort": "xhigh"}))
+check("a level the model takes becomes the run's",
+      agent_runtime.load_run_config(_wp, _wd, org_dir=_wd, strict=True).effort, "xhigh")
+(_wd / "run-config.json").write_text(json.dumps({"model": "claude-opus-5-5"}))
+check("...none chosen: None, the model's own default",
+      agent_runtime.load_run_config(_wp, _wd, org_dir=_wd, strict=True).effort, None)
+(_wd / "run-config.json").write_text(json.dumps({"model": "claude-haiku-4-5", "effort": "high"}))
+try:
+    agent_runtime.load_run_config(_wp, _wd, org_dir=_wd, strict=True)
+    check("a model with no effort setting refuses one", "accepted", "refused")
+except SystemExit as e:
+    check("a model with no effort setting refuses one, saying to leave it out", "leave it out" in str(e.code), True)
+
 section("audit run 2: the journal gets one line per step, never the content")
 _secret = "r2test:password Administrator:500:aad3b435"
 def _mk(_cls, **kw):

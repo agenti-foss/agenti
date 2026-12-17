@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import Annotated, AsyncIterator, Optional
+from typing import Annotated, AsyncIterator, Literal, Optional
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response as RawResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -159,6 +159,9 @@ class StartRequest(BaseModel):
     timeout: Optional[Annotated[int, Field(gt=0, lt=10_000_000)]] = None
     window: Optional[Annotated[int, Field(gt=0, lt=10_000_000)]] = None
     linger: Optional[Annotated[int, Field(ge=0, lt=10_000_000)]] = None
+    # How hard the model thinks; None = the model's own default. Whether the
+    # chosen model takes it is the CLI's check (run_coverage precheck).
+    effort: Optional[Literal["low", "medium", "high", "xhigh", "max"]] = None
     dry_run: bool = False
     # Every start is its own isolated run (its own target, state, reports and
     # unit). None = the CLI generates a label and returns it as "copy"; a form
@@ -178,7 +181,7 @@ def start(agent: AgentName, body: StartRequest,
         args += ["-t", body.target]
     args += ["--model", body.model]
     args += _opt(("--budget", body.budget), ("--turns", body.turns), ("--timeout", body.timeout),
-                 ("--window", body.window), ("--linger", body.linger))
+                 ("--window", body.window), ("--linger", body.linger), ("--effort", body.effort))
     if body.name:
         args += ["--name", body.name]
     if body.dry_run:

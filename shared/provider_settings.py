@@ -37,6 +37,8 @@ def main(argv=None):
     ap.add_argument("--agent", default="")
     ap.add_argument("--provider", choices=list(mr.PROVIDERS), default="anthropic")
     ap.add_argument("--status", action="store_true", help="provider readiness only; do not contact providers")
+    ap.add_argument("--all", action="store_true",
+                    help="every model the key can run an agent with, allowed or not (Settings → Engagement's list)")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     root = Path(args.root)
@@ -51,12 +53,24 @@ def main(argv=None):
                 raise ValueError(problems[0])
             record_path = root / "org" / ec.ORG_ENGAGEMENT_FILENAME
             policy = ec.resolve_policy(ec.read_record(record_path) if record_path.exists() else None)
+            names: dict = {}
             models = mr.list_models(p.name, api_key=values.get(p.key_env, ""),
                                     base_url=values.get(p.base_url_env, "") if p.base_url_env else "",
-                                    relay="http://" + paths.relay_addr())
-            result = {"provider": p.name, "models": [m for m in models if mr.allowed(m, policy["allowed_models"])],
+                                    relay="http://" + paths.relay_addr(), names=names)
+            offered = models if args.all else [m for m in models if mr.allowed(m, policy["allowed_models"])]
+            menu = mr.menu(p.name, offered, names, policy.get("model_prices"))
+            # "models": the plain names, as before; "menu": what a person picks
+            # from (readable names, main vs "More models", effort, price known).
+            result = {"provider": p.name, "models": [m["id"] for m in menu], "menu": menu,
                       "allowed_models": policy["allowed_models"]}
-        print(json.dumps(result) if args.json or args.status else "\n".join(result["models"]) or "No models returned within the organization's allowed list.")
+        if args.json or args.status:
+            print(json.dumps(result))
+        elif not result["models"]:
+            print("No models returned within the organization's allowed list.")
+        else:
+            for m in result["menu"]:
+                tags = ([] if m["group"] == "main" else ["more"]) + (["cost not tracked"] if not m["priced"] else [])
+                print(f"{m['id']:<40} {m['name']}" + (f"  ({', '.join(tags)})" if tags else ""))
         return 0
     except (OSError, RuntimeError, ValueError, SystemExit) as e:
         print(json.dumps({"error": str(e)}) if args.json else f"ERROR: {e}")

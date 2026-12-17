@@ -85,6 +85,8 @@ class ResultMessage:
     # The whole session so far (every query), for the report; total_cost_usd
     # and num_turns are this query's alone, as the Claude SDK counts them.
     session_cost_usd: float | None = None
+    # Why the cost is None, in words for the report (an unpriced model).
+    cost_note: str | None = None
 
 
 # ---- what a session needs --------------------------------------------------
@@ -101,6 +103,7 @@ class SessionSpec:
     resume: str | None = None        # a previous session id
     env: dict = field(default_factory=dict)      # the model client's environment (relay, keys)
     model_prices: dict = field(default_factory=dict)
+    effort: str | None = None        # model_registry.EFFORT_LEVELS; None = the provider's default
     mcp_server: Any = None           # the Claude engine's tool server, if already built
     logger: Any = None
 

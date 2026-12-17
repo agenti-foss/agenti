@@ -22,8 +22,10 @@ engine's own: what the model can do is exactly the tool list.
 
 Caps, per query() as the Claude SDK applies them (session_runner and
 pump_channels add them up across the run): turns = model calls; budget = tokens
-x the organization's stated price (a cloud model with no price is refused,
-model_registry.price_for); the wall clock is session_runner's.
+x the model's price (model_registry.price_for: the admin's, else Agenti's
+list). A model with no known price still runs (user's decision, 2026-12-17):
+its turn cap and session_runner's wall clock bound it, and its cost is
+reported as not tracked (None) rather than as $0.
 
 The model is reached through agenti-relay (AGENTI_RELAY, an HTTP CONNECT
 tunnel) when the run has one — the run's kernel fence allows nothing else —
@@ -142,7 +144,9 @@ class ChatWire:
     def tool_result(self, call_id: str, text: str) -> dict:
         return {"role": "tool", "tool_call_id": call_id, "content": text}
 
-    def body(self, model: str, items: list) -> dict:
+    def body(self, model: str, items: list, effort: str | None = None) -> dict:
+        # Chat Completions has no portable effort setting: a self-hosted
+        # model takes none (model_registry.effort_levels).
         b = {"model": model, "messages": [self.system, *items]}
         if self.tools:
             b["tools"] = self.tools
@@ -178,11 +182,13 @@ class ResponsesWire:
     def tool_result(self, call_id: str, text: str) -> dict:
         return {"type": "function_call_output", "call_id": call_id, "output": text}
 
-    def body(self, model: str, items: list) -> dict:
+    def body(self, model: str, items: list, effort: str | None = None) -> dict:
         b = {"model": model, "instructions": self.instructions, "input": items,
              "store": False, "include": ["reasoning.encrypted_content"]}
         if self.tools:
             b["tools"] = self.tools
+        if effort:
+            b["reasoning"] = {"effort": effort}
         return b
 
     def parse(self, reply: dict) -> _Reply:
@@ -229,11 +235,10 @@ class OpenAISession:
                               "sudo dpkg-reconfigure agenti")
         self.model = model_registry.split(spec.model)[1]
         self.price = model_registry.price_for(spec.model, spec.model_prices)
-        if self.price is None:
-            raise EngineError(
-                f"REFUSING: no price is set for {spec.model}, so this run's budget cap could not be "
-                f"enforced. An admin states it, in US dollars per million input and output tokens: "
-                f"sudo agenti engagement set --model-price {spec.model}=<input>,<output>")
+        # Once any part of the session ran on an unpriced model, its total is
+        # unknown for good: a partial dollar figure would read as the whole.
+        self._cost_known = self.price is not None
+        self.effort = spec.effort
         self.contract = spec.contract
         self.tools = {t.name: t for t in spec.contract.tools}
         self.wire = WIRES[provider.wire](spec.system_prompt, list(spec.contract.tools))
@@ -288,10 +293,10 @@ class OpenAISession:
         require_same_provider(self.provider, model)
         bare = model_registry.split(model)[1]
         price = model_registry.price_for(model, self.spec.model_prices)
-        if price is None:
-            raise EngineError(f"no price is set for {model}: sudo agenti engagement set "
-                              f"--model-price {model}=<input>,<output>")
         self.model, self.price = bare, price
+        if self.effort and self.effort not in model_registry.effort_levels(self.provider.name, bare):
+            self.effort = None          # the new model has no such level: its own default
+        self._cost_known = self._cost_known and price is not None
 
     async def receive_response(self):
         started = time.monotonic()
@@ -310,9 +315,11 @@ class OpenAISession:
         def result(subtype, *, text=None, error=False, stop=None):
             self._session_cost += cost
             self._session_turns += turns
+            known = self._cost_known
             return ResultMessage(subtype=subtype, is_error=error, num_turns=turns,
-                                 session_cost_usd=round(self._session_cost, 6),
-                                 session_id=self.session_id, total_cost_usd=round(cost, 6),
+                                 session_cost_usd=round(self._session_cost, 6) if known else None,
+                                 session_id=self.session_id, total_cost_usd=round(cost, 6) if known else None,
+                                 cost_note=None if known else model_registry.UNPRICED_NOTE,
                                  result=text, stop_reason=stop, usage=dict(usage),
                                  duration_ms=int((time.monotonic() - started) * 1000),
                                  duration_api_ms=api_ms)
@@ -326,14 +333,14 @@ class OpenAISession:
             if self._session_turns + turns >= self.spec.max_turns:
                 yield result("error_max_turns", text=last_text or None, error=True)
                 return
-            if self._session_cost + cost >= self.spec.max_budget_usd:
+            if self._cost_known and self._session_cost + cost >= self.spec.max_budget_usd:
                 yield result("error_max_budget_usd", text=last_text or None, error=True)
                 return
             headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
             t0 = time.monotonic()
             try:
                 raw = await asyncio.to_thread(self._post, self.base_url + self.wire.endpoint,
-                                              self.wire.body(self.model, self.items), headers,
+                                              self.wire.body(self.model, self.items, self.effort), headers,
                                               self.relay, TIMEOUT_S)
             except ProviderRefused as e:
                 raise EngineError(model_registry.provider_problem(
@@ -343,7 +350,8 @@ class OpenAISession:
             reply = self.wire.parse(raw)
             usage["input_tokens"] += reply.pin
             usage["output_tokens"] += reply.pout
-            cost += model_registry.cost_usd(self.price, reply.pin, reply.pout)
+            if self.price is not None:
+                cost += model_registry.cost_usd(self.price, reply.pin, reply.pout)
             blocks: list = [TextBlock(reply.text)] if reply.text else []
             for call_id, name, arguments in reply.calls:
                 try:

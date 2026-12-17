@@ -2274,6 +2274,65 @@ mark.docs-mark.docs-mark-on {
 .input-with-button input, .input-with-button select { flex: 1 1 auto; min-width: 0; width: auto; }
 .provider-other { margin-top: var(--space-2); }
 .provider-other input { width: 100%; }
+
+/* The model picker (models.js): a field-shaped button that reads like the
+ * Claude and ChatGPT apps' model chip, opening the shared .dropdown-panel
+ * with the models, "More models" and the effort levels. */
+.model-label { font-size: 0.82rem; font-weight: 500; color: var(--text-dim); display: block; margin-bottom: 5px; }
+.model-pick { position: relative; display: flex; gap: var(--space-2); align-items: stretch; }
+.model-button {
+  flex: 1 1 auto; min-width: 0;
+  display: flex; align-items: center; justify-content: flex-start; gap: 8px;
+  font: inherit; font-size: 16px; text-align: left;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm); border: 1px solid var(--border-strong);
+  background: var(--bg-elevated); color: var(--text); cursor: pointer;
+}
+.model-button:hover:not(:disabled) { border-color: var(--text-faint); background: var(--bg-elevated); }
+.model-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.model-button:disabled { color: var(--text-dim); cursor: default; }
+.model-button .mb-name { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-button .mb-effort { color: var(--text-dim); white-space: nowrap; }
+.model-button .mb-caret { margin-left: auto; display: inline-flex; color: var(--text-dim); }
+.model-button[aria-expanded="true"] .mb-caret { transform: rotate(180deg); }
+.model-menu {
+  left: 0; right: auto; width: min(380px, 100%); max-width: calc(100vw - 24px);
+  max-height: min(70vh, 520px); overflow-y: auto;
+}
+.model-menu .mm-row { position: relative; white-space: normal; }
+.model-menu .mm-row input, .model-menu .mm-level input { position: absolute; opacity: 0; pointer-events: none; }
+.model-menu .mm-row:has(input:focus-visible), .model-menu .mm-level:has(input:focus-visible) {
+  outline: 2px solid var(--accent); outline-offset: -2px;
+}
+.model-menu .mm-name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.model-menu .check { margin-left: auto; }
+.mm-tag {
+  flex: 0 0 auto; font-size: 0.72rem; font-weight: 600; padding: 1px 7px; border-radius: 999px;
+  background: var(--accent-soft); color: var(--accent);
+}
+.mm-tag.mm-tag-dim { background: var(--bg-inset); color: var(--text-dim); font-weight: 500; }
+.mm-more > summary { list-style: none; color: var(--text-dim); }
+.mm-more > summary::-webkit-details-marker { display: none; }
+.mm-more > summary::after { content: "›"; margin-left: auto; font-size: 1.1rem; line-height: 1; transition: transform 150ms var(--ease); }
+.mm-more[open] > summary::after { transform: rotate(90deg); }
+.mm-more .mm-count { color: var(--text-faint); }
+.mm-empty { padding: 8px 12px; margin: 0; }
+.mm-effort-head { display: flex; flex-direction: column; gap: 2px; padding: 4px 12px 8px; }
+.mm-effort-head > span:first-child { font-size: 0.93rem; font-weight: 600; }
+.mm-effort-note { font-size: 0.78rem; color: var(--text-dim); }
+.mm-effort-levels {
+  display: flex; gap: 2px; margin: 0 8px 4px; padding: 3px;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--bg-inset);
+}
+.mm-level {
+  position: relative; flex: 1 1 0; min-width: 0; margin: 0; text-align: center; cursor: pointer;
+  padding: 6px 2px; border-radius: 999px; font-size: 0.85rem; font-weight: 500; color: var(--text-dim);
+  white-space: nowrap;
+}
+@media (max-width: 600px) { .mm-level { font-size: 0.78rem; } }
+.mm-level:hover { color: var(--text); }
+.mm-level.active { background: var(--bg-elevated); color: var(--text); font-weight: 600; box-shadow: var(--shadow-sm); }
+.provider-model .hint[data-cost="untracked"] { color: var(--warn); }
 .btn.icon-only { padding-left: 10px; padding-right: 10px; display: inline-flex; align-items: center; justify-content: center; }
 
 /* A team member's picker: the same radios as a compact segmented row. */
@@ -2542,6 +2601,26 @@ dialog .dlg-section-head h3.dlg-section { margin: 0; padding: 0; border: 0; }
 }
 .check-row input { width: auto; margin-top: 3px; flex: 0 0 auto; }
 .check-row .check-title { display: block; color: var(--text); font-weight: 550; }
+/* Settings → Engagement: the models operators can use, one block per provider. */
+.eng-models { display: flex; flex-direction: column; gap: var(--space-2); }
+.eng-provider { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 2px 12px; background: var(--bg-inset); }
+.eng-provider-all { align-items: center; }
+.eng-provider-all .cat-icon { width: 24px; height: 24px; border-radius: 7px; }
+.eng-provider-all .check-title { display: inline; }
+.eng-provider-models { padding: 0 0 8px 28px; }
+.eng-provider-models .hint { margin: 4px 0; }
+.eng-model-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); column-gap: var(--space-3); }
+.eng-model { margin: 6px 0; }
+.eng-more > summary { cursor: pointer; color: var(--text-dim); font-size: 0.88rem; margin: 6px 0; }
+.eng-prices { display: flex; flex-direction: column; gap: var(--space-2); margin-bottom: var(--space-2); }
+.eng-price-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--space-2); align-items: end; }
+.eng-price-row .field { margin: 0; }
+.eng-price-row input { width: 100%; }
+@media (max-width: 600px) {
+  .eng-provider-models { padding-left: 0; }
+  .eng-price-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+  .eng-price-row .field:first-child { grid-column: 1 / -1; }
+}
 .eng-fold > summary { gap: 10px; }
 .eng-fold .fold-title { color: var(--text); font-weight: 600; font-size: 0.92rem; }
 .eng-fold .fold-sub { color: var(--text-faint); font-weight: 450; font-size: 0.8rem; }

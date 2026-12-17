@@ -74,7 +74,7 @@ CORE_FILES=(
     tool_approvals.py tool_catalog.py tool_registry.py tool_settings_store.py
     update_check.py webauthn_lite.py
     paths.sh capability-dropin.sh configure.sh verify.sh vault.sh set-secret.sh
-    agenti-instance@.service agenti-api.sudoers tool-catalog.json suricata-offline.yaml nikto-recon.conf
+    agenti-instance@.service agenti-api.sudoers tool-catalog.json model-prices.json suricata-offline.yaml nikto-recon.conf
     VERSION PLUGIN_API_VERSION
 )
 # In the checkout for developers and CI only.

@@ -65,6 +65,22 @@ window.AgentiModels = (() => {
     return statusRequest;
   }
 
+  // Effort, as the Claude and ChatGPT apps word it. "" = the model's own
+  // default (nothing is sent), so a run started without choosing behaves as before.
+  const EFFORT = [
+    { id: "", label: "Auto" }, { id: "low", label: "Low" }, { id: "medium", label: "Medium" },
+    { id: "high", label: "High" }, { id: "xhigh", label: "Extra" }, { id: "max", label: "Max" },
+  ];
+  const LAST_EFFORT_KEY = "agenti-last-effort";
+  function rememberEffort(effort) {
+    try { localStorage.setItem(LAST_EFFORT_KEY, effort || ""); } catch (e) { /* no persistence */ }
+  }
+
+  // One picker: the provider tiles when several are set up, then a button that
+  // reads like the apps' model chip ("GPT-6.2 Sol · Medium") and opens a menu:
+  // the newest model of each family, "More models" for the rest, the effort
+  // levels the chosen model takes, and "Other model…" for a name not listed
+  // (any name the provider accepts still works; the launch checks it).
   function mount(host, { agent = "", remembered = "", compact = false } = {}) {
     const esc = Agenti.esc;
     const id = "models-" + crypto.randomUUID();
@@ -83,80 +99,181 @@ window.AgentiModels = (() => {
           </label>`).join("")}
         </div>
         <div class="field provider-model">
-          <label for="${id}" data-model-label>Model</label>
-          <div class="input-with-button">
-            <select id="${id}" required><option value="">Loading models…</option></select>
-            <button type="button" class="btn btn-sm icon-only" aria-label="Refresh the model list" title="Refresh the model list">${Agenti.icon("refresh", 14)}</button>
+          <span class="model-label" id="${id}-label" data-model-label>Model</span>
+          <div class="model-pick">
+            <button type="button" class="model-button" id="${id}" aria-haspopup="dialog" aria-expanded="false"
+                    aria-labelledby="${id}-label ${id}" aria-controls="${id}-menu" disabled>
+              <span class="mb-name">Loading models…</span><span class="mb-effort" hidden></span>
+              <span class="mb-caret" aria-hidden="true">${Agenti.icon("chevron-down", 14)}</span>
+            </button>
+            <button type="button" class="btn btn-sm icon-only" data-refresh aria-label="Refresh the model list" title="Refresh the model list">${Agenti.icon("refresh", 14)}</button>
+            <div class="dropdown-panel model-menu" id="${id}-menu" role="dialog" aria-label="Choose a model" hidden>
+              <div class="mm-list" role="radiogroup" aria-label="Models" data-main></div>
+              <details class="mm-more" hidden><summary class="menu-item">More models <span class="mm-count"></span></summary>
+                <div class="mm-list" role="radiogroup" aria-label="More models" data-more></div></details>
+              <div class="mm-effort" hidden>
+                <div class="menu-sep"></div>
+                <div class="mm-effort-head"><span>Effort</span><span class="mm-effort-note">Higher is more thorough, slower, and uses more of the run's budget.</span></div>
+                <div class="mm-effort-levels" role="radiogroup" aria-label="Effort"></div>
+              </div>
+              <div class="menu-sep"></div>
+              <button type="button" class="menu-item" data-other>Other model…</button>
+            </div>
           </div>
           <div class="provider-other" hidden>
             <label for="${id}-other" class="sr-only">Model name</label>
-            <input id="${id}-other" type="text" autocomplete="off" spellcheck="false" placeholder="The model's exact name, e.g. gpt-5.1">
+            <input id="${id}-other" type="text" autocomplete="off" spellcheck="false" placeholder="The model's exact name, e.g. gpt-6.1-sol">
           </div>
           <p class="hint" aria-live="polite"></p>
         </div>
       </fieldset>`;
-    // The browser's own dropdown (on a phone, the OS picker), listing the allowed models live; its last entry, "Other
-    // model…", opens a text box for a name not listed — any model name the
-    // provider accepts still works (the launch checks it against the policy).
-    const OTHER = "__other__";
     const radios = [...host.querySelectorAll('input[type="radio"]')];
-    const select = host.querySelector(`#${CSS.escape(id)}`);
+    const button = host.querySelector(".model-button");
+    const menuEl = host.querySelector(".model-menu");
+    const mainList = menuEl.querySelector("[data-main]"), moreList = menuEl.querySelector("[data-more]");
+    const more = menuEl.querySelector(".mm-more"), effortBox = menuEl.querySelector(".mm-effort");
+    const effortLevels = menuEl.querySelector(".mm-effort-levels");
     const otherWrap = host.querySelector(".provider-other");
     const input = otherWrap.querySelector("input");
     const hint = host.querySelector(".provider-model .hint");
-    const refresh = host.querySelector(".input-with-button button");
-    let ready = {};          // provider id -> true/false; empty = unknown
-    let sequence = 0;
+    const refresh = host.querySelector("[data-refresh]");
     const choices = host.querySelector(".provider-choices"), legend = host.querySelector("legend");
     const modelLabel = host.querySelector("[data-model-label]");
+    let ready = {};          // provider id -> true/false; empty = unknown
+    let sequence = 0;
+    let menu = [];           // [{id, name, group, effort, priced, recommended}] of the chosen provider
+    let chosenModel = "";    // a listed model's bare name; "" with otherWrap open = a typed one
+    let effort = "";
+    try { effort = localStorage.getItem(LAST_EFFORT_KEY) || ""; } catch (e) { /* no persistence */ }
     const chosen = () => (radios.find((r) => r.checked) || radios[0]).value;
     const notReadyText = (p) => p === "local"
       ? "No model server is set up yet. An admin adds its address in Settings → AI providers."
       : `No ${PROVIDERS.find((x) => x.id === p).name} key is set up yet. An admin adds one in Settings → AI providers.`;
-
     function choose(p) { radios.forEach((r) => { r.checked = r.value === p; }); }
     choose(IDS.includes(preferred) ? preferred : "anthropic");
-    // What to select once the list is in: the remembered model, when it is
-    // this provider's; otherwise whatever was picked before a refresh.
     let wanted = "";
     const fillRemembered = () => {
-      if (rememberedProvider && chosen() === rememberedProvider && !wanted) {
-        wanted = bareName(remembered, rememberedProvider);
+      if (rememberedProvider && chosen() === rememberedProvider && !wanted) wanted = bareName(remembered, rememberedProvider);
+    };
+    const entry = (bare) => menu.find((m) => bareName(m.id, chosen()) === bare);
+    const levelsOf = (bare) => (entry(bare) || {}).effort || [];
+
+    function paintButton() {
+      const name = button.querySelector(".mb-name"), eff = button.querySelector(".mb-effort");
+      const typed = !otherWrap.hidden;
+      const e = entry(chosenModel);
+      name.textContent = typed ? (input.value.trim() || "Other model…") : (e ? e.name : chosenModel || "Choose a model");
+      const level = EFFORT.find((x) => x.id === currentEffort());
+      eff.hidden = !level || !level.id;
+      eff.textContent = level ? level.label : "";
+      const priced = typed || !e || e.priced;
+      hint.dataset.cost = priced ? "" : "untracked";
+      if (!typed && e && !e.priced) {
+        hint.textContent = "Agenti knows no price for this model, so this run is held to its turn and time limits instead of a dollar budget, and its cost isn't tracked.";
+      } else if (hint.dataset.mode === "count") {
+        hint.textContent = "";
       }
-    };
-    const showOther = (on) => {
-      otherWrap.hidden = !on;
-      input.required = on;
-    };
-    function fillSelect(models, note) {
-      select.innerHTML = (note ? `<option value="" disabled>${esc(note)}</option>` : "")
-        + models.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join("")
-        + `<option value="${OTHER}">Other model…</option>`;
+    }
+    // The run's effort: the chosen level if the model takes it, else Auto.
+    const currentEffort = () => (otherWrap.hidden && levelsOf(chosenModel).includes(effort) ? effort : "");
+
+    function row(m) {
+      const bare = bareName(m.id, chosen());
+      return `<label class="menu-item mm-row${bare === chosenModel && otherWrap.hidden ? " active" : ""}">
+        <input type="radio" name="${id}-model" value="${esc(bare)}" ${bare === chosenModel && otherWrap.hidden ? "checked" : ""}>
+        <span class="mm-name">${esc(m.name)}</span>
+        ${m.recommended ? `<span class="mm-tag">Recommended</span>` : ""}
+        ${m.priced ? "" : `<span class="mm-tag mm-tag-dim" title="No price known: held to turn and time limits">Cost not tracked</span>`}
+        <span class="check" aria-hidden="true">${bare === chosenModel && otherWrap.hidden ? Agenti.icon("check", 14) : ""}</span>
+      </label>`;
+    }
+    function paintMenu() {
+      const main = menu.filter((m) => m.group === "main"), rest = menu.filter((m) => m.group !== "main");
+      mainList.innerHTML = main.map(row).join("") || (rest.length ? "" : `<p class="hint mm-empty">No model is offered.</p>`);
+      moreList.innerHTML = rest.map(row).join("");
+      more.hidden = !rest.length;
+      more.querySelector(".mm-count").textContent = rest.length ? `(${rest.length})` : "";
+      // Open "More models" when the chosen one lives there, so it shows as chosen.
+      if (rest.some((m) => bareName(m.id, chosen()) === chosenModel)) more.open = true;
+      const levels = otherWrap.hidden ? levelsOf(chosenModel) : [];
+      effortBox.hidden = compact || !levels.length;
+      effortLevels.innerHTML = EFFORT.filter((x) => !x.id || levels.includes(x.id)).map((x) => `
+        <label class="mm-level${x.id === currentEffort() ? " active" : ""}">
+          <input type="radio" name="${id}-effort" value="${x.id}" ${x.id === currentEffort() ? "checked" : ""}>${esc(x.label)}</label>`).join("");
+      paintButton();
+    }
+
+    function open() {
+      menuEl.hidden = false;
+      button.setAttribute("aria-expanded", "true");
+      paintMenu();
+      (menuEl.querySelector('input[name$="-model"]:checked') || menuEl.querySelector("input, summary, button"))?.focus();
+    }
+    function close(focusButton = true) {
+      if (menuEl.hidden) return;
+      menuEl.hidden = true;
+      button.setAttribute("aria-expanded", "false");
+      if (focusButton) button.focus();
+    }
+    button.addEventListener("click", () => (menuEl.hidden ? open() : close()));
+    document.addEventListener("click", (e) => { if (!host.contains(e.target)) close(false); });
+    menuEl.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } });
+    menuEl.addEventListener("change", (e) => {
+      const t = e.target;
+      if (t.name === `${id}-model`) {
+        chosenModel = t.value; wanted = t.value;
+        otherWrap.hidden = true; input.required = false;
+        paintMenu();
+        // A model with effort levels keeps the menu open for that choice;
+        // otherwise picking it is the whole decision.
+        if (compact || !levelsOf(chosenModel).length) close();
+      } else if (t.name === `${id}-effort`) {
+        effort = t.value;
+        paintMenu();
+        close();
+      }
+    });
+    menuEl.querySelector("[data-other]").addEventListener("click", () => {
+      otherWrap.hidden = false; input.required = true;
+      close(false);
+      paintMenu();
+      input.focus();
+    });
+
+    function fill(models, note) {
+      menu = models;
+      const bares = menu.map((m) => bareName(m.id, chosen()));
       // An old short name ("haiku") is the listed model it stands for.
-      const alias = models.find((m) => matchesAlias(wanted, m));
+      const alias = bares.find((m) => matchesAlias(wanted, m));
       if (alias) wanted = alias;
-      if (wanted && models.includes(wanted)) {
-        select.value = wanted;
+      if (wanted && bares.includes(wanted)) {
+        chosenModel = wanted; otherWrap.hidden = true;
       } else if (wanted) {
-        select.value = OTHER;
-        input.value = wanted;
+        chosenModel = ""; otherWrap.hidden = false; input.value = wanted;
       } else {
-        select.value = models.length ? models[0] : OTHER;
+        const pick = menu.find((m) => m.recommended) || menu[0];
+        chosenModel = pick ? bareName(pick.id, chosen()) : "";
+        otherWrap.hidden = !!pick;
       }
-      showOther(select.value === OTHER);
+      input.required = !otherWrap.hidden;
+      hint.dataset.mode = note ? "note" : "count";
+      if (note) hint.textContent = note;
+      paintMenu();
     }
 
     async function load() {
       const request = ++sequence, p = chosen();
-      select.disabled = true;
+      button.disabled = true;
+      close(false);
       if (ready[p] === false) {
-        select.innerHTML = `<option value="">Not set up yet</option>`;
-        showOther(false);
+        menu = []; chosenModel = ""; otherWrap.hidden = true;
+        button.querySelector(".mb-name").textContent = "Not set up yet";
+        hint.dataset.mode = "note";
         hint.textContent = notReadyText(p);
         refresh.disabled = false;
         return;
       }
-      select.innerHTML = `<option value="">Loading models…</option>`;
+      button.querySelector(".mb-name").textContent = "Loading models…";
       hint.textContent = "";
       refresh.disabled = true;
       try {
@@ -164,30 +281,23 @@ window.AgentiModels = (() => {
         if (agent) params.set("agent", agent);
         const result = await Agenti.get("models?" + params);
         if (request !== sequence) return;
-        const models = (result.models || []).map((name) => bareName(name, p));
-        fillSelect(models, models.length ? "" : "No allowed model listed");
-        hint.textContent = models.length
-          ? `${models.length} model${models.length === 1 ? "" : "s"} allowed for this organization.`
-          : "This provider offers no model on the organization's allowed list. An admin can change the list in Settings → Engagement, or choose “Other model…”.";
+        // An older server sends names only: show them as they are.
+        const models = result.menu || (result.models || []).map((m) => ({ id: m, name: bareName(m, p), group: "main", effort: [], priced: true }));
+        fill(models, models.length ? "" : "This provider offers no model the organization allows. An admin chooses them in Settings → Engagement, or choose “Other model…”.");
       } catch (err) {
         if (request !== sequence) return;
-        fillSelect([], "Couldn't load the list");
-        hint.textContent = Agenti.errorText(err) + " You can still choose “Other model…” and type a name; the launch checks it.";
+        fill([], Agenti.errorText(err) + " You can still choose “Other model…” and type a name; the launch checks it.");
       } finally {
-        if (request === sequence) { refresh.disabled = false; select.disabled = false; }
+        if (request === sequence) { refresh.disabled = false; button.disabled = false; }
       }
     }
 
-    select.addEventListener("change", () => {
-      showOther(select.value === OTHER);
-      wanted = select.value === OTHER ? input.value.trim() : select.value;
-      if (select.value === OTHER) input.focus();
-    });
     input.addEventListener("input", () => {
       wanted = input.value.trim();
       const typed = input.value.trim().split(":", 1)[0];
       input.setCustomValidity(IDS.includes(typed) && typed !== chosen()
         ? "Choose the provider that matches this model name." : "");
+      paintButton();
     });
     radios.forEach((r) => r.addEventListener("change", () => {
       wanted = ""; input.value = ""; input.setCustomValidity(""); load();
@@ -213,7 +323,7 @@ window.AgentiModels = (() => {
       for (const p of PROVIDERS) host.querySelector(`.provider-choice[data-provider="${p.id}"]`).hidden = !shown.includes(p);
       if (offered.length && !offered.some((p) => p.id === chosen())) {
         const order = [rememberedProvider, lastProvider()];
-        choose((order.map((id) => offered.find((p) => p.id === id)).find(Boolean) || offered[0]).id);
+        choose((order.map((pid) => offered.find((p) => p.id === pid)).find(Boolean) || offered[0]).id);
       }
       const single = offered.length === 1;
       choices.hidden = single;
@@ -227,12 +337,18 @@ window.AgentiModels = (() => {
 
     return {
       get value() {
-        const value = (select.value === OTHER ? input.value : select.value).trim(), p = chosen();
+        const value = (otherWrap.hidden ? chosenModel : input.value).trim(), p = chosen();
         return value ? (value.startsWith(p + ":") ? value : p + ":" + value) : "";
       },
-      reportValidity: () => (select.value === OTHER ? input.reportValidity() : select.reportValidity()),
+      // "" = the model's own default (Auto, or a model with no effort setting).
+      get effort() { return currentEffort(); },
+      reportValidity() {
+        if (!otherWrap.hidden) return input.reportValidity();
+        if (!chosenModel) { button.focus(); return false; }
+        return true;
+      },
     };
   }
 
-  return { PROVIDERS, status, mount, remember, providerOf, describe, bareName, matchesAlias };
+  return { PROVIDERS, EFFORT, status, mount, remember, rememberEffort, providerOf, describe, bareName, matchesAlias };
 })();

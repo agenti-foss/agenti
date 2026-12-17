@@ -173,7 +173,7 @@ prof = ar.Profile.placeholder(ar.AGENT_DIR)
 
 msg = refuses(lambda: ar.configure(prof))
 check("a run with no model is refused, naming the allowed models",
-      msg is not None and "no model was specified" in msg and "haiku" in msg.lower(), True)
+      msg is not None and "no model was specified" in msg and "anthropic:*" in msg.lower(), True)
 
 (slot / "run-config.json").write_text(json.dumps({"model": "haiku"}))
 msg = refuses(lambda: ar.configure(prof))

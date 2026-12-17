@@ -597,10 +597,14 @@ document.addEventListener("DOMContentLoaded", async function () {
   // The run's provider's models, live, kept to what the policy allows (the
   // same list the launch page offers). Asked once.
   let modelNames = null, chipSelect = null;
+  const readable = new Map();     // bare id -> "Opus 5.5" (the launch menu's names)
   function loadModelNames() {
     const provider = AgentiModels.providerOf(currentModel) || "anthropic";
     modelNames = modelNames || Agenti.get(`models?${new URLSearchParams({ provider, agent })}`)
-      .then((r) => (r.models || []).map((m) => AgentiModels.bareName(m, provider)))
+      .then((r) => {
+        for (const m of r.menu || []) readable.set(AgentiModels.bareName(m.id, provider), m.name);
+        return (r.models || []).map((m) => AgentiModels.bareName(m, provider));
+      })
       .catch((e) => { modelNames = null; say("err", els.msg, Agenti.errorText(e) + " You can still type /model and a model name."); return []; });
     return modelNames;
   }
@@ -619,7 +623,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     if (!chipSelect) return;
     const cur = names.find(isCurrent);
     chipSelect.innerHTML = (cur ? "" : `<option value="" selected disabled>${esc(AgentiModels.describe(currentModel).bare)}</option>`)
-      + names.map((b) => `<option value="${esc(b)}"${b === cur ? " selected" : ""}>${esc(b)}${b === cur ? " (current)" : ""}</option>`).join("")
+      + names.map((b) => `<option value="${esc(b)}"${b === cur ? " selected" : ""}>${esc(readable.get(b) || b)}${b === cur ? " (current)" : ""}</option>`).join("")
       + `<option value="__other__">Other model…</option>`;
   }
   // Made the first time the run can switch (paintModel).

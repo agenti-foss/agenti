@@ -1,14 +1,25 @@
 # Choosing a model and connecting providers
 
-Every launch needs a model. On **Launch**, pick one from the provider's live
-list of allowed models. A model that isn't listed? Choose **Other model…** at
-the end of the list and type its name. Only providers an administrator has set
-up are offered:
+Every launch needs a model. On **Launch**, open the model button and pick
+one. The menu shows each family's newest model by its everyday name (for
+example **Opus 5.5** or **GPT-6.2 Sol**), with the recommended one marked;
+older models wait under **More models**. Only models that can run an agent
+are listed (no speech, image or embedding models). A model that isn't listed?
+Choose **Other model…** and type its name. Only providers an administrator
+has set up are offered:
 
-- **One provider set up:** Launch does not ask; the field is named after it
+- **One provider set up:** Launch does not ask; the button is named after it
   (for example **Claude model**).
 - **Several:** Launch asks **Which AI should run it?** and starts on the
   provider you launched with last in this browser.
+
+**Effort** sits under the models in the same menu, for models that take it:
+**Auto** (the model's own default), **Low**, **Medium**, **High**, and on the
+newest models **Extra** and **Max**. Higher effort is more thorough and
+slower, and uses more of the run's budget. Launch remembers your last choice.
+At a terminal: `sudo agenti enum start -t 192.0.2.50 --model opus --effort high`.
+A level the model does not take is refused before the run starts, with the
+levels it does take.
 
 A team has a separate choice for each member, so its members can use
 different providers.
@@ -22,8 +33,8 @@ different providers.
 An administrator connects providers in **Settings → AI providers**: one
 card each for Claude, ChatGPT and a self-hosted server. Saving requires a
 fresh approval. Keys are never shown again; replacing one affects future
-runs. **Check connection** asks the provider which of its models are on the
-allowed list, without starting a run. It confirms the key works, but it cannot
+runs. **Check connection** asks the provider which of its models operators
+can use, without starting a run. It confirms the key works, but it cannot
 see the account's credit balance. For a self-hosted server, the card
 shows the relay command for the address you type. Provider keys resolve independently:
 user, agent, organization, then shared. Setting a user's Claude key does
@@ -57,24 +68,47 @@ self-hosted address, it always holds the key line for it too (empty if the
 server needs no key), so a key saved in a broader tier is never sent to a
 different server named in a narrower one.
 
-**Settings → Engagement → Allowed models** accepts one name or wildcard
-per line: `anthropic:*`, `openai:gpt-5.1`, `local:*`. Existing Claude aliases
-`haiku`, `sonnet`, and `opus` still work. A provider's live list is filtered
-by this policy. A typed name still goes through the same server checks.
+## Which models operators can use
 
-OpenAI models need a configured price to enforce a run's budget. In
-**Model prices**, enter one `provider:model=input,output` line per model,
-in USD per million tokens. Use the provider's current prices. At a terminal:
+Every model of every connected provider is allowed until an administrator
+narrows it. In **Settings → Engagement → Operational policy**, under
+**Models operators can use**, each provider has a box: **All Claude models**,
+**All ChatGPT models**, **All self-hosted models**. Untick one to choose that
+provider's models one by one; the list starts with its newest models ticked,
+and older ones are under **More models**. Untick a provider's box and every
+model in its list to offer none of it. The change applies at once, to the
+next start and to any switch of model. A model the key no longer lists, but
+the policy still names, stays in the list (ticked, marked *not offered by the
+key right now*) until you untick it.
+
+At a terminal, the same list is one name or wildcard per entry:
+
+```sh
+sudo agenti engagement set --allowed-models anthropic:* --allowed-models openai:gpt-6.2-sol
+sudo agenti models --provider openai --all
+```
+
+`models --all` lists every agent-capable model the key offers, allowed or not.
+
+## What a run costs
+
+A run's budget is in US dollars. Agenti ships the prices of well-known Claude
+and ChatGPT models, updated with each release, and stops a run when its
+budget is spent. A model Agenti has no price for still runs: it is held to its
+turn and time limits instead, and Launch, the console and the report say its
+cost is **not tracked**. To set a price, for a negotiated rate or a model
+Agenti does not know, open **Advanced: model prices** in the same section and
+add the model with its input and output price in US dollars per million
+tokens, as providers list them. An administrator's price replaces Agenti's
+own. At a terminal:
 
 ```sh
 sudo agenti engagement set --model-price openai:YOUR_MODEL=INPUT,OUTPUT
-sudo agenti models --provider openai --agent enum --json
-sudo agenti enum start -t 192.0.2.50 --model openai:YOUR_MODEL
 ```
 
-Claude reports its cost through its engine. Self-hosted models count as
-zero dollars; turn and time limits still apply. A missing cloud price, key,
-or self-hosted address is refused before a solo run's slot is created.
+Self-hosted models count as zero dollars; turn and time limits still apply. A
+missing cloud key or self-hosted address is refused before a solo run's slot
+is created.
 
 For a team at a terminal, use `--model` for a common default, or repeat
 `--member-model enum=openai:YOUR_MODEL` for individual members.
@@ -84,8 +118,8 @@ its console and pick one (or type `/model`); at a terminal,
 `sudo agenti enum set-model sonnet`. The switch happens after the step in
 progress, and the console says when it does. A run keeps its provider: a Claude
 run can switch to another Claude model, but not to a ChatGPT one. The new model
-must be on the allowed list at the moment of the switch, and an OpenAI model
-needs a price.
+must be allowed at the moment of the switch, and must take the run's effort
+level, if it has one.
 
 ## When the provider refuses a run
 
@@ -105,6 +139,6 @@ the run's owner, for example
 `sudo agenti enum logs --owner alice --copy run-1a2b3c4d -n 40`.
 
 If the live list fails, check the provider key, server availability and relay
-allow-list. A key does not override allowed models, scope, budgets, tool
+allow-list. A key does not override the allowed models, scope, budgets, tool
 validation, or operator approvals. Exploit runs use the same gates on every
 provider: approved scope, the exploit capability, and per-action approval.

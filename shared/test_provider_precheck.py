@@ -47,13 +47,21 @@ class ProviderPrecheck(unittest.TestCase):
     def reasons(self, model):
         return why_refused(self.org, "cracker", "files", "", model, "tester")
 
-    def test_cloud_key_and_price_are_required_independently(self):
+    def test_cloud_key_is_required_and_a_price_is_not(self):
         self.assertIn("API key", " ".join(self.reasons("openai:test")))
         with patch.dict(os.environ, {"OPENAI_API_KEY": "launching-shell-only"}):
             self.assertIn("API key", " ".join(self.reasons("openai:test")))
         self.secret(".", "OPENAI_API_KEY=fixture\n")
         self.assertEqual(self.reasons("openai:test"), [])
-        self.assertIn("--model-price", " ".join(self.reasons("openai:unpriced")))
+        # A model with no known price runs, its cost not tracked (user's decision, 2026-12-17).
+        self.assertEqual(self.reasons("openai:unpriced"), [])
+
+    def test_effort_must_be_one_the_model_takes(self):
+        self.secret(".", "OPENAI_API_KEY=fixture\n")
+        refused = lambda model, effort: why_refused(self.org, "cracker", "files", "", model, "tester", effort=effort)
+        self.assertEqual(refused("openai:gpt-6.1-sol", "xhigh"), [])
+        self.assertIn("it takes: low, medium, high", " ".join(refused("openai:o3", "max")))
+        self.assertIn("leave --effort out", " ".join(refused("openai:gpt-4.1", "low")))
 
     def test_user_claude_key_does_not_hide_org_openai_key(self):
         self.secret("users/tester", "ANTHROPIC_API_KEY=fixture\n")

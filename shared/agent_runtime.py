@@ -66,6 +66,10 @@ class Profile:
     max_budget_usd: float
     timeout_s: int
     data_root: Path            # scans/ (or evidence/) and the audit log live here
+    # How hard the model thinks (model_registry.EFFORT_LEVELS); None = the
+    # provider's own default. Keyword-only so a subclass's own fields
+    # (trafficmon's window_s) need no default.
+    effort: str | None = dataclasses.field(default=None, kw_only=True)
 
     @classmethod
     def placeholder(cls, data_root: Path, **extra):
@@ -1035,6 +1039,19 @@ def load_run_config(profile: Profile, agent_dir: Path, *,
                      "(Settings, or `agenti engagement set --allowed-models ...`).")
         overrides["model"] = canon
 
+    if "effort" in field_names and cfg.get("effort"):
+        # Effort changes how much the model thinks, never what it may do, so
+        # it needs no ceiling; it must be one the model accepts, or the
+        # provider would refuse the run's first request.
+        import model_registry
+        effort = str(cfg["effort"])
+        provider, bare = model_registry.split(overrides.get("model") or str(cfg.get("model") or ""))
+        levels = model_registry.effort_levels(provider, bare)
+        if effort not in levels:
+            sys.exit(f"REFUSING: effort '{effort}' is not one this model takes. "
+                     + (f"It takes: {', '.join(levels)}." if levels else "It has no effort setting; leave it out."))
+        overrides["effort"] = effort
+
     for field, ceiling_key, caster in _CEILING_FIELDS:
         if field not in field_names:
             continue
@@ -1134,8 +1151,8 @@ def report_header(*, title: str, engagement, status: str, agent_name: str,
            f"(not counted against the run's time limit)"] if waited >= 1 else []),
         f"**Model:** {profile.model}",
         f"**Turns:** {turns if turns is not None else 'n/a'} (cap {profile.max_turns})",
-        f"**Cost:** {f'${cost:.4f}' if cost is not None else 'n/a'} "
-        f"(budget ${profile.max_budget_usd})",
+        (f"**Cost:** {getattr(result, 'cost_note', None)}" if cost is None and getattr(result, "cost_note", None)
+         else f"**Cost:** {f'${cost:.4f}' if cost is not None else 'n/a'} (budget ${profile.max_budget_usd})"),
     ]
 
 
@@ -1687,10 +1704,10 @@ def system_prompt_file(text: str) -> dict:
 
 
 def run_model_prices(org_dir) -> dict:
-    """The organization's stated model prices (policy.model_prices), for the
-    budget cap of a run on the OpenAI-compatible engine. {} when unreadable:
-    a cloud model with no price is then refused, never run uncapped (no
-    fallback policy carries prices)."""
+    """The organization's own model prices (policy.model_prices), which win
+    over Agenti's built-in list (model_registry.price_for). {} when
+    unreadable: the built-in list then applies, and a model on neither runs
+    bounded by its turn and time caps, its cost reported as not tracked."""
     return dict(org_policy(org_dir).get("model_prices") or {})
 
 

@@ -651,12 +651,16 @@
               <button type="button" class="btn btn-sm" data-clear-ceiling="timeout" title="Back to the platform default">Reset</button>
             </div></div>
         </div>
-        <div class="field-row">
-          <div class="field"><label for="eng2-models">Allowed models<button type="button" class="info-tip" aria-label="More information" data-tip="One per line: a model, or provider:* for all of a provider&#x27;s."></button></label>
-            <textarea id="eng2-models" rows="3" placeholder="anthropic:*&#10;openai:gpt-5.1&#10;local:*"></textarea></div>
-          <div class="field"><label for="eng2-model-prices">Model prices<button type="button" class="info-tip" aria-label="More information" data-tip="model=input,output in USD per million tokens. Needed for OpenAI budgets."></button></label>
-            <textarea id="eng2-model-prices" rows="3" placeholder="openai:gpt-5.1=1.25,10"></textarea></div>
+        <div class="field" data-eng="allowed_models">
+          <span class="model-label" id="eng2-models-label">Models operators can use<button type="button" class="info-tip" aria-label="More information" data-tip="Every model of every connected AI provider is allowed until you narrow it. Untick a provider's “All” to choose its models one by one."></button></span>
+          <div id="eng2-models" class="eng-models" role="group" aria-labelledby="eng2-models-label"><p class="hint">Loading the providers…</p></div>
         </div>
+        <details class="disclosure" id="eng-prices">
+          <summary>Advanced: model prices</summary>
+          <p class="hint">Agenti already knows the prices of well-known models and keeps every run within its budget with them. Add one here only for a negotiated rate, or for a model Agenti doesn't know: without a price, that model's runs are held to their turn and time limits instead, and their cost isn't tracked. Prices are in US dollars per million tokens, as providers list them.</p>
+          <div id="eng2-model-prices" class="eng-prices"></div>
+          <button type="button" class="btn btn-sm" id="eng2-add-price" data-icon="plus">Add a price</button>
+        </details>
       </details>
 
       <div class="field" id="eng-reject-field" hidden>

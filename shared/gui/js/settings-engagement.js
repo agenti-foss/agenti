@@ -78,12 +78,147 @@ AgentiSettings.engagement = function (ctx) {
       set("eng2-turns-ceiling", pol.max_turns_ceiling, `default ${def.max_turns_ceiling ?? 40}`);
       set("eng2-budget-ceiling", pol.max_budget_usd_ceiling, `default $${def.max_budget_usd_ceiling ?? 10}`);
       set("eng2-timeout-ceiling", pol.timeout_s_ceiling, `default ${def.timeout_s_ceiling ?? 3600}`);
-      $id("eng2-models").value = (pol.allowed_models || []).join("\n");
-      $id("eng2-model-prices").value = Object.entries(pol.model_prices || {}).map(([n, p]) => `${n}=${p.join(",")}`).join("\n");
+      // A record with no list of its own uses the platform's (every provider's models).
+      modelEntries = [...(pol.allowed_models && pol.allowed_models.length ? pol.allowed_models : (def.allowed_models || []))];
+      paintPrices(pol.model_prices || {});
+      paintModels();
     }
+    // The allowed list is data, not the checkboxes: they arrive after the
+    // dialog opens (each provider's live list), and must not read as an edit.
     const formState = () => JSON.stringify([...engForm.querySelectorAll("input, textarea")]
-      .filter((el) => el.id && !el.closest("#eng-reject-field"))
-      .map((el) => (el.type === "checkbox" ? el.checked : el.value)).concat([...clearCeilings]));
+      .filter((el) => el.id && !el.closest("#eng-reject-field") && !el.closest("#eng2-models"))
+      .map((el) => (el.type === "checkbox" ? el.checked : el.value)).concat([...clearCeilings], [[...modelEntries].sort()]));
+
+    // ---- Models operators can use: a checkbox list per provider ----
+    // (user's notes, 2026-12-17: "the admins simply check the boxes"). Each
+    // provider: "All <provider> models" (= provider:*), or, unticked, its
+    // live models one by one with their readable names.
+    let modelEntries = [];
+    const modelLists = {};      // provider -> Promise of its menu (GET models?all=true), asked once
+    const wild = (p) => `${p}:*`;
+    const entryProvider = (e) => AgentiModels.providerOf(String(e).endsWith(":*") ? String(e).slice(0, -2) + ":x" : e);
+    const entryCovers = (e, m, p) => {
+      const bare = AgentiModels.bareName(m.id, p);
+      return e === m.id || AgentiModels.bareName(e, p) === bare || AgentiModels.matchesAlias(e, bare);
+    };
+    function listFor(p) {
+      modelLists[p] = modelLists[p] || Agenti.get(`models?${new URLSearchParams({ provider: p, all: "true" })}`)
+        .then((r) => r.menu || (r.models || []).map((id) => ({ id, name: AgentiModels.bareName(id, p), group: "main" })))
+        .catch((err) => { delete modelLists[p]; throw err; });
+      return modelLists[p];
+    }
+    async function paintModels() {
+      const host = $id("eng2-models");
+      const status = await AgentiModels.status().catch(() => null) || {};
+      host.innerHTML = AgentiModels.PROVIDERS.map((p) => {
+        const info = status[p.id] || {};
+        const all = modelEntries.includes(wild(p.id));
+        return `<div class="eng-provider" data-provider="${p.id}">
+          <label class="check-row eng-provider-all">
+            <input type="checkbox" id="eng2-all-${p.id}" ${all ? "checked" : ""}>
+            <span class="cat-icon" aria-hidden="true">${Agenti.icon(p.icon, 14)}</span>
+            <span><span class="check-title">All ${esc(p.id === "local" ? "self-hosted" : p.name)} models</span>
+              ${info.ready === false ? `<span class="hint"> · not set up yet (Settings → AI providers)</span>` : ""}</span>
+          </label>
+          <div class="eng-provider-models" ${all ? "hidden" : ""}></div>
+        </div>`;
+      }).join("");
+      for (const p of AgentiModels.PROVIDERS) {
+        const box = host.querySelector(`[data-provider="${p.id}"]`);
+        box.querySelector(`#eng2-all-${p.id}`).addEventListener("change", (e) => toggleAll(p.id, e.target.checked));
+        if (!modelEntries.includes(wild(p.id))) paintProviderModels(p, box.querySelector(".eng-provider-models"), status[p.id]);
+      }
+    }
+    async function paintProviderModels(p, el, info) {
+      el.hidden = false;
+      const mine = modelEntries.filter((e) => entryProvider(e) === p.id);
+      let menu = [];
+      if (info && info.ready === false) {
+        el.innerHTML = `<p class="hint">Set this provider up in Settings → AI providers to choose its models.</p>`;
+      } else {
+        el.innerHTML = `<p class="hint">Loading ${esc(p.name)} models…</p>`;
+        try { menu = await listFor(p.id); } catch (err) {
+          el.innerHTML = `<p class="hint">${esc(Agenti.errorText(err))}</p>`;
+        }
+      }
+      // Entries the key does not list right now stay visible, so nothing is dropped unseen.
+      const unlisted = mine.filter((e) => !menu.some((m) => entryCovers(e, m, p.id)));
+      const rows = menu.map((m) => ({ id: m.id, name: m.name, more: m.group !== "main", on: mine.some((e) => entryCovers(e, m, p.id)) }))
+        .concat(unlisted.map((e) => ({ id: e, name: AgentiModels.bareName(e, p.id), note: "not offered by the key right now", on: true })));
+      if (!rows.length) { if (menu.length === 0 && !(info && info.ready === false) && !el.querySelector(".hint")) el.innerHTML = `<p class="hint">No model listed.</p>`; return; }
+      const cb = (r, i) => `<label class="check-row eng-model">
+          <input type="checkbox" id="eng2-m-${p.id}-${i}" data-model="${esc(r.id)}" ${r.on ? "checked" : ""}>
+          <span>${esc(r.name)}${r.note ? ` <span class="hint">· ${esc(r.note)}</span>` : ""}</span></label>`;
+      const main = rows.filter((r) => !r.more), more = rows.filter((r) => r.more);
+      el.innerHTML = `<div class="eng-model-grid">${main.map((r) => cb(r, rows.indexOf(r))).join("")}</div>`
+        + (more.length ? `<details class="eng-more"${more.some((r) => r.on) ? " open" : ""}><summary>More ${esc(p.name)} models (${more.length})</summary>
+            <div class="eng-model-grid">${more.map((r) => cb(r, rows.indexOf(r))).join("")}</div></details>` : "");
+      // A change rewrites this provider's part of the list from its boxes, so
+      // what is ticked is exactly what is saved (an old alias such as "opus"
+      // becomes the models it covered, and unticking one leaves the rest).
+      el.querySelectorAll("input[data-model]").forEach((box) => box.addEventListener("change", () => {
+        modelEntries = modelEntries.filter((e) => entryProvider(e) !== p.id)
+          .concat([...el.querySelectorAll("input[data-model]:checked")].map((b) => b.dataset.model));
+        refreshButtons();
+      }));
+    }
+    async function toggleAll(pid, on) {
+      const p = AgentiModels.PROVIDERS.find((x) => x.id === pid);
+      const el = $id("eng2-models").querySelector(`[data-provider="${pid}"] .eng-provider-models`);
+      modelEntries = modelEntries.filter((e) => entryProvider(e) !== pid);
+      if (on) {
+        modelEntries.push(wild(pid));
+        el.hidden = true;
+      } else {
+        // Narrowing starts from the provider's main models, ticked: untick what to leave out.
+        try { (await listFor(pid)).filter((m) => m.group === "main").forEach((m) => modelEntries.push(m.id)); } catch (e) { /* shown in the list */ }
+        const status = await AgentiModels.status().catch(() => null) || {};
+        await paintProviderModels(p, el, status[pid]);
+      }
+      refreshButtons();
+    }
+
+    // ---- Advanced: model prices, one row each ----
+    function priceRow(name = "", pair = ["", ""]) {
+      const i = crypto.randomUUID().slice(0, 8);
+      const row = document.createElement("div");
+      row.className = "eng-price-row";
+      row.innerHTML = `
+        <div class="field"><label for="eng2-pm-${i}">Model</label>
+          <input id="eng2-pm-${i}" data-price="model" value="${esc(name)}" placeholder="e.g. openai:gpt-6.1-sol" autocomplete="off" spellcheck="false"></div>
+        <div class="field"><label for="eng2-pi-${i}">Input price</label>
+          <input id="eng2-pi-${i}" data-price="in" type="number" min="0" step="0.01" value="${esc(String(pair[0]))}"></div>
+        <div class="field"><label for="eng2-po-${i}">Output price</label>
+          <input id="eng2-po-${i}" data-price="out" type="number" min="0" step="0.01" value="${esc(String(pair[1]))}"></div>
+        <button type="button" class="btn btn-sm icon-only" aria-label="Remove this price" title="Remove this price">${Agenti.icon("close", 14)}</button>`;
+      row.querySelector("button").addEventListener("click", () => { row.remove(); refreshButtons(); });
+      return row;
+    }
+    function paintPrices(prices) {
+      const host = $id("eng2-model-prices");
+      host.replaceChildren(...Object.entries(prices).map(([n, pair]) => priceRow(n, pair)));
+      $id("eng-prices").open = Object.keys(prices).length > 0;
+    }
+    $id("eng2-add-price").addEventListener("click", () => {
+      const row = priceRow();
+      $id("eng2-model-prices").appendChild(row);
+      row.querySelector("input").focus();
+      refreshButtons();
+    });
+    function pricesFromForm() {
+      const out = {};
+      for (const row of $id("eng2-model-prices").querySelectorAll(".eng-price-row")) {
+        const name = row.querySelector('[data-price="model"]').value.trim();
+        const pin = row.querySelector('[data-price="in"]').value, pout = row.querySelector('[data-price="out"]').value;
+        if (!name && !pin && !pout) continue;
+        const values = [Number(pin), Number(pout)];
+        if (!name || pin === "" || pout === "" || values.some((v) => !Number.isFinite(v) || v < 0)) {
+          throw new Error("Each price needs a model name and two amounts of 0 or more: what the provider charges per million tokens read (input) and written (output).");
+        }
+        out[name] = values;
+      }
+      return out;
+    }
     const edited = () => formState() !== snapshot;
 
     // Pending view: each field the change touches says so, with what is in
@@ -288,18 +423,12 @@ AgentiSettings.engagement = function (ctx) {
         enabled_capabilities: $id("eng2-exploitation-enabled").checked ? ["exploit"] : [],
         retention_days: parseInt($id("eng2-retention").value, 10) || 0,
         redact: linesOf("eng2-redact"),
-        allowed_models: linesOf("eng2-models"),
-        model_prices: {},
+        allowed_models: [...modelEntries],
+        model_prices: pricesFromForm(),
       };
-      for (const line of linesOf("eng2-model-prices")) {
-        const [name, pair, extra] = line.split("=");
-        const parts = (pair || "").split(",");
-        const values = parts.map(Number);
-        if (!name || extra !== undefined || parts.some((v) => !v.trim()) || values.length !== 2 || values.some((v) => !Number.isFinite(v) || v < 0)) {
-          throw new Error("Write each price as provider:model=input,output, two prices in USD per million tokens.");
-        }
-        body.model_prices[name] = values;
-      }
+      // An empty list means "the platform default" to the server, which would
+      // quietly allow everything again: refuse it here, in words.
+      if (!body.allowed_models.length) throw new Error("Choose at least one model operators can use.");
       // Each ceiling: reset to the platform default, or a new value, or left alone.
       for (const [key, clear, field, num] of [["turns", "clear_max_turns_ceiling", "max_turns_ceiling", (v) => parseInt(v, 10)],
                                               ["budget", "clear_max_budget_ceiling", "max_budget_ceiling", parseFloat],

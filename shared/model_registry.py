@@ -24,6 +24,7 @@ import http.client
 import re
 import time
 import urllib.request
+from pathlib import Path
 from urllib.parse import urlsplit
 from dataclasses import dataclass
 
@@ -143,15 +144,51 @@ def allowed(name: str, entries: list[str]) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Prices: USD per million tokens (input, output). Claude's spend is the Claude
-# SDK's own figure; for the OpenAI-compatible engine the organization states
-# the price of each cloud model it allows (policy.model_prices), because a
-# table here would go stale and an unbounded spend must never be the default.
-# A self-hosted model costs nothing (turns and the wall clock still bound it).
+# Prices: USD per million tokens. Claude's spend is the Claude SDK's own
+# figure; for the OpenAI-compatible engine a run's dollar budget is tokens x
+# price. Agenti ships list prices (model-prices.json, refreshed each release);
+# an admin's price (policy.model_prices) wins over it. A cloud model on
+# neither still runs (user's decision, 2026-12-17): its turn and time caps
+# bound it, and its cost is reported as not tracked. A self-hosted model
+# costs nothing.
 # ---------------------------------------------------------------------------
-def price_for(name: str, model_prices: dict | None) -> tuple[float, float] | None:
-    """(input, output) USD per million tokens, or None when unknown."""
-    provider, _ = split(name)
+_DATED = re.compile(r"-(\d{4}-\d{2}-\d{2}|\d{8})$")
+_BUILTIN: dict | None = None
+
+
+UNPRICED_NOTE = ("not tracked: Agenti knows no price for this model, so the run was bounded by its turn "
+                 "and time caps instead of the dollar budget (an admin can add a price in Settings → "
+                 "Engagement → Advanced)")
+
+
+def builtin_prices() -> dict:
+    """{provider: {model id: [in, out] or [in, out, long in, long out, above]}}."""
+    global _BUILTIN
+    if _BUILTIN is None:
+        try:
+            data = json.loads((Path(__file__).resolve().parent / "model-prices.json").read_text())
+            _BUILTIN = {p: dict(data.get(p) or {}) for p in PROVIDERS}
+        except (OSError, ValueError):
+            _BUILTIN = {p: {} for p in PROVIDERS}
+    return _BUILTIN
+
+
+def _price_tuple(v) -> tuple | None:
+    if not isinstance(v, (list, tuple)) or len(v) not in (2, 5):
+        return None
+    try:
+        out = tuple(float(x) for x in v)
+    except (TypeError, ValueError):
+        return None
+    return out if all(x >= 0 for x in out) else None
+
+
+def price_for(name: str, model_prices: dict | None) -> tuple | None:
+    """(input, output) USD per million tokens, or (input, output, long input,
+    long output, above) when long requests cost more; None when unknown.
+    The admin's price first, then the built-in list (a dated id takes its
+    family's price)."""
+    provider, model = split(name)
     if PROVIDERS[provider].free:
         return (0.0, 0.0)
     want = canonical(name)
@@ -161,11 +198,191 @@ def price_for(name: str, model_prices: dict | None) -> tuple[float, float] | Non
                 return (float(v[0]), float(v[1]))
         except (ModelNameError, TypeError, ValueError):
             continue
+    table = builtin_prices().get(provider) or {}
+    for candidate in (model, _DATED.sub("", model)):
+        found = _price_tuple(table.get(candidate))
+        if found:
+            return found
     return None
 
 
-def cost_usd(price: tuple[float, float], prompt_tokens: int, completion_tokens: int) -> float:
-    return (prompt_tokens * price[0] + completion_tokens * price[1]) / 1_000_000
+def price_source(name: str, model_prices: dict | None) -> str:
+    """'free', 'admin', 'builtin' or 'none': where a model's price comes from."""
+    provider, _ = split(name)
+    if PROVIDERS[provider].free:
+        return "free"
+    if price_for(name, model_prices) is None:
+        return "none"
+    return "builtin" if price_for(name, None) == price_for(name, model_prices) and not any(
+        _same(k, name) for k in (model_prices or {})) else "admin"
+
+
+def _same(a: str, b: str) -> bool:
+    try:
+        return canonical(a) == canonical(b)
+    except ModelNameError:
+        return False
+
+
+def cost_usd(price: tuple, prompt_tokens: int, completion_tokens: int) -> float:
+    """What one request cost. A long request (input above the price's
+    threshold) is charged at the long rates for all of it, as providers do."""
+    pin, pout = price[0], price[1]
+    if len(price) == 5 and prompt_tokens > price[4]:
+        pin, pout = price[2], price[3]
+    return (prompt_tokens * pin + completion_tokens * pout) / 1_000_000
+
+
+# ---------------------------------------------------------------------------
+# How a model reads in a menu (user's notes, 2026-12-17: "a clean dropdown of
+# choices", like the Claude and ChatGPT apps). A provider's /models answer
+# lists everything the key can call, speech and image models included; only
+# models that can run an agent are offered, the newest of each family first,
+# the rest under "More models".
+# ---------------------------------------------------------------------------
+_NOT_AGENTS = re.compile(r"(^|-)(tts|transcribe|diarize|audio|realtime|embedding|embed|whisper|dall-e|image|"
+                         r"moderation|search-api|search-preview|davinci|babbage|computer-use|sora|instruct)(-|$)",
+                         re.IGNORECASE)
+_LOWER_WORDS = {"mini", "nano", "preview", "latest"}
+EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
+EFFORT_LABELS = {"low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra", "max": "Max"}
+# The everyday model of each provider, chosen first in a fresh browser (not
+# the dearest of the list): the family the providers' own apps start on.
+RECOMMENDED_FAMILY = {"anthropic": "opus", "openai": "sol"}
+
+
+def agent_capable(provider: str, model: str) -> bool:
+    """False for a model that cannot hold a tool-using conversation."""
+    if provider == "local":
+        return True
+    return not _NOT_AGENTS.search(model)
+
+
+def _version(model: str) -> tuple[str, tuple]:
+    """(family, version) of a model id: ("sol", (6, 1)) for gpt-6.1-sol,
+    ("opus", (5, 5)) for claude-opus-5-5, ("", ()) when it has none."""
+    m = _DATED.sub("", model)
+    if m.startswith("claude-"):
+        parts = m[len("claude-"):].split("-")
+        nums = [int(x) for x in parts[1:] if x.isdigit()]
+        return parts[0], tuple(nums)
+    g = re.match(r"^(gpt|o)-?(\d+(?:\.\d+)?)(o?)(?:-(.*))?$", m)
+    if g:
+        ver = tuple(int(x) for x in g.group(2).split("."))
+        family = (g.group(1) + g.group(3) + "-" + (g.group(4) or "")).rstrip("-")
+        return family, ver
+    return m, ()
+
+
+def display_name(provider: str, model: str, api_name: str = "") -> str:
+    """'Opus 5.5', 'GPT-6.1 Sol', 'GPT-4o mini (2024-07-18)'."""
+    dated = _DATED.search(model)
+    when = ""
+    if dated:
+        d = dated.group(1).replace("-", "")
+        when = f" ({d[:4]}-{d[4:6]}-{d[6:]})"
+    if provider == "anthropic" and api_name:
+        return api_name.removeprefix("Claude ").strip() or model
+    base = _DATED.sub("", model)
+    if provider == "anthropic" and base.startswith("claude-"):
+        family, ver = _version(base)
+        return f"{family.title()} {'.'.join(map(str, ver))}".strip() + when
+    if provider == "openai":
+        if base == "chat-latest":
+            return "ChatGPT latest"
+        words = base.split("-")
+        out = []
+        i = 0
+        if words[0] == "gpt" and len(words) > 1:
+            out.append("GPT-" + words[1])
+            i = 2
+        for w in words[i:]:
+            out.append(w if (w in _LOWER_WORDS or re.match(r"^o\d", w) or w[:1].isdigit()) else w.title())
+        return " ".join(out) + when
+    return model
+
+
+def effort_levels(provider: str, model: str) -> list[str]:
+    """The effort settings a model accepts ([] = none: the menu hides the
+    chooser and a start refuses --effort). Claude: the effort parameter
+    (Opus 4.5: low-high; Opus/Sonnet 4.6: + max; 4.7 and later, Sonnet 5,
+    Haiku 5.5, Fable, Mythos: all five; Sonnet/Haiku 4.5: none). OpenAI:
+    reasoning.effort on its reasoning models (GPT-5 and later, the o-series),
+    xhigh from GPT-5.2."""
+    family, ver = _version(model)
+    if provider == "anthropic":
+        if family in ("fable", "mythos"):
+            return list(EFFORT_LEVELS)
+        if not ver:
+            return []
+        if family == "opus":
+            if ver >= (4, 7):
+                return list(EFFORT_LEVELS)
+            if ver >= (4, 6):
+                return ["low", "medium", "high", "max"]
+            return ["low", "medium", "high"] if ver >= (4, 5) else []
+        if family == "sonnet":
+            if ver >= (5,):
+                return list(EFFORT_LEVELS)
+            return ["low", "medium", "high", "max"] if ver >= (4, 6) else []
+        if family == "haiku":
+            return list(EFFORT_LEVELS) if ver >= (5,) else []
+        return []
+    if provider == "openai":
+        if not ver or not (family.startswith("gpt") or family.startswith("o")):
+            return []
+        if family.startswith("gpt") and ver < (5,):
+            return []
+        levels = ["low", "medium", "high"]
+        return levels + ["xhigh"] if family.startswith("gpt") and ver >= (5, 2) else levels
+    return []
+
+
+def menu(provider: str, models: list[str], names: dict | None = None,
+         model_prices: dict | None = None) -> list[dict]:
+    """The models a person can pick, in menu order: each {id, name, group
+    ("main" | "more"), effort, priced}. Main = the newest model of each family
+    from the newest generation (the way the Claude and ChatGPT apps list
+    them), most capable (dearest) first; More = everything else, newest first."""
+    names = names or {}
+    rows = []
+    for full in models:
+        bare = full.split(":", 1)[1] if full.startswith(provider + ":") else full
+        if not agent_capable(provider, bare):
+            continue
+        family, ver = _version(bare)
+        price = price_for(full if ":" in full or provider == "anthropic" else f"{provider}:{full}", model_prices) \
+            if provider != "local" else (0.0, 0.0)
+        rows.append({"id": full, "bare": bare, "family": family, "ver": ver, "dated": bool(_DATED.search(bare)),
+                     "name": display_name(provider, bare, names.get(full, "") or names.get(bare, "")),
+                     "effort": effort_levels(provider, bare), "price": price})
+    newest_major = max((r["ver"][0] for r in rows if r["ver"] and not r["dated"]), default=None)
+    best: dict = {}
+    for r in rows:
+        if r["dated"] or not r["ver"] or r["ver"][0] != newest_major:
+            continue
+        if r["family"] not in best or r["ver"] > best[r["family"]]["ver"]:
+            best[r["family"]] = r
+    main = {id(r) for r in best.values()}
+    if provider == "local" or newest_major is None:
+        main = {id(r) for r in rows}          # a model server's own names: no generations to sort by
+    out = []
+    for r in rows:
+        out.append({"id": r["id"], "name": r["name"], "group": "main" if id(r) in main else "more",
+                    "effort": r["effort"], "priced": r["price"] is not None,
+                    "recommended": False,
+                    "_family": r["family"],
+                    "_key": (0 if id(r) in main else 1, -(r["price"][0] if r["price"] else 0) if id(r) in main else 0,
+                             0 if r["ver"] else 1, tuple(-x for x in r["ver"]), r["dated"], r["name"])})
+    out.sort(key=lambda d: d["_key"])
+    mains = [d for d in out if d["group"] == "main"]
+    pick = next((d for d in mains if d["_family"].rsplit("-", 1)[-1] == RECOMMENDED_FAMILY.get(provider)), mains[0] if mains else None)
+    if pick:
+        pick["recommended"] = True           # chosen first when this browser has no remembered model
+    for d in out:
+        d.pop("_key")
+        d.pop("_family")
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -278,9 +495,12 @@ def _read_by(response, deadline: float) -> bytes:
 
 
 def list_models(provider: str, *, api_key: str = "", base_url: str = "",
-                opener=urllib.request.urlopen, timeout: float = 15, relay: str = "") -> list[str]:
+                opener=urllib.request.urlopen, timeout: float = 15, relay: str = "",
+                names: dict | None = None) -> list[str]:
     """The model ids the provider says this key can use, as Agenti names them
-    (sorted). Raises RuntimeError with a plain reason on any failure."""
+    (sorted). Raises RuntimeError with a plain reason on any failure. With
+    `names`, fills it with the provider's own readable name of each model
+    where it gives one (Anthropic's display_name)."""
     p = PROVIDERS.get(provider)
     if p is None:
         raise RuntimeError(f"unknown provider '{provider}' (one of {', '.join(PROVIDERS)})")
@@ -319,11 +539,17 @@ def list_models(provider: str, *, api_key: str = "", base_url: str = "",
         # URLs and transport exceptions can contain provider credentials.
         # Never send either back to the CLI or the web tier.
         raise RuntimeError(f"could not reach {p.label} ({type(e).__name__}); check the server address, API key and relay allow-list") from e
-    ids = [str(m.get("id")) for m in (data.get("data") or []) if isinstance(m, dict) and m.get("id")]
     out = []
-    for i in ids:
+    for m in data.get("data") or []:
+        if not isinstance(m, dict) or not m.get("id"):
+            continue
+        i = str(m.get("id"))
         try:
-            out.append(canonical(i if p.bare_ids else f"{p.name}:{i}"))
+            name = canonical(i if p.bare_ids else f"{p.name}:{i}")
         except ModelNameError:
             continue
+        out.append(name)
+        label = m.get("display_name")
+        if names is not None and isinstance(label, str) and 0 < len(label) <= 80 and label.isprintable():
+            names[name] = label
     return sorted(set(out))

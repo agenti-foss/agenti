@@ -17,7 +17,8 @@
 //   - the team chat repainting only what a new snapshot changed
 //     (fixtures/team-chat.json);
 //   - Settings reading each admin tab's data when the tab first opens;
-//   - the Docs search: in place from the bar, This page / All docs, the panel.
+//   - the Docs search: in place from the bar, This page / All docs, the panel;
+//   - the launch page's model menu: newest models first, More models, effort.
 // Each check prints ok/FAIL; any FAIL exits 1.
 const { chromium } = require("playwright-core");
 const { spawn } = require("child_process");
@@ -454,6 +455,78 @@ async function settingsPaneChecks(ctx) {
   await p.close();
 }
 
+// The launch page's model menu (models.js): reads like the Claude and ChatGPT
+// apps' model chip, chooses the recommended model first, keeps older ones
+// under More models, offers the effort levels the chosen model takes, and
+// sends both with the start.
+async function modelMenuChecks(ctx) {
+  const { p, errors } = await openPage(ctx, "signed-in", "/launch.html");
+  await p.evaluate(() => { localStorage.removeItem("agenti-last-model"); localStorage.removeItem("agenti-last-effort"); });
+  await p.click("[data-agent=enum]");
+  const btn = "#run-model-picker .model-button";
+  await p.waitForSelector(`${btn}:not(:disabled)`);
+  check("model menu: the recommended model is chosen first, by its readable name",
+    (await p.textContent(`${btn} .mb-name`)).trim() === "Opus 5.5", await p.textContent(`${btn} .mb-name`));
+  await p.click(btn);
+  const main = await p.$$eval("#run-model-picker [data-main] .mm-name", (els) => els.map((e) => e.textContent));
+  check("model menu: the main list is the newest of each family", JSON.stringify(main) === JSON.stringify(["Fable 5.2", "Opus 5.5", "Sonnet 5.5", "Haiku 5.5"]), main);
+  const more = await p.$$eval("#run-model-picker [data-more] .mm-name", (els) => els.map((e) => e.textContent));
+  check("model menu: older models wait under More models", more.length === 3 && more.includes("Haiku 4.5"), more);
+  const levels = await p.$$eval("#run-model-picker .mm-level", (els) => els.map((e) => e.textContent.trim()));
+  check("model menu: the effort levels this model takes, Auto first", JSON.stringify(levels) === JSON.stringify(["Auto", "Low", "Medium", "High", "Extra", "Max"]), levels);
+  await p.click("#run-model-picker .mm-level:has(input[value=high])");
+  check("model menu: choosing an effort closes the menu and shows it on the button",
+    await p.isHidden("#run-model-picker .model-menu") && (await p.textContent(`${btn} .mb-effort`)).trim() === "High");
+  await p.click(btn);
+  await p.click("#run-model-picker .mm-more summary");
+  await p.click("#run-model-picker .mm-row:has(input[value='claude-haiku-4-5-20251001'])");
+  check("model menu: a model with no effort setting closes the menu and drops the effort",
+    await p.isHidden("#run-model-picker .model-menu") && await p.isHidden(`${btn} .mb-effort`));
+  await p.click(btn);
+  await p.keyboard.press("Escape");
+  check("model menu: Escape closes it and puts focus back on the button",
+    await p.isHidden("#run-model-picker .model-menu") && await p.evaluate((b) => document.activeElement === document.querySelector(b), btn));
+  check("model menu: no script errors", errors.length === 0, errors);
+  await p.close();
+}
+
+// Settings → Engagement: the models operators can use are ticked, not typed. What is ticked is
+// exactly what is saved (an old alias becomes the models it covered), and a price needs both amounts.
+async function engagementModelChecks(ctx) {
+  const { p, errors } = await openPage(ctx, "signed-in", "/settings.html#engagement");
+  await p.click("#eng-edit-btn");
+  await p.waitForSelector("#eng2-models .eng-model");
+  // Saving opens the sign-in popup; catch the body it would send instead.
+  await p.evaluate(() => { Agenti.approvePost = async (path, body) => { window.__saved = body; throw new Error("caught"); }; });
+  const saved = async () => {
+    await p.evaluate(() => { window.__saved = null; });
+    await p.click("#engagement-save");
+    return p.evaluate(() => window.__saved);
+  };
+  const ticked = await p.$$eval('#eng2-models [data-provider=anthropic] input[data-model]:checked', (els) => els.map((e) => e.dataset.model));
+  check("engagement models: the record's short names tick every model they cover",
+    ticked.includes("claude-opus-5-5") && ticked.includes("claude-haiku-4-5-20251001") && !ticked.includes("claude-fable-5-2"), ticked);
+  check("engagement models: a model the key no longer lists stays visible, ticked",
+    await p.isChecked('#eng2-models input[data-model="openai:gpt-5.6-terra"]'));
+  await p.uncheck('#eng2-models input[data-model="claude-opus-5"]');
+  let body = await saved();
+  const models = (body && body.allowed_models) || [];
+  check("engagement models: unticking one model saves the others, by name",
+    models.includes("claude-opus-5-5") && !models.includes("claude-opus-5") && !models.includes("opus") && models.includes("openai:gpt-5.6-terra"), models);
+  await p.check("#eng2-all-openai");
+  body = await saved();
+  check("engagement models: All ChatGPT models saves openai:* in place of the single models",
+    body && body.allowed_models.includes("openai:*") && !body.allowed_models.includes("openai:gpt-5.6-terra"), body && body.allowed_models);
+  check("engagement models: the prices already set are kept", body && JSON.stringify(body.model_prices) === JSON.stringify({ "openai:gpt-5.6-terra": [2, 12] }), body && body.model_prices);
+  await p.click("#eng2-add-price");
+  await p.fill("#eng2-model-prices .eng-price-row:last-child [data-price=model]", "openai:my-finetune");
+  body = await saved();
+  check("engagement models: a price with no amounts is refused, in words",
+    body === null && /two amounts/.test(await p.textContent("#engagement-banner")), await p.textContent("#engagement-banner"));
+  check("engagement models: no script errors", errors.length === 0, errors);
+  await p.close();
+}
+
 // A refusal's stable code (the server's X-Agenti-Code header) is on the error, so a page reacts
 // to the code and never to the words.
 async function errorCodeChecks(p) {
@@ -573,6 +646,8 @@ async function docsSearchChecks(ctx) {
     await teamChatChecks(ctx, false);
     await teamChatChecks(ctx, true);
     await docsSearchChecks(ctx);
+    await modelMenuChecks(ctx);
+    await engagementModelChecks(ctx);
     const missed = await (await fetch(`${BASE}/__misses`)).json();
     check("every API call was recorded", missed.length === 0, missed);
     await ctx.close();

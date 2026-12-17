@@ -172,7 +172,7 @@ def check(argv: list[str]) -> None:
         i = 1
         while i < len(argv):
             option = argv[i]
-            if option == "--status":
+            if option in ("--status", "--all"):
                 i += 1
                 continue
             _need(option in ("--provider", "--agent") and i + 1 < len(argv), "models options")

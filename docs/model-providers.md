@@ -77,9 +77,14 @@ of them lives in the model adapter:
 - Old names keep working: `haiku`, `sonnet`, `opus` and bare `claude-…` ids
   mean `anthropic:…`.
 - The org's `allowed_models` may list any such name, or `<provider>:*` for
-  every model of a provider. The default is `anthropic:*` plus the three old
-  aliases, so nothing changes for an existing install until an admin adds
-  another provider.
+  every model of a provider. The default (user decision 2026-12-17) is
+  `anthropic:*`, `openai:*`, `local:*`: every model of every provider with a key;
+  Settings → Engagement narrows it with a checkbox list per provider.
+- The launch menu (`model_registry.menu`): agent-capable models only (no speech,
+  image, embedding, moderation), readable names, the newest of each family
+  first and the rest under "More models", a recommended one, and the effort
+  levels each takes (`effort_levels`; Claude SDK `effort`, OpenAI
+  `reasoning.effort`; `start --effort`, checked in precheck and `load_run_config`).
 - The launch page lists what the key can use: each provider's `GET /v1/models`
   through the relay (`model_registry.list_models`), filtered by the policy.
 
@@ -104,11 +109,12 @@ relay tunnels the TCP connection the same way.
 - **Turns:** the engine counts model calls; `max_turns` ends the run as the SDK
   does (`error_max_turns`).
 - **Budget:** cost = tokens x price. Claude: the SDK's own figure. OpenAI:
-  `model_registry.PRICES` (USD per million input/output tokens) for known
-  models, plus admin-set prices in the policy (`model_prices`). A cloud model
-  with no known price is **refused at start** with the command that sets one:
-  an unbounded spend must never be the silent default. Self-hosted models cost
-  0 (turns and the wall clock still bound them).
+  admin-set prices in the policy (`model_prices`) first, then the shipped list
+  `model-prices.json` (USD per million input/output tokens, long-context rates
+  where a provider has them; updated each release). Since 2026-12-17 (user
+  decision) a cloud model with no known price **runs**, bounded by its turn and
+  time caps; its cost is reported as "not tracked" (`UNPRICED_NOTE`), never as
+  $0. Self-hosted models cost 0 (turns and the wall clock still bound them).
 - **Wall clock:** unchanged (`session_runner`'s deadline).
 
 ### Events

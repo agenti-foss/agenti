@@ -297,7 +297,8 @@ async def run_session(s: Session) -> int:
     # report function — an accepted, documented trade. Taken before prepare()
     # so the run's duration and its wall-clock budget include that work.
     started = time.time()
-    print(f"[{profile.model}] {s.engagement_id or 'run'} | "
+    print(f"[{profile.model}{' · effort ' + profile.effort if getattr(profile, 'effort', None) else ''}] "
+          f"{s.engagement_id or 'run'} | "
           f"scope {s.target_label} | "
           f"<= {profile.max_turns} turns, "
           f"<= ${profile.max_budget_usd}, <= {profile.timeout_s}s\n")
@@ -388,6 +389,7 @@ async def run_session(s: Session) -> int:
         state_dir=profile.data_root / "state",
         env=agent_runtime.cli_env(),
         model_prices=agent_runtime.run_model_prices(s.org_dir),
+        effort=getattr(profile, "effort", None),
         logger=log,
     )
 
