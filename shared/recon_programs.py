@@ -295,7 +295,7 @@ NMAP = Program(
         # 9), so nmap scans by connecting: -sS, -sU, -O, -PE, --traceroute and
         # --badsum cannot work and are not offered.
         ("-sT -sV -sn -Pn -n -v -vv --open --reason -F -6 --version-light --version-all "
-         "--system-dns --no-stylesheet",
+         "--system-dns --no-stylesheet --unprivileged",
          _f("a scan type or switch")),
         ("-p", _f("ports, e.g. 22,80,443 or 1-1000 or - for all", "ports", attached=True)),
         ("--top-ports", _f("scan the N most common ports", "int")),
@@ -310,7 +310,11 @@ NMAP = Program(
     # -n always: targets are literal IPs, and the run's kernel fence (scope.conf)
     # blocks the DNS server, so nmap's reverse lookups hang until run_scan's own
     # time limit (15 minutes) instead of failing.
-    prepend=("-n",),
+    # --unprivileged always: Kali's /usr/bin/nmap adds --privileged for any
+    # non-root caller (the binary has file capabilities a run never gets), so
+    # a scan without -sT chose a SYN scan and failed "Operation not permitted"
+    # (live test, 2026-12-17). This makes nmap connect, as the run must.
+    prepend=("-n", "--unprivileged"),
     examples=("nmap -sT -sV -p 22,80,443 10.0.0.5", "nmap -sn 10.0.0.0/24", "nmap -sV --script=http-title,ssl-cert -p 443 10.0.0.5"),
 )
 

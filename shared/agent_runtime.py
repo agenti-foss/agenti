@@ -1613,6 +1613,16 @@ def report_inputs(agent_dir: Path, since: float | None = None) -> list[str]:
     first = st.get("started")
     if since is not None and isinstance(first, (int, float)) and not isinstance(first, bool):
         since = min(since, float(first))
+    if since is not None:
+        # The launch instructions (start --say) are written just after
+        # run-config.json and before the unit starts, so they predate the run's
+        # own start time: the same window the run took them in with
+        # (pending_inbox: run-config.json's mtime, less 5 s). They are operator
+        # input like any other and the report reproduces them (invariant 6).
+        try:
+            since = min(since, (Path(agent_dir) / "run-config.json").stat().st_mtime - 4)
+        except OSError:
+            pass
     return run_files.report_section(agent_dir) + operator_notes_section(agent_dir, since=since)
 
 

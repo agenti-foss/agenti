@@ -374,6 +374,15 @@ _ri = agent_runtime.report_inputs(adir, since=3000.0)          # resumed at 3000
 check("a resumed run's report keeps the notes from before it was stopped",
       sum(1 for l in _ri if l.startswith("- **")), 2)
 (adir / "state" / "state.json").unlink()
+# The launch instructions (start --say) are written just after run-config.json,
+# a moment before the run's own start time; its report reproduces them.
+import os as _os0
+(adir / "run-config.json").write_text("{}")
+_os0.utime(adir / "run-config.json", (1999.0, 1999.0))
+_ri = agent_runtime.report_inputs(adir, since=2003.0)          # started 3 s after the start command
+check("the instructions given at launch are in the report (live test, 2026-12-17)",
+      any("this run" in l for l in _ri) and not any("previous run" in l for l in _ri), True)
+(adir / "run-config.json").unlink()
 
 # A resume that fell back to a fresh start: the old resume marker stays (root
 # wrote it), but the fresh run must not be handed old steering messages.
