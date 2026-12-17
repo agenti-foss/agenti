@@ -101,13 +101,16 @@ const AgentiMarkdown = (() => {
   function inline(text, opts) {
     const o = opts || {};
     const rx = o.docLink ? INLINE_DOCS : INLINE;
-    let out = ""; let pos = 0; let m;
-    rx.lastIndex = 0;
-    while ((m = rx.exec(text)) !== null) {
+    // matchAll works on its own copy of the regex: the bold/italic branches
+    // call inline() again, which must not move this loop's position.
+    let out = ""; let pos = 0;
+    for (const m of text.matchAll(rx)) {
       if (m.index > pos) out += esc(text.slice(pos, m.index));
       const [, code, bold, link, italic] = m;
       if (code) out += `<code>${esc(code.slice(1, -1))}</code>`;
-      else if (bold) out += `<strong>${esc(bold.slice(2, -2))}</strong>`;
+      // Code inside bold or italic ("**`10.0.0.5` answered**", as models
+      // write): the same rules again, on text that holds no * of its own.
+      else if (bold) out += `<strong>${inline(bold.slice(2, -2), o)}</strong>`;
       else if (link) {
         const lm = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(link);
         if (/^https?:\/\//.test(lm[2])) {
@@ -116,7 +119,7 @@ const AgentiMarkdown = (() => {
           const local = o.docLink(lm[2]);
           out += local ? `<a href="${esc(local)}">${esc(lm[1])}</a>` : esc(lm[1]);
         }
-      } else if (italic) out += `<em>${esc(italic.slice(1, -1))}</em>`;
+      } else if (italic) out += `<em>${inline(italic.slice(1, -1), o)}</em>`;
       pos = m.index + m[0].length;
     }
     if (pos < text.length) out += esc(text.slice(pos));

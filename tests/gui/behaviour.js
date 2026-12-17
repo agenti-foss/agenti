@@ -161,6 +161,10 @@ async function hiddenTabChecks(p) {
 }
 
 async function sharedPieceChecks(p) {
+  const md = await p.evaluate(() => typeof AgentiMarkdown === "undefined" ? null
+    : AgentiMarkdown.render("**`10.0.0.5` answered** and *`ftp` too*"));
+  check("markdown: code inside bold or italic is code, not backticks (as models write findings)",
+    md !== null && /<strong><code>10\.0\.0\.5<\/code> answered<\/strong>/.test(md) && /<em><code>ftp<\/code> too<\/em>/.test(md), md);
   const feed = await p.evaluate(() => {
     const el = document.createElement("div");
     document.body.appendChild(el);

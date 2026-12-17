@@ -192,13 +192,15 @@ def inline_runs(text: str) -> list[tuple[str, dict]]:
         if code:
             runs.append((code[1:-1], {"code": True}))
         elif bold:
-            runs.append((bold[2:-2], {"bold": True}))
+            # Code inside bold ("**`10.0.0.5` answered**"): the same rules on
+            # the inner text, each run keeping the bold (markdown.js mirrors it).
+            runs += [(t, {**f, "bold": True}) for t, f in inline_runs(bold[2:-2])]
         elif link:
             lm = re.match(r"\[([^\]]+)\]\(([^)]+)\)", link)
             runs.append((lm.group(1), {"bold": False}))
             runs.append((f" ({lm.group(2)})", {"code": True}))
         elif italic:
-            runs.append((italic[1:-1], {"italic": True}))
+            runs += [(t, {**f, "italic": True}) for t, f in inline_runs(italic[1:-1])]
         pos = m.end()
     if pos < len(text):
         runs.append((text[pos:], {}))

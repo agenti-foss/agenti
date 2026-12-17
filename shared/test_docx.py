@@ -226,5 +226,8 @@ if _shutil.which("node"):
 else:
     print("  [SKIP] markdown.js timing — node not installed")
 
+check("code inside bold keeps both (the browser renders it the same way)",
+      docx.inline_runs("**`10.0.0.5` answered** then"),
+      [("10.0.0.5", {"code": True, "bold": True}), (" answered", {"bold": True}), (" then", {})])
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)
