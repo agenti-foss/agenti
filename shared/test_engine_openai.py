@@ -460,7 +460,7 @@ check("OpenAI's 'no credits' (HTTP 429, insufficient_quota) is a billing problem
 check("...also known by its words when the code is missing",
       "no credit left" in P("openai", 429, "", "You exceeded your current quota, please check your plan and billing details."), True)
 check("Claude's SDK error kind billing_error names Anthropic's billing page",
-      "console.anthropic.com" in P("anthropic", code="billing_error"), True)
+      mr.BILLING_PAGES["anthropic"] in P("anthropic", code="billing_error"), True)
 check("a plain rate limit is not mistaken for billing",
       "limiting how fast" in P("openai", 429, "rate_limit_exceeded", "Rate limit reached for requests per min"), True)
 check("a refused key says who fixes it and where", P("openai", 401, "invalid_api_key", "Incorrect API key"),

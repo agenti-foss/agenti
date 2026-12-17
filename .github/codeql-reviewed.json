@@ -264,6 +264,18 @@
    "path": "shared/test_nikto_recon.py",
    "line": "check(\"...and never contacted cirt.net for updates\", \"cirt.net\" in p.stdout + p.stderr, False)",
    "reason": "A test asserting nikto's output never mentions its update host (run-3 F02); nothing is sanitized or fetched."
+  },
+  {
+   "rule": "py/clear-text-logging-sensitive-data",
+   "path": "shared/session_runner.py",
+   "line": "print(f\"[ERROR] {problem}\")",
+   "reason": "The provider's refusal in plain words (model_registry.provider_problem): the provider's name, an HTTP status, its error code and message with anything shaped like an API key replaced by [key hidden]. It goes to the run's journal on purpose, so the operator learns why a run stopped (the UX notes of 2026-12-17); no key or credential is ever part of it."
+  },
+  {
+   "rule": "py/clear-text-logging-sensitive-data",
+   "path": "shared/test_engine_openai.py",
+   "line": "print(f\"  [FAIL] {label}\\n         got  {got!r}\\n         want {want!r}\")",
+   "reason": "A unit test's failure report on the developer's terminal: it prints made-up test values (fake keys such as sk-test-..., stub messages), never a real credential."
   }
  ]
 }

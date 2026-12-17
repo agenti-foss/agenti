@@ -320,7 +320,7 @@ check("...but each says what happened", _lines,
 
 section("a Claude reply carrying an error kind becomes one plain sentence (user's notes, 2026-12-17)")
 check("billing_error names the provider and its billing page",
-      "console.anthropic.com" in session_runner.provider_refusal(
+      session_runner.model_registry.BILLING_PAGES["anthropic"] in session_runner.provider_refusal(
           _mk("AssistantMessage", content=[], error="billing_error"), "claude-sonnet-5-5"), True)
 check("...an ordinary reply, or any other message, gives nothing",
       (session_runner.provider_refusal(_mk("AssistantMessage", content=[], error=None), "sonnet"),
