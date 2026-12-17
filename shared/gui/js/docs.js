@@ -320,7 +320,8 @@ document.addEventListener("DOMContentLoaded", () => {
   // ---- "this page": mark the words in the text, step through them ----
   function unmarkFind() { unmark(article); matches = []; cur = -1; }
   function restoreHl() { highlight(hlTerms); }
-  const canAutoScroll = () => !bar || (dockInput && getComputedStyle(dockInput).display !== "none");
+  // Typing may scroll to a match only where the bar holds a field to carry on typing in (not on a phone).
+  const canAutoScroll = () => !bar || dockField();
 
   // The top of the page you can actually read: below the bar, and below the
   // panel when it hangs over the text from the real field.
