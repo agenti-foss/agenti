@@ -1153,7 +1153,7 @@ const Agenti = (() => {
     placeTip(btn);
     requestAnimationFrame(() => b.classList.add("show"));
     btn.setAttribute("aria-describedby", b.id);
-    btn.setAttribute("aria-expanded", "true");
+    if (btn.classList.contains("info-tip")) btn.setAttribute("aria-expanded", "true");
   }
   function hideTip(delay) {
     clearTimeout(tipHideTimer);
@@ -1162,17 +1162,19 @@ const Agenti = (() => {
       tipBubble.classList.remove("show");
       if (tipBubble.popover && tipBubble.matches(":popover-open")) tipBubble.hidePopover();
       tipOwner.removeAttribute("aria-describedby");
-      tipOwner.setAttribute("aria-expanded", "false");
+      if (tipOwner.classList.contains("info-tip")) tipOwner.setAttribute("aria-expanded", "false");
       tipOwner = null;
     };
     if (delay) tipHideTimer = setTimeout(go, delay); else go();
   }
+  // .hover-tip: the same bubble for a control that does something else when
+  // clicked (a provider logo naming itself): hover and focus only.
   document.addEventListener("mouseover", (e) => {
-    const btn = e.target.closest && e.target.closest(".info-tip");
+    const btn = e.target.closest && e.target.closest(".info-tip, .hover-tip");
     if (btn && hoverable() && btn !== tipOwner) showTip(btn);
   });
   document.addEventListener("mouseout", (e) => {
-    const btn = e.target.closest && e.target.closest(".info-tip");
+    const btn = e.target.closest && e.target.closest(".info-tip, .hover-tip");
     if (!btn || btn !== tipOwner || !hoverable()) return;
     if (e.relatedTarget && (btn.contains(e.relatedTarget) || (tipBubble && tipBubble.contains(e.relatedTarget)))) return;
     hideTip(120);   // time to move onto the bubble
@@ -1187,7 +1189,7 @@ const Agenti = (() => {
     if (tipOwner && !(tipBubble && tipBubble.contains(e.target))) hideTip();
   }, true);
   document.addEventListener("focusin", (e) => {
-    const btn = e.target.closest && e.target.closest(".info-tip");
+    const btn = e.target.closest && e.target.closest(".info-tip, .hover-tip");
     if (btn && btn.matches(":focus-visible")) showTip(btn);
     else if (tipOwner && e.target !== tipOwner) hideTip();
   });

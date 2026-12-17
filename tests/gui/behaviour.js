@@ -527,6 +527,32 @@ async function engagementModelChecks(ctx) {
   await p.close();
 }
 
+// The setup page's last step (user's notes, 2026-12-17): the dashboard one click away, a provider
+// logo opens its key field, the key passphrase appears only once a key is typed.
+async function setupFinishChecks(ctx) {
+  const { p, errors } = await openPage(ctx, "setup-finish", "/setup.html");
+  await p.waitForSelector("#finish-key-provider .provider-logo svg");
+  const goPrimary = () => p.$eval("#finish-go", (b) => b.classList.contains("btn-primary"));
+  check("setup finish: Skip for now is the one primary action, and no key field shows yet",
+    (await p.textContent("#finish-go")).trim() === "Skip for now" && await goPrimary() && await p.isHidden("#finish-key-form"));
+  check("setup finish: the logos name their providers for screen readers and on hover",
+    JSON.stringify(await p.$$eval("#finish-key-provider .provider-logo", (els) => els.map((e) => e.getAttribute("aria-label") === e.dataset.tip && !!e.dataset.tip))) === "[true,true,true]");
+  await p.click("#finish-key-provider [data-provider=openai]");
+  check("setup finish: a logo opens its key field, named and focused, and Skip steps back",
+    (await p.textContent("#finish-key-label")).trim() === "ChatGPT API key" && !(await goPrimary())
+    && await p.evaluate(() => document.activeElement && document.activeElement.id === "finish-key-input"));
+  check("setup finish: no passphrase is asked for before a key is typed", await p.isHidden("#finish-pass-wrap"));
+  await p.fill("#finish-key-input", "sk-test");
+  check("setup finish: once a key is typed, a machine with no TPM asks for the key passphrase", await p.isVisible("#finish-pass-wrap"));
+  await p.focus("#finish-key-provider [data-provider=openai]");
+  await p.keyboard.press("ArrowRight");
+  check("setup finish: the arrow keys move between the logos like radio buttons",
+    (await p.textContent("#finish-key-label")).trim() === "Claude API key"
+    && await p.getAttribute("#finish-key-provider [data-provider=anthropic]", "aria-checked") === "true");
+  check("setup finish: no script errors", errors.length === 0, errors);
+  await p.close();
+}
+
 // A refusal's stable code (the server's X-Agenti-Code header) is on the error, so a page reacts
 // to the code and never to the words.
 async function errorCodeChecks(p) {
@@ -648,6 +674,7 @@ async function docsSearchChecks(ctx) {
     await docsSearchChecks(ctx);
     await modelMenuChecks(ctx);
     await engagementModelChecks(ctx);
+    await setupFinishChecks(ctx);
     const missed = await (await fetch(`${BASE}/__misses`)).json();
     check("every API call was recorded", missed.length === 0, missed);
     await ctx.close();

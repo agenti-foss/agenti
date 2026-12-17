@@ -1,0 +1,67 @@
+{
+ "_about": "Layered over signed-in.json by serve.py (cookie gui-test=setup-finish): the setup page's last step, just after the first admin signed in (no key yet, no TPM).",
+ "base": "signed-in",
+ "answers": {
+  "GET /auth/setup-status": {
+   "status": 200,
+   "body": {
+    "setup_needed": false
+   }
+  },
+  "GET /dashboard": {
+   "status": 200,
+   "body": {
+    "owner": "b-admin",
+    "vault": "off",
+    "storage": {
+     "encrypted": false,
+     "how": "none",
+     "device": "/dev/vda1",
+     "path": "/var/lib/agenti/data",
+     "warning": "Data from agents is currently not encrypted: reports, scans, attached files and the API key are stored as plain files on this disk. Turn on the vault (Settings \u2192 Platform \u2192 Vault, or sudo agenti vault enable), or use full-disk encryption."
+    },
+    "api_key": "none",
+    "providers": {
+     "anthropic": {
+      "label": "Claude (Anthropic)",
+      "key": "set",
+      "ready": true,
+      "base_url": "https://api.anthropic.com/v1"
+     },
+     "openai": {
+      "label": "ChatGPT (OpenAI)",
+      "key": "set",
+      "ready": true,
+      "base_url": "https://api.openai.com/v1"
+     },
+     "local": {
+      "label": "Self-hosted (OpenAI-compatible)",
+      "key": "missing",
+      "ready": false,
+      "base_url": ""
+     }
+    },
+    "slots": [],
+    "teams": [],
+    "viewer": "b-admin",
+    "mode": "own",
+    "actions": [
+     "launch",
+     "chat",
+     "note",
+     "stop",
+     "pause",
+     "resume",
+     "acknowledge",
+     "hide",
+     "set_model",
+     "outputs_delete"
+    ],
+    "keys": {
+     "state": "none",
+     "needs_passphrase": true
+    }
+   }
+  }
+ }
+}

@@ -95,14 +95,15 @@ restored virtual machine or a dual-boot PC often has the wrong time.
    wrong tries cancel it. `sudo agenti setup-code` makes a new one.
 3. Choose the admin's username, then a password, and scan the QR code with an
    authenticator app. **Save the recovery codes** it shows.
-4. Sign in. Setup then offers two optional steps, both also in
-   **Settings**:
-   - **An AI provider key.** Choose Claude or ChatGPT and paste its key; you
-     confirm it's you, and it is stored on the server and never shown again.
-     Other providers, and a self-hosted model server, are in
-     **Settings → AI providers**.
-   - **The vault.** An encrypted folder for Agenti's data. Read **The vault**
-     first.
+4. Sign in. Setup then offers two optional things, both also in
+   **Settings**, and a **Skip for now** button straight to the dashboard:
+   - **An AI provider key.** Click the Claude or ChatGPT logo (hover to see
+     its name) and paste its key; you confirm it's you, and it is stored on the
+     server and never shown again. On a machine with no TPM security chip, a
+     key passphrase is asked for once you type the key. The third logo, a
+     self-hosted model server, opens **Settings → AI providers**.
+   - **The vault.** An encrypted folder for Agenti's data, one link away.
+     Read **The vault** first.
 
 Both can wait: until a key is saved, the dashboard and the Launch page say
 *No model provider is configured yet*, with a link to add one. Closing

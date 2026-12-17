@@ -3,6 +3,8 @@
   "pages": [
     {"name": "login", "as": "signed-out", "path": "/login.html", "ready": "#login-form"},
     {"name": "setup-done", "as": "signed-out", "path": "/setup.html", "ready": "#setup-done:not([hidden])"},
+    {"name": "setup-finish", "as": "setup-finish", "path": "/setup.html", "ready": "#finish-key-provider .provider-logo svg"},
+    {"name": "setup-finish-key", "as": "setup-finish", "path": "/setup.html", "click": "#finish-key-provider [data-provider=openai]", "ready": "#finish-key-form:not([hidden])"},
     {"name": "reset-password", "as": "signed-out", "path": "/reset-password.html", "ready": "h1"},
     {"name": "enrol-no-link", "as": "signed-out", "path": "/enrol.html", "ready": "h1"},
     {"name": "enrol", "path": "/enrol.html#token=gui-check-link-token-0000000001", "ready": ".qr-card"},

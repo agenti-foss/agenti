@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="css/arcade.css">
 <script src="js/theme.js"></script>
 <script src="js/api.js" defer></script>
+<script src="js/models.js" defer></script>
 </head>
 <body>
   <div class="login-wrap">
@@ -50,26 +51,28 @@
         <div class="copyable"><code class="cmd-block">sudo agenti setup</code></div>
       </div>
 
-      <!-- Step 3: signed in as the new admin. Both optional. -->
+      <!-- Step 3: signed in as the new admin. Everything here is optional: the
+           point is to reach the dashboard quickly (user's notes, 2026-12-17). -->
       <div id="setup-finish" hidden>
-        <p class="sub muted" style="text-align:left; margin-bottom:12px;">Your account is ready. Two optional steps; both can be done later in Settings.</p>
+        <p class="finish-lead">Your account is ready.</p>
 
-        <div class="setup-item">
-          <div class="ti-title" id="finish-key-title">An AI provider key</div>
-          <p class="hint" id="finish-key-hint">Agents need one to run. Add a Claude or ChatGPT key now, or skip this and add keys later in Settings → AI providers (a self-hosted model server is set up there too).</p>
+        <div class="setup-item finish-key" id="finish-key">
+          <div class="ti-title" id="finish-key-title">Connect an AI provider <span class="muted finish-optional">optional</span></div>
+          <p class="hint" id="finish-key-hint">Agents need one to run. Pick one to add its key now, or do it later in Settings → AI providers.</p>
           <div id="finish-key-banner" class="banner"></div>
-          <fieldset class="provider-picker compact" id="finish-key-provider" style="margin-bottom:8px;">
-            <legend class="sr-only">Provider</legend>
-            <div class="provider-choices" style="grid-template-columns:repeat(2, minmax(0, 1fr));">
-              <label class="provider-choice"><input type="radio" name="finish-provider" value="anthropic" checked><span class="pc-text"><span class="pc-name">Claude</span></span></label>
-              <label class="provider-choice"><input type="radio" name="finish-provider" value="openai"><span class="pc-text"><span class="pc-name">ChatGPT</span></span></label>
+          <div class="provider-logos" id="finish-key-provider" role="radiogroup" aria-labelledby="finish-key-title">
+            <button type="button" class="provider-logo hover-tip" role="radio" aria-checked="false" data-provider="anthropic" data-tip="Claude (Anthropic)" aria-label="Claude (Anthropic)"></button>
+            <button type="button" class="provider-logo hover-tip" role="radio" aria-checked="false" data-provider="openai" data-tip="ChatGPT (OpenAI)" aria-label="ChatGPT (OpenAI)"></button>
+            <a class="provider-logo hover-tip" href="settings.html#providers" data-provider="local" data-tip="Self-hosted model server: set up in Settings" aria-label="Self-hosted model server: set up in Settings"></a>
+          </div>
+          <form id="finish-key-form" class="finish-key-form" autocomplete="off" hidden>
+            <label for="finish-key-input" id="finish-key-label">API key</label>
+            <div class="row finish-key-row">
+              <input type="password" id="finish-key-input" placeholder="sk-ant-…" autocomplete="off" spellcheck="false">
+              <button type="submit" class="btn btn-primary" id="finish-key-btn">Save key</button>
             </div>
-          </fieldset>
-          <form id="finish-key-form" class="row" style="gap:8px; flex-wrap:wrap;" autocomplete="off">
-            <label for="finish-key-input" class="sr-only">API key</label>
-            <input type="password" id="finish-key-input" placeholder="sk-ant-…" autocomplete="off" spellcheck="false" style="flex:1 1 200px; min-width:0;">
-            <button type="submit" class="btn btn-primary" id="finish-key-btn">Save key</button>
-            <div class="stack key-pass-fields" id="finish-pass-wrap" hidden style="flex:1 1 100%; gap:8px;">
+            <p class="hint"><a id="finish-key-get" href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">Get a key</a></p>
+            <div class="stack key-pass-fields" id="finish-pass-wrap" hidden>
               <p class="hint" style="margin:0;">This machine has no TPM security chip, so the key is encrypted with a key passphrase. After every restart, an admin unlocks the keys with it in Settings → Platform. Store it somewhere safe.</p>
               <label for="finish-pass" class="sr-only">Key passphrase</label>
               <input type="password" id="finish-pass" placeholder="Key passphrase (12+ characters)" autocomplete="off" minlength="12" maxlength="512">
@@ -79,14 +82,10 @@
           </form>
         </div>
 
-        <div class="setup-item">
-          <div class="ti-title">Encrypt the data (vault)</div>
-          <p class="hint" id="finish-vault-hint">Reports, scans and attached files are kept in an encrypted container (API keys are encrypted either way). Skip it if this machine already has full-disk encryption.</p>
-          <a class="btn" href="settings.html#platform" id="finish-vault-link">Open the vault settings</a>
-        </div>
+        <p class="hint finish-vault" id="finish-vault">Want reports and scans encrypted too? <a href="settings.html#platform" id="finish-vault-link">Set up the vault</a> (skip it if this disk is already encrypted).</p>
 
-        <a class="btn btn-primary" href="dashboard.html" style="width:100%; justify-content:center; margin-top:16px;">Go to the dashboard</a>
-        <p class="hint" style="margin-top:12px;">Next: Settings → Engagement sets the scope (addresses or domains) and dates, then Launch starts an agent.</p>
+        <a class="btn btn-primary finish-go" id="finish-go" href="dashboard.html">Skip for now</a>
+        <p class="hint finish-next" id="finish-next">You can add a key any time in Settings → AI providers. Then Settings → Engagement sets the scope and dates, and Launch starts an agent.</p>
       </div>
 
       <!-- Setup is done and nobody is signed in here. -->
