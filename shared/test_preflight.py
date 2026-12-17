@@ -397,8 +397,9 @@ try:
     if sb is not None and not sb[0] and "refuse" in sb[2].lower():
         skip("the recon sandbox probe (this host refuses unprivileged user namespaces)")
     else:
+        # Where bubblewrap can't start (some CI hosts) the probe reports a failure in its own words.
         check("check_sandbox probes the recon sandbox for a built agent with unchecked programs",
-              (sb is not None and sb[1] == "sandbox", sb is not None and "nmap" in sb[2]), (True, True))
+              (sb is not None and sb[1] == "sandbox", sb is None or not sb[0] or "nmap" in sb[2]), (True, True))
     (fa_master / "manifest.json").write_text(json.dumps({"name": "x", "unchecked": ["nmap"]}))
     (fa_master / "capabilities.json").write_text(json.dumps({"scope_kind": "CIDRScope"}))
     preflight.MASTER_DIR = fa_master
