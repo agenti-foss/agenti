@@ -1,0 +1,8 @@
+# pcap-analyser.capabilities — Linux capabilities this agent's run units get.
+#
+# CAP_SYS_ADMIN only, in the bounding set (never ambient): it is what lets
+# bubblewrap build the sandbox every program runs in (no network, read-only
+# input, seccomp filter). Naming nothing else drops the raw-socket
+# capabilities a file reader has no use for (capability-dropin.sh), the same
+# file the builder writes for a file-analysis agent (agent_builder.py).
+CAP_SYS_ADMIN

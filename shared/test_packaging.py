@@ -83,7 +83,7 @@ check("no developer file or test ships",
 check("the CLI is /usr/bin/agenti", "usr/bin/agenti" in shipped, True)
 check("nothing is installed under /usr/local or /opt",
       sorted(s for s in shipped if s.startswith(("usr/local", "opt"))), [])
-check("only the open agents ship", sorted(p.name for p in (lib / "agents").iterdir()), ["enum", "research", "trafficmon"])
+check("only the open agents ship", sorted(p.name for p in (lib / "agents").iterdir()), ["enum", "pcap-analyser", "research", "trafficmon"])
 check("each agent ships its tools descriptor and system prompt",
       sorted(a.name for a in (lib / "agents").iterdir()
              if not ((a / "capabilities.json").is_file() and (a / "context/system-prompt.md").is_file())), [])

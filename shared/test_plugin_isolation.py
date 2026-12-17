@@ -110,10 +110,10 @@ def test_gen_capabilities_no_closed_modules():
 
 
 def test_gen_capabilities_open_core_agents_unaffected():
-    """enum, research, trafficmon agents are unaffected by closed-module absence."""
+    """enum, research, trafficmon, pcap-analyser are unaffected by closed-module absence."""
     with _HiddenImport():
         import gen_capabilities as gc
-        for agent in ("enum", "research", "trafficmon"):
+        for agent in ("enum", "research", "trafficmon", "pcap-analyser"):
             agent_dir = Path(__file__).parent.parent / f"{agent}-agent"
             if not agent_dir.exists():
                 continue

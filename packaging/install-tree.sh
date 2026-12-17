@@ -81,7 +81,7 @@ CORE_FILES=(
 DEV_FILES=( agenti ci.sh deploy.sh install-hooks.sh gui_check.py )
 # Documentation, shipped under /usr/share/doc/agenti.
 DOC_FILES=( engagement.example.json )
-OPEN_AGENTS=( enum research trafficmon )
+OPEN_AGENTS=( enum research trafficmon pcap-analyser )
 
 # The plugins' files: each conf's own lists, and the union of all of them
 # (none of which may reach the open package).

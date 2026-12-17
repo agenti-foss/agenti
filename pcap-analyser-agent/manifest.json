@@ -1,0 +1,26 @@
+{
+  "name": "pcap-analyser",
+  "title": "Pcap analyzer",
+  "description": "Reads a packet capture you attach and reports hosts, conversations, credentials sent in the clear and anything suspicious. Works offline, in a sandbox.",
+  "kind": "analysis",
+  "scope_kind": "files",
+  "tool_names": [
+    "analyze_file",
+    "read_output"
+  ],
+  "category": "file-analysis",
+  "programs": [
+    {
+      "name": "tshark",
+      "purpose": "Wireshark's engine: decode a capture and print packets, fields, conversations and statistics. The main tool for reading a pcap."
+    },
+    {
+      "name": "capinfos",
+      "purpose": "Summarize a capture file: packet count, duration, size, time range, file hashes."
+    },
+    {
+      "name": "suricata",
+      "purpose": "Run an intrusion-detection engine over a capture: signature alerts, protocol anomalies and per-protocol records (dns, http, tls, smb, ssh, flows ...)."
+    }
+  ]
+}

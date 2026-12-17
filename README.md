@@ -32,6 +32,7 @@ bounded, isolated and admin-authorized for real targets**. We do not call it
 | `enum` | Network enumeration against an approved address range |
 | `research` | Open-source intelligence against an approved domain |
 | `trafficmon` | Passive packet capture, analyzed and summarized |
+| `pcap-analyser` | Reads a packet capture you attach, offline, in a sandbox |
 | your own | Admins build recon and file-analysis agents in Settings; a built agent is configuration, not code |
 
 Hash cracking (`agenti-cracker`) and approval-gated exploitation

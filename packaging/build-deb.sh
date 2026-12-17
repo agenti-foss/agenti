@@ -77,7 +77,7 @@ if [[ "$EDITION" == open ]]; then
         visudo -c -q -f "$ROOT/usr/lib/agenti/agenti-api.sudoers" || die "agenti-api.sudoers does not parse"
     fi
     DEPENDS="agenti-runtime (>= $RUNTIME_VERSION), agenti-runtime (<< $((RUNTIME_MAJOR + 1))), python3 (>= 3.11), systemd, sudo, bubblewrap, libseccomp2, openssl, e2fsprogs, iproute2, curl, debconf (>= 0.5) | debconf-2.0"
-    RECOMMENDS="cryptsetup, $(recommends_of enum research trafficmon)"
+    RECOMMENDS="cryptsetup, $(recommends_of enum research trafficmon pcap-analyser)"
     RELATIONS="Provides: agenti-plugin-api-$PLUGIN_API"
     DESCRIPTION="Self-hosted, agentic security testing for one team
  Agenti runs Claude-based agents for network enumeration, OSINT research,

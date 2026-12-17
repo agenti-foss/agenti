@@ -13,7 +13,9 @@ OpenAI and compatible self-hosted models through one run loop. CLI binary `agent
   use every agent. No tenants, no agent kits, no viewer role, no per-user agent
   grants (all of that is history).
 - **Agents today:** `enum` (network enumeration, CIDR scope), `research` (OSINT,
-  domain scope), `trafficmon` (passive capture, CIDR scope), `cracker`
+  domain scope), `trafficmon` (passive capture, CIDR scope), `pcap-analyser`
+  (file-analysis: tshark/capinfos/suricata on attached captures, shipped since the
+  2026-12-17 UX pass; it was only ever GUI-built before), `cracker`
   (hash cracking with john/hashcat, file-analysis agent, no network), `exploit`
   (Metasploit exploitation with per-action operator approval, CIDR scope, requires
   `exploitation_enabled` in the engagement), plus whatever admins
@@ -185,7 +187,7 @@ from `/proc/<pid>/mountinfo`.
   2FA + passkey, DELETE confirmation in its own window; `approvePost` = the popup
   + one POST). `nav.js` has `runPageView()` (?user=/&embed=1 run pages). Two skins
   (Original, Arcade), fonts shipped locally.
-- Agents: `enum-agent/ research-agent/ trafficmon-agent/` (stub + manifest or
+- Agents: `enum-agent/ research-agent/ trafficmon-agent/ pcap-analyser-agent/` (stub + manifest or
   hand-written file, `<name>.capabilities`, `<name>.deps`, `context/`).
 - `docs/contributing-agents.md` (how to add an agent in code), `docs/hardening.md` (run-3
   defences by area), `docs/help/*.md` (user help), `docs/remote-access.md`, `docs/ci.md`.

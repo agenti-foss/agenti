@@ -5,8 +5,9 @@
 ## The short version
 
 - A **file-analysis agent** reads a file you give it and reports what it
-  found. The first one is a **packet-capture (pcap) analyzer**, built on
-  Wireshark's command-line engine (`tshark`), with Suricata available too.
+  found. Agenti ships one, the **Pcap analyzer** (`pcap-analyser`), built on
+  Wireshark's command-line engine (`tshark`) and Suricata. Admins can build
+  more in Settings → Agents.
 - **Attach the file, then run it.** On **Launch**, pick the agent, choose or
   drop the file (up to 100 MB), pick a model and press **Run**. There is no
   target to enter: the file is the input.
@@ -67,7 +68,7 @@ refused with the reason, and the refusal is listed in the report.
 ## What it reports about passwords
 
 Whether a password's **value** appears in the report depends on the agent's
-instructions, which an admin writes. The Pcap analyzer's instructions ask for
+instructions, which an admin can change. The Pcap analyzer's instructions ask for
 credentials, so it reports where each was found (frame, protocol, account) and
 the value. An agent without that instruction refers to a credential by location
 only.

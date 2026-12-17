@@ -63,7 +63,7 @@ expect "the API account cannot read the user database" sh -c '! su -s /bin/sh ag
 expect "no service account can write the code" sh -c \
     'for u in agenti-run agenti-api agenti-authd; do su -s /bin/sh $u -c "touch /usr/lib/agenti/x" 2>/dev/null && exit 1; done; exit 0'
 expect "each shipped agent has a run unit" sh -c \
-    'for a in enum research trafficmon; do test -f /etc/systemd/system/agenti-$a-instance@.service || exit 1; done'
+    'for a in enum research trafficmon pcap-analyser; do test -f /etc/systemd/system/agenti-$a-instance@.service || exit 1; done'
 expect "vault off: the run units do not assert a mount" sh -c '! grep -q AssertPathIsMountPoint /etc/systemd/system/agenti-enum-instance@.service'
 expect "the run units point at the bundled Python and the code folder" \
     grep -q '^ExecStart=/usr/lib/agenti-runtime/agent/bin/python3 /usr/lib/agenti/agents/enum/enum-agent.py$' /etc/systemd/system/agenti-enum-instance@.service

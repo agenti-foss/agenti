@@ -1,0 +1,8 @@
+# pcap-analyser.deps — apt packages this agent's tooling needs.
+#
+# packaging/build-deb.sh turns this list (one package per line, # comments
+# ignored) into the package's Recommends. Keep it in step with the agent's
+# program list (manifest.json).
+# tshark brings capinfos with it
+tshark
+suricata
