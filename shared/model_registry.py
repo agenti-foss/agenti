@@ -357,9 +357,14 @@ def menu(provider: str, models: list[str], names: dict | None = None,
                      "name": display_name(provider, bare, names.get(full, "") or names.get(bare, "")),
                      "effort": effort_levels(provider, bare), "price": price})
     newest_major = max((r["ver"][0] for r in rows if r["ver"] and not r["dated"]), default=None)
+    # A family that only extends another of the same generation is a variant of it
+    # (gpt-luna-healthcare of gpt-luna, gpt-pro of gpt): it waits under More, as in
+    # the providers' own apps.
+    families = {r["family"] for r in rows if r["ver"] and r["ver"][0] == newest_major}
+    variant = {f for f in families if any(f != g and f.startswith(g + "-") for g in families)}
     best: dict = {}
     for r in rows:
-        if r["dated"] or not r["ver"] or r["ver"][0] != newest_major:
+        if r["dated"] or not r["ver"] or r["ver"][0] != newest_major or r["family"] in variant:
             continue
         if r["family"] not in best or r["ver"] > best[r["family"]]["ver"]:
             best[r["family"]] = r

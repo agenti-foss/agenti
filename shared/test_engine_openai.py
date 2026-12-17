@@ -106,7 +106,7 @@ check("every built-in price has a provider prefix the registry knows and a valid
 section("the model menu (user's notes, 2026-12-17: a clean dropdown)")
 _ids = ["gpt-4.1", "gpt-4.1-2025-04-14", "gpt-4o-mini-tts", "gpt-4o-transcribe", "text-embedding-3-large",
         "gpt-image-1", "gpt-5-search-api", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.1-terra",
-        "gpt-6-luna", "chat-latest", "o3", "my-finetune"]
+        "gpt-6-luna", "gpt-6-luna-healthcare", "gpt-6.2-sol-pro", "chat-latest", "o3", "my-finetune"]
 _menu = mr.menu("openai", ["openai:" + i for i in _ids])
 check("models that cannot run an agent are left out (speech, transcription, embeddings, images, search)",
       sorted(m["id"] for m in _menu if any(w in m["id"] for w in ("tts", "transcribe", "embedding", "image", "search"))), [])
@@ -114,9 +114,13 @@ check("the main list is the newest of each family from the newest generation, de
       [m["name"] for m in _menu if m["group"] == "main"], ["GPT-6.3 Astra", "GPT-6.2 Sol", "GPT-6.1 Terra", "GPT-6 Luna"])
 check("...the everyday model is the one chosen first, not the dearest",
       [m["name"] for m in _menu if m["recommended"]], ["GPT-6.2 Sol"])
-check("everything else is under More models, older and dated last",
-      [m["name"] for m in _menu if m["group"] == "more"][:2], ["GPT-6.1 Sol", "GPT-4.1"])
-check("a model with no known price says so", [m["id"] for m in _menu if not m["priced"]], ["openai:o3", "openai:my-finetune"])
+_more = [m["name"] for m in _menu if m["group"] == "more"]
+check("everything else is under More models, newest first, dated last",
+      _more.index("GPT-6.1 Sol") < _more.index("GPT-4.1") < _more.index("GPT-4.1 (2025-04-14)"), True)
+check("...a family's variants (healthcare, pro) wait under More, not beside it in the main list",
+      sorted(m["id"] for m in _menu if m["group"] == "more" and ("healthcare" in m["id"] or "pro" in m["id"])),
+      ["openai:gpt-6-luna-healthcare", "openai:gpt-6.2-sol-pro"])
+check("a model with no known price says so", [m["id"] for m in _menu if not m["priced"] and m["id"] != "openai:gpt-6-luna-healthcare" and m["id"] != "openai:gpt-6.2-sol-pro"], ["openai:o3", "openai:my-finetune"])
 _claude = mr.menu("anthropic", ["claude-opus-5-5", "claude-opus-4-8", "claude-sonnet-5-5", "claude-haiku-5-5",
                                 "claude-haiku-4-5-20251001", "claude-fable-5-2"], {"claude-opus-5-5": "Claude Opus 5.5"})
 check("Claude reads like the Claude app: Fable, Opus, Sonnet, Haiku; Opus first chosen",
