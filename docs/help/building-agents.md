@@ -42,8 +42,8 @@
    other program installed on the server**, except shells, interpreters,
    system tools and the programs kept for the exploit and cracker agents. Such
    a program has no reviewed option rules, so it is marked **Options not
-   checked**. A reviewed program you tick shows a **Check options** switch,
-   on by default. For file analysis the list is the short one a developer has
+   checked**; the (i) beside the mark says what that means. A reviewed
+   program you tick shows a **Check options** switch, on by default. For file analysis the list is the short one a developer has
    written option rules for (`tshark`, `capinfos`, `suricata`); the catalog
    and installed programs don't apply to it.
 3. **Instructions.** This is the agent's *system prompt*: what it's for, the

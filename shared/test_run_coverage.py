@@ -291,5 +291,28 @@ save(record(enabled_capabilities=["exploit"]))
 check("on: the unlocked agent is covered", why("web-unlocked", "cidr", "10.0.0.5"), "")
 save(record())
 
+section("a model the key does not offer is refused before start, with the nearest name (2026-12-17)")
+_live = run_coverage.key_models
+_asked = []
+run_coverage.key_models = lambda p, v: _asked.append(p.name) or ["openai:gpt-6.2-sol", "openai:gpt-5.4-mini"]
+try:
+    check("a misspelt model is refused, naming the one it was probably meant to be",
+          run_coverage.unknown_model("openai:gpt-6.2-sool", {}, None),
+          ["model 'openai:gpt-6.2-sool' is not one this ChatGPT (OpenAI) key can use (did you mean openai:gpt-6.2-sol?). "
+           "See the models it can use: sudo agenti models --provider openai"])
+    _asked.clear()
+    check("a priced (known) model is not looked up at all: a start stays quick",
+          (run_coverage.unknown_model("openai:gpt-6.2-sol", {}, None), _asked), ([], []))
+    check("a model the key lists runs, priced or not", run_coverage.unknown_model("openai:gpt-5.4-mini", {}, {}), [])
+    check("a self-hosted model is never looked up (its server names its own)",
+          run_coverage.unknown_model("local:qwen3:32b", {}, None), [])
+
+    def _down(p, v):
+        raise RuntimeError("could not reach OpenAI")
+    run_coverage.key_models = _down
+    check("when the list cannot be had, nothing is refused here", run_coverage.unknown_model("openai:gpt-6.2-sool", {}, None), [])
+finally:
+    run_coverage.key_models = _live
+
 print(f"\n{'=' * 52}\n  {PASS} passed, {FAIL} failed\n{'=' * 52}")
 sys.exit(1 if FAIL else 0)

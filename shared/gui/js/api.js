@@ -1118,6 +1118,14 @@ const Agenti = (() => {
   function tip(text, label) {
     return `<button type="button" class="info-tip" data-tip="${esc(text)}" aria-label="${esc(label || "More information")}"></button>`;
   }
+  // What "Options not checked" means, everywhere it is shown (the builder, the
+  // review, Launch, Settings → Agents): one text, in plain words.
+  const UNCHECKED_TIP = "Agenti normally checks every option the agent gives a program against a reviewed list, "
+    + "so the program can only look, never change or break anything. For this program that check is off: the agent "
+    + "may use any option, for example nmap scripts that try logins or known weaknesses. It still runs in a sandbox "
+    + "that can't reach Agenti's keys or files, only against the engagement's targets, and only while Settings → "
+    + "Engagement → Intrusive testing allowed is on. The run's report lists every such command.";
+  const uncheckedTip = () => tip(UNCHECKED_TIP, "What does “options not checked” mean?");
   function tipEl() {
     if (tipBubble) return tipBubble;
     tipBubble = document.createElement("div");
@@ -1608,7 +1616,7 @@ const Agenti = (() => {
     copyButton, copyButtonHtml, showCopyable, qrCode, linkUrl, linkToken,
     webauthnCreate, webauthnGet, webauthnOriginHint, webauthnConfig, passkeysUsable, passkeyCanceled,
     requireApproval, approvePost, selfCreds, ask,
-    cardBanner, dismissibleBanner, noProviderBanner, hiddenBannerCount, showHiddenBanners, forgetClosedBanners, tip, codeWait,
+    cardBanner, dismissibleBanner, noProviderBanner, hiddenBannerCount, showHiddenBanners, forgetClosedBanners, tip, uncheckedTip, codeWait,
     icon, ti, avatarInner, roleAtLeast, roleLabel,
     userHistory, userLabel,
   };

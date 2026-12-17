@@ -863,7 +863,7 @@ agenti — control surface for scoped AI agents
 
   agenti <agent> start -t <ip/cidr> --model <name> [opts]
                                               start a run [--json]
-          opts: --model (REQUIRED) --budget --turns --timeout --window --linger --follow --dry-run
+          opts: --model (REQUIRED) --effort --budget --turns --timeout --window --linger --say --follow --dry-run
   agenti <agent> rename "<name>"              give a run a name people read (start
                                               makes one up, e.g. amber-falcon, unless
                                               given --name); display only
@@ -945,6 +945,9 @@ start options
       --window <sec>       capture window (passive agents only)
       --name <text>        a name for the run, up to 60 characters (default:
                            two random words, e.g. amber-falcon)
+      --say <text>         instructions for this run, part of its first prompt
+                           (- reads them from stdin). Like a later `say`, they
+                           steer what it tries, never what it may touch
       --follow             tail the log after starting (ignored under --json)
       --dry-run            print the commands, change nothing
 
@@ -1115,7 +1118,7 @@ cmd_start() {
     # verb ($(_via)), never a caller's claim. WHO launched it is the slot's owner.
     local launched_via; launched_via="$(_via)"
     local linger=""
-    local model="" budget="" turns="" timeout="" window="" run_name="" effort=""
+    local model="" budget="" turns="" timeout="" window="" run_name="" effort="" say_text="" say_seen=0
 
     # Every value flag checks $# before `shift 2`, which under set -e would
     # otherwise end the script with no message.
@@ -1145,6 +1148,13 @@ cmd_start() {
             --name)
                 [[ $# -ge 2 ]] || die "--name needs a value, e.g. --name \"web tier sweep\""
                 run_name=$(valid_run_name "$2"); shift 2 ;;
+            # The launch instructions: part of the run's FIRST prompt (a `say`
+            # after the start reaches the model only after its first step).
+            # "-" reads them from stdin (the API's way: argv is readable by any
+            # local account, audit run 3 F24).
+            --say)
+                [[ $# -ge 2 ]] || die "--say needs the instructions, e.g. --say \"start with the web servers\" (or - to read them from stdin)"
+                say_text="$2"; say_seen=1; shift 2 ;;
             # How long to hold the session open after the task finishes, waiting
             # for `agenti say`. 0 by default: an unattended run never sits
             # holding a live session for someone who is not there.
@@ -1156,6 +1166,13 @@ cmd_start() {
             *) die "unknown option for start: $1" ;;
         esac
     done
+    if [[ $say_seen -eq 1 && "$say_text" == - ]]; then
+        say_text=""; IFS= read -r -d '' say_text || true
+        ! _from_api || [[ "$say_text" != *[[:cntrl:]]* ]] \
+            || die "REFUSING: the instructions contain a line break or control character."
+    fi
+    [[ $say_seen -eq 0 || -n "$say_text" ]] || die "--say needs some text, e.g.:
+  sudo agenti $agent start ... --say \"start with the web servers\""
     # The caps' shapes, checked here (the harness re-checks them against the
     # engagement's ceilings): run-config.json is built from them.
     [[ -z "$turns"   || "$turns"   =~ ^[1-9][0-9]{0,5}$ ]] || die "--turns must be a whole number above 0, e.g. --turns 20"
@@ -1184,9 +1201,20 @@ default, and it may only NARROW what the engagement authorizes."
 
     # Mandatory. The allowed list is fetched only for the message; the harness
     # (load_run_config) is the enforcement point.
-    [[ -n "$model" ]] || die "start needs a model:
-  sudo agenti $agent start ... --model sonnet
-Allowed models: $(allowed_models)"
+    if [[ -z "$model" ]]; then
+        # Point at a provider that is set up (no network: readiness only).
+        local ready
+        ready=$(python3 "$LIBDIR/provider_settings.py" --root "$AGENTI_ROOT" --owner "$OWNER" --agent "$agent" --status 2>/dev/null \
+            | python3 -c 'import json, sys
+print(next((k for k, v in json.load(sys.stdin)["providers"].items() if v.get("ready")), ""))' 2>/dev/null) || ready=""
+        if [[ -n "$ready" ]]; then
+            die "start needs a model, e.g.:
+  sudo agenti $agent start ... --model $ready:<model>
+See the ones you can pick:  sudo agenti models --provider $ready"
+        fi
+        die "start needs a model, and no AI provider is set up yet. An admin adds a key in
+Settings → AI providers, then:  sudo agenti models --provider openai   (or anthropic, local)"
+    fi
 
     # Would preflight and the harness refuse this target or model? Asked here,
     # before a run slot exists, so a refused start leaves nothing behind and
@@ -1308,6 +1336,19 @@ for key, v in zip(("max_turns", "max_budget_usd", "timeout_s", "window_s", "ling
 print(json.dumps(out, separators=(",", ":")))' "$model" "$effort" "$turns" "$budget" "$timeout" "$window" "$linger") \
         || die "could not build run-config.json"
     _write_run_marker "$dir/run-config.json" "$json"
+    # After run-config.json: a fresh run takes in only what was sent once it
+    # began (its mtime, agent_runtime.pending_inbox), and its first prompt
+    # takes everything then waiting (session_runner).
+    if [[ -n "$say_text" ]]; then
+        if [[ $DRY_RUN -eq 1 ]]; then
+            note '  %s$ append %s/inbox.jsonl <- [message] (the launch instructions)%s\n' "$c_d" "$dir" "$c_0"
+        else
+            printf '%s' "$say_text" | python3 "$(lib_dir)/run_records.py" inbox-append --file "$dir/inbox.jsonl" \
+                --kind message "--author=$launched_by" "--via=$launched_via" >/dev/null \
+                || die "could not record the launch instructions; nothing was started"
+            _root_file "$dir/inbox.jsonl"
+        fi
+    fi
 
     if [[ $DRY_RUN -eq 1 ]]; then
         note '  %s$ snapshot instruction files -> %s/run-context/%s\n' "$c_d" "$dir" "$c_0"
@@ -1572,28 +1613,6 @@ cmd_org_engagement() {
   reject-pending | withdraw-pending | history | digest
   sudo agenti engagement show" ;;
     esac
-}
-
-# Best-effort: the CURRENTLY allowed model list, for a helpful
-# `start --model` error message only. NOT the enforcement point —
-# agent_runtime.load_run_config() (Python, re-reading the record itself) is
-# — so a failure here just falls back to naming the platform default set
-# rather than blocking anything.
-allowed_models() {
-    # For the message only: the organization's effective list, or the platform
-    # default (engagement_context.PLATFORM_DEFAULT_POLICY) when it cannot be read.
-    local store; store=$(code_file engagement_store.py) || { printf 'see: agenti engagement show'; return; }
-    python3 -c '
-import json, subprocess, sys
-import engagement_context as ec
-try:
-    d = json.loads(subprocess.run([sys.executable, sys.argv[1], "--org-dir", sys.argv[2], "--format", "json", "show"],
-                                  capture_output=True, text=True, check=False).stdout)
-    models = (d.get("effective_policy") or {}).get("allowed_models")
-except Exception:
-    models = None
-print(" ".join(models or ec.PLATFORM_DEFAULT_POLICY["allowed_models"]))' "$store" "$(org_dir)" 2>/dev/null \
-        || printf 'see: agenti engagement show'
 }
 
 # Runs shared/engagement_store.py and enforces this CLI's own JSON contract

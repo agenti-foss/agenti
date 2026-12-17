@@ -230,7 +230,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       String(sl.target || live.target || "") || "no target",
       live.turn !== undefined && !run ? `turn ${live.turn}` : null,
       live.findings_count !== undefined ? `${live.findings_count} findings` : null,
-      run ? `ended ${Agenti.ago(run.ended)}` : sl.model || null,
+      run ? `ended ${Agenti.ago(run.ended)}` : (sl.model ? AgentiModels.displayName(sl.model) : null),
     ].filter(Boolean).join(" · ");
   }
   const msgInto = (el, cls, text) => Agenti.hint(el, cls === "warn", text);

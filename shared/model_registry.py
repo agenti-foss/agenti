@@ -339,16 +339,23 @@ def effort_levels(provider: str, model: str) -> list[str]:
 
 
 def menu(provider: str, models: list[str], names: dict | None = None,
-         model_prices: dict | None = None) -> list[dict]:
+         model_prices: dict | None = None, *, dated_twins: bool = False) -> list[dict]:
     """The models a person can pick, in menu order: each {id, name, group
     ("main" | "more"), effort, priced}. Main = the newest model of each family
     from the newest generation (the way the Claude and ChatGPT apps list
-    them), most capable (dearest) first; More = everything else, newest first."""
+    them), most capable (dearest) first; More = everything else, newest first.
+    A dated snapshot whose undated name is listed too ("gpt-5.5-2026-04-23"
+    beside "gpt-5.5") is left out unless dated_twins: the launch menu read as
+    every model twice; Settings' checkbox list keeps them, and "Other model…"
+    still takes one."""
     names = names or {}
     rows = []
+    listed = {(m.split(":", 1)[1] if m.startswith(provider + ":") else m) for m in models}
     for full in models:
         bare = full.split(":", 1)[1] if full.startswith(provider + ":") else full
         if not agent_capable(provider, bare):
+            continue
+        if not dated_twins and _DATED.search(bare) and _DATED.sub("", bare) in listed:
             continue
         family, ver = _version(bare)
         price = price_for(full if ":" in full or provider == "anthropic" else f"{provider}:{full}", model_prices) \

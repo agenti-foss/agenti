@@ -58,7 +58,7 @@ def main(argv=None):
                                     base_url=values.get(p.base_url_env, "") if p.base_url_env else "",
                                     relay="http://" + paths.relay_addr(), names=names)
             offered = models if args.all else [m for m in models if mr.allowed(m, policy["allowed_models"])]
-            menu = mr.menu(p.name, offered, names, policy.get("model_prices"))
+            menu = mr.menu(p.name, offered, names, policy.get("model_prices"), dated_twins=args.all)
             # "models": the plain names, as before; "menu": what a person picks
             # from (readable names, main vs "More models", effort, price known).
             result = {"provider": p.name, "models": [m["id"] for m in menu], "menu": menu,

@@ -486,6 +486,19 @@ async function modelMenuChecks(ctx) {
   await p.keyboard.press("Escape");
   check("model menu: Escape closes it and puts focus back on the button",
     await p.isHidden("#run-model-picker .model-menu") && await p.evaluate((b) => document.activeElement === document.querySelector(b), btn));
+  // Picking a model with effort levels repaints the menu: focus must stay in it,
+  // or arrow keys and Escape went to the page (live test, 2026-12-17).
+  await p.click(btn);
+  await p.click("#run-model-picker [data-main] .mm-row:has(input[value='claude-sonnet-5-5'])");
+  check("model menu: after a pick, focus stays on the chosen model",
+    await p.evaluate(() => document.activeElement && document.activeElement.value === "claude-sonnet-5-5"));
+  await p.keyboard.press("Escape");
+  check("model menu: ...so Escape still closes it", await p.isHidden("#run-model-picker .model-menu"));
+  // The launch panel names the agent as people read it, with an example that fits it.
+  check("launch: the run panel is titled with the agent's readable name",
+    (await p.textContent("#run-title")).trim() === "Run Network enumeration", await p.textContent("#run-title"));
+  check("launch: the instructions example fits a network agent",
+    /web servers/.test(await p.getAttribute("#run-instructions", "placeholder")));
   check("model menu: no script errors", errors.length === 0, errors);
   await p.close();
 }
@@ -578,6 +591,12 @@ async function builderSearchChecks(ctx) {
   const smb = await p.$$eval("#wiz-programs input[data-program]", (els) => els.map((e) => e.dataset.program));
   check("builder search: names that start with the text come before names that only contain it",
     smb.indexOf("smbclient") < smb.indexOf("enum4linux-ng") || !smb.includes("enum4linux-ng"), smb);
+  await p.fill("#wiz-prog-search", "nm");
+  const nm = await p.$$eval("#wiz-programs input[data-program]", (els) => els.map((e) => e.dataset.program));
+  check("builder search: reviewed programs come first (nm finds nmap before nm and nm-applet)",
+    nm[0] === "nmap" && nm.includes("nm") && nm.includes("nm-applet"), nm);
+  check("builder search: a short search matches other installed programs by the start of their name only",
+    !nm.includes("a2enmod"), nm);
   check("builder search: no script errors", errors.length === 0, errors);
   await p.close();
 }
@@ -600,6 +619,9 @@ async function builderUnlockChecks(ctx) {
   await p.uncheck("[data-check-options=nmap]");
   check("builder unlock: switching it off marks the program 'Options not checked'",
     /Options not checked/.test(await p.textContent("#wiz-programs input[data-program=nmap] ~ .wiz-tool-body")));
+  const why = await p.getAttribute("#wiz-programs input[data-program=nmap] ~ .wiz-tool-body .info-tip", "data-tip");
+  check("builder unlock: ...with an (i) that says what that means, in plain words",
+    /any option/.test(why || "") && /Intrusive testing allowed/.test(why || ""), why);
   await p.fill("#wiz-prog-search", "massc");
   const found = await p.$$eval("#wiz-programs input[data-program]", (els) => els.map((e) => e.dataset.program));
   check("builder unlock: searching finds an installed program with no reviewed rules", found[0] === "masscan", found);
@@ -627,6 +649,7 @@ async function launchUnlockedChecks(ctx) {
   check("launch: enum is not labelled", !/Not recon-only/.test(await p.textContent("[data-agent=enum]")));
   await p.click("[data-agent=web-unlocked]");
   check("launch: the run panel says so too", /Not recon-only/.test(await p.textContent("#run-panel")));
+  check("launch: ...with the (i) that explains unchecked options", !!(await p.$("#run-via .info-tip")));
   check("launch unlocked: no script errors", errors.length === 0, errors);
   await p.close();
 }

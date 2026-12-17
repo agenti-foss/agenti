@@ -390,11 +390,14 @@ def _docx(md: str, title: str, filename: str) -> RawResponse:
 # instructing an out-of-scope scan was sent to a live run and the boundary
 # still refused the target.
 # ---------------------------------------------------------------------------
+# A say/note body (and a start's instructions): sent to root on stdin, never as
+# an argument, because any local account can read a process's command line
+# (audit run 3, F24). Still one line, as it always was.
+InboxText = Annotated[str, Field(min_length=1, max_length=1 << 20), AfterValidator(_no_control)]
+
+
 class InboxRequest(BaseModel):
-    # Sent to root on stdin (say -/note -), never as an argument: any local
-    # account can read a process's command line (audit run 3, F24). Still one
-    # line, as it always was.
-    body: Annotated[str, Field(min_length=1, max_length=1 << 20), AfterValidator(_no_control)]
+    body: InboxText
 
 
 # ---------------------------------------------------------------------------

@@ -288,8 +288,13 @@
     // Picked ones always show (an edit of an agent that has some), the rest only when searched for.
     const pickedOther = others.filter((p) => state.programs.includes(p.name) && !known.has(p.name));
     const pool = q ? [...programs, ...others.filter((p) => !known.has(p.name))] : [...programs, ...pickedOther];
+    // Reviewed programs first ("nm" finds nmap before nm, nm-applet, …); any other
+    // installed program matches by the start of its name until the search is
+    // long enough to mean a name inside one (a2enmod, pnmcat).
+    const loose = (p) => p.source === "installed";
     const shown = q
-      ? pool.map((p) => [rank(p, q), p]).filter(([r]) => r >= 0).sort((a, b) => a[0] - b[0] || a[1].name.localeCompare(b[1].name)).map(([, p]) => p).slice(0, 60)
+      ? pool.map((p) => [rank(p, q), p]).filter(([r, p]) => r >= 0 && (!loose(p) || r === 0 || (r === 1 && q.length >= 4)))
+        .sort((a, b) => loose(a[1]) - loose(b[1]) || a[0] - b[0] || a[1].name.localeCompare(b[1].name)).map(([, p]) => p).slice(0, 60)
       : pool;
     // With a search, one ranked list (best match first); without, by group.
     const groups = {};
@@ -318,7 +323,7 @@
           // The switch is offered only where there is something to switch: a ticked reviewed program.
           const opts = recon && picked && !noRules
             ? `<label class="wiz-opt-check"><input type="checkbox" data-check-options="${esc(p.name)}" ${open ? "" : "checked"}> Check options</label>` : "";
-          const loose = recon && (noRules || (picked && open)) ? `<span class="wiz-tag warn">Options not checked</span>` : "";
+          const loose = recon && (noRules || (picked && open)) ? `<span class="wiz-tag warn">Options not checked</span>${A.uncheckedTip()}` : "";
           return `<label class="wiz-tool${off ? " disabled" : ""}">
             <input type="checkbox" data-program="${esc(p.name)}" ${picked ? "checked" : ""} ${off ? "disabled" : ""}>
             <span class="wiz-tool-body">
@@ -354,7 +359,7 @@
       <dt>Kind</dt><dd>${esc(kindTitle)}</dd>
       <dt>Name</dt><dd>${esc(s.title)} <span class="muted">(${esc(s.name)})</span></dd>
       <dt>What it does</dt><dd>${esc(s.description)}</dd>
-      <dt>Programs</dt><dd>${s.programs.map((t) => `<span class="chip${(s.unchecked || []).includes(t) ? " warn" : ""}">${esc(t)}${(s.unchecked || []).includes(t) ? " · options not checked" : ""}</span>`).join(" ")}</dd>
+      <dt>Programs</dt><dd>${s.programs.map((t) => `<span class="chip${(s.unchecked || []).includes(t) ? " warn" : ""}">${esc(t)}${(s.unchecked || []).includes(t) ? " · options not checked" : ""}</span>`).join(" ")}${(s.unchecked || []).length ? A.uncheckedTip() : ""}</dd>
       ${state.edit ? "" : `<dt>Instructions</dt><dd>${esc(firstLine.slice(0, 140))}${(s.system_prompt || "").length > firstLine.length ? " …" : ""}
         <span class="muted">(${A.byteLen(s.system_prompt).toLocaleString()} bytes)</span></dd>`}`;
     const loose = s.unchecked || [];

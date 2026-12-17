@@ -38,6 +38,10 @@ document.addEventListener("DOMContentLoaded", async function () {
     .filter(Boolean).join("&");
   const u = (path) => (runQS ? `${path}${path.includes("?") ? "&" : "?"}${runQS}` : path);
   const esc = Agenti.esc;
+  // The scope kind in words (the API gives the class or kind name).
+  const SCOPE_WORDS = { CIDRScope: "network ranges", cidr: "network ranges", DomainScope: "domains",
+                        domain: "domains", FilesScope: "attached files", files: "attached files" };
+  const scopeWords = (k) => SCOPE_WORDS[k] || k;
   const R = Agenti.run;
 
   if (!agent) { pageEmpty("No agent named in the URL.", dashboardHref); return; }
@@ -154,7 +158,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       els.toolsSummary.textContent =
         `${mcp.length} tool${mcp.length === 1 ? "" : "s"}` +
         (items.length ? `, ${items.length} ${cli.enforced ? "allowed program" : "external tool"}${items.length === 1 ? "" : "s"}` : "") +
-        (t.scope_kind ? ` · ${t.scope_kind === "FilesScope" ? "attached files" : t.scope_kind}` : "");
+        (t.scope_kind ? ` · ${scopeWords(t.scope_kind)}` : "");
       // Each tool and program is a title (its name) over an italic subtitle
       // (what it does) — the site-wide .ti item, not "name — description".
       const toolList = mcp.map((x) => Agenti.ti(x.name, x.purpose, { icon: "wrench", mono: true })).join("");
@@ -163,7 +167,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       els.toolsBody.innerHTML = `
         ${t.scope_kind === "FilesScope"
           ? Agenti.ti("Attached files", "Works only on files an operator attached to the run. No network, no target.", { icon: "target", cls: "ti-scope" })
-          : t.scope_kind ? Agenti.ti(t.scope_kind, "Scope boundary — a target can only narrow it.", { icon: "target", cls: "ti-scope" }) : ""}
+          : t.scope_kind ? Agenti.ti(`Scope: ${scopeWords(t.scope_kind)}`, "The engagement's boundary — a target can only narrow it.", { icon: "target", cls: "ti-scope" }) : ""}
         <h3 class="ih" data-icon="wrench">Tools</h3>
         <div class="ti-grid">${toolList || '<p class="muted">None declared.</p>'}</div>
         ${items.length ? `<h3 class="ih" data-icon="terminal">${cli.enforced ? "Programs it may run" : "External programs"}</h3>
@@ -425,7 +429,7 @@ document.addEventListener("DOMContentLoaded", async function () {
         <dt>Client</dt><dd>${esc(record.client || "—")}</dd>
         <dt>Authorized by</dt><dd>${esc(record.authorizing_party || "—")}${record.authorizing_title ? ` (${esc(record.authorizing_title)})` : ""}</dd>
         <dt>Valid</dt><dd>${esc(record.valid_from || "?")} to ${esc(record.valid_until || "?")}</dd>
-        <dt>This agent's scope (${esc(view.scope_kind || "?")})</dt>
+        <dt>This agent's scope (${esc(view.scope_kind ? scopeWords(view.scope_kind) : "?")})</dt>
         <dd>${(view.in_scope || []).map((s) => esc(s)).join("<br>") || '<span class="warn-text">none — this agent cannot start</span>'}</dd>
         <dt>Out of scope</dt><dd>${(view.out_of_scope || []).map((s) => esc(s)).join("<br>") || "(none)"}</dd>
         <dt>Emergency contact</dt><dd>${esc(record.emergency_contact || "—")}</dd>
@@ -586,11 +590,11 @@ document.addEventListener("DOMContentLoaded", async function () {
     const d = AgentiModels.describe(currentModel);
     els.modelChip.hidden = false;
     els.modelChip.innerHTML = `<span class="cat-icon" aria-hidden="true">${Agenti.icon(d.icon, 13)}</span>`
-      + `<span>${d.name ? `${esc(d.name)} · ` : ""}${esc(d.bare)}</span>`
+      + `<span>${d.name ? `${esc(d.name)} · ` : ""}${esc(AgentiModels.displayName(currentModel))}</span>`
       + (can ? `<span class="chev" aria-hidden="true"></span>` : "");
     els.modelChip.disabled = !can;
     els.modelChip.title = can ? "Switch the model after the step it is on (/model)" : "The model this run uses";
-    els.modelChip.setAttribute("aria-label", `Model: ${d.name ? d.name + " " : ""}${d.bare}${can ? ". Switch it" : ""}`);
+    els.modelChip.setAttribute("aria-label", `Model: ${d.name ? d.name + " " : ""}${AgentiModels.displayName(currentModel)}${can ? ". Switch it" : ""}`);
     if (chipSelect && modelNames) modelNames.then(paintChipOptions);
   }
 

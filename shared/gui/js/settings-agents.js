@@ -11,7 +11,7 @@ AgentiSettings.agents = function (ctx) {
   // Hand-built agents arrive with a deploy; built agents (manifest "built")
   // were made with the wizard (agent-builder.js) and can be removed here.
   const SCOPE_WORD = { cidr: "Network (IP ranges)", domain: "Web (domains)", files: "Attached files" };
-  const agentOptions = (list) => list.map((a) => `<option value="${esc(a.agent)}">${esc(a.agent)}</option>`).join("");
+  const agentOptions = (list) => list.map((a) => `<option value="${esc(a.agent)}">${esc(a.title || a.agent)}</option>`).join("");
   let agentCatalog = [];   // the latest GET /agents rows, refreshed after a build or removal
   async function paintDeployedAgents() {
     const panel = document.getElementById("deployed-agents-panel");
@@ -240,6 +240,7 @@ AgentiSettings.agents = function (ctx) {
       toolsCatalog = r.catalog || [];
       const disabled = new Set(r.settings.disable || []);
       const enabled = new Set(r.settings.enable || []);
+      const loose = new Set((agentCatalog.find((a) => a.agent === aSel.value) || {}).unchecked || []);
       document.getElementById("agent-tools-baseline").innerHTML = `
         <div class="ti" style="margin:4px 0 8px;"><span class="ti-icon">${Agenti.icon("check")}</span><div class="ti-body">
           <div class="ti-title">This agent's own programs</div><div class="ti-sub">Uncheck to remove one.</div></div></div>
@@ -247,7 +248,7 @@ AgentiSettings.agents = function (ctx) {
           <div class="list-row" data-base="${esc(n)}">
             <label style="display:flex;gap:8px;align-items:flex-start;flex:1;cursor:pointer;">
               <input type="checkbox" ${disabled.has(n) ? "" : "checked"} style="margin-top:3px;">
-              <span class="list-main"><span class="list-title" style="display:block;">${esc(n)}</span><span class="list-sub" style="display:block;">${esc((r.purposes || {})[n] || "")}</span></span>
+              <span class="list-main"><span class="list-title" style="display:block;">${esc(n)}${loose.has(n) ? ` <span class="wiz-tag warn">Options not checked</span>${Agenti.uncheckedTip()}` : ""}</span><span class="list-sub" style="display:block;">${esc((r.purposes || {})[n] || "")}</span></span>
             </label>
           </div>`).join("")}</div>`;
       const approvable = new Set(r.settings.approvable || []);

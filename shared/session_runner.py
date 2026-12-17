@@ -418,8 +418,16 @@ async def run_session(s: Session) -> int:
             # On a resume the model already has the task and its findings so
             # far in context; re-sending the original task would restart the
             # assessment from the top and pay for it twice.
-            await client.query(RESUME_TASK if resume_session
-                               else (s.kickoff or agent_runtime.KICKOFF))
+            first = RESUME_TASK if resume_session else (s.kickoff or agent_runtime.KICKOFF)
+            if not resume_session:
+                try:
+                    said = agent_runtime.launch_instructions(agent_dir, STATE, log)
+                except Exception as e:  # never block a start: the hook still delivers it
+                    said = None
+                    print(f"[warn] could not read the launch instructions: {e}")
+                if said:
+                    first = f"{first}\n\n{said}"
+            await client.query(first)
             try:
                 # Wall-clock backstop. NOTE: this fires at the next await point
                 # after the deadline, so it cannot interrupt a tool that is

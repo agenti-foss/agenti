@@ -4,8 +4,11 @@ Every launch needs a model. On **Launch**, open the model button and pick
 one. The menu shows each family's newest model by its everyday name (for
 example **Opus 5.5** or **GPT-6.2 Sol**), with the recommended one marked;
 older models wait under **More models**. Only models that can run an agent
-are listed (no speech, image or embedding models). A model that isn't listed?
-Choose **Other model…** and type its name. Only providers an administrator
+are listed (no speech, image or embedding models), and a dated copy of a model
+(such as *GPT-5.5 (2026-04-23)*) only when its undated name isn't listed. A
+model that isn't listed? Choose **Other model…** and type its name. A name the
+provider doesn't offer your key is refused before the run starts, with the
+nearest real name (*did you mean openai:gpt-6.2-sol?*). Only providers an administrator
 has set up are offered:
 
 - **One provider set up:** Launch does not ask; the button is named after it

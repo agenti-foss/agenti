@@ -115,8 +115,13 @@ check("the main list is the newest of each family from the newest generation, de
 check("...the everyday model is the one chosen first, not the dearest",
       [m["name"] for m in _menu if m["recommended"]], ["GPT-6.2 Sol"])
 _more = [m["name"] for m in _menu if m["group"] == "more"]
-check("everything else is under More models, newest first, dated last",
-      _more.index("GPT-6.1 Sol") < _more.index("GPT-4.1") < _more.index("GPT-4.1 (2025-04-14)"), True)
+check("a dated copy of a listed model is left out of the launch menu (it read as every model twice)",
+      "GPT-4.1 (2025-04-14)" in _more, False)
+_more_all = [m["name"] for m in mr.menu("openai", ["openai:" + i for i in _ids], dated_twins=True) if m["group"] == "more"]
+check("everything else is under More models, newest first, dated last (Settings' full list keeps dated copies)",
+      _more_all.index("GPT-6.1 Sol") < _more_all.index("GPT-4.1") < _more_all.index("GPT-4.1 (2025-04-14)"), True)
+check("...a dated model with no undated twin stays",
+      [m["name"] for m in mr.menu("openai", ["openai:gpt-4.1-2025-04-14"])], ["GPT-4.1 (2025-04-14)"])
 check("...a family's variants (healthcare, pro) wait under More, not beside it in the main list",
       sorted(m["id"] for m in _menu if m["group"] == "more" and ("healthcare" in m["id"] or "pro" in m["id"])),
       ["openai:gpt-6-luna-healthcare", "openai:gpt-6.2-sol-pro"])

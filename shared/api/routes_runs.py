@@ -18,6 +18,7 @@ from routes_common import (
     CopyLabel,
     Count,
     InboxRequest,
+    InboxText,
     PrincipalName,
     ReportFile,
     RunName,
@@ -169,6 +170,10 @@ class StartRequest(BaseModel):
     copy: Optional[CopyLabel] = None
     # What people call the run. None = the CLI makes one up (two words).
     name: Optional[RunName] = None
+    # The launch form's "Anything specific you want?": part of the run's first
+    # prompt (a message sent after the start reached the model only after its
+    # first step). To root on stdin, like say.
+    instructions: Optional[InboxText] = None
 
 
 @router.post("/agents/{agent}/start")
@@ -186,6 +191,9 @@ def start(agent: AgentName, body: StartRequest,
         args += ["--name", body.name]
     if body.dry_run:
         args.append("--dry-run")
+    if body.instructions:
+        args += ["--say", "-"]
+        return _call(*args, stdin_text=body.instructions)
     return _call(*args)
 
 

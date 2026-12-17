@@ -77,7 +77,10 @@ AgentiSettings.engagement = function (ctx) {
       const set = (id, v, ph) => { const el = $id(id); el.value = v != null ? v : ""; el.placeholder = ph; el.disabled = false; };
       set("eng2-turns-ceiling", pol.max_turns_ceiling, `default ${def.max_turns_ceiling ?? 40}`);
       set("eng2-budget-ceiling", pol.max_budget_usd_ceiling, `default $${def.max_budget_usd_ceiling ?? 10}`);
-      set("eng2-timeout-ceiling", pol.timeout_s_ceiling, `default ${def.timeout_s_ceiling ?? 3600}`);
+      // In hours or minutes: "default 3600" did not fit its field.
+      const sec = def.timeout_s_ceiling ?? 3600;
+      set("eng2-timeout-ceiling", pol.timeout_s_ceiling,
+        `default ${sec % 3600 === 0 ? `${sec / 3600} h` : sec % 60 === 0 ? `${sec / 60} min` : `${sec} s`}`);
       // A record with no list of its own uses the platform's (every provider's models).
       modelEntries = [...(pol.allowed_models && pol.allowed_models.length ? pol.allowed_models : (def.allowed_models || []))];
       paintPrices(pol.model_prices || {});

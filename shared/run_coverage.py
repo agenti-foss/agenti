@@ -197,6 +197,40 @@ def _why_uncovered(org_dir: Path, agent: str, kind: str, target_text: str,
     return ""
 
 
+def key_models(provider, values: dict) -> list[str]:
+    """The models this key can use, live from the provider through the relay
+    (the `models` verb's own call). Raises RuntimeError when it cannot tell."""
+    import model_registry as mr
+    import paths
+    return mr.list_models(provider.name, api_key=values.get(provider.key_env, ""),
+                          base_url=values.get(provider.base_url_env, "") if provider.base_url_env else "",
+                          relay="http://" + paths.relay_addr())
+
+
+def unknown_model(model: str, values: dict, model_prices: dict | None) -> list[str]:
+    """A model the provider does not offer this key, refused before a run
+    exists: "gpt-6.2-sool" started, then failed at its first model call
+    (live test, 2026-12-17). Only a model with no known price is looked up (a
+    priced one is a real model, and a start stays quick); when the list
+    cannot be had, nothing is refused here and the run's own error stands."""
+    import difflib
+    import model_registry as mr
+    try:
+        provider = mr.provider_of(model)
+        if provider.free or mr.price_for(model, model_prices) is not None:
+            return []
+        want = mr.canonical(model)
+        offered = key_models(provider, values)
+    except Exception:  # noqa: BLE001 - unknown is not a refusal
+        return []
+    if not offered or want in offered:
+        return []
+    near = difflib.get_close_matches(want, offered, n=1, cutoff=0.8)
+    return [f"model '{model}' is not one this {provider.label} key can use"
+            + (f" (did you mean {near[0]}?)" if near else "")
+            + f". See the models it can use: sudo agenti models --provider {provider.name}"]
+
+
 def why_refused(org_dir: Path, agent: str, kind: str, target_text: str, model: str,
                 owner: str | None = None, effort: str = "") -> list[str]:
     """Every reason a start of `agent` against `target_text` with `model`
@@ -236,7 +270,10 @@ def why_refused(org_dir: Path, agent: str, kind: str, target_text: str, model: s
                     try:
                         # systemd loads the files, not the launching shell's environment.
                         values = read_secrets(keystore.tier_paths(org_dir.parent, owner, agent, org_dir=org_dir))
-                        reasons += mr.setup_problems(provider, values)
+                        setup = mr.setup_problems(provider, values)
+                        reasons += setup
+                        if not setup:
+                            reasons += unknown_model(model, values, policy.get("model_prices"))
                     except (OSError, SystemExit) as e:
                         reasons.append(f"could not load this run's provider settings: {e}")
     if kind not in ("cidr", "domain"):

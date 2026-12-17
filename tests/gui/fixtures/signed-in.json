@@ -3042,10 +3042,13 @@
        }
       ],
       "installed": [
+       "a2enmod",
        "arp-scan",
        "dnsrecon",
        "fierce",
        "masscan",
+       "nm",
+       "nm-applet",
        "sslscan",
        "sslyze",
        "testssl",

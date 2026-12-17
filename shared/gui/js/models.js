@@ -50,6 +50,35 @@ window.AgentiModels = (() => {
     const bare = bareName(model, id);
     return { provider: id, name: provider ? provider.name : "", icon: provider ? provider.icon : "cpu", bare };
   }
+  // A readable name for a model id, as the launch menu shows it (model_registry
+  // .display_name): "GPT-5.4 mini", "Opus 5.5", "GPT-4o (2024-11-20)".
+  const LOWER_WORDS = new Set(["mini", "nano", "preview", "latest"]);
+  function displayName(model) {
+    const id = providerOf(model);
+    let bare = bareName(model, id);
+    let when = "";
+    const dated = bare.match(/-(\d{4}-\d{2}-\d{2}|\d{8})$/);
+    if (dated) {
+      const d = dated[1].replace(/-/g, "");
+      when = ` (${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)})`;
+      bare = bare.slice(0, dated.index);
+    }
+    const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
+    if (bare.startsWith("claude-")) {
+      const parts = bare.slice(7).split("-");
+      const nums = parts.slice(1).filter((x) => /^\d+$/.test(x));
+      return `${cap(parts[0])} ${nums.join(".")}`.trim() + when;
+    }
+    if (id === "openai") {
+      if (bare === "chat-latest") return "ChatGPT latest";
+      const words = bare.split("-"), out = [];
+      let i = 0;
+      if (words[0] === "gpt" && words.length > 1) { out.push(`GPT-${words[1]}`); i = 2; }
+      for (const w of words.slice(i)) out.push(LOWER_WORDS.has(w) || /^o\d/.test(w) || /^\d/.test(w) ? w : cap(w));
+      return out.join(" ") + when;
+    }
+    return bare + when;
+  }
   function lastProvider() {
     try { return localStorage.getItem(LAST_PROVIDER_KEY) || ""; } catch (e) { return ""; }
   }
@@ -227,6 +256,9 @@ window.AgentiModels = (() => {
         // A model with effort levels keeps the menu open for that choice;
         // otherwise picking it is the whole decision.
         if (compact || !levelsOf(chosenModel).length) close();
+        // The repaint replaced the focused row: focus its new copy, or arrow keys
+        // and Escape went to the page and the menu stayed open.
+        else menuEl.querySelector(`input[name="${id}-model"]:checked`)?.focus();
       } else if (t.name === `${id}-effort`) {
         effort = t.value;
         paintMenu();
@@ -350,5 +382,5 @@ window.AgentiModels = (() => {
     };
   }
 
-  return { PROVIDERS, EFFORT, status, mount, remember, rememberEffort, providerOf, describe, bareName, matchesAlias };
+  return { PROVIDERS, EFFORT, status, mount, remember, rememberEffort, providerOf, describe, displayName, bareName, matchesAlias };
 })();

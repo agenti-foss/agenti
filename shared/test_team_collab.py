@@ -241,6 +241,22 @@ say("message", "use 10.0.0.0/24")
 check("while the agent waits on its own question, the reply is left for that wait",
       run(shook({}, "s5", None)), {})
 
+section("launch instructions are part of a fresh run's first prompt (live test, 2026-12-17)")
+solo = tmp / "launched"
+(solo / "state").mkdir(parents=True)
+(solo / "run-config.json").write_text("{}")
+lst = FakeState()
+say("message", "start with the web servers")
+say("note", "client asked for a quick look")
+first = ar.launch_instructions(solo, lst)
+check("what was said at launch goes into the first prompt, as said at launch",
+      ("start with the web servers" in first, "when launching this run" in first, "while you were working" in first),
+      (True, True, False))
+check("...framed as unable to widen anything", "do NOT expand" in first, True)
+check("...the note is recorded but never sent", ("client asked" in first, [r[1] for r in lst.rows]), (False, ["message", "note"]))
+check("...and the tool hook does not deliver it again", run(ar.make_inbox_hook(solo, lst, lambda: 1)({}, "l1", None)), {})
+check("nothing waiting: nothing added", ar.launch_instructions(solo, lst), None)
+
 section("team_message: an optional `to`, checked against the roster")
 tool = ar.make_team_message_tool(enum_dir)
 check("a team member is offered the tool; its schema makes `to` optional",

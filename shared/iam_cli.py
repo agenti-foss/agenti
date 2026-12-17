@@ -710,7 +710,7 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
             if a.sub == "add":
                 add_principal(conn, a.name, a.kind, a.actor)
                 return emit({"principal": a.name, "kind": a.kind, "created": True},
-                            [f"  ✓ created {a.kind} user '{a.name}' (role: operator)"])
+                            [f"  ✓ created {'service account' if a.kind == 'service' else 'user'} '{a.name}' (role: operator)"])
             if a.sub in ("disable", "enable"):
                 with runtime_or_none() as rt:
                     n = set_principal_active(conn, a.name, a.sub == "enable",

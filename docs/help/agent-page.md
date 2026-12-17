@@ -34,7 +34,9 @@ It reads like a Claude Code session: everything the run did, in order.
 
 - **Send** puts your message in the agent's queue. It arrives after the agent's
   next step. A message never interrupts a step that is running, so a scan is
-  never left half-done.
+  never left half-done. What you typed on Launch under **Anything specific you
+  want?** is different: it is part of the agent's first instructions, so it
+  shapes the very first step (`start --say "…"` at a terminal).
 - **The run's limits cover its whole life.** Turns and spend add up over the
   first task and every message after it. When a reply to your message would
   take the run past a limit, the agent stops there, and you can start a new run

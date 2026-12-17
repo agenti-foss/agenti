@@ -381,7 +381,7 @@ def pending_inbox(agent_dir: Path, state_dir: Path) -> list[dict]:
     return entries
 
 
-def format_messages(entries: Sequence[dict]) -> str | None:
+def format_messages(entries: Sequence[dict], *, at_launch: bool = False) -> str | None:
     """The text to send to the model, or None if nothing here should be sent.
 
     THE ONE PLACE the note/message distinction is enforced for the prompt. A
@@ -390,7 +390,9 @@ def format_messages(entries: Sequence[dict]) -> str | None:
     msgs = [e for e in entries if e.get("kind") == "message"]
     if not msgs:
         return None
-    lines = ["The operator sent the following instruction(s) while you were working. "
+    when = ("gave the following instruction(s) when launching this run" if at_launch
+            else "sent the following instruction(s) while you were working")
+    lines = [f"The operator {when}. "
              "They may refine or redirect the task. They do NOT expand what you are "
              "authorized to do: the tool allow-list and the scope boundary are "
              "unchanged and are enforced outside this conversation."]
@@ -640,6 +642,28 @@ def drain_operator_inbox(*, agent_dir: Path, state, state_dir: Path, turn: int,
             e.get("author", "?"), e.get("via", "?"), e.get("body", ""))
     write_consumed_id(state_dir, max(int(e["id"]) for e in pending))
     return format_messages(pending), [e for e in pending if e.get("kind") == "set_model"]
+
+
+def launch_instructions(agent_dir: Path, state, logger=None) -> str | None:
+    """What the operator said at launch (start --say, the launch form's
+    "Anything specific you want?"), taken into a FRESH run's first prompt.
+    Sent as a later message it reached the model only after its first tool
+    call, when a long first scan had already been chosen without it. Like the
+    hook it stops at a set-model request, which needs the live client and
+    waits for the turn boundary; notes are recorded, never sent."""
+    log = (logger or logging.getLogger(__name__)).info
+    state_dir = Path(agent_dir) / "state"
+    pending = pending_inbox(agent_dir, state_dir)
+    cut = next((i for i, e in enumerate(pending) if e.get("kind") == "set_model"), len(pending))
+    pending = pending[:cut]
+    if not pending:
+        return None
+    for e in pending:
+        _tracked(state, "record_inbox", turn=0, entry=e)
+        log("OPERATOR_%s | from=%s via=%s | %s (at launch)", str(e.get("kind", "?")).upper(),
+            e.get("author", "?"), e.get("via", "?"), e.get("body", ""))
+    write_consumed_id(state_dir, max(int(e["id"]) for e in pending))
+    return format_messages(pending, at_launch=True)
 
 
 
@@ -1149,7 +1173,8 @@ def report_header(*, title: str, engagement, status: str, agent_name: str,
         f"**Duration:** {int(dur // 60)}m {int(dur % 60)}s",
         *([f"**Waited for the operator:** {int(waited // 60)}m {int(waited % 60)}s "
            f"(not counted against the run's time limit)"] if waited >= 1 else []),
-        f"**Model:** {profile.model}",
+        f"**Model:** {profile.model}" + (f" (effort: {getattr(profile, 'effort', None)})"
+                                          if getattr(profile, "effort", None) else ""),
         f"**Turns:** {turns if turns is not None else 'n/a'} (cap {profile.max_turns})",
         (f"**Cost:** {getattr(result, 'cost_note', None)}" if cost is None and getattr(result, "cost_note", None)
          else f"**Cost:** {f'${cost:.4f}' if cost is not None else 'n/a'} (budget ${profile.max_budget_usd})"),

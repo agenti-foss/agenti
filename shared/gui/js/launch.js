@@ -113,7 +113,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     grid.innerHTML = catalog.map((a) => {
       const sel = mode === "team" && isPicked(a.agent) ? " selected" : "";
       return `<button type="button" class="agent-card category-card${sel}" data-agent="${esc(a.agent)}"
-                title="Runs the ${esc(a.agent)} agent">
+                title="${esc(a.title || a.agent)}">
         <span class="cat-icon">${Agenti.icon(ICON_BY_CATEGORY[a.category] || "bolt", 18)}</span>
         <div class="cat-title">${esc(a.title || a.agent)}</div>
         <div class="cat-desc">${esc(a.description || "")}</div>
@@ -162,14 +162,16 @@ document.addEventListener("DOMContentLoaded", async function () {
     document.getElementById("files-label").textContent = filesKind ? "Files to analyze" : "Files for the agent";
     document.getElementById("files-need").textContent = filesKind ? "(at least one)" : "(optional)";
     runBtn.querySelector("span").textContent = "Run";
-    runTitle.textContent = `Run ${agentInfo.agent}`;
-    runVia.textContent = filesKind
+    runTitle.textContent = `Run ${agentInfo.title || agentInfo.agent}`;
+    runVia.innerHTML = filesKind
       ? `Analyzes the files you attach, in a sandbox with no network.`
       : notReconOnly(agentInfo)
-        ? `Not recon-only: ${looseTip(agentInfo)}`
-        : `Runs the ${agentInfo.agent} agent, inside its own bounded scope.`;
+        ? `${esc(`Not recon-only: ${looseTip(agentInfo)}`)} ${Agenti.uncheckedTip()}`
+        : `Works only inside the engagement's scope, with its own reviewed programs.`;
     instructionsHint.dataset.tip = filesKind ? "Tell it what to look for — it can only analyze the files you attach."
-      : "Steers what it tries — never what it may touch.";
+      : "Part of its first instructions. Steers what it tries — never what it may touch.";
+    document.getElementById("run-instructions").placeholder = filesKind ? "e.g. look for passwords sent in the clear"
+      : kind === "domain" ? "e.g. focus on the mail and DNS setup" : "e.g. start with the web servers";
     targetField.hidden = filesKind;
     runTargetInput.required = !filesKind;
     runTargetInput.value = "";
@@ -556,10 +558,9 @@ document.addEventListener("DOMContentLoaded", async function () {
       return;
     }
     // This launch's own run (reserved when the form opened). Its label goes
-    // with every request so the files, the start and the follow-up message all
-    // land in the same fresh, isolated run.
+    // with every request so the files and the start land in the same fresh,
+    // isolated run.
     const copy = runLabel;
-    const qCopy = `?copy=${encodeURIComponent(copy)}`;
     runBtn.disabled = true;
     try {
       try { localStorage.setItem(LAST_MODEL_KEY, model); } catch (e) { /* no persistence */ }
@@ -572,6 +573,9 @@ document.addEventListener("DOMContentLoaded", async function () {
       const runName = runNameInput.value.trim();
       if (runName) body.name = runName;
       if (copy) body.copy = copy;
+      // Part of the run's first prompt: sent as a message after the start, it
+      // reached the model only after its first step.
+      if (instructions) body.instructions = instructions;
       Agenti.capsInto(body, runTurnsInput.value, runBudgetInput.value, runTimeoutInput.value);
       // Files first: a start hands every waiting file to the new run.
       if (filePicker.files().length) {
@@ -579,15 +583,6 @@ document.addEventListener("DOMContentLoaded", async function () {
         filePicker.clear(); showFilesStatus("");
       }
       const r = await Agenti.post(`agents/${encodeURIComponent(agent)}/start`, body);
-      if (instructions) {
-        try {
-          await Agenti.post(`agents/${encodeURIComponent(agent)}/say${qCopy}`, { body: instructions });
-        } catch (err) {
-          // The run itself started fine; a failed steering message is not
-          // worth blocking the redirect over.
-          console.warn("could not deliver launch instructions:", err);
-        }
-      }
       Agenti.banner(runBanner, "ok", `Started ${(r && r.name) ? `“${r.name}” (${agent})` : agent}${(r && r.target) || target ? ` against ${(r && r.target) || target}` : ""}. Opening its page…`);
       setTimeout(() => {
         location.href = `agent.html?agent=${encodeURIComponent(agent)}&copy=${encodeURIComponent(copy)}`;
