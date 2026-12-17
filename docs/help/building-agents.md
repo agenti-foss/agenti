@@ -9,10 +9,13 @@
 - **It's ready straight away.** Operators see it on their
   Launch page.
 - **You choose a kind** on the first step:
-  - **Network recon** does what Network enumeration does: it runs reviewed
+  - **Network recon** does what Network enumeration does: it runs
     command-line programs against a target, checked on every command against
-    the engagement's scope. It can only run the programs you tick, and it can
-    never exploit anything: the denied patterns and the scope check are fixed.
+    the engagement's scope. It can only run the programs you tick. While every
+    program keeps its option checks (the default), it can't exploit anything:
+    the option rules, denied patterns and scope check are fixed. If you switch
+    a program's option checks off, the agent is **not recon-only** (see
+    **Programs whose options aren't checked**).
   - **File analysis** analyzes files an operator attaches, such as a packet
     capture, with `tshark`, `capinfos` and `suricata` in a sandbox. It has no target, no
     network and needs no engagement. See **Analyzing a file**.
@@ -34,10 +37,15 @@
    the top one. A program that belongs to the other kind of agent (`nmap` while
    building a file-analysis agent) is shown with a **Switch to …** button. A
    program that isn't installed on the server is grayed out and shows the
-   `sudo apt install …` command. Only reviewed programs are listed. For network
-   recon that is the baseline recon set and the program catalog (see below). For
-   file analysis it is the short list a developer has written option rules for
-   (`tshark`, `capinfos`, `suricata`); the catalog doesn't apply to it.
+   `sudo apt install …` command. For network recon the list is the baseline
+   recon set and the program catalog (see below); searching also finds **any
+   other program installed on the server**, except shells, interpreters,
+   system tools and the programs kept for the exploit and cracker agents. Such
+   a program has no reviewed option rules, so it is marked **Options not
+   checked**. A reviewed program you tick shows a **Check options** switch,
+   on by default. For file analysis the list is the short one a developer has
+   written option rules for (`tshark`, `capinfos`, `suricata`); the catalog
+   and installed programs don't apply to it.
 3. **Instructions.** This is the agent's *system prompt*: what it's for, the
    steps, what to produce, and what it must not do. A template is filled in
    from your earlier answers. Replace the line `<describe the job, step by
@@ -50,6 +58,7 @@
 | It can | It can't |
 |---|---|
 | Run the programs you ticked, one command at a time, against a target inside the scope | Run any other program, a shell, or an interpreter |
+| Use any option of a program whose option checks you switched off | Use an option outside a reviewed program's list while its checks are on |
 | Save raw output and read it back | Chain commands, redirect output or substitute commands (always refused) |
 | Ask the operator a question, message a team | Widen its own scope, programs or limits |
 
@@ -102,6 +111,32 @@ them. Switching a program on doesn't stop anything; the next run gets it.
   can only be added if Agenti has **reviewed rules** for it: a list of the
   options it may be given (see below). You can also add blocked-argument
   patterns (regular expressions) as an extra net.
+
+### Programs whose options aren't checked
+
+Option checks are what keep a recon agent to looking. Without them a program
+can do whatever its options allow: nmap can run any of its scripts, including
+ones that try passwords or exploits, and write files it then reads back. So an
+agent with even one such program:
+
+- **is not recon-only.** Launch shows it with a **Not recon-only** label, the
+  builder's review step says so, and its report lists every command that ran
+  without option checks.
+- **starts only while the engagement allows intrusive testing** (Settings →
+  Engagement → Data handling → **Intrusive testing allowed**, the same switch
+  the exploit agent needs). Switch it off and runs of such agents stop.
+- **runs those programs in a sandbox:** each command gets an empty file system
+  with the system's programs read-only, a fresh working folder, no access to
+  Agenti's settings or keys and its own process space. It can still reach the
+  network, so it can still only reach the engagement's addresses: the kernel's
+  scope fence holds, and every address a command names is still checked
+  against the scope.
+- **still can't run a shell or an interpreter**, chain commands or redirect
+  output, and programs kept for the exploit and cracker agents (`msfconsole`,
+  `hydra`, `sqlmap`, `john`, `hashcat` and the like) can't be added at all.
+
+The agents Agenti ships, Network enumeration among them, always keep their
+option checks: they can never be switched off for them.
 
 ### Every command is checked option by option
 
@@ -165,6 +200,10 @@ sudo agenti admin agent-build remove  <name>      # asks you to type the name
  "system_prompt": "You are Web server check. ..."}
 ```
 
+Add `"unchecked": ["nmap"]` to switch a recon program's option checks off (a
+program with no reviewed rules is unchecked whatever you send). `check` prints
+the spec as it will be built, with every unchecked program listed.
+
 For a file-analysis agent use `"kind": "analysis"` and `"programs": ["tshark",
 "capinfos", "suricata"]`; leave `"kind"` out and it is a recon agent.
 
@@ -174,8 +213,9 @@ For a file-analysis agent use `"kind": "analysis"` and `"programs": ["tshark",
 |---|---|
 | *An agent called "x" already exists* | Pick another short name. |
 | *'x' is reserved* | The CLI or web address already uses that word. Pick another. |
-| *'x' is not a program a built agent may run* | It isn't in the baseline list or the catalog. An admin can add it to the catalog if it isn't blocked. |
-| *Agenti has no reviewed argument rules for 'x'* | Agenti can only offer a recon program whose options have been reviewed. Ask for it by opening an issue; a developer adds its rules in `shared/recon_programs.py`. |
+| *'x' is not a program a built agent may run* | It isn't installed, or it is a shell, interpreter or system tool, or it is kept for the exploit or cracker agent. The message says which. |
+| *the engagement does not allow intrusive testing* (a run refuses to start or stops) | The agent has programs whose options aren't checked. An admin switches on **Settings → Engagement → Intrusive testing allowed**, or edits the agent to switch the checks back on. |
+| *Agenti has no reviewed argument rules for 'x'* (adding to the catalog) | The catalog only holds programs whose options have been reviewed. Build an agent and search for the program instead: it runs without option checks (see above). To ask for reviewed rules, open an issue; a developer adds them in `shared/recon_programs.py`. |
 | *option '-x' is not allowed for <program>* | The agent tried an option outside that program's reviewed list. The message lists the allowed ones; the agent usually corrects itself. |
 | *target 'name' is not a literal IP or CIDR* | Commands must name addresses, not host names or ranges, so the scope check sees exactly what the program will contact. |
 | *'x' is not a program a file-analysis agent may run* | File analysis only offers programs with reviewed option rules. A developer adds one in `shared/analysis_programs.py`. |

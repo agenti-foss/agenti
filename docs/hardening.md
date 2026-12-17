@@ -74,3 +74,17 @@ of these mechanisms, update its entry here.
   any address in the cidr exclusions (`pin_host(deny_networks=)`, F48); hosts pass
   `scope_domain.canonical_host` (ASCII LDH or IP) everywhere, connection included (F54); root's
   `run-engagement` marker stops a domain run when a new exclusion lies outside what it loaded (F51).
+- **Unlocked programs (UX pass, 2026-12-17; CLAUDE.md invariant 3, carve-out C):** a BUILT recon
+  agent may list any installed program (`tool_catalog.installed_programs`: never BLOCKED_PROGRAMS or
+  `never_in_this_catalog`, by name or resolved path) and `manifest.unchecked` (programs with no
+  `recon_programs` table are always in it). `recon_runner._vet_unchecked` refuses the field on a
+  shipped manifest (enum stays recon-only). `check_shell_command(unchecked=)` skips the option table
+  but keeps the allow-list, the no-shell/denied patterns, no path, a length cap and a scope check of
+  every IP in every argument (the kernel fence holds regardless). `_run_unchecked` re-resolves the
+  program, refuses a blocked resolved name and runs it via `sandbox.run` with profile `recon` (tmpfs
+  root, ro /usr + /etc, `/etc/agenti` tmpfs-hidden, empty env, own PID namespace so the harness's
+  /proc/<pid>/environ and its provider key are out of reach, seccomp, rlimits, network on); actions
+  are recorded `options_checked: false` and the report lists them. The unit gets CAP_SYS_ADMIN
+  (bounding only) via `agent_builder.capabilities_for`. Gate: `run_coverage.required_capability` =
+  `exploit` ("Intrusive testing allowed") for such agents: precheck refuses, and turning it off stops
+  them. Preflight probes the `recon` sandbox.

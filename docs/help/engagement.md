@@ -40,7 +40,7 @@ With it on:
   approval of another admin*. Admins who can approve it also see a banner on
   their dashboard.
 - **Until it is decided, a run must fit both versions.** Anything the change
-  takes away (a removed host, an earlier end date, the exploit agent or payload
+  takes away (a removed host, an earlier end date, intrusive testing or payload
   capture switched off) applies at once, and stops runs it no longer covers.
   Anything it adds waits for approval.
 - **Another admin decides.** In the window, **Current | Pending** switches

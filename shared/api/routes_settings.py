@@ -208,6 +208,8 @@ class AgentSpec(BaseModel):
     title: str = Field(max_length=200)
     description: str = Field(max_length=1000)
     programs: list[str] = Field(min_length=1, max_length=60)
+    # Programs whose option checks are off (a recon agent's; the builder decides).
+    unchecked: list[str] = Field(default_factory=list, max_length=60)
     system_prompt: str = Field(max_length=30000)
 
 
@@ -370,6 +372,7 @@ class AgentEditSpec(BaseModel):
     title: str = Field(max_length=200)
     description: str = Field(max_length=1000)
     programs: list[str] = Field(min_length=1, max_length=60)
+    unchecked: list[str] = Field(default_factory=list, max_length=60)
 
 
 class AgentEditRequest(BaseModel):

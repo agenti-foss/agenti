@@ -208,7 +208,14 @@ def catalog(root: Path) -> dict:
     """What the form may offer. `programs` is the recon list (kept as it was,
     for older callers); `kinds` carries each kind's own list and wording."""
     lists = {kid: programs_for(root, kid) for kid in KINDS}
-    kinds = [{"id": kid, "title": k["title"], "blurb": k["blurb"], "programs": lists[kid]}
+    rules = _lib_module("recon_programs")
+    for r in lists["recon"]:
+        r["reviewed_rules"] = rules.program_for(r["name"]) is not None
+    tc, cat = _load_catalog(root)
+    offered = {r["name"] for r in lists["recon"]}
+    kinds = [{"id": kid, "title": k["title"], "blurb": k["blurb"], "programs": lists[kid],
+              # Any other installed program a recon agent may be given, unchecked.
+              **({"installed": [n for n in tc.installed_programs(cat) if n not in offered]} if kid == "recon" else {})}
              for kid, k in KINDS.items()]
     return {"ok": True, "programs": lists["recon"], "kinds": kinds,
             "limits": {"title": MAX_TITLE, "description": MAX_DESCRIPTION,
@@ -239,7 +246,7 @@ def normalize(raw, root: Path, *, for_create: bool = True) -> dict:
     building the agent must arrive at the same bytes."""
     if not isinstance(raw, dict):
         raise BuildError("the spec must be a JSON object.")
-    unknown = set(raw) - {"kind", "name", "title", "description", "programs", "system_prompt"}
+    unknown = set(raw) - {"kind", "name", "title", "description", "programs", "unchecked", "system_prompt"}
     if unknown:
         raise BuildError(f"unknown field(s): {', '.join(sorted(unknown))}.")
     kind = raw.get("kind", DEFAULT_KIND)
@@ -260,7 +267,34 @@ def normalize(raw, root: Path, *, for_create: bool = True) -> dict:
     if not isinstance(programs, list) or not programs or not all(isinstance(t, str) for t in programs):
         raise BuildError("pick at least one program.", code="builder-programs")
     offered = {p["name"]: p for p in programs_for(root, kind)}
+    unchecked = raw.get("unchecked") or []
+    if not isinstance(unchecked, list) or not all(isinstance(t, str) for t in unchecked):
+        raise BuildError("'unchecked' must be a list of program names.", code="builder-programs")
+    if kind == "analysis" and unchecked:
+        raise BuildError("a file-analysis agent's programs always keep their option checks.", code="builder-programs")
+    if set(unchecked) - set(programs):
+        raise BuildError(f"'{sorted(set(unchecked) - set(programs))[0]}' has its option checks switched off "
+                         f"but is not one of the agent's programs.", code="builder-programs")
+    extra = []
+    if kind == "recon":
+        # Any installed program but the block-list and the never-list may be
+        # given to a BUILT recon agent (user's decision, 2026-12-17). One with
+        # no reviewed option rules runs with its options unchecked, sandboxed,
+        # and only while the engagement allows intrusive testing.
+        tc, cat = _load_catalog(root)
+        for t in programs:
+            if t in offered:
+                continue
+            why = tc.refused_program(t, cat) if tc.NAME_RE.match(t) else f"'{t}' is not a program name."
+            if why:
+                raise BuildError(why, code="builder-programs")
+            if not tc.which_program(t):
+                raise BuildError(f"'{t}' is not installed on this server (sudo apt install {t}), "
+                                 f"so an agent built with it could not run it.", code="builder-programs")
+            extra.append(t)
     for t in programs:
+        if t in extra:
+            continue
         if t not in offered:
             # (john and hashcat are not even in the core's table: offline hash
             # cracking stays with the cracker agent's own package, Carve-out A.)
@@ -275,8 +309,12 @@ def normalize(raw, root: Path, *, for_create: bool = True) -> dict:
             pkg = offered[t].get("package") or t              # capinfos ships in the tshark package
             raise BuildError(f"'{t}' is not installed on this server (sudo apt install {pkg}), "
                              f"so an agent built with it could not run it.", code="builder-programs")
-    # Offered order, no duplicates: the same choice always hashes the same.
-    order = [n for n in offered if n in set(programs)]
+    # Offered order, then any other installed program by name, no duplicates:
+    # the same choice always hashes the same.
+    order = [n for n in offered if n in set(programs)] + sorted(set(extra))
+    # A program with no reviewed rules can only run unchecked.
+    rules = _lib_module("recon_programs") if kind == "recon" else None
+    unchecked = sorted(set(unchecked) | {n for n in order if rules and rules.program_for(n) is None}) if kind == "recon" else []
 
     prompt = raw.get("system_prompt")
     if not isinstance(prompt, str):
@@ -290,8 +328,11 @@ def normalize(raw, root: Path, *, for_create: bool = True) -> dict:
     if "\x00" in prompt:
         raise BuildError("the instructions contain a NUL character.", code="builder-instructions")
 
-    return {"kind": kind, "name": name, "title": title, "description": description,
-            "programs": order, "system_prompt": prompt}
+    out = {"kind": kind, "name": name, "title": title, "description": description,
+           "programs": order, "system_prompt": prompt}
+    if unchecked:          # only when used, so an agent without any hashes as it always did
+        out["unchecked"] = unchecked
+    return out
 
 
 def spec_sha256(spec: dict) -> str:
@@ -311,7 +352,9 @@ def manifest_for(spec: dict, root: Path, *, by: str) -> dict:
         "scope_kind": k["scope_kind"],
         "tool_names": list(k["tool_names"]),
         "category": k["category"],
-        "programs": [{"name": n, "purpose": purposes.get(n, "")} for n in spec["programs"]],
+        "programs": [{"name": n, "purpose": purposes.get(n) or "an installed program with no reviewed option rules"}
+                     for n in spec["programs"]],
+        **({"unchecked": list(spec["unchecked"])} if spec.get("unchecked") else {}),
         "built": {"by": by, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())},
     }
 
@@ -346,6 +389,15 @@ def _write_descriptor_files(tmp: Path, spec: dict, root: Path, man: dict, *, wit
     (tmp / "capabilities.json").write_text(out.stdout)
 
 
+def capabilities_for(spec: dict) -> str | None:
+    """What the agent's unit may be granted: its kind's, plus CAP_SYS_ADMIN
+    (bounding set only, for bubblewrap) for a recon agent with unchecked programs."""
+    caps = KINDS[spec["kind"]]["capabilities"]
+    if spec["kind"] == "recon" and spec.get("unchecked"):
+        return "CAP_SYS_ADMIN"
+    return caps
+
+
 def _write_capabilities_file(tmp: Path, spec: dict) -> None:
     """The <name>.capabilities file a shipped agent carries, for a hand-built
     agent: what the unit may be granted. A recon agent's is empty: no
@@ -353,12 +405,17 @@ def _write_capabilities_file(tmp: Path, spec: dict) -> None:
     only, which is what lets bubblewrap build its sandbox, and by naming
     nothing else gives up the raw-socket capabilities. render_capability_dropin
     (capability-dropin.sh) turns it into the unit drop-in."""
-    caps = KINDS[spec["kind"]]["capabilities"]
+    caps = capabilities_for(spec)
     path = tmp / f"{spec['name']}.capabilities"
     if caps is None:
         path.unlink(missing_ok=True)
         return
-    if caps:
+    if caps and spec["kind"] == "recon":
+        text = ("# Written by agent_builder.py for a recon agent with programs whose options are\n"
+                "# not checked: they run in bubblewrap's sandbox, which needs CAP_SYS_ADMIN in the\n"
+                "# bounding set (never ambient). No raw sockets (audit run 3, F56).\n"
+                f"{caps}\n")
+    elif caps:
         text = ("# Written by agent_builder.py for a file-analysis agent. CAP_SYS_ADMIN is for\n"
                 "# bubblewrap's sandbox (bounding set only, never ambient); naming nothing else\n"
                 "# drops the raw-socket capabilities this agent has no use for.\n"
@@ -492,7 +549,8 @@ def describe_built(root: Path, name: str) -> dict:
             "description": man.get("description") or "",
             "kind": man.get("kind") if man.get("kind") in KINDS else DEFAULT_KIND,
             "built": man["built"], "programs": [p.get("name") for p in man.get("programs", [])
-                                                if isinstance(p, dict)]}
+                                                if isinstance(p, dict)],
+            "unchecked": [n for n in man.get("unchecked", []) if isinstance(n, str)]}
 
 
 def remove_preview(root: Path, name: str) -> dict:

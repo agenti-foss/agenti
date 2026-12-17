@@ -158,11 +158,11 @@ def check(root: Path, entry, *, updating: bool = False) -> dict:
         # the options it may take (recon_programs.py); adding one without that
         # list would offer agents a program they can never run.
         raise tc.CatalogError(
-            f"Agenti has no reviewed argument rules for '{clean['name']}', so no agent could run it. "
-            f"Every option a recon program accepts is reviewed in code, so a typo or a crafted "
-            f"instruction cannot widen what it does. Programs with rules: "
-            f"{', '.join(recon_programs.names())}. To ask for '{clean['name']}', open an issue "
-            f"(docs: Contributing agents).")
+            f"Agenti has no reviewed argument rules for '{clean['name']}', so it can't join the catalog: "
+            f"every catalog program is checked option by option. Programs with rules: "
+            f"{', '.join(recon_programs.names())}. To give '{clean['name']}' to an agent anyway, build "
+            f"one in Settings → Agents and search for it: it then runs without option checks, in a "
+            f"sandbox, only while the engagement allows intrusive testing (docs: Building your own agent).")
     return {"ok": True, "entry": clean, "sha256": entry_sha256(clean), "path": path}
 
 

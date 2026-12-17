@@ -18,6 +18,7 @@ import json
 import os
 import sys
 import tempfile
+from types import SimpleNamespace
 import types
 from pathlib import Path
 
@@ -154,6 +155,34 @@ msg = refuses(lambda: rr.setup(write_manifest("Bad Name", [{"name": "nmap", "pur
 check("an invalid agent name refused", msg is not None, True)
 msg = refuses(lambda: rr.setup(write_manifest("enum", [{"name": "nmap", "purpose": "x"}], folder="other-agent")))
 check("a manifest in another agent's folder is refused", msg is not None and "must match" in msg, True)
+
+section("options unchecked: only a built agent, only its own programs, never a blocked one (2026-12-17)")
+msg = refuses(lambda: rr.setup(write_manifest("enum", [{"name": "nmap", "purpose": "x"}], unchecked=["nmap"])))
+check("a shipped agent's manifest (enum) can never switch option checks off",
+      msg is not None and "always keep their option checks" in msg, True)
+
+
+def write_built(name, programs, **extra):
+    return write_manifest(name, programs, folder=f"../shared/agents/{name}", **extra)
+
+
+rr.setup(write_built("web-unlocked", [{"name": "nmap", "purpose": "x"}, {"name": "mytool", "purpose": "y"}],
+                     unchecked=["nmap", "mytool"]))
+check("a built agent's unchecked programs are bound to the run, an unreviewed one included",
+      (sorted(rr.UNCHECKED), "mytool" in rr.ALLOWED_BINARIES), (["mytool", "nmap"], True))
+check("...and it may not run unless the engagement allows intrusive testing",
+      "Intrusive testing allowed" in rr.intrusive_refusal(SimpleNamespace(enabled_capabilities=[])), True)
+check("...but runs while it does", rr.intrusive_refusal(SimpleNamespace(enabled_capabilities=["exploit"])), "")
+msg = refuses(lambda: rr.setup(write_built("web-shell", [{"name": "bash", "purpose": "x"}], unchecked=["bash"])))
+check("a blocked program stays blocked even unchecked", msg is not None and "block list" in msg, True)
+msg = refuses(lambda: rr.setup(write_built("web-odd", [{"name": "nmap", "purpose": "x"}], unchecked=["dig"])))
+check("unchecked must name the agent's own programs", msg is not None and "own programs" in msg, True)
+msg = refuses(lambda: rr.setup(write_built("web-stray", [{"name": "mytool", "purpose": "x"}])))
+check("an unreviewed program that is not unchecked is refused, as before",
+      msg is not None and "reviewed catalog" in msg, True)
+rr.setup(write_built("web-locked", [{"name": "nmap", "purpose": "x"}]))
+check("a built agent with every check on needs no capability", (rr.UNCHECKED, rr.intrusive_refusal(SimpleNamespace(enabled_capabilities=[]))),
+      (frozenset(), ""))
 
 print(f"\n{'=' * 52}\n  {PASS} passed, {FAIL} failed\n{'=' * 52}")
 sys.exit(1 if FAIL else 0)

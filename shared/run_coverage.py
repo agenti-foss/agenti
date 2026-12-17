@@ -63,6 +63,26 @@ import fsutil  # noqa: E402
 CAPABILITY_GATED = {"exploit": "exploit"}
 
 
+def required_capability(agent: str, org_dir: Path | None = None) -> str:
+    """The capability `agent` needs: its entry above, or, for an agent built in
+    Settings -> Agents with programs whose options are not checked, "exploit"
+    (shown as "Intrusive testing allowed"; user's decision, 2026-12-17). Read
+    from the built agent's root-owned manifest; unreadable = not gated here
+    (the run's own start refuses it)."""
+    if agent in CAPABILITY_GATED:
+        return CAPABILITY_GATED[agent]
+    import json
+    import paths
+    root = Path(org_dir).parent if org_dir is not None else paths.data_root()
+    if (paths.shipped_agents() / agent).exists():
+        return ""                       # a shipped agent keeps its checks (recon_runner refuses otherwise)
+    try:
+        man = json.loads((paths.built_agents(root) / agent / "manifest.json").read_text())
+    except (OSError, ValueError):
+        return ""
+    return "exploit" if isinstance(man, dict) and man.get("unchecked") else ""
+
+
 def why_uncovered(org_dir: Path, agent: str, kind: str, target_text: str,
                   started_excluded: frozenset[str] = frozenset(), *, starting: bool = False,
                   started_payloads: str = "", started_engagement: str | None = None) -> str:
@@ -147,8 +167,12 @@ def _why_uncovered(org_dir: Path, agent: str, kind: str, target_text: str,
     why = ec.outside_window(eng)
     if why:
         return why
-    cap = CAPABILITY_GATED.get(agent)
+    cap = required_capability(agent, org_dir)
     if cap and cap not in eng.enabled_capabilities:
+        if agent not in CAPABILITY_GATED:
+            return (f"it runs programs without option checks, and the engagement "
+                    f"{'does not allow' if starting else 'no longer allows'} intrusive testing "
+                    f"(Settings → Engagement → Intrusive testing allowed)")
         return f"the engagement {'does not enable' if starting else 'no longer enables'} '{cap}'"
     if started_payloads == "on" and not eng.capture_payloads:
         # Taking a permission away applies at once (operator decision

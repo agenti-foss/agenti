@@ -384,6 +384,25 @@ try:
         skip("the sandbox probe (this host refuses unprivileged user namespaces)")
     else:
         check("check_sandbox runs the real probe for a file-analysis agent", sb is not None and sb[1] == "sandbox", True)
+    # A BUILT recon agent with programs whose options aren't checked runs them
+    # in the recon sandbox: the probe runs for it too; a shipped one never does.
+    unl = shared_dir / "agents" / "unl-recon"; unl.mkdir(parents=True)
+    (unl / "capabilities.json").write_text(json.dumps({"scope_kind": "CIDRScope"}))
+    (unl / "manifest.json").write_text(json.dumps({"name": "unl-recon", "unchecked": ["nmap"], "built": {"by": "a"}}))
+    preflight.MASTER_DIR = unl
+    check("a built agent's unchecked programs are read", preflight._unchecked_programs(), ["nmap"])
+    preflight.results.clear()
+    preflight.check_sandbox()
+    sb = preflight.results[-1] if preflight.results else None
+    if sb is not None and not sb[0] and "refuse" in sb[2].lower():
+        skip("the recon sandbox probe (this host refuses unprivileged user namespaces)")
+    else:
+        check("check_sandbox probes the recon sandbox for a built agent with unchecked programs",
+              (sb is not None and sb[1] == "sandbox", sb is not None and "nmap" in sb[2]), (True, True))
+    (fa_master / "manifest.json").write_text(json.dumps({"name": "x", "unchecked": ["nmap"]}))
+    (fa_master / "capabilities.json").write_text(json.dumps({"scope_kind": "CIDRScope"}))
+    preflight.MASTER_DIR = fa_master
+    check("...a manifest outside the built agents' folder is never read for it", preflight._unchecked_programs(), [])
     preflight.MASTER_DIR, preflight.DATA_ROOT, preflight.AGENT_NAME, preflight.ORG_DIR = saved
 
     section("check_tool_settings(): the admin's program changes apply, or the start stops")

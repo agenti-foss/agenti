@@ -582,6 +582,55 @@ async function builderSearchChecks(ctx) {
   await p.close();
 }
 
+// Option checks per program (user's decision, 2026-12-17): a ticked reviewed program offers a
+// "Check options" switch, any other installed program is found by name and marked, and the
+// review step says the agent is not recon-only.
+async function builderUnlockChecks(ctx) {
+  const { p, errors } = await openPage(ctx, "signed-in", "/settings.html#agents");
+  await p.click("#build-agent-btn");
+  await p.waitForSelector("#wiz-kinds input[data-kind=recon]");
+  await p.fill("#wiz-title-in", "Web deep check");
+  await p.fill("#wiz-desc", "Runs nmap scripts against web servers.");
+  await p.click("[data-wiz-next]");
+  await p.waitForSelector("#wiz-programs input[data-program=nmap]");
+  check("builder unlock: no option switch before a program is ticked", (await p.$$("[data-check-options]")).length === 0);
+  await p.check("#wiz-programs input[data-program=nmap]");
+  check("builder unlock: a ticked reviewed program offers Check options, on",
+    await p.isChecked("[data-check-options=nmap]"));
+  await p.uncheck("[data-check-options=nmap]");
+  check("builder unlock: switching it off marks the program 'Options not checked'",
+    /Options not checked/.test(await p.textContent("#wiz-programs input[data-program=nmap] ~ .wiz-tool-body")));
+  await p.fill("#wiz-prog-search", "massc");
+  const found = await p.$$eval("#wiz-programs input[data-program]", (els) => els.map((e) => e.dataset.program));
+  check("builder unlock: searching finds an installed program with no reviewed rules", found[0] === "masscan", found);
+  check("builder unlock: ...marked as an installed program whose options aren't checked",
+    /Installed program/.test(await p.textContent("#wiz-programs")) && /Options not checked/.test(await p.textContent("#wiz-programs")));
+  await p.fill("#wiz-prog-search", "");
+  check("builder unlock: an unsearched installed program is not listed", !(await p.$("#wiz-programs input[data-program=masscan]")));
+  await p.click("[data-wiz-next]");                     // instructions
+  await p.fill("#wiz-prompt", "You are Web deep check. Run nmap's http scripts against the target and report what you find.");
+  await p.click("[data-wiz-next]");                     // review
+  await p.waitForSelector("#wiz-review dd");
+  const access = await p.textContent("#wiz-access");
+  check("builder unlock: the review says it is not recon-only and needs intrusive testing",
+    /Not recon-only/.test(access) && /Intrusive testing allowed/.test(access), access);
+  check("builder unlock: the review marks nmap", /nmap · options not checked/.test(await p.textContent("#wiz-review")));
+  check("builder unlock: no script errors", errors.length === 0, errors);
+  await p.close();
+}
+
+async function launchUnlockedChecks(ctx) {
+  const { p, errors } = await openPage(ctx, "unlocked-agent", "/launch.html");
+  await p.waitForSelector("[data-agent=web-unlocked]");
+  check("launch: a built agent with unchecked programs is labelled Not recon-only",
+    /Not recon-only/.test(await p.textContent("[data-agent=web-unlocked]")));
+  check("launch: enum is not labelled", !/Not recon-only/.test(await p.textContent("[data-agent=enum]")));
+  await p.click("[data-agent=web-unlocked]");
+  check("launch: the run panel says so too", /Not recon-only/.test(await p.textContent("#run-panel")));
+  check("launch unlocked: no script errors", errors.length === 0, errors);
+  await p.close();
+}
+
 // A refusal's stable code (the server's X-Agenti-Code header) is on the error, so a page reacts
 // to the code and never to the words.
 async function errorCodeChecks(p) {
@@ -705,6 +754,8 @@ async function docsSearchChecks(ctx) {
     await engagementModelChecks(ctx);
     await setupFinishChecks(ctx);
     await builderSearchChecks(ctx);
+    await builderUnlockChecks(ctx);
+    await launchUnlockedChecks(ctx);
     const missed = await (await fetch(`${BASE}/__misses`)).json();
     check("every API call was recorded", missed.length === 0, missed);
     await ctx.close();

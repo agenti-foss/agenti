@@ -640,6 +640,8 @@ def cmd_agents_catalog(a) -> int:
             "title": d.get("title") or name,
             "description": d.get("description") or "",
             "built": d.get("built"),
+            # Programs run without option checks: not recon-only (a built agent only).
+            "unchecked": [n for n in (d.get("unchecked") or []) if isinstance(n, str)] if d.get("built") else [],
             "tools": [t.get("name") for t in (d.get("mcp_tools") or []) if t.get("name")],
             "programs": [i.get("name") for i in ((d.get("command_line_tools") or {}).get("items") or [])
                          if i.get("name")],

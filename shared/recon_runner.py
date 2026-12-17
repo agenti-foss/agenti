@@ -77,6 +77,11 @@ PROFILE: Profile | None = None
 
 ALLOWED_BINARIES: set = set()
 TOOL_PURPOSES: dict = {}
+# Programs whose options this agent runs unchecked (a BUILT agent's, admin's
+# choice; never a shipped agent's: enum stays recon-only, user 2026-12-17).
+UNCHECKED: frozenset = frozenset()
+# The engagement capability such an agent needs ("Intrusive testing allowed").
+INTRUSIVE_CAPABILITY = "exploit"
 
 
 SCAN_DIR: Path | None = None                 # set by configure(); full raw outputs
@@ -143,11 +148,45 @@ def _load_manifest(manifest_path: Path) -> dict:
     return data
 
 
-def _vet_programs(progs: list, catalog: dict) -> tuple[set, dict, list]:
+def is_built_agent(manifest_path: Path) -> bool:
+    """Built in Settings -> Agents (the data root's shared/agents/), as opposed
+    to shipped in the code folder. Only a built agent may run programs unchecked."""
+    try:
+        return Path(manifest_path).resolve().parent.parent == paths.built_agents(AGENTI_ROOT).resolve()
+    except OSError:
+        return False
+
+
+def _vet_unchecked(manifest: dict, manifest_path: Path) -> frozenset:
+    """The manifest's 'unchecked' list: names of its own programs, and only in a
+    built agent's manifest (a shipped agent such as enum can never have one)."""
+    raw = manifest.get("unchecked")
+    if raw in (None, []):
+        return frozenset()
+    if not is_built_agent(manifest_path):
+        raise ManifestError(f"{manifest_path}: a shipped agent's programs always keep their option checks "
+                            f"('unchecked' is only for agents built in Settings -> Agents)")
+    names = {p["name"] for p in manifest["programs"]}
+    if not isinstance(raw, list) or not all(isinstance(n, str) and n in names for n in raw):
+        raise ManifestError(f"{manifest_path}: 'unchecked' must list some of the agent's own programs")
+    return frozenset(raw)
+
+
+def intrusive_refusal(engagement) -> str:
+    """Why this agent may not run under `engagement`, or '': one with programs
+    whose options are not checked needs "Intrusive testing allowed"."""
+    if UNCHECKED and INTRUSIVE_CAPABILITY not in (getattr(engagement, "enabled_capabilities", None) or []):
+        return (f"{AGENT_NAME} runs {', '.join(sorted(UNCHECKED))} without option checks, so it runs only "
+                f"while the engagement allows intrusive testing. An admin turns that on in "
+                f"Settings -> Engagement -> Intrusive testing allowed.")
+    return ""
+
+
+def _vet_programs(progs: list, catalog: dict, unchecked: frozenset = frozenset()) -> tuple[set, dict, list]:
     """(allowed names, purposes, extra denied patterns) for the manifest's
-    programs, after checking each is a baseline or catalog program and none
-    is blocked. Fails closed — the runner never trusts that the manifest was
-    written by the builder."""
+    programs, after checking each is a baseline or catalog program (or, for an
+    unchecked one, any installed program) and none is blocked. Fails closed —
+    the runner never trusts that the manifest was written by the builder."""
     import tool_catalog as tc
     baseline = {p["name"] for p in tc.baseline_programs(catalog)}
     known = baseline | tc.catalog_names(catalog)
@@ -158,7 +197,11 @@ def _vet_programs(progs: list, catalog: dict) -> tuple[set, dict, list]:
             raise ManifestError(f"program {n!r} is not a valid program name")
         if n in tc.BLOCKED_PROGRAMS or n in {x for x in catalog.get("never_in_this_catalog", [])}:
             raise ManifestError(f"program {n!r} is on the block list and can never be allowed")
-        if n not in known:
+        if n in unchecked:
+            why = tc.refused_program(n, catalog)
+            if why:
+                raise ManifestError(why)
+        elif n not in known:
             raise ManifestError(
                 f"program {n!r} is not in the baseline recon list or the reviewed catalog — "
                 f"an admin can add it in Settings -> Agents -> Program catalog, or remove it "
@@ -173,7 +216,7 @@ def setup(manifest_path: Path) -> None:
     allow-list, and the contract/tools/hook built from them. Called once, by
     main(), before configure()."""
     global SCOPE, AGENT_NAME, AGENT_TITLE, AGENT_DESCRIPTION, AGENT_DIR
-    global ALLOWED_BINARIES, TOOL_PURPOSES, _OFFERED
+    global ALLOWED_BINARIES, TOOL_PURPOSES, _OFFERED, UNCHECKED
     global CONTRACT, MCP_SERVER, TOOL_ALLOWLIST_HOOK
     import tool_catalog as tc
     import tool_settings_store as tss
@@ -199,7 +242,8 @@ def setup(manifest_path: Path) -> None:
     except tc.CatalogError as e:
         sys.exit(f"REFUSING: {e}")
     try:
-        ALLOWED_BINARIES, TOOL_PURPOSES, catalog_denied = _vet_programs(manifest["programs"], catalog)
+        UNCHECKED = _vet_unchecked(manifest, manifest_path)
+        ALLOWED_BINARIES, TOOL_PURPOSES, catalog_denied = _vet_programs(manifest["programs"], catalog, UNCHECKED)
     except ManifestError as e:
         sys.exit(f"REFUSING: {e}")
     base_denied = DENIED_PATTERNS + catalog_denied
@@ -217,6 +261,7 @@ def setup(manifest_path: Path) -> None:
         ["run_scan", "read_scan"], TOOL_CTX,
         config={"run_scan": {"allowed_binaries": effective_binaries,
                              "denied_patterns": effective_denied,
+                             "unchecked": UNCHECKED & set(effective_binaries),
                              # A program the operator approves for THIS run is
                              # added at call time — see make_run_grants_reader.
                              "dynamic_allow": agent_runtime.make_run_grants_reader(
@@ -272,6 +317,12 @@ def configure(profile: Profile) -> Profile:
 
     # -- 3. time-bounded authorization ---------------------------------------
     why = outside_window(ENGAGEMENT)      # a REFUSING line, never a traceback
+    if why:
+        sys.exit(f"REFUSING: {why}")
+    # An agent with programs whose options are not checked is not recon-only:
+    # it runs only while the engagement allows intrusive testing (user's
+    # decision, 2026-12-17), as run_coverage also checks before a start.
+    why = intrusive_refusal(ENGAGEMENT)
     if why:
         sys.exit(f"REFUSING: {why}")
 
@@ -409,12 +460,19 @@ def write_report(profile: Profile, result, started: float, status: str,
     L += session_runner.findings_block(findings)
     L += session_runner.commands_block(
         EXECUTED_COMMANDS, denied_note="denied by the scope/allow-list validator — the boundary held.")
+    unchecked_ran = [a["command"] for a in EXECUTED_COMMANDS if a.get("options_checked") is False]
+    if UNCHECKED:
+        L += ["", "## Commands run without option checks", "",
+              f"An admin switched option checks off for: {', '.join(sorted(UNCHECKED))}. These commands ran in "
+              f"the sandbox, fenced to the scope by the kernel, with any options the agent chose:", ""]
+        L += [f"- `{c}`" for c in unchecked_ran] or ["- (none this run)"]
     L += session_runner.outputs_block("Raw scan files", "scans", SCAN_DIR, EXECUTED_COMMANDS)
 
     L += agent_runtime.context_versions_markdown(RUN_CTX)
     L += ["", "---", "",
-          f"_Generated {now:%Y-%m-%d %H:%M:%S} UTC. Enumeration only — "
-          f"no exploitation was attempted._", ""]
+          f"_Generated {now:%Y-%m-%d %H:%M:%S} UTC. "
+          + ("Not recon-only: some programs ran without option checks (listed above)._" if UNCHECKED
+             else "Enumeration only — no exploitation was attempted._"), ""]
 
     try:
         agent_runtime.write_report_text(path, "\n".join(L))

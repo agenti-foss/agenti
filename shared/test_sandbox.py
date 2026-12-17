@@ -122,14 +122,25 @@ check("a bind with nothing inside it stays a single read-only bind",
       sandbox._bind_args([(str(_rules), "/r")]), ["--ro-bind", str(_rules.resolve()), "/r"])
 check("the cracker profile takes only john's config, the OpenCL driver list and the CPU topology",
       sandbox.PROFILES["cracker"].extra_ro, ("/etc/john", "/etc/OpenCL", "/sys/devices/system/cpu"))
+_rp = sandbox.PROFILES["recon"]
+check("the recon profile (a built agent's unchecked program) shares the run's network, and only it does",
+      (_rp.network, sorted(n for n, pr in sandbox.PROFILES.items() if pr.network)), (True, ["recon"]))
+_rargv, _ = sandbox.build_argv(["nmap", "-h"], _rp)
+_rj = " ".join(_rargv)
+check("...keeps every other namespace (its own PID space: the run's processes, which hold the key, are invisible)",
+      ("--unshare-all" in _rargv and "--share-net" in _rargv and "--clearenv" in _rargv), True)
+check("...binds /etc read-only for resolvers and certificates, with Agenti's own settings hidden",
+      (" --ro-bind /etc /etc" in _rj, (" --tmpfs /etc/agenti" in _rj) == Path("/etc/agenti").is_dir()), (True, True))
+check("...and never the data, the code folder or /run",
+      [d for d in ("/var/lib/agenti", "/usr/lib/agenti", "/run") if f" {d} " in _rj + " "], [])
 
 net_argv, _ = sandbox.build_argv(["/bin/true"], sandbox.SandboxProfile("n", network=True))
 check("network only when the profile asks", "--share-net" in net_argv, True)
 
-check("the profiles are light, analysis, suricata and cracker",
-      sorted(sandbox.PROFILES), ["analysis", "cracker", "light", "suricata"])
-check("every profile is network-off by default",
-      all(not p.network for p in sandbox.PROFILES.values()), True)
+check("the profiles are light, analysis, suricata, cracker and recon",
+      sorted(sandbox.PROFILES), ["analysis", "cracker", "light", "recon", "suricata"])
+check("every profile but recon is network-off",
+      all(not p.network for n, p in sandbox.PROFILES.items() if n != "recon"), True)
 check("every profile bounds wall-clock, cpu, memory and output",
       all(p.wall_clock_s > 0 and p.cpu_seconds > 0 and p.memory_bytes > 0
           and p.output_bytes > 0 for p in sandbox.PROFILES.values()), True)

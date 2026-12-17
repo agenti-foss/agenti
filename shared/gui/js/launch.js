@@ -117,6 +117,7 @@ document.addEventListener("DOMContentLoaded", async function () {
         <span class="cat-icon">${Agenti.icon(ICON_BY_CATEGORY[a.category] || "bolt", 18)}</span>
         <div class="cat-title">${esc(a.title || a.agent)}</div>
         <div class="cat-desc">${esc(a.description || "")}</div>
+        ${notReconOnly(a) ? `<span class="cat-flag" title="${esc(looseTip(a))}">Not recon-only</span>` : ""}
       </button>`;
     }).join("");
 
@@ -127,6 +128,12 @@ document.addEventListener("DOMContentLoaded", async function () {
       });
     });
   }
+
+  // A built agent with programs whose options aren't checked can do more than
+  // look: say so wherever it is picked (user's decision, 2026-12-17).
+  const notReconOnly = (a) => (a.unchecked || []).length > 0;
+  const looseTip = (a) => `${a.unchecked.join(", ")} ${a.unchecked.length === 1 ? "runs" : "run"} with any options, in a sandbox, `
+    + "still inside the engagement's scope. It starts only while the engagement allows intrusive testing.";
 
   function toggleSelect(agentInfo, card) {
     if (mode === "single") {
@@ -158,7 +165,9 @@ document.addEventListener("DOMContentLoaded", async function () {
     runTitle.textContent = `Run ${agentInfo.agent}`;
     runVia.textContent = filesKind
       ? `Analyzes the files you attach, in a sandbox with no network.`
-      : `Runs the ${agentInfo.agent} agent, inside its own bounded scope.`;
+      : notReconOnly(agentInfo)
+        ? `Not recon-only: ${looseTip(agentInfo)}`
+        : `Runs the ${agentInfo.agent} agent, inside its own bounded scope.`;
     instructionsHint.dataset.tip = filesKind ? "Tell it what to look for — it can only analyze the files you attach."
       : "Steers what it tries — never what it may touch.";
     targetField.hidden = filesKind;

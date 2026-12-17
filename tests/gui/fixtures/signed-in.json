@@ -744,7 +744,8 @@
        "netexec",
        "GetUserSPNs.py",
        "GetNPUsers.py"
-      ]
+      ],
+      "unchecked": []
      },
      {
       "agent": "research",
@@ -763,7 +764,8 @@
        "HTTP/HTTPS GET (target)",
        "HTTP/HTTPS GET (outside sites)",
        "Brave Search API"
-      ]
+      ],
+      "unchecked": []
      },
      {
       "agent": "trafficmon",
@@ -782,7 +784,8 @@
        "tshark",
        "suricata",
        "zeek (optional)"
-      ]
+      ],
+      "unchecked": []
      }
     ]
    }
@@ -2842,176 +2845,211 @@
         "group": "network",
         "purpose": "port/service scanner and NSE script host \u2014 the primary recon tool",
         "source": "baseline",
-        "installed": true
+        "installed": true,
+        "reviewed_rules": true
        },
        {
         "name": "ping",
         "group": "network",
         "purpose": "basic reachability check",
         "source": "baseline",
-        "installed": true
+        "installed": true,
+        "reviewed_rules": true
        },
        {
         "name": "dig",
         "group": "network",
         "purpose": "DNS lookups (records, zone data where allowed)",
         "source": "baseline",
-        "installed": true
+        "installed": true,
+        "reviewed_rules": true
        },
        {
         "name": "nikto",
         "group": "web",
         "purpose": "web server scanner for known issues and misconfigurations",
         "source": "baseline",
-        "installed": true
+        "installed": true,
+        "reviewed_rules": true
        },
        {
         "name": "gobuster",
         "group": "web",
         "purpose": "directory/vhost/DNS brute-forcer for content discovery",
         "source": "baseline",
-        "installed": true
+        "installed": true,
+        "reviewed_rules": true
        },
        {
         "name": "whatweb",
         "group": "web",
         "purpose": "web technology fingerprinter",
         "source": "baseline",
-        "installed": true
+        "installed": true,
+        "reviewed_rules": true
        },
        {
         "name": "enum4linux-ng",
         "group": "windows",
         "purpose": "SMB/NetBIOS enumeration (shares, users, policies)",
         "source": "baseline",
-        "installed": true
+        "installed": true,
+        "reviewed_rules": true
        },
        {
         "name": "rpcclient",
         "group": "windows",
         "purpose": "MS-RPC client for querying Windows services",
         "source": "baseline",
-        "installed": true
+        "installed": true,
+        "reviewed_rules": true
        },
        {
         "name": "smbclient",
         "group": "windows",
         "purpose": "SMB client for listing and reading allowed shares",
         "source": "baseline",
-        "installed": true
+        "installed": true,
+        "reviewed_rules": true
        },
        {
         "name": "netexec",
         "group": "windows",
         "purpose": "network service enumeration across SMB/LDAP/WinRM/etc.",
         "source": "baseline",
-        "installed": true
+        "installed": true,
+        "reviewed_rules": true
        },
        {
         "name": "GetUserSPNs.py",
         "group": "windows",
         "purpose": "Impacket: request service tickets (Kerberoasting)",
         "source": "baseline",
-        "installed": true
+        "installed": true,
+        "reviewed_rules": true
        },
        {
         "name": "GetNPUsers.py",
         "group": "windows",
         "purpose": "Impacket: find accounts without pre-auth (AS-REP roasting)",
         "source": "baseline",
-        "installed": true
+        "installed": true,
+        "reviewed_rules": true
        },
        {
         "name": "curl",
         "group": "web",
         "purpose": "fetch a web page or response headers over HTTP(S) \u2014 GET only",
         "source": "reviewed",
-        "installed": true
+        "installed": true,
+        "reviewed_rules": true
        },
        {
         "name": "sslscan",
         "group": "tls",
         "purpose": "list the TLS versions and ciphers a service accepts",
         "source": "reviewed",
-        "installed": true
+        "installed": true,
+        "reviewed_rules": true
        },
        {
         "name": "sslyze",
         "group": "tls",
         "purpose": "analyze a service's TLS configuration",
         "source": "reviewed",
-        "installed": true
+        "installed": true,
+        "reviewed_rules": true
        },
        {
         "name": "testssl.sh",
         "group": "tls",
         "purpose": "test a service's TLS ciphers and known TLS flaws",
         "source": "reviewed",
-        "installed": false
+        "installed": false,
+        "reviewed_rules": true
        },
        {
         "name": "whois",
         "group": "network",
         "purpose": "look up who an address is registered to",
         "source": "reviewed",
-        "installed": true
+        "installed": true,
+        "reviewed_rules": true
        },
        {
         "name": "traceroute",
         "group": "network",
         "purpose": "show the network path to a host",
         "source": "reviewed",
-        "installed": true
+        "installed": true,
+        "reviewed_rules": true
        },
        {
         "name": "nbtscan",
         "group": "windows",
         "purpose": "list NetBIOS names on a network",
         "source": "reviewed",
-        "installed": true
+        "installed": true,
+        "reviewed_rules": true
        },
        {
         "name": "showmount",
         "group": "unix",
         "purpose": "list a host's NFS exports",
         "source": "reviewed",
-        "installed": true
+        "installed": true,
+        "reviewed_rules": true
        },
        {
         "name": "smbmap",
         "group": "windows",
         "purpose": "list SMB shares and their permissions",
         "source": "reviewed",
-        "installed": true
+        "installed": true,
+        "reviewed_rules": true
        },
        {
         "name": "snmpwalk",
         "group": "network",
         "purpose": "read a device's SNMP data (read-only)",
         "source": "reviewed",
-        "installed": true
+        "installed": true,
+        "reviewed_rules": true
        },
        {
         "name": "ldapsearch",
         "group": "windows",
         "purpose": "read directory entries over LDAP (anonymous only)",
         "source": "reviewed",
-        "installed": true
+        "installed": true,
+        "reviewed_rules": true
        },
        {
         "name": "ike-scan",
         "group": "network",
         "purpose": "detect and fingerprint IPsec VPN gateways",
         "source": "reviewed",
-        "installed": true
+        "installed": true,
+        "reviewed_rules": true
        },
        {
         "name": "wafw00f",
         "group": "web",
         "purpose": "detect which web application firewall protects a site",
         "source": "reviewed",
-        "installed": true
+        "installed": true,
+        "reviewed_rules": true
        }
+      ],
+      "installed": [
+       "arp-scan",
+       "dnsrecon",
+       "fierce",
+       "masscan",
+       "sslscan",
+       "sslyze",
+       "testssl",
+       "wafw00f"
       ]
      },
      {

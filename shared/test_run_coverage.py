@@ -48,7 +48,8 @@ def record(**over):
     return d
 
 
-org = Path(tempfile.mkdtemp(prefix="agenti-test-coverage-"))
+org = Path(tempfile.mkdtemp(prefix="agenti-test-coverage-")) / "org"   # its parent is the data root
+org.mkdir()
 
 
 def save(rec):
@@ -272,6 +273,23 @@ check("the CLI's check reads the run-payloads marker", (r.returncode, "payload" 
 (org / ec.PENDING_FILENAME).write_text("{broken")
 check("an unreadable pending change stops runs (fail closed)", why("enum", "cidr", "10.0.0.5") != "", True)
 no_pending()
+
+section("a built agent with programs unchecked needs 'Intrusive testing allowed' (2026-12-17)")
+_built = org.parent / "shared" / "agents"
+for _n, _extra in (("web-unlocked", {"unchecked": ["nmap"]}), ("web-locked", {})):
+    (_built / _n).mkdir(parents=True, exist_ok=True)
+    (_built / _n / "manifest.json").write_text(json.dumps({"name": _n, "programs": [{"name": "nmap"}], **_extra}))
+save(record())
+check("off: an unlocked built agent is refused before it starts, in words",
+      run_coverage.why_uncovered(org, "web-unlocked", "cidr", "10.0.0.5", starting=True),
+      "it runs programs without option checks, and the engagement does not allow intrusive testing "
+      "(Settings → Engagement → Intrusive testing allowed)")
+check("...and a running one stops when it is switched off",
+      "no longer allows intrusive testing" in why("web-unlocked", "cidr", "10.0.0.5"), True)
+check("...a built agent with every check on is not affected", why("web-locked", "cidr", "10.0.0.5"), "")
+save(record(enabled_capabilities=["exploit"]))
+check("on: the unlocked agent is covered", why("web-unlocked", "cidr", "10.0.0.5"), "")
+save(record())
 
 print(f"\n{'=' * 52}\n  {PASS} passed, {FAIL} failed\n{'=' * 52}")
 sys.exit(1 if FAIL else 0)

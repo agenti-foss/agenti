@@ -165,9 +165,16 @@
       promptIn.value = state.prompt; paintPromptCount();
     });
     $("#wiz-programs").addEventListener("change", (e) => {
+      const c = e.target.dataset.checkOptions;
+      if (c) {                             // a reviewed program's option checks, on or off
+        state.unchecked = e.target.checked ? state.unchecked.filter((x) => x !== c) : [...new Set([...state.unchecked, c])];
+        paintPrograms(state.catalog);
+        return;
+      }
       const t = e.target.dataset.program; if (!t) return;
       state.programs = e.target.checked ? [...new Set([...state.programs, t])] : state.programs.filter((x) => x !== t);
-      paintProgramCount();
+      if (!e.target.checked) state.unchecked = state.unchecked.filter((x) => x !== t);
+      paintPrograms(state.catalog);
     });
     $("#wiz-prog-search").addEventListener("input", () => paintPrograms(state.catalog));
     // Type-ahead, like the Kali menu: Enter ticks the top result.
@@ -237,7 +244,7 @@
   function switchKind(id) {
     if (!id || id === state.kind || state.edit) return;
     state.kind = id;
-    state.programs = [];                 // the two kinds offer different programs
+    state.programs = []; state.unchecked = [];   // the two kinds offer different programs
     if (!state.promptEdited) state.prompt = starterPrompt(state);
     paintKinds();
     paintPrograms(kindPrograms(state.cat, id)); paintProgramsHint(); paintNameHint();
@@ -258,7 +265,7 @@
   function paintProgramsHint() {
     $("#wiz-programs-hint").textContent = state.kind === "analysis"
       ? "Pick the programs it may use on the files you attach. They run in a sandbox with no network, on those files only, and each accepts just the options reviewed for it."
-      : "Pick the programs it may run. Only reviewed recon programs are listed; an admin can add more in Settings → Agents → Program catalog. Every command is still checked against the engagement's scope.";
+      : "Pick the programs it may run. Reviewed programs check every option; search by name to add any other installed program. A program whose options aren't checked runs in a sandbox, only while the engagement allows intrusive testing.";
   }
   function paintKinds() {
     const kinds = (state.cat && state.cat.kinds) || [];
@@ -273,9 +280,17 @@
   function paintPrograms(programs) {
     state.catalog = programs;
     const q = ($("#wiz-prog-search").value || "").trim().toLowerCase();
+    // A recon agent may also be given any other installed program, found by
+    // name (user's decision, 2026-12-17): it has no reviewed option rules.
+    const kindInfo = ((state.cat && state.cat.kinds) || []).find((k) => k.id === state.kind) || {};
+    const known = new Set(programs.map((p) => p.name));
+    const others = (kindInfo.installed || []).map((name) => ({ name, group: "", purpose: "", source: "installed", installed: true, reviewed_rules: false }));
+    // Picked ones always show (an edit of an agent that has some), the rest only when searched for.
+    const pickedOther = others.filter((p) => state.programs.includes(p.name) && !known.has(p.name));
+    const pool = q ? [...programs, ...others.filter((p) => !known.has(p.name))] : [...programs, ...pickedOther];
     const shown = q
-      ? programs.map((p) => [rank(p, q), p]).filter(([r]) => r >= 0).sort((a, b) => a[0] - b[0] || a[1].name.localeCompare(b[1].name)).map(([, p]) => p)
-      : programs;
+      ? pool.map((p) => [rank(p, q), p]).filter(([r]) => r >= 0).sort((a, b) => a[0] - b[0] || a[1].name.localeCompare(b[1].name)).map(([, p]) => p).slice(0, 60)
+      : pool;
     // With a search, one ranked list (best match first); without, by group.
     const groups = {};
     if (q) groups[""] = shown;
@@ -294,21 +309,40 @@
       <fieldset class="wiz-tool-group"><legend${q ? ' class="sr-only"' : ""}>${q ? "Matching programs" : esc(GROUP_LABEL[g] || g)}</legend>
         ${list.map((p) => {
           const off = !p.installed;
-          const src = p.source === "admin" ? `<span class="wiz-tag" title="Added by an admin to the program catalog">Added by an admin</span>` : "";
+          const src = p.source === "admin" ? `<span class="wiz-tag" title="Added by an admin to the program catalog">Added by an admin</span>`
+            : p.source === "installed" ? `<span class="wiz-tag">Installed program</span>` : "";
+          const picked = state.programs.includes(p.name);
+          const recon = state.kind === "recon";
+          const noRules = recon && p.reviewed_rules === false;
+          const open = noRules || state.unchecked.includes(p.name);
+          // The switch is offered only where there is something to switch: a ticked reviewed program.
+          const opts = recon && picked && !noRules
+            ? `<label class="wiz-opt-check"><input type="checkbox" data-check-options="${esc(p.name)}" ${open ? "" : "checked"}> Check options</label>` : "";
+          const loose = recon && (noRules || (picked && open)) ? `<span class="wiz-tag warn">Options not checked</span>` : "";
           return `<label class="wiz-tool${off ? " disabled" : ""}">
-            <input type="checkbox" data-program="${esc(p.name)}" ${state.programs.includes(p.name) ? "checked" : ""} ${off ? "disabled" : ""}>
+            <input type="checkbox" data-program="${esc(p.name)}" ${picked ? "checked" : ""} ${off ? "disabled" : ""}>
             <span class="wiz-tool-body">
-              <span class="wiz-tool-name"><code>${esc(p.name)}</code>${src}</span>
-              <span class="wiz-tool-desc">${off ? `Not installed on this server — <code>sudo apt install ${esc(p.package || p.name)}</code>` : esc(p.purpose)}</span>
-            </span></label>`;
+              <span class="wiz-tool-name"><code>${esc(p.name)}</code>${src}${loose}</span>
+              <span class="wiz-tool-desc">${off ? `Not installed on this server — <code>sudo apt install ${esc(p.package || p.name)}</code>`
+                : p.source === "installed" ? "No reviewed option rules: it runs with any options, in a sandbox." : esc(p.purpose)}</span>
+            </span>${opts}</label>`;
         }).join("")}
       </fieldset>`).join("") || (other ? "" : `<p class="hint">No programs match.</p>`)) + other;
     paintProgramCount();
   }
 
+  // What runs without option checks: those switched off, plus every picked
+  // program with no reviewed rules (the server adds those too).
+  function uncheckedNow() {
+    if (state.kind !== "recon") return [];
+    const kindInfo = ((state.cat && state.cat.kinds) || []).find((k) => k.id === "recon") || {};
+    const reviewed = new Set((kindInfo.programs || []).filter((p) => p.reviewed_rules !== false).map((p) => p.name));
+    return state.programs.filter((n) => state.unchecked.includes(n) || (reviewed.size > 0 && !reviewed.has(n)));
+  }
+
   function specFromState() {
     const base = { kind: state.kind, name: state.name, title: state.title.trim(), description: state.description.trim(),
-      programs: state.programs };
+      programs: state.programs, unchecked: uncheckedNow() };
     return state.edit ? base : { ...base, system_prompt: state.prompt };
   }
 
@@ -320,9 +354,19 @@
       <dt>Kind</dt><dd>${esc(kindTitle)}</dd>
       <dt>Name</dt><dd>${esc(s.title)} <span class="muted">(${esc(s.name)})</span></dd>
       <dt>What it does</dt><dd>${esc(s.description)}</dd>
-      <dt>Programs</dt><dd>${s.programs.map((t) => `<span class="chip">${esc(t)}</span>`).join(" ")}</dd>
+      <dt>Programs</dt><dd>${s.programs.map((t) => `<span class="chip${(s.unchecked || []).includes(t) ? " warn" : ""}">${esc(t)}${(s.unchecked || []).includes(t) ? " · options not checked" : ""}</span>`).join(" ")}</dd>
       ${state.edit ? "" : `<dt>Instructions</dt><dd>${esc(firstLine.slice(0, 140))}${(s.system_prompt || "").length > firstLine.length ? " …" : ""}
         <span class="muted">(${A.byteLen(s.system_prompt).toLocaleString()} bytes)</span></dd>`}`;
+    const loose = s.unchecked || [];
+    $("#wiz-access").classList.toggle("danger", loose.length > 0);
+    if (loose.length) {
+      $("#wiz-access").innerHTML = `${A.icon("warning")}<div>
+        <strong>Not recon-only.</strong> ${loose.map((n) => `<code>${esc(n)}</code>`).join(", ")} ${loose.length === 1 ? "runs" : "run"} with
+        any options the agent chooses, so ${loose.length === 1 ? "it" : "they"} can do more than look, for example run scripts against a
+        target. ${loose.length === 1 ? "It runs" : "They run"} in a sandbox and still reach only the engagement's scope. The agent starts
+        only while <strong>Settings → Engagement → Intrusive testing allowed</strong> is on, and its reports list every such command.</div>`;
+      return;
+    }
     $("#wiz-access").innerHTML = state.edit ? `${A.icon("info")}<div>
       <strong>Applies from the next run.</strong> Runs already going keep what they started with.</div>` : `${A.icon("info")}<div>
       <strong>Ready for everyone.</strong> ${state.kind === "analysis"
@@ -429,7 +473,7 @@
 
   async function open(opts) {
     if (!dlg) build();
-    state = { step: 0, kind: "recon", cat: null, title: "", name: "", nameEdited: false, description: "", programs: [], catalog: [],
+    state = { step: 0, kind: "recon", cat: null, title: "", name: "", nameEdited: false, description: "", programs: [], unchecked: [], catalog: [],
       prompt: "", promptEdited: false, busy: false, existing: (opts && opts.existing) || [],
       onBuilt: opts && opts.onBuilt, edit: !!(opts && opts.edit) };
     $("#wiz-name").readOnly = state.edit;
@@ -447,7 +491,7 @@
       if (state.edit) {
         const cur = await A.get(`admin/agent-builder/${encodeURIComponent(opts.edit)}/remove-preview`);
         Object.assign(state, { name: cur.name, title: cur.title, description: cur.description || "",
-          kind: cur.kind || "recon", programs: cur.programs || [], nameEdited: true });
+          kind: cur.kind || "recon", programs: cur.programs || [], unchecked: cur.unchecked || [], nameEdited: true });
         $("#wiz-title-in").value = state.title; $("#wiz-name").value = state.name; $("#wiz-desc").value = state.description;
         paintNameHint(); paintDescCount();
         $("#wiz-name-hint").textContent = "The short name can't be changed.";

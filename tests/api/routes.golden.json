@@ -3489,7 +3489,7 @@
       "agent-build",
       "check"
      ],
-     "{\"kind\": \"recon\", \"name\": \"bob\", \"title\": \"Web check\", \"description\": \"A test agent.\", \"programs\": [\"x\"], \"system_prompt\": \"x\"}"
+     "{\"kind\": \"recon\", \"name\": \"bob\", \"title\": \"Web check\", \"description\": \"A test agent.\", \"programs\": [\"x\"], \"unchecked\": [], \"system_prompt\": \"x\"}"
     ]
    ],
    "status": 200
@@ -3544,7 +3544,7 @@
       "agent-build",
       "check-update"
      ],
-     "{\"name\": \"bob\", \"title\": \"Web check\", \"description\": \"A test agent.\", \"programs\": [\"x\"]}"
+     "{\"name\": \"bob\", \"title\": \"Web check\", \"description\": \"A test agent.\", \"programs\": [\"x\"], \"unchecked\": []}"
     ]
    ],
    "status": 200
@@ -3599,7 +3599,7 @@
       "agent-build",
       "check"
      ],
-     "{\"kind\": \"recon\", \"name\": \"bob\", \"title\": \"Web check\", \"description\": \"A test agent.\", \"programs\": [\"x\"], \"system_prompt\": \"x\"}"
+     "{\"kind\": \"recon\", \"name\": \"bob\", \"title\": \"Web check\", \"description\": \"A test agent.\", \"programs\": [\"x\"], \"unchecked\": [], \"system_prompt\": \"x\"}"
     ],
     [
      "authd",
@@ -3626,7 +3626,7 @@
       "create",
       "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
      ],
-     "{\"kind\": \"recon\", \"name\": \"bob\", \"title\": \"Web check\", \"description\": \"A test agent.\", \"programs\": [\"x\"], \"system_prompt\": \"x\"}"
+     "{\"kind\": \"recon\", \"name\": \"bob\", \"title\": \"Web check\", \"description\": \"A test agent.\", \"programs\": [\"x\"], \"unchecked\": [], \"system_prompt\": \"x\"}"
     ]
    ],
    "status": 200
@@ -3681,7 +3681,7 @@
       "agent-build",
       "check-update"
      ],
-     "{\"name\": \"bob\", \"title\": \"Web check\", \"description\": \"A test agent.\", \"programs\": [\"x\"]}"
+     "{\"name\": \"bob\", \"title\": \"Web check\", \"description\": \"A test agent.\", \"programs\": [\"x\"], \"unchecked\": []}"
     ],
     [
      "authd",
@@ -3708,7 +3708,7 @@
       "update",
       "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
      ],
-     "{\"name\": \"bob\", \"title\": \"Web check\", \"description\": \"A test agent.\", \"programs\": [\"x\"]}"
+     "{\"name\": \"bob\", \"title\": \"Web check\", \"description\": \"A test agent.\", \"programs\": [\"x\"], \"unchecked\": []}"
     ]
    ],
    "status": 200

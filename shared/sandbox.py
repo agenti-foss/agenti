@@ -160,6 +160,8 @@ class SandboxProfile:
     network: bool = False
     # Extra host paths this profile needs read-only.
     extra_ro: tuple[str, ...] = ()
+    # Paths inside those that are covered by an empty tmpfs (Agenti's own settings).
+    hide: tuple[str, ...] = ()
     # The syscall filter (sandbox_seccomp.py). On for every profile; a profile
     # exists to set limits, not to opt out of containment. The field is here so
     # the test suite can run the same program with and without it as a control.
@@ -199,6 +201,17 @@ PROFILES: dict[str, SandboxProfile] = {
     # hashcat crack on every core: at 1800 a 4-thread john was killed after
     # ~8 of its 30 wall-clock minutes (run 78473136, 2026-10-18). One wall
     # clock's worth per core; the wall clock is the real ceiling.
+    # A built recon agent's program whose options are NOT checked (user's
+    # decision, 2026-12-17: "unlock nmap"). It needs the network, so the run's
+    # network is shared (the unit's kernel scope fence still applies: same
+    # cgroup), and /etc read-only for resolvers, certificates and the
+    # programs' own settings. What the sandbox adds over running it in the
+    # unit: its own PID namespace and /proc (the run's processes, which hold
+    # the provider key, are invisible), a throwaway root, no /run, no Agenti
+    # data, no capabilities, the syscall filter and the limits below.
+    "recon": SandboxProfile("recon", wall_clock_s=900, cpu_seconds=900,
+                            memory_bytes=2048 * MB, output_bytes=256 * MB, network=True,
+                            extra_ro=("/etc",), hide=("/etc/agenti",)),
     "cracker": SandboxProfile("cracker", wall_clock_s=1800, cpu_seconds=1800 * (os.cpu_count() or 1),
                               memory_bytes=3072 * MB, output_bytes=16 * MB,
                               extra_ro=("/etc/john", "/etc/OpenCL", "/sys/devices/system/cpu")),
@@ -349,6 +362,9 @@ def build_argv(command: list[str], profile: SandboxProfile, *,
     for extra in profile.extra_ro:
         if Path(extra).exists():
             argv += ["--ro-bind", extra, extra]
+    for hidden in profile.hide:
+        if Path(hidden).is_dir():
+            argv += ["--tmpfs", hidden]
 
     # Host files a program needs at a FIXED path of its own (Suricata's config
     # and rules), read-only. Chosen by code, never by the model. A missing

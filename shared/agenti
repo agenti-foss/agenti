@@ -844,7 +844,11 @@ agenti — control surface for scoped AI agents
                                               don't mention are kept. Saved = approved
                                               by you, unless the engagement-second-
                                               approver policy is on: then it waits for
-                                              another admin, and runs must fit both
+                                              another admin, and runs must fit both.
+                                              --enable-capability exploit is "Intrusive
+                                              testing allowed": the exploit agent and
+                                              built agents with programs whose options
+                                              are not checked start only while it is on
   agenti engagement approve [--engagement-id <id>]
                                               approve the record in force AS IT STANDS
                                               (an older unapproved one) — bound to its
@@ -4577,6 +4581,8 @@ Confirm by re-running with --yes."
 spec.json: {\"name\": \"web-recon\", \"title\": \"Web recon\",
             \"description\": \"...\",
             \"programs\": [\"nmap\", \"dig\", \"curl\"],
+            \"unchecked\": [\"nmap\"],   (optional: options not checked; not recon-only,
+                                        needs \"Intrusive testing allowed\")
             \"system_prompt\": \"You ...\"}" ;;
     *) die "unknown agent-build verb '$bverb' — tools | check | create | check-update | update | preview | remove" ;;
     esac

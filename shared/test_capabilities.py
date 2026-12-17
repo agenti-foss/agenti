@@ -231,6 +231,19 @@ for name, want_scope, enforced, want_category, want_tools in [
     check(f"{name}: category", d["category"], want_category)
     # the descriptor must be JSON-serialisable — it is written to a file
     json.dumps(d)
+    check(f"{name}: a shipped agent never lists programs run unchecked", d.get("unchecked", []), [])
+
+section("a built agent's unchecked programs reach its descriptor; a shipped manifest's never do")
+import tempfile as _tf
+_d = Path(_tf.mkdtemp(prefix="agenti-test-caps-unchecked-")) / "web-unlocked"
+_d.mkdir()
+(_d / "web-unlocked-agent.py").write_text((root / "enum-agent" / "enum-agent.py").read_text())
+_m = {"name": "web-unlocked", "kind": "recon", "scope_kind": "cidr", "tool_names": ["run_scan", "read_scan"],
+      "programs": [{"name": "nmap", "purpose": "x"}], "unchecked": ["nmap"]}
+(_d / "manifest.json").write_text(json.dumps({**_m, "built": {"by": "b-admin", "at": "2026-12-17T00:00:00Z"}}))
+check("built: the descriptor lists nmap as unchecked", gc.describe_agent(str(_d / "web-unlocked-agent.py")).get("unchecked"), ["nmap"])
+(_d / "manifest.json").write_text(json.dumps(_m))
+check("not built: the field is ignored", gc.describe_agent(str(_d / "web-unlocked-agent.py")).get("unchecked", []), [])
 
 section("the manifest supplement (phase 5 of the generic-launcher arc): a "
        "manifest-driven agent has no @tool/build_tools/SCOPE in its own "

@@ -202,5 +202,28 @@ check("an in_scope range in mapped form is the IPv4 range", [str(n) for n in mce
 check("...and an IPv4 exclusion inside it is applied", verdict("nmap 10.0.0.9", mceil)[0], False)
 check("a mapped target is checked as IPv4", SCOPE.contains("::ffff:10.0.0.5", NARROW), (True, "in scope"))
 
+section("a built agent's program with its options unchecked (user's decision, 2026-12-17)")
+
+
+def unchecked(cmd, progs=frozenset({"nmap", "mytool"})):
+    return tr.check_shell_command(cmd, allowed_binaries=ALL | {"mytool"},
+                                  denied_patterns=list(tr.RECON_DENIED_PATTERNS),
+                                  scope=SCOPE, scope_ceiling=NARROW, unchecked=progs)
+
+
+check("an option nmap's table refuses runs when its checks are off, as typed",
+      unchecked("nmap --script vuln -oN out.txt 10.0.0.5"),
+      (True, "ok (options not checked)", ["nmap", "--script", "vuln", "-oN", "out.txt", "10.0.0.5"]))
+check("...while the same command with checks on is refused", verdict("nmap --script vuln -oN out.txt 10.0.0.5")[0], False)
+check("an address outside the scope is still refused, wherever it appears",
+      unchecked("mytool --target=10.0.0.6 --via http://10.9.9.9/x")[0], False)
+check("...an in-scope address anywhere is fine", unchecked("mytool --target=10.0.0.5")[0], True)
+check("a program by path is refused", unchecked("/usr/bin/nmap 10.0.0.5")[1], "give the program by name (nmap), not by path")
+check("shell characters are still refused (nothing runs through a shell)", unchecked("nmap 10.0.0.5; id")[0], False)
+check("a program not on the agent's allow-list is refused even if named unchecked",
+      tr.check_shell_command("othertool 10.0.0.5", allowed_binaries=ALL, denied_patterns=[], scope=SCOPE,
+                             scope_ceiling=NARROW, unchecked=frozenset({"othertool"}))[0], False)
+check("a program with checks on in the same agent keeps them", unchecked("dig --bogus-option 10.0.0.5")[0], False)
+
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)

@@ -91,9 +91,40 @@ check("a reserved name is refused", refused(bad(name="admin"), "reserved"), True
 check("an empty title is refused", refused(bad(title="  "), "name is required"), True)
 check("control characters in the description are refused", refused(bad(description="a‮b"), "control"), True)
 check("no programs is refused", refused(bad(programs=[]), "at least one program"), True)
-check("a shell is refused even if sent by hand", refused(bad(programs=["bash"]), "not a program"), True)
-check("an exploitation tool is refused", refused(bad(programs=["sqlmap"]), "not a program"), True)
-check("an invented program is refused", refused(bad(programs=["totally-made-up"]), "not a program"), True)
+check("a shell is refused even if sent by hand", refused(bad(programs=["bash"]), "can never be given to an agent"), True)
+check("an exploitation tool is refused (the never-list)", refused(bad(programs=["sqlmap"]), "can never be given to an agent"), True)
+check("an invented program is refused: it is not installed", refused(bad(programs=["totally-made-up"]), "not installed"), True)
+
+section("any installed program, and option checks switched off (user's decision, 2026-12-17)")
+INSTALLED.add("mytool")
+_any = ab.normalize({**GOOD, "programs": ["nmap", "mytool"]}, root)
+check("an installed program outside the catalog is accepted, after the offered ones",
+      _any["programs"], ["nmap", "mytool"])
+check("...and, having no reviewed option rules, it is always unchecked", _any.get("unchecked"), ["mytool"])
+check("...so the agent's unit asks for CAP_SYS_ADMIN (bounding set only, for the sandbox)",
+      ab.capabilities_for(_any), "CAP_SYS_ADMIN")
+_unl = ab.normalize({**GOOD, "unchecked": ["nmap"]}, root)
+check("an admin may switch a reviewed program's option checks off", _unl.get("unchecked"), ["nmap"])
+check("an agent with every check on has no 'unchecked' key, so it hashes as it always did",
+      ("unchecked" in spec, ab.capabilities_for(spec)), (False, ""))
+check("an unchecked program must be one of the agent's programs",
+      refused(bad(unchecked=["dig"]), "not one of the agent's programs"), True)
+check("unchecked must be a list of names", refused(bad(unchecked="nmap"), "must be a list"), True)
+INSTALLED.add("sh-wrapper")
+_real = tc.resolved_name
+tc.resolved_name = lambda path: "bash" if path and path.endswith("/sh-wrapper") else _real(path)
+check("a program that resolves to a blocked one is refused by what it is",
+      refused(bad(programs=["sh-wrapper"]), "same program as 'bash'"), True)
+tc.resolved_name = _real
+_man = ab.manifest_for(_any, root, by="b-admin")
+check("the manifest records which programs run unchecked, and says an unreviewed one has no rules",
+      (_man.get("unchecked"), _man["programs"][1]["purpose"]), (["mytool"], "an installed program with no reviewed option rules"))
+check("an agent with every check on writes no 'unchecked' into its manifest", "unchecked" in ab.manifest_for(spec, root, by="b-admin"), False)
+_rk = next(k for k in ab.catalog(root)["kinds"] if k["id"] == "recon")
+check("the catalog says which recon programs have reviewed option rules",
+      {p["name"]: p["reviewed_rules"] for p in _rk["programs"] if p["name"] in ("nmap", "curl")}, {"nmap": True, "curl": True})
+check("...and lists other installed programs by name, never a blocked one",
+      isinstance(_rk.get("installed"), list) and not {"bash", "python3", "hydra", "nmap"} & set(_rk["installed"]), True)
 check("a listed program that is not installed is refused, with the apt command",
       refused(bad(programs=["sslscan"]), "sudo apt install sslscan"), True)
 check("a tiny prompt is refused", refused(bad(system_prompt="hi"), "too short"), True)
@@ -252,7 +283,9 @@ check("...and the refusal lists the reviewed ones", refused(badp(programs=["nmap
 check("john and hashcat are never offered to a built agent (Carve-out A: the cracker agent's own package)",
       all(refused(badp(programs=[c]), "is not a program a file-analysis agent may run") for c in ("john", "hashcat")), True)
 check("a shell is refused here too", refused(badp(programs=["bash"]), "not a program"), True)
-check("an analysis program is refused for a recon agent", refused(lambda: ab.normalize({**GOOD, "programs": ["tshark"]}, root), "not a program"), True)
+check("an analysis program is refused for a recon agent unless installed for it", refused(lambda: ab.normalize({**GOOD, "programs": ["tshark"]}, root), "not installed"), True)
+check("a file-analysis agent's programs keep their option checks",
+      refused(badp(unchecked=["tshark"]), "always keep their option checks"), True)
 ANALYSIS_INSTALLED.discard("tshark")
 check("a program that is not installed is refused, naming the package that has it",
       refused(badp(programs=["tshark"]), "sudo apt install tshark"), True)

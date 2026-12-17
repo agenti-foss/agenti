@@ -342,6 +342,20 @@ AGENT_TOOLS: dict[str, tuple[str | None, list[str]]] = {
 }
 
 
+def _unchecked_programs() -> list[str]:
+    """The programs a BUILT recon agent runs without option checks: they run
+    in the recon sandbox, so it must start here. A shipped agent never has any
+    (recon_runner refuses the field on one)."""
+    if MASTER_DIR.parent != paths.built_agents(AGENTI_ROOT):
+        return []
+    try:
+        data = json.loads((MASTER_DIR / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    names = data.get("unchecked") if isinstance(data, dict) else None
+    return sorted(n for n in names if isinstance(n, str)) if isinstance(names, list) else []
+
+
 def _manifest_tools() -> tuple[str | None, list[str]] | None:
     """A recon agent built in Settings -> Agents lists its programs in its
     manifest.json (beside its code in the master copy). None of them is
@@ -364,16 +378,19 @@ def check_sandbox() -> None:
     This runs the REAL sandbox (shared/sandbox.py), not a hand-built bubblewrap
     command: a probe that differs from what a run does can pass while a run
     fails, and the filter is part of what must start."""
-    if agent_scope_kind() != "files":
+    unchecked = _unchecked_programs()
+    if agent_scope_kind() != "files" and not unchecked:
         return
     import sandbox
     try:
-        probe = sandbox.run(["/usr/bin/true"], "light")
+        probe = sandbox.run(["/usr/bin/true"], "recon" if unchecked else "light")
     except sandbox.SandboxUnavailable as e:
         add(False, "sandbox", f"{e}")
         return
     if probe.ok:
-        add(True, "sandbox", "bubblewrap can create the analysis sandbox, with its syscall filter")
+        add(True, "sandbox", (f"bubblewrap can create the sandbox for {', '.join(unchecked)} (options not checked), "
+                              "with its syscall filter") if unchecked
+            else "bubblewrap can create the analysis sandbox, with its syscall filter")
     else:
         add(False, "sandbox", f"bubblewrap cannot start under this unit ({probe.stderr.strip()[:200] or probe.exit_code}) — "
             f"the unit needs CAP_SYS_ADMIN in its bounding set; re-render it: sudo dpkg-reconfigure agenti")

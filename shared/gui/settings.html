@@ -613,14 +613,14 @@
       </div>
 
       <details class="disclosure eng-fold" id="eng-data-handling">
-        <summary><span class="fold-title">Data handling</span><span class="fold-sub">Capture, retention, redaction and the exploit agent</span></summary>
+        <summary><span class="fold-title">Data handling</span><span class="fold-sub">Capture, retention, redaction and intrusive testing</span></summary>
         <label class="check-row" data-eng="capture_payloads">
           <input type="checkbox" id="eng2-capture">
           <span><span class="check-title">Capture payload contents<button type="button" class="info-tip" aria-label="More information" data-tip="Not just metadata. For agents that record traffic."></button></span></span>
         </label>
         <label class="check-row" data-eng="enabled_capabilities">
           <input type="checkbox" id="eng2-exploitation-enabled">
-          <span><span class="check-title">Allow the exploit agent<button type="button" class="info-tip" aria-label="More information" data-tip="Every module it fires still needs approval, one at a time."></button></span></span>
+          <span><span class="check-title">Intrusive testing allowed<button type="button" class="info-tip" aria-label="More information" data-tip="Lets agents that can do more than look start: the exploit agent (every module it fires still needs approval, one at a time) and agents built here with programs whose options aren't checked (they run in a sandbox). The enumeration agent never needs it."></button></span></span>
         </label>
         <div class="field-row">
           <div class="field" data-eng="retention_days"><label for="eng2-retention">Keep run data for (days)<button type="button" class="info-tip" aria-label="More information" data-tip="A run's working data (scans, saved pages, evidence) is deleted after this many days, at most 30. 0 keeps it until the engagement's end date, then deletes it. Reports are kept."></button></label>

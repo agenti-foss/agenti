@@ -249,7 +249,7 @@ RECON_DENIED_PATTERNS = (
 
 
 def check_shell_command(command: str, *, allowed_binaries: set, denied_patterns: list,
-                        scope, scope_ceiling) -> tuple[bool, str, list[str]]:
+                        scope, scope_ceiling, unchecked: frozenset | set = frozenset()) -> tuple[bool, str, list[str]]:
     """The fail-closed recon validator: (ok, reason, argv). `argv` is exactly
     what run_scan executes — the list recon_programs parsed and checked, never
     a second split of the raw string (audit run 1, F02).
@@ -261,7 +261,13 @@ def check_shell_command(command: str, *, allowed_binaries: set, denied_patterns:
       3. recon_programs.check: every option must be on the program's reviewed
          list, and every argument that names a host must be a literal IP/CIDR
          or a URL whose host is one (F01, F03);
-      4. every such target must be inside the run's scope, exclusions applied."""
+      4. every such target must be inside the run's scope, exclusions applied.
+
+    A program in `unchecked` (a built agent's, options switched off by an admin,
+    user's decision 2026-12-17) skips layer 3: its argv is the split command
+    as typed, by program name, and layer 4 checks every IPv4 address or range
+    that appears anywhere in it. A host name it may contact is bounded by the
+    kernel's scope fence alone, and run_scan runs it in the sandbox."""
     try:
         parts = shlex.split(command)
     except ValueError:
@@ -275,6 +281,17 @@ def check_shell_command(command: str, *, allowed_binaries: set, denied_patterns:
     for pattern in denied_patterns:
         if re.search(pattern, command):
             return False, f"Command matches denied pattern: {pattern}", []
+    if parts[0] in unchecked or binary in unchecked:
+        if "/" in parts[0]:
+            return False, f"give the program by name ({binary}), not by path", []
+        if len(command) > recon_programs.MAX_COMMAND_CHARS:
+            return False, "the command is too long", []
+        for arg in parts[1:]:
+            for target in _IP_RE.findall(arg):
+                ok, why = scope.contains(target, scope_ceiling)
+                if not ok:
+                    return False, f"Target {target} is outside the authorized scope ({why})", []
+        return True, "ok (options not checked)", parts
     try:
         checked = recon_programs.check(command)
     except recon_programs.ArgError as e:
@@ -373,7 +390,9 @@ async def _run_program(argv: list[str], *, timeout: float, cwd: str, env: dict) 
 
 
 def _build_run_scan(ctx: ToolContext, *, allowed_binaries: set, denied_patterns: list,
-                    timeout_s: int = 900, dynamic_allow: Callable | None = None):
+                    timeout_s: int = 900, dynamic_allow: Callable | None = None,
+                    unchecked: frozenset | set = frozenset()):
+    unchecked = frozenset(unchecked)
     from agent_tools import tool
 
     @tool(
@@ -394,10 +413,12 @@ def _build_run_scan(ctx: ToolContext, *, allowed_binaries: set, denied_patterns:
         ok, reason, argv = check_shell_command(
             command, allowed_binaries=set(allowed_binaries) | set(extra_bins),
             denied_patterns=list(denied_patterns) + list(extra_pats),
-            scope=ctx.scope, scope_ceiling=ctx.scope_ceiling)
+            scope=ctx.scope, scope_ceiling=ctx.scope_ceiling, unchecked=unchecked)
         ctx.log.info("REQUESTED | %s | verdict=%s", command, reason)
         if not ok:
             return _refuse(ctx, command, f"DENIED: {reason}", f"DENIED: {reason}")
+        if argv[0] in unchecked:
+            return await _run_unchecked(ctx, command, argv, timeout_s)
 
         # What actually runs: the checked argv, which may carry flags the
         # program's rules always add (nmap -n, netexec --no-write-check ...). The
@@ -464,6 +485,51 @@ def _build_run_scan(ctx: ToolContext, *, allowed_binaries: set, denied_patterns:
                      f"or read_scan(file='{filename}', start_line=N, end_line=M) for a range.")
 
     return run_scan
+
+
+async def _run_unchecked(ctx: ToolContext, command: str, argv: list[str], timeout_s: int):
+    """A program whose options are not checked (a built agent's, user's
+    decision 2026-12-17) runs in the sandbox's recon profile: the run's network
+    (still fenced to the scope by the kernel), but its own PID space, a
+    throwaway root, /etc read-only, no Agenti data and no key. Recorded with
+    "options_checked": False, so the report lists it."""
+    import sandbox
+    import tool_catalog as tc
+    ran = shlex.join(argv)
+    path = tc.which_program(argv[0])
+    if not path:
+        return _refuse(ctx, ran, f"not installed: {argv[0]}",
+                       f"'{argv[0]}' is allowed but is not installed on this host, so it cannot run. "
+                       f"Use another tool, or ask the operator to have it installed.")
+    real = tc.resolved_name(path)
+    if real and tc.is_blocked(real):          # a link swapped in after the agent was built
+        return _refuse(ctx, ran, f"blocked: {argv[0]} is {real}",
+                       f"'{argv[0]}' is now the same program as '{real}', which an agent may never run.")
+    ctx.log.info("EXECUTING (options not checked, sandboxed) | %s", ran)
+    run_cwd = tempfile.mkdtemp(prefix="run_scan-")
+    profile = _bounded(replace(sandbox.PROFILES["recon"], wall_clock_s=min(timeout_s, sandbox.PROFILES["recon"].wall_clock_s)))
+    try:
+        res = await asyncio.to_thread(sandbox.run, [path, *argv[1:]], profile, output_dir=Path(run_cwd))
+    except sandbox.SandboxUnavailable as e:
+        return _refuse(ctx, ran, "sandbox unavailable",
+                       f"A program whose options are not checked runs only in the sandbox, and the sandbox "
+                       f"is not available on this host, so nothing was run: {e}")
+    finally:
+        shutil.rmtree(run_cwd, ignore_errors=True)
+    full = res.stdout or ""
+    if res.stderr.strip() or res.limit_hit:
+        full += (f"{chr(10) if full else ''}--- error output ({res.summary()}) ---\n{res.stderr}")
+    full = redaction.redact(full or "(no output)")
+    filename = _scan_filename(command)
+    (ctx.workdir / filename).write_text(full)
+    ctx.actions.append({"command": ran, "verdict": "ok", "output": filename, "options_checked": False})
+    n_lines = len(full.splitlines())
+    body = summarize_text(full, ctx.trim_bytes)
+    index = "\n".join(_build_scan_index(full))
+    return reply(f"{body}\n\n--- saved: {filename} | {n_lines} lines | {len(full)} bytes ---\n"
+                 f"Index (jump points):\n{index}\n"
+                 f"Use read_scan(file='{filename}', pattern='...') to grep, "
+                 f"or read_scan(file='{filename}', start_line=N, end_line=M) for a range.")
 
 
 def _build_read_tool(ctx: ToolContext, *, name: str, not_found_text: str,

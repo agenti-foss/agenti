@@ -1757,6 +1757,9 @@ details.tools-panel h3 { margin: 12px 0 4px; }
   white-space: normal;
   flex: 1;
 }
+/* A built agent that is not recon-only (programs run without option checks). */
+.cat-flag { align-self: flex-start; padding: 1px 8px; border-radius: 999px; font-size: 0.7rem; font-weight: 600;
+  background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
 
 /* ---- motion ------------------------------------------------------------
  * Everything above animates at 100–400ms. Someone who has asked their OS for
@@ -2046,6 +2049,15 @@ dialog.wizard::backdrop { background: rgba(0, 0, 0, 0.5); }
   letter-spacing: 0.04em; padding: 0; margin-bottom: var(--space-2); }
 .wiz-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 0.68rem;
   font-weight: 600; background: var(--bg-inset); color: var(--text-dim); vertical-align: 1px; }
+.wiz-tag.warn { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+.wiz-review .chip.warn { border-color: color-mix(in srgb, var(--warn) 45%, transparent); color: var(--warn); }
+/* A ticked reviewed program's option checks, switched at the row's end. */
+.wiz-opt-check { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; padding-left: var(--space-3);
+  font-size: 0.8rem; font-weight: 500; color: var(--text-dim); white-space: nowrap; cursor: pointer; align-self: center; }
+.wiz-opt-check input { margin: 0; }
+.wiz-callout.danger { background: color-mix(in srgb, var(--warn) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent); }
+.wiz-callout.danger svg { color: var(--warn); }
 .wiz-review { margin: 0 0 var(--space-4); }
 .wiz-review dd { margin: 0; overflow-wrap: anywhere; }
 .wiz-review .chip { margin: 0 4px 4px 0; }

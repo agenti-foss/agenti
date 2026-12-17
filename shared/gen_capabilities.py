@@ -353,6 +353,10 @@ def _manifest_supplement(agent_path: str) -> dict | None:
         # who built it and when. Marks it as removable from the GUI.
         "built": ({"by": str(data["built"].get("by", ""))[:64], "at": str(data["built"].get("at", ""))[:40]}
                   if isinstance(data.get("built"), dict) else None),
+        # Programs whose options an admin switched off (a built agent only):
+        # the agent is not recon-only, and the GUI says so.
+        "unchecked": ([str(n)[:64] for n in data["unchecked"] if isinstance(n, str)][:60]
+                      if isinstance(data.get("built"), dict) and isinstance(data.get("unchecked"), list) else []),
         "mcp_tools": inline_tools or _registry_tools(names),
         "scope_kind": _MANIFEST_SCOPE_LABELS.get(str(data.get("scope_kind", ""))),
         "category": category,
@@ -380,7 +384,7 @@ def describe_agent(agent_path: str) -> dict:
             d["category"] = supplement["category"]
         if supplement["agent"] and not d.get("agent"):
             d["agent"] = supplement["agent"]
-        for key in ("title", "description", "built"):
+        for key in ("title", "description", "built", "unchecked"):
             if supplement[key]:
                 d[key] = supplement[key]
     return d
