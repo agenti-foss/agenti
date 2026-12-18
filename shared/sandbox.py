@@ -90,7 +90,10 @@ PRLIMIT = os.environ.get("AGENTI_PRLIMIT", "/usr/bin/prlimit")
 
 SETPRIV = "/usr/bin/setpriv"
 NSENTER = "/usr/bin/nsenter"
-_NO_DNS = b"# A run's private network has no name service: use IP addresses.\nnameserver 127.0.0.1\n"
+# No "nameserver" line: nmap then switches reverse lookups off and carries on.
+# A refusing server (nameserver 127.0.0.1) made it spin at 100% CPU forever
+# (found live, 2026-12-17: `nmap -sS -sV -p-` without -n).
+_NO_DNS = b"# A run's private network has no name service: use IP addresses.\n"
 
 
 def _holds_ambient_caps(status: str | None = None) -> bool:
@@ -471,8 +474,8 @@ def run(command: list[str], profile: SandboxProfile | str = "light", *,
     final += argv[root_at:]
     if private_net is not None and Path("/etc/resolv.conf").is_file() and not Path("/etc/resolv.conf").is_symlink():
         # No name service on a private network (only the scope is reachable):
-        # point programs at the network's own loopback, so a lookup fails at
-        # once instead of waiting on a server the rules drop.
+        # a resolver file naming no server, so a lookup fails at once instead
+        # of waiting on a server the rules drop.
         at = final.index("--chdir")
         final[at:at] = ["--ro-bind-data", _data_fd(_NO_DNS, pass_fds), "/etc/resolv.conf"]
     if profile.seccomp:

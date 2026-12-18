@@ -861,5 +861,39 @@ else:
                   if n.endswith(("_summary.txt", "_fast.log"))), False)
 
 
+section("the private network is kept awake while a program listens on it")
+import socket as _socket  # noqa: E402
+_pd = Path(tempfile.mkdtemp())
+(_pd / "info.json").write_text(json.dumps({"inner": "198.18.0.2"}))
+check("the inside address comes from root's info.json", tr._pnet_inner(str(_pd)), "198.18.0.2")
+(_pd / "info.json").write_text(json.dumps({"inner": "10.0.0.5"}))
+check("...and only from the private range (never a target or anything else)", tr._pnet_inner(str(_pd)), "")
+check("...a missing file gives nothing", tr._pnet_inner(str(_pd / "none")), "")
+_ls = _socket.socket(_socket.AF_INET, _socket.SOCK_DGRAM); _ls.bind(("127.0.0.1", 0))
+_got = 0
+
+
+async def _count():
+    global _got
+    t = asyncio.create_task(tr._keep_awake("127.0.0.1", every_s=0.1, port=_ls.getsockname()[1]))
+    await asyncio.sleep(0.55)
+    t.cancel()
+    await asyncio.gather(t, return_exceptions=True)
+    await asyncio.sleep(0.2)
+    _ls.setblocking(False)
+    while True:
+        try:
+            check("...each one empty", _ls.recv(16), b"") if _got == 0 else _ls.recv(16)
+            _got += 1
+        except BlockingIOError:
+            break
+asyncio.run(_count())
+check("the waker sends a datagram on a loop (5-6 in half a second at 0.1 s) and stops when cancelled",
+      4 <= _got <= 7, True)
+check("...to port 9 (discard) unless told otherwise",
+      __import__("inspect").signature(tr._keep_awake).parameters["port"].default, 9)
+_ls.close()
+shutil.rmtree(_pd, ignore_errors=True)
+
 print(f"\n{PASS} passed, {FAIL} failed, {SKIP} skipped")
 sys.exit(1 if FAIL else 0)

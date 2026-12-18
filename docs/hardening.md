@@ -91,7 +91,7 @@ of these mechanisms, update its entry here.
 - **The private network of unlocked programs (2026-12-17, user's decision):** raw access in the
   host's network would bypass the cgroup IP fence (AF_PACKET writes below it; audit run 2), so
   `_run_unchecked` runs them on the run's own network (`private_net.py`, root, made last in
-  `prepare_run_fences`, removed by the unit's `ExecStopPost=+… teardown` and the retention sweep):
+  `prepare_run_fences`, removed by the unit's `ExecStopPost=+nsenter --mount=/proc/1/ns/mnt -- … teardown` (a `+` hook keeps the unit's mount namespace but not its PID one) and the retention sweep):
   a user namespace OWNED BY agenti-run (made by setpriv+unshare as the run account, maps written by
   root, `setgroups deny`) holding a network namespace, both pinned by bind mounts in
   `/run/agenti-pnet/<sha256(unit)[:10]>/` (root:agenti-run 0750; every run unit's template hides
@@ -108,8 +108,12 @@ of these mechanisms, update its entry here.
   owns it, so it may then join the network), and bwrap keeps those namespaces (no `--unshare-user`/
   `--unshare-net`), drops every capability but CAP_NET_RAW (meaningful only inside), and loads the
   seccomp variant allowing AF_NETLINK + AF_PACKET only (`sandbox_seccomp.build(raw_net=True)`);
-  `/etc/resolv.conf` → 127.0.0.1 (no name service). The unit gets `RestrictAddressFamilies=AF_PACKET`
-  (no capability: a packet socket in the host network still needs CAP_NET_RAW there). Missing
+  `/etc/resolv.conf` naming no server (no name service; a refusing 127.0.0.1 made `nmap` without `-n` spin forever). The unit gets `RestrictAddressFamilies=AF_PACKET`
+  (no capability: a packet socket in the host network still needs CAP_NET_RAW there) and
+  `IPAddressAllow=<inside>/32`: while an unchecked program runs, `tool_registry._keep_awake` sends an
+  empty UDP datagram to the inside address's port 9 every 0.5 s, because libpcap (masscan) waits in
+  poll() for a packet before noticing its own end, and a silent private network hung masscan until
+  the wall clock (found in the first live run; one packet released it). Missing
   network = refusal (tool, preflight probe `ip route` through it). Proven live 2026-12-17:
   masscan and nmap -sS found the lab target's ports; a SYN to 192.0.2.1 and a forged source were
   counted as dropped and never seen on the real NIC (tcpdump). `agenti verify` runs

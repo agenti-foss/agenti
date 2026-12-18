@@ -130,7 +130,7 @@ with tempfile.TemporaryDirectory() as td:
     check("lists every template with its template and slot drop-ins", got == want, f"got {got}")
 
     print("pnet_dropin")
-    r = sh(sd, 'pnet_dropin /run/agenti-pnet/0123456789 /usr/lib/agenti')
+    r = sh(sd, 'pnet_dropin /run/agenti-pnet/0123456789 /usr/lib/agenti 198.18.0.2')
     pl = r.stdout.splitlines()
     check("the run is told where its private network is, and sees only that folder of it",
           "Environment=AGENTI_PRIVATE_NET=/run/agenti-pnet/0123456789" in pl
@@ -138,7 +138,12 @@ with tempfile.TemporaryDirectory() as td:
     check("...may open packet sockets (CAP_NET_RAW only counts inside that network)",
           "RestrictAddressFamilies=AF_PACKET" in pl)
     check("...and root removes the network when the run ends, however it ends",
-          "ExecStopPost=+/usr/bin/python3 -I /usr/lib/agenti/private_net.py teardown --unit %n" in pl)
+          "ExecStopPost=-+/usr/bin/nsenter --mount=/proc/1/ns/mnt -- /usr/bin/python3 -I "
+          "/usr/lib/agenti/private_net.py teardown --unit %n" in pl)
+    check("...from the host's view of the files (the run's own has the folder read-only)",
+          any(ln.startswith("ExecStopPost=-+/usr/bin/nsenter --mount=/proc/1/ns/mnt --") for ln in pl))
+    check("...may reach its own network's inside address, and no other (keeping it awake)",
+          [ln for ln in pl if ln.startswith("IPAddress")] == ["IPAddressAllow=198.18.0.2/32"])
     check("...and it grants no capability (the unit's own set is unchanged)",
           not [ln for ln in pl if ln.startswith(("AmbientCapabilities", "CapabilityBoundingSet"))])
     print("team_dropin")

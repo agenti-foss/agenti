@@ -160,6 +160,8 @@ if _pre is not None:
     check("it is entered user namespace first, as the run account (no setgroups: the map denies it)",
           _pre, [sandbox.NSENTER, "--preserve-credentials", f"--user={_pn}/user", f"--net={_pn}/net", "--"])
 shutil.rmtree(_pn)
+check("on a private network the resolver file names no server (nmap spun forever on a refusing one)",
+      [ln for ln in sandbox._NO_DNS.decode().splitlines() if not ln.startswith("#")], [])
 
 net_argv, _ = sandbox.build_argv(["/bin/true"], sandbox.SandboxProfile("n", network=True))
 check("network only when the profile asks", "--share-net" in net_argv, True)

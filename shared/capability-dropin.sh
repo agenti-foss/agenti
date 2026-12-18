@@ -310,12 +310,20 @@ EnvironmentFile=-$AGENTI_KEYS_RUN/org/users/$1/secrets.env
 EOF2
 }
 
-# pnet_dropin <pnet folder> <libdir>: the private network of a run whose
+# pnet_dropin <pnet folder> <libdir> <inside address>: the private network of a run whose
 # programs have option checks off (private_net.py, user's decision 2026-12-17).
 # The run sees its own folder (the template hides every other), may open raw
 # packet sockets (it holds CAP_NET_RAW only inside that network, whose cable
 # root's rules hold to the scope), and root removes the network when the run
 # ends, however it ends.
+# The stop hook runs as root but in the run's own file-system view, where the
+# private networks' folder is a read-only empty tmpfs; it is not in the run's
+# PID namespace, so it steps into the host's view through PID 1 first (found
+# live, 2026-12-17: without it the teardown failed and the network stayed).
+# "-": a failed teardown does not mark a finished run failed; the journal has
+# it and the retention sweep removes what is left.
+# <inside address>: the run may reach it (only it) to keep the network from
+# falling silent while a program listens on it (tool_registry._keep_awake).
 pnet_dropin() {
     cat <<EOF2
 # Rendered by the agenti CLI at start/resume — DO NOT hand-edit.
@@ -324,7 +332,8 @@ pnet_dropin() {
 Environment=AGENTI_PRIVATE_NET=$1
 BindReadOnlyPaths=$1
 RestrictAddressFamilies=AF_PACKET
-ExecStopPost=+/usr/bin/python3 -I $2/private_net.py teardown --unit %n
+IPAddressAllow=$3/32
+ExecStopPost=-+/usr/bin/nsenter --mount=/proc/1/ns/mnt -- /usr/bin/python3 -I $2/private_net.py teardown --unit %n
 EOF2
 }
 

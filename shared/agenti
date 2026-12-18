@@ -563,7 +563,11 @@ ensure_slot_private_net() {    # <agent> <scope kind>
             "${RUN_FENCE_NETS[@]}" 2>&1) || rc=$?
     [[ $rc -eq 0 ]] || die "could not make the private network this agent's programs with option checks off run on, so the run was not started:
 $out"
-    _unit_lib write_dropin "$u" pnet "$(_unit_lib pnet_dropin "$out" "$LIBDIR")" \
+    local -a made; mapfile -t made <<<"$out"     # its folder, then its inside address
+    [[ -n "${made[1]:-}" ]] || { python3 -I "$LIBDIR/private_net.py" teardown --unit "$u" >/dev/null 2>&1 || true
+        die "the private network for $u was made without an inside address, so the run was not started:
+$out"; }
+    _unit_lib write_dropin "$u" pnet "$(_unit_lib pnet_dropin "${made[0]}" "$LIBDIR" "${made[1]:-}")" \
         || { python3 -I "$LIBDIR/private_net.py" teardown --unit "$u" >/dev/null 2>&1 || true
              die "could not write the private network drop-in for $u — the run was not started."; }
 }

@@ -491,7 +491,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="private_net.py", allow_abbrev=False,
                                  description="The private network of a run's programs whose options are not checked.")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("setup", allow_abbrev=False, help="make (or remake) a run's private network; prints its folder")
+    s = sub.add_parser("setup", allow_abbrev=False, help="make (or remake) a run's private network; prints its folder, then its inside address")
     s.add_argument("--unit", required=True)
     s.add_argument("--svc-user", required=True)
     s.add_argument("networks", nargs="+")
@@ -504,7 +504,9 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     try:
         if a.cmd == "setup":
-            print(setup(a.unit, a.networks, a.svc_user))
+            d = setup(a.unit, a.networks, a.svc_user)
+            print(d)
+            print(_read_info(d).get("inner", ""))
         elif a.cmd == "teardown":
             teardown(a.unit)
         elif a.cmd == "sweep":

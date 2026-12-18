@@ -28,6 +28,7 @@ import os
 import re
 import shlex
 import shutil
+import socket
 import stat
 import subprocess
 import sys
@@ -487,6 +488,37 @@ def _build_run_scan(ctx: ToolContext, *, allowed_binaries: set, denied_patterns:
     return run_scan
 
 
+def _pnet_inner(pnet: str) -> str:
+    """The inside address of the run's private network (its info.json, root's)."""
+    try:
+        inner = json.loads((Path(pnet) / "info.json").read_text()).get("inner", "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return inner if isinstance(inner, str) and re.fullmatch(r"198\.1[89]\.\d{1,3}\.\d{1,3}", inner) else ""
+
+
+async def _keep_awake(addr: str, every_s: float = 0.5, port: int = 9) -> None:
+    """While a program runs on the private network: an empty UDP datagram to
+    the inside address (port 9, discard) every half second. libpcap (masscan,
+    nmap's raw scans) waits in poll() for a packet before it notices that its
+    own wait is over, and a private network falls silent once a scan's replies
+    stop: masscan then hung until the wall clock (found live, 2026-12-17; one
+    packet released it). The datagram is ignored by the scanners; the inside's
+    "port unreachable" answer is dropped by root's rules. pnet.conf lets the
+    run reach that one address."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setblocking(False)
+    try:
+        while True:
+            try:
+                sock.sendto(b"", (addr, port))
+            except OSError:
+                pass
+            await asyncio.sleep(every_s)
+    finally:
+        sock.close()
+
+
 async def _run_unchecked(ctx: ToolContext, command: str, argv: list[str], timeout_s: int):
     """A program whose options are not checked (a built agent's, user's
     decision 2026-12-17) runs in the sandbox's recon profile on the run's
@@ -516,6 +548,8 @@ async def _run_unchecked(ctx: ToolContext, command: str, argv: list[str], timeou
     ctx.log.info("EXECUTING (options not checked, sandboxed, private network) | %s", ran)
     run_cwd = tempfile.mkdtemp(prefix="run_scan-")
     profile = _bounded(replace(sandbox.PROFILES["recon"], wall_clock_s=min(timeout_s, sandbox.PROFILES["recon"].wall_clock_s)))
+    inner = _pnet_inner(pnet)
+    waker = asyncio.create_task(_keep_awake(inner)) if inner else None
     try:
         res = await asyncio.to_thread(sandbox.run, [path, *argv[1:]], profile, output_dir=Path(run_cwd),
                                       private_net=Path(pnet))
@@ -524,6 +558,8 @@ async def _run_unchecked(ctx: ToolContext, command: str, argv: list[str], timeou
                        f"A program whose options are not checked runs only in the sandbox, and the sandbox "
                        f"is not available on this host, so nothing was run: {e}")
     finally:
+        if waker is not None:
+            waker.cancel()
         shutil.rmtree(run_cwd, ignore_errors=True)
     full = res.stdout or ""
     if res.stderr.strip() or res.limit_hit:
