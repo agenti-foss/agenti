@@ -276,6 +276,24 @@
    "path": "shared/test_engine_openai.py",
    "line": "print(f\"  [FAIL] {label}\\n         got  {got!r}\\n         want {want!r}\")",
    "reason": "A unit test's failure report on the developer's terminal: it prints made-up test values (fake keys such as sk-test-..., stub messages), never a real credential."
+  },
+  {
+   "rule": "py/overly-permissive-file",
+   "path": "shared/private_net.py",
+   "line": "os.chmod(BASE, 0o755)",
+   "reason": "/run/agenti-pnet is a root-owned folder of per-run folders; listing it shows only hex ids. Each run's folder is 0750 root:agenti-run, and every run unit hides the whole folder with a tmpfs (TemporaryFileSystem=), binding back only its own."
+  },
+  {
+   "rule": "py/overly-permissive-file",
+   "path": "shared/private_net.py",
+   "line": "os.chmod(d, 0o750)",
+   "reason": "A run's private network folder: root-owned, group agenti-run so the run's sandbox can open its namespace handles (nsenter); no other account. Inside a run unit only the run's own folder is visible."
+  },
+  {
+   "rule": "py/overly-permissive-file",
+   "path": "shared/private_net.py",
+   "line": "os.chmod(d / \"info.json\", 0o640)",
+   "reason": "The private network's info (interface, its 198.18.x addresses, the run's scope networks): root-written, readable by agenti-run, which reads the inside address from it to keep the network awake. Nothing secret; the scope is already in the run's own root-owned markers."
   }
  ]
 }
