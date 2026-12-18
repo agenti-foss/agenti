@@ -141,7 +141,9 @@ sudo agenti verify
 ```
 
 It tests every safety boundary by trying the forbidden thing (for example, the
-web server trying to read the user database), and changes nothing. A **FAIL**
+web server trying to read the user database), and changes nothing. It also
+builds a pretend run's private network (the one agents with unchecked options
+use; nothing is sent), checks it and removes it again. A **FAIL**
 line names the fix. On a new install it warns that no engagement exists yet;
 that goes away once you save one.
 
@@ -248,7 +250,8 @@ commands to delete it yourself. A script can answer yes in advance:
 | *…is not approved as it stands* | An admin opens Settings → Engagement and presses **Save and close** (with the second approver on, another admin approves it). |
 | *REFUSING: target … is outside the authorized engagement scope* | The target isn't in the engagement. Pick one inside it, or have an admin add it. |
 | *…the engagement change by … does not cover it* | A change waits for another admin; until it is decided, a run must fit both versions. See [The engagement](engagement.md). |
-
+| *this machine's firewall drops forwarded traffic* (an agent whose options aren't checked) | Its programs run on a private network that reaches the targets through this machine, and a firewall here (Docker sets one) drops that. Let it forward traffic to and from the interfaces named `agp*` (Agenti's own rules still hold them to the scope), or switch the program's option checks back on. |
+| *the engagement does not allow intrusive testing* | The agent can do more than look. An admin switches on **Intrusive testing allowed** ([The engagement](engagement.md)). |
 | A run's report says *Invalid API key* | The key was revoked or mistyped. Replace it in **Settings → AI providers**, or `sudo /usr/lib/agenti/set-secret.sh` |
 | A run started from the terminal doesn't show on your dashboard | It belongs to your Linux username. Start it with `--owner <your Agenti name>`, or use the same name for both. |
 | A report's Findings section is empty | The run hit its turn, budget or time limit before writing its summary. The commands it ran and their output are still in the report. |

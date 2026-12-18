@@ -1,7 +1,7 @@
 {
   "pages": {
     "choosing-a-model": {
-      "summary": "Connecting Claude, OpenAI and self-hosted providers, choosing models, and setting model prices.",
+      "summary": "Connecting Claude, OpenAI and self-hosted providers, choosing a model and its effort, and setting model prices.",
       "icon": "key"
     },
     "agent-page": {
@@ -17,11 +17,11 @@
       "icon": "paperclip"
     },
     "building-agents": {
-      "summary": "How administrators build their own agents in settings.",
+      "summary": "How administrators build their own agents in settings, including programs whose options aren't checked.",
       "icon": "building"
     },
     "engagement": {
-      "summary": "The engagement: saving it, the optional second approver, and runs already going.",
+      "summary": "The engagement: saving it, the optional second approver, intrusive testing, and runs already going.",
       "icon": "shield"
     },
     "finding-help": {

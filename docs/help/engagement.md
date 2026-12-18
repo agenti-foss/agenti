@@ -94,6 +94,26 @@ client as an "outside site":
   for example, a domain that wasn't in the engagement when the run started, or
   a newly excluded network. A run the new exclusion can't affect keeps going.
 
+## Intrusive testing allowed (off by default)
+
+**Settings → Engagement → Data handling → Intrusive testing allowed** lets
+agents that can do more than look start:
+
+- **the exploit agent** (a separate package). Every module it fires still
+  waits for your approval, one at a time;
+- **agents built in Settings → Agents with a program whose options aren't
+  checked** (marked **Not recon-only**). Such a program may be given any
+  option, for example nmap scripts that try logins. It runs in a sandbox with
+  no access to Agenti's keys or files, on a private network of the run's own:
+  a firewall on this machine lets through only traffic to the engagement's
+  targets. See [Building agents](building-agents.md).
+
+The agents Agenti ships, Network enumeration among them, never need it: they
+only look. Switching it off stops the runs that need it at once; each writes
+a partial report. From the terminal:
+`sudo agenti engagement set --enable-capability exploit` (or
+`--disable-capability exploit`).
+
 ## Payload capture off (the default)
 
 With payload capture off, the Traffic monitor keeps what it saw, not what was
