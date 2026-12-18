@@ -56,6 +56,15 @@ verify_platform() {
             && ok "runtime: the $env environment imports $mod" \
             || { fail "runtime: $AGENTI_RUNTIME/$env cannot import $mod — reinstall: sudo apt install --reinstall agenti-runtime"; rc=1; }
     done
+    # The private network of programs with option checks off (private_net.py):
+    # made for a pretend run (a documentation range; nothing is sent), checked,
+    # removed, and nothing left behind.
+    local pn
+    if pn=$(python3 -I "$AGENTI_LIBDIR/private_net.py" selftest --svc-user "$SVC_USER" 2>&1); then
+        ok "$pn"
+    else
+        fail "private network (for agents with option checks off): $pn"; rc=1
+    fi
     # Anthropic's Claude Code program: fetched at install, never shipped.
     local cc
     cc=$(ls "$AGENTI_RUNTIME"/agent/lib/python3.*/site-packages/claude_agent_sdk/_bundled/claude 2>/dev/null | sed -n 1p)

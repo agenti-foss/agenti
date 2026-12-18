@@ -88,3 +88,29 @@ of these mechanisms, update its entry here.
   (bounding only) via `agent_builder.capabilities_for`. Gate: `run_coverage.required_capability` =
   `exploit` ("Intrusive testing allowed") for such agents: precheck refuses, and turning it off stops
   them. Preflight probes the `recon` sandbox.
+- **The private network of unlocked programs (2026-12-17, user's decision):** raw access in the
+  host's network would bypass the cgroup IP fence (AF_PACKET writes below it; audit run 2), so
+  `_run_unchecked` runs them on the run's own network (`private_net.py`, root, made last in
+  `prepare_run_fences`, removed by the unit's `ExecStopPost=+… teardown` and the retention sweep):
+  a user namespace OWNED BY agenti-run (made by setpriv+unshare as the run account, maps written by
+  root, `setgroups deny`) holding a network namespace, both pinned by bind mounts in
+  `/run/agenti-pnet/<sha256(unit)[:10]>/` (root:agenti-run 0750; every run unit's template hides
+  `/run/agenti-pnet` with a tmpfs, `pnet.conf` binds back its own folder only); one veth
+  `agp<id>` (198.18.x.1/30 host, .2 inside, IPv6 off both ends). Root's nftables table
+  `inet agenti_pnet_<id>` on the host end: drop non-IPv4, a source other than .2, a destination
+  outside the run's fence networks; nothing from the cable to the host (input); only
+  established/related back in; masquerade out. A packet's construction inside is irrelevant: the
+  only way out is the cable. Forwarding: switched on only if off, with guard table
+  `inet agenti_pnet_guard` dropping every forward not via `agp*`; the last teardown restores it.
+  A firewall with a forward drop policy (Docker; iptables-legacy too) is reported by
+  `run_coverage` precheck and `setup` before a start. In the run, `sandbox.run(private_net=)`
+  prepends `nsenter --preserve-credentials --user= --net=` (user namespace first: the run account
+  owns it, so it may then join the network), and bwrap keeps those namespaces (no `--unshare-user`/
+  `--unshare-net`), drops every capability but CAP_NET_RAW (meaningful only inside), and loads the
+  seccomp variant allowing AF_NETLINK + AF_PACKET only (`sandbox_seccomp.build(raw_net=True)`);
+  `/etc/resolv.conf` → 127.0.0.1 (no name service). The unit gets `RestrictAddressFamilies=AF_PACKET`
+  (no capability: a packet socket in the host network still needs CAP_NET_RAW there). Missing
+  network = refusal (tool, preflight probe `ip route` through it). Proven live 2026-12-17:
+  masscan and nmap -sS found the lab target's ports; a SYN to 192.0.2.1 and a forged source were
+  counted as dropped and never seen on the real NIC (tcpdump). `agenti verify` runs
+  `private_net.py selftest` (a pretend run, nothing sent; checks and leaves nothing).

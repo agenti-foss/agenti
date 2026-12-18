@@ -89,6 +89,8 @@ BWRAP = os.environ.get("AGENTI_BWRAP", "/usr/bin/bwrap")
 PRLIMIT = os.environ.get("AGENTI_PRLIMIT", "/usr/bin/prlimit")
 
 SETPRIV = "/usr/bin/setpriv"
+NSENTER = "/usr/bin/nsenter"
+_NO_DNS = b"# A run's private network has no name service: use IP addresses.\nnameserver 127.0.0.1\n"
 
 
 def _holds_ambient_caps(status: str | None = None) -> bool:
@@ -310,7 +312,8 @@ def build_argv(command: list[str], profile: SandboxProfile, *,
                input_dir: Path | None = None,
                output_dir: Path | None = None,
                binds: Sequence[tuple[str, str]] = (),
-               workdir: str = OUT_DIR) -> tuple[list[str], list[tuple[int, bytes]]]:
+               workdir: str = OUT_DIR,
+               private_net: bool = False) -> tuple[list[str], list[tuple[int, bytes]]]:
     """The full argv, plus the (fd-placeholder, data) pairs to inject.
 
     Separated from run() so the tests can assert on the exact flags without
@@ -346,7 +349,18 @@ def build_argv(command: list[str], profile: SandboxProfile, *,
         "--setenv", "LC_ALL", "C.UTF-8",
         "--hostname", "sandbox",
     ]
-    if profile.network:
+    if private_net:
+        # The run's private network (private_net.py): run() has already put
+        # bubblewrap into the run's own user and network namespaces, so no new
+        # user or network namespace here (in a new one the program would hold
+        # nothing over the private network). Every capability goes but
+        # CAP_NET_RAW, which counts only in that network: raw packets, whose
+        # one way out is root's filtered cable.
+        argv[argv.index("--unshare-all")] = "--unshare-ipc"
+        argv[argv.index("--die-with-parent"):argv.index("--die-with-parent")] = [
+            "--unshare-pid", "--unshare-uts", "--unshare-cgroup-try",
+            "--cap-drop", "ALL", "--cap-add", "CAP_NET_RAW"]
+    elif profile.network:
         argv.append("--share-net")
 
     files: list[tuple[int, bytes]] = [
@@ -389,12 +403,28 @@ def _data_fd(data: bytes, pass_fds: list[int]) -> str:
     return str(r)
 
 
+def private_net_prefix(pnet: Path) -> list[str]:
+    """What goes before prlimit to enter a run's private network (its folder,
+    from AGENTI_PRIVATE_NET): its user namespace first, which the run account
+    owns, so the entering process may then join its network namespace. Raises
+    SandboxUnavailable rather than run on this machine's network instead."""
+    if not all((pnet / f).exists() for f in ("user", "net")):
+        raise SandboxUnavailable(
+            f"this run's private network ({pnet}) is missing, so a program whose options are not checked "
+            f"cannot run. Start the run again (the start makes the network); `sudo agenti verify` checks "
+            f"that this machine can make one.")
+    if not Path(NSENTER).exists():
+        raise SandboxUnavailable(f"{NSENTER} not found: install util-linux (apt install util-linux).")
+    return [NSENTER, "--preserve-credentials", f"--user={pnet / 'user'}", f"--net={pnet / 'net'}", "--"]
+
+
 def run(command: list[str], profile: SandboxProfile | str = "light", *,
         input_dir: Path | None = None,
         output_dir: Path | None = None,
         binds: Sequence[tuple[str, str]] = (),
         stdin_data: bytes | None = None,
-        stdout_to: IO[bytes] | None = None) -> SandboxResult:
+        stdout_to: IO[bytes] | None = None,
+        private_net: Path | None = None) -> SandboxResult:
     """Run `command` inside the sandbox. Never raises for a program that
     merely failed or hit a ceiling — that is reported in the result, because
     a tool refusing a hostile file is a normal outcome, not an exception.
@@ -406,7 +436,11 @@ def run(command: list[str], profile: SandboxProfile | str = "light", *,
     a private temp file (the last 64 KB come back in the result), stdout to
     `stdout_to` if given — an open binary file the caller keeps, in which case
     the result's stdout is empty — or else to a temp file read back into the
-    result. Either way the profile's size ceiling applies."""
+    result. Either way the profile's size ceiling applies.
+
+    `private_net`: the run's private network folder (private_net.py), for a
+    program whose options are not checked; the program then runs on that
+    network with CAP_NET_RAW there, and nowhere else."""
     if isinstance(profile, str):
         profile = PROFILES[profile]
     if not available():
@@ -420,8 +454,9 @@ def run(command: list[str], profile: SandboxProfile | str = "light", *,
             f"limits, and the sandbox refuses to run without them, as it does "
             f"without bubblewrap or seccomp — install util-linux (apt install util-linux).")
 
+    entry = private_net_prefix(Path(private_net)) if private_net is not None else []
     argv, files = build_argv(command, profile, input_dir=input_dir, output_dir=output_dir,
-                              binds=binds)
+                              binds=binds, private_net=private_net is not None)
 
     # Inject the synthetic passwd/group over pipes, so the host's /etc is
     # never bound into a sandbox built to run hostile input.
@@ -434,12 +469,18 @@ def run(command: list[str], profile: SandboxProfile | str = "light", *,
     for data, dest in ((files[0][1], "/etc/passwd"), (files[1][1], "/etc/group")):
         final += ["--ro-bind-data", _data_fd(data, pass_fds), dest]
     final += argv[root_at:]
+    if private_net is not None and Path("/etc/resolv.conf").is_file() and not Path("/etc/resolv.conf").is_symlink():
+        # No name service on a private network (only the scope is reachable):
+        # point programs at the network's own loopback, so a lookup fails at
+        # once instead of waiting on a server the rules drop.
+        at = final.index("--chdir")
+        final[at:at] = ["--ro-bind-data", _data_fd(_NO_DNS, pass_fds), "/etc/resolv.conf"]
     if profile.seccomp:
         # The filter, also over a pipe (a few KB, well under the pipe buffer).
         # Refuse to run without it rather than run a weaker sandbox than the
         # one every caller and every test believes in.
         try:
-            prog = sandbox_seccomp.build()
+            prog = sandbox_seccomp.build(raw_net=private_net is not None)
         except sandbox_seccomp.SeccompUnavailable as e:
             for fd in pass_fds:
                 os.close(fd)
@@ -460,7 +501,7 @@ def run(command: list[str], profile: SandboxProfile | str = "light", *,
                "--"] + final
 
     try:
-        limited = cap_drop_prefix() + limited
+        limited = cap_drop_prefix() + entry + limited
     except SandboxUnavailable:
         for fd in pass_fds:
             os.close(fd)

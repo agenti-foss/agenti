@@ -165,6 +165,18 @@ else:
     check("F38: ...and so is a packet socket with high bits set",
           decide("socket", (0xABCD << 32) | 17, 3, 0) == errno_ret(1), True)
 
+    # The private-network variant (a program whose options are not checked,
+    # private_net.py): netlink and packet sockets too, and nothing else more.
+    raw = sc.build(raw_net=True)
+    check("the private-network filter is its own program", (raw != prog, sc.build(raw_net=True) is raw), (True, True))
+    check("...it allows netlink and packet sockets (masscan, nmap -sS)",
+          [bpf_run(raw, ARCH, nr("socket"), (f, 3, 0)) == RET_ALLOW for f in (16, 17)], [True, True])
+    check("...and still refuses every other extra family, a high-bit trick, and the namespace calls",
+          ([bpf_run(raw, ARCH, nr("socket"), (f, 3, 0)) == errno_ret(1) for f in (38, 40, 31, 29, 15, 21, 44)],
+           bpf_run(raw, ARCH, nr("socket"), ((1 << 32) | 38, 3, 0)) == errno_ret(1),
+           [bpf_run(raw, ARCH, nr(n), ()) == errno_ret(1) for n in ("unshare", "setns", "mount", "bpf", "ptrace")]),
+          ([True] * 7, True, [True] * 5))
+
     for flag, bit in sc._CLONE_NEW_FLAGS.items():
         check(f"clone with {flag} is refused", decide("clone", bit | 17) == errno_ret(1), True)
     check("clone with several namespace flags is refused",
@@ -255,7 +267,7 @@ else:
 
     # Fail closed: no libseccomp, no sandbox.
     real = sc.build
-    sc.build = lambda: (_ for _ in ()).throw(sc.SeccompUnavailable("libseccomp is not installed"))
+    sc.build = lambda **_: (_ for _ in ()).throw(sc.SeccompUnavailable("libseccomp is not installed"))
     try:
         sandbox.run(["/bin/true"], "light")
         check("with no libseccomp the sandbox refuses to run", False, True)

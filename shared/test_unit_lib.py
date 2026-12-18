@@ -91,6 +91,8 @@ with tempfile.TemporaryDirectory() as td:
           f"TemporaryFileSystem={td}/data/org:ro" in text)
     check("vault off: no mount assertion (the data root is a plain folder)",
           "AssertPathIsMountPoint" not in text)
+    check("no run sees another run's private network (private_net.py)",
+          "TemporaryFileSystem=/run/agenti-pnet:ro" in text)
     _fam = [l for l in text.splitlines() if l.startswith("RestrictAddressFamilies=")]
     check("audit run 2: enum gets no raw packet sockets (AF_PACKET skips the IP fence)",
           len(_fam) == 1 and "AF_PACKET" not in _fam[0] and "AF_INET" in _fam[0], _fam)
@@ -127,6 +129,18 @@ with tempfile.TemporaryDirectory() as td:
                    "agenti-mine-instance@.service", "agenti-research-instance@.service"])
     check("lists every template with its template and slot drop-ins", got == want, f"got {got}")
 
+    print("pnet_dropin")
+    r = sh(sd, 'pnet_dropin /run/agenti-pnet/0123456789 /usr/lib/agenti')
+    pl = r.stdout.splitlines()
+    check("the run is told where its private network is, and sees only that folder of it",
+          "Environment=AGENTI_PRIVATE_NET=/run/agenti-pnet/0123456789" in pl
+          and "BindReadOnlyPaths=/run/agenti-pnet/0123456789" in pl)
+    check("...may open packet sockets (CAP_NET_RAW only counts inside that network)",
+          "RestrictAddressFamilies=AF_PACKET" in pl)
+    check("...and root removes the network when the run ends, however it ends",
+          "ExecStopPost=+/usr/bin/python3 -I /usr/lib/agenti/private_net.py teardown --unit %n" in pl)
+    check("...and it grants no capability (the unit's own set is unchanged)",
+          not [ln for ln in pl if ln.startswith(("AmbientCapabilities", "CapabilityBoundingSet"))])
     print("team_dropin")
     r = sh(sd, 'team_dropin enum bob')
     check("a solo slot gets no drop-in", r.returncode == 0 and r.stdout.strip() == "")

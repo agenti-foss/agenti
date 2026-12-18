@@ -489,10 +489,12 @@ def _build_run_scan(ctx: ToolContext, *, allowed_binaries: set, denied_patterns:
 
 async def _run_unchecked(ctx: ToolContext, command: str, argv: list[str], timeout_s: int):
     """A program whose options are not checked (a built agent's, user's
-    decision 2026-12-17) runs in the sandbox's recon profile: the run's network
-    (still fenced to the scope by the kernel), but its own PID space, a
-    throwaway root, /etc read-only, no Agenti data and no key. Recorded with
-    "options_checked": False, so the report lists it."""
+    decision 2026-12-17) runs in the sandbox's recon profile on the run's
+    PRIVATE network (private_net.py): raw packets work there (masscan, nmap
+    -sS), and its one cable leads to root's rules, which pass only traffic to
+    the run's scope. Its own PID space, a throwaway root, /etc read-only, no
+    Agenti data and no key. No private network, no run (fail closed).
+    Recorded with "options_checked": False, so the report lists it."""
     import sandbox
     import tool_catalog as tc
     ran = shlex.join(argv)
@@ -505,11 +507,18 @@ async def _run_unchecked(ctx: ToolContext, command: str, argv: list[str], timeou
     if real and tc.is_blocked(real):          # a link swapped in after the agent was built
         return _refuse(ctx, ran, f"blocked: {argv[0]} is {real}",
                        f"'{argv[0]}' is now the same program as '{real}', which an agent may never run.")
-    ctx.log.info("EXECUTING (options not checked, sandboxed) | %s", ran)
+    pnet = os.environ.get("AGENTI_PRIVATE_NET", "")
+    if not pnet:
+        return _refuse(ctx, ran, "no private network",
+                       f"A program whose options are not checked runs only on the run's private network, and "
+                       f"this run has none, so nothing was run. The operator starts the run again (the start "
+                       f"makes the network).")
+    ctx.log.info("EXECUTING (options not checked, sandboxed, private network) | %s", ran)
     run_cwd = tempfile.mkdtemp(prefix="run_scan-")
     profile = _bounded(replace(sandbox.PROFILES["recon"], wall_clock_s=min(timeout_s, sandbox.PROFILES["recon"].wall_clock_s)))
     try:
-        res = await asyncio.to_thread(sandbox.run, [path, *argv[1:]], profile, output_dir=Path(run_cwd))
+        res = await asyncio.to_thread(sandbox.run, [path, *argv[1:]], profile, output_dir=Path(run_cwd),
+                                      private_net=Path(pnet))
     except sandbox.SandboxUnavailable as e:
         return _refuse(ctx, ran, "sandbox unavailable",
                        f"A program whose options are not checked runs only in the sandbox, and the sandbox "

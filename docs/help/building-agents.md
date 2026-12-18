@@ -125,12 +125,18 @@ agent with even one such program:
 - **starts only while the engagement allows intrusive testing** (Settings →
   Engagement → Data handling → **Intrusive testing allowed**, the same switch
   the exploit agent needs). Switch it off and runs of such agents stop.
-- **runs those programs in a sandbox:** each command gets an empty file system
-  with the system's programs read-only, a fresh working folder, no access to
-  Agenti's settings or keys and its own process space. It can still reach the
-  network, so it can still only reach the engagement's addresses: the kernel's
-  scope fence holds, and every address a command names is still checked
-  against the scope.
+- **runs those programs in a sandbox, on a private network:** each command
+  gets an empty file system with the system's programs read-only, a fresh
+  working folder, no access to Agenti's settings or keys and its own process
+  space. Its network is the run's own: one virtual cable to this machine,
+  where a firewall only root controls lets through traffic to the
+  engagement's addresses and nothing else. Inside it a program may build its
+  own packets, so masscan and nmap's SYN scans and OS detection work. However a
+  packet is made, it still has to pass that firewall, and every address a
+  command names is still checked against the scope. Two limits: there is no
+  name lookup on the private network (give addresses, not host names), and no
+  IPv6. The network is made when the run starts and removed when it ends;
+  `sudo agenti verify` checks that this machine can make one.
 - **still can't run a shell or an interpreter**, chain commands or redirect
   output, and programs kept for the exploit and cracker agents (`msfconsole`,
   `hydra`, `sqlmap`, `john`, `hashcat` and the like) can't be added at all.

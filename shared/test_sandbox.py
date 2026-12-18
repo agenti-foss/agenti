@@ -25,6 +25,7 @@ import os
 import socket
 import subprocess
 import sys
+import shutil
 import tempfile
 import time
 from pathlib import Path
@@ -133,6 +134,32 @@ check("...binds /etc read-only for resolvers and certificates, with Agenti's own
       (" --ro-bind /etc /etc" in _rj, (" --tmpfs /etc/agenti" in _rj) == Path("/etc/agenti").is_dir()), (True, True))
 check("...and never the data, the code folder or /run",
       [d for d in ("/var/lib/agenti", "/usr/lib/agenti", "/run") if f" {d} " in _rj + " "], [])
+
+# A program whose options are not checked runs on the run's PRIVATE network
+# (private_net.py): already inside the run's own user and network namespaces.
+_pargv, _ = sandbox.build_argv(["masscan", "10.0.0.5"], _rp, private_net=True)
+check("on a private network: no new user or network namespace (in one, the program would hold nothing there)",
+      [a for a in _pargv if a in ("--unshare-all", "--unshare-user", "--unshare-user-try", "--unshare-net",
+                                  "--share-net")], [])
+check("...but its own PID, IPC, UTS and cgroup spaces",
+      all(a in _pargv for a in ("--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup-try")), True)
+check("...and every capability dropped but CAP_NET_RAW, in that order",
+      _pargv[_pargv.index("--cap-drop"):_pargv.index("--cap-drop") + 4], ["--cap-drop", "ALL", "--cap-add", "CAP_NET_RAW"])
+check("...with the environment still cleared and the program last",
+      ("--clearenv" in _pargv, _pargv[-3:]), (True, ["--", "masscan", "10.0.0.5"]))
+_pn = Path(tempfile.mkdtemp())
+try:
+    sandbox.private_net_prefix(_pn)
+    check("a missing private network refuses (never this machine's network instead)", "ran", "refused")
+except sandbox.SandboxUnavailable as e:
+    check("a missing private network refuses (never this machine's network instead), saying how to fix it",
+          "Start the run again" in str(e), True)
+(_pn / "user").touch(); (_pn / "net").touch()
+_pre = sandbox.private_net_prefix(_pn) if Path(sandbox.NSENTER).exists() else None
+if _pre is not None:
+    check("it is entered user namespace first, as the run account (no setgroups: the map denies it)",
+          _pre, [sandbox.NSENTER, "--preserve-credentials", f"--user={_pn}/user", f"--net={_pn}/net", "--"])
+shutil.rmtree(_pn)
 
 net_argv, _ = sandbox.build_argv(["/bin/true"], sandbox.SandboxProfile("n", network=True))
 check("network only when the profile asks", "--share-net" in net_argv, True)

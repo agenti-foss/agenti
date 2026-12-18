@@ -62,6 +62,8 @@ IAM_LAUNCH='import sys; sys.path.insert(0, sys.argv.pop(1)); import iam; sys.exi
 iam_run() { python3 -c "$IAM_LAUNCH" "${IAM_PY%/*}" "$@"; }
 
 DRY_RUN=0
+# The networks of the run being started (its kernel fence), for its private network.
+RUN_FENCE_NETS=()
 JSON=0
 HELP=0          # --help anywhere: help_for prints that verb's part of usage()
 # Runs are private to the user who launched them: every run lives in its
@@ -337,6 +339,7 @@ prepare_run_fences() {
     record_run_approval "$1"
     ensure_run_tmp "$1"
     ensure_slot_userkey_dropin "$1"
+    ensure_slot_private_net "$1" "$2"
     if [[ -e "$AGENTI_DEFER_RELOAD" ]]; then
         rm -f "$AGENTI_DEFER_RELOAD"
         AGENTI_DEFER_RELOAD='' _unit_lib _reload_systemd
@@ -526,12 +529,43 @@ ensure_slot_scope_dropin() {    # <agent> <scope kind>
     [[ $rc -eq 0 && -n "$out" ]] || die "could not work out the networks this run may reach, so it was not started:
 ${out:-(no networks)}"
     local -a nets; mapfile -t nets <<<"$out"
+    RUN_FENCE_NETS=("${nets[@]}")
     if [[ $DRY_RUN -eq 1 ]]; then
         note '  %s$ write %s.d/scope.conf (kernel fence: %s)%s\n' "$c_d" "$u" "${nets[*]}" "$c_0"
         return 0
     fi
     _unit_lib write_dropin "$u" scope "$(_unit_lib scope_dropin "${nets[@]}")" \
         || die "could not write the network fence for $u — the run was not started."
+}
+
+# A built agent's programs with option checks off run on a private network of
+# the run's own (private_net.py, user's decision 2026-12-17): raw packets work
+# there, and root's rules at this machine's end of its one cable let through
+# only traffic to the networks of the run's kernel fence (RUN_FENCE_NETS, set
+# just before). Made last, right before the start; the unit's ExecStopPost
+# removes it. Any other run carries no pnet.conf (an old one is removed).
+ensure_slot_private_net() {    # <agent> <scope kind>
+    local agent="$1" u; u="$(unit "$agent")"
+    local unchecked=""
+    [[ "$2" == cidr ]] && unchecked=$(python3 "$LIBDIR/run_coverage.py" unchecked --org-dir "$(org_dir)" \
+        --agent "$agent" 2>/dev/null) || true
+    if [[ -z "$unchecked" ]]; then
+        [[ $DRY_RUN -eq 1 ]] || _unit_lib remove_dropin "$u" pnet
+        return 0
+    fi
+    if [[ $DRY_RUN -eq 1 ]]; then
+        note '  %s$ make a private network for %s (reaches only: %s) and write %s.d/pnet.conf%s\n' \
+            "$c_d" "$(echo "$unchecked" | paste -sd, | sed 's/,/, /g')" "${RUN_FENCE_NETS[*]}" "$u" "$c_0"
+        return 0
+    fi
+    local out rc=0
+    out=$(python3 -I "$LIBDIR/private_net.py" setup --unit "$u" --svc-user "$SVC_USER" \
+            "${RUN_FENCE_NETS[@]}" 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || die "could not make the private network this agent's programs with option checks off run on, so the run was not started:
+$out"
+    _unit_lib write_dropin "$u" pnet "$(_unit_lib pnet_dropin "$out" "$LIBDIR")" \
+        || { python3 -I "$LIBDIR/private_net.py" teardown --unit "$u" >/dev/null 2>&1 || true
+             die "could not write the private network drop-in for $u — the run was not started."; }
 }
 
 # Removes the team.conf drop-ins of <owner>'s slots for <team> — every member
@@ -4244,8 +4278,18 @@ for entry in entries:
 if not dry_run and (totals["runs_archived"] or totals["dropins_removed"]):
     import subprocess
     subprocess.run(["systemctl", "daemon-reload"], check=False, capture_output=True)
+# Private networks whose run is over but whose teardown never came (a start
+# that died before its unit ran): private_net.py.
+pnets = []
+if not dry_run:
+    try:
+        import private_net
+        pnets = private_net.sweep()
+    except Exception as e:
+        pnets = [f"(not swept: {e})"]
 out = {"dry_run": dry_run, "retention_days": days, "working_data_days": work_days,
-       "working_data_rule": work_why, "totals": totals, "agents": results}
+       "working_data_rule": work_why, "totals": totals, "agents": results,
+       "private_networks_removed": pnets}
 if as_json:
     print(json.dumps(out))
 else:
@@ -4264,6 +4308,8 @@ else:
           f"history entry/entries")
     print(f"emptied runs {'WOULD BE ' if dry_run else ''}archived and removed: {totals['runs_archived']}; "
           f"finished runs' systemd drop-ins removed: {totals['dropins_removed']}")
+    for p in pnets:
+        print(f"private network of a finished run removed: {p}")
 PY
 }
 

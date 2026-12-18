@@ -464,7 +464,8 @@ def write_report(profile: Profile, result, started: float, status: str,
     if UNCHECKED:
         L += ["", "## Commands run without option checks", "",
               f"An admin switched option checks off for: {', '.join(sorted(UNCHECKED))}. These commands ran in "
-              f"the sandbox, fenced to the scope by the kernel, with any options the agent chose:", ""]
+              f"the sandbox on the run's private network, whose only way out is held to the scope by this "
+              f"machine's firewall, with any options the agent chose:", ""]
         L += [f"- `{c}`" for c in unchecked_ran] or ["- (none this run)"]
     L += session_runner.outputs_block("Raw scan files", "scans", SCAN_DIR, EXECUTED_COMMANDS)
 

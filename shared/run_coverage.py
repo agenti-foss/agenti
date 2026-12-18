@@ -52,6 +52,7 @@ refused a moment later; preflight and the harness still decide.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -71,16 +72,24 @@ def required_capability(agent: str, org_dir: Path | None = None) -> str:
     (the run's own start refuses it)."""
     if agent in CAPABILITY_GATED:
         return CAPABILITY_GATED[agent]
+    return "exploit" if unchecked_programs(agent, org_dir) else ""
+
+
+def unchecked_programs(agent: str, org_dir: Path | None = None) -> list[str]:
+    """A BUILT agent's programs whose options are not checked, from its
+    root-owned manifest; [] for a shipped agent (it keeps its checks:
+    recon_runner refuses otherwise) or an unreadable manifest."""
     import json
     import paths
     root = Path(org_dir).parent if org_dir is not None else paths.data_root()
     if (paths.shipped_agents() / agent).exists():
-        return ""                       # a shipped agent keeps its checks (recon_runner refuses otherwise)
+        return []
     try:
         man = json.loads((paths.built_agents(root) / agent / "manifest.json").read_text())
     except (OSError, ValueError):
-        return ""
-    return "exploit" if isinstance(man, dict) and man.get("unchecked") else ""
+        return []
+    names = man.get("unchecked") if isinstance(man, dict) else None
+    return [n for n in names if isinstance(n, str)] if isinstance(names, list) else []
 
 
 def why_uncovered(org_dir: Path, agent: str, kind: str, target_text: str,
@@ -278,6 +287,12 @@ def why_refused(org_dir: Path, agent: str, kind: str, target_text: str, model: s
                         reasons.append(f"could not load this run's provider settings: {e}")
     if kind not in ("cidr", "domain"):
         return reasons
+    if kind == "cidr" and os.geteuid() == 0 and unchecked_programs(agent, org_dir):
+        # Its unchecked programs run on a private network (private_net.py):
+        # can this machine make one? Root only (reading the firewall needs it);
+        # the start's own setup checks again and refuses with the same words.
+        import private_net
+        reasons += private_net.host_problems()
     why = why_uncovered(org_dir, agent, kind, target_text, starting=True)
     if why:
         reasons.append(why.replace("its target is", "the target is", 1))
@@ -312,6 +327,7 @@ def main(argv=None) -> int:
                    help="root's run-engagement marker: the client hosts and excluded networks a "
                         "domain run loaded at start")
     verb("exclusions", "a domain agent's effective exclusions now, one per line", kind=False)
+    verb("unchecked", "a built agent's programs whose options are not checked, one per line", kind=False)
     verb("engagement", "the client hosts and excluded networks a domain run loads now", kind=False)
     verb("payloads", "may a run starting now capture payloads? on/off")
     pc = verb("precheck", "would a start with this target and model be accepted?")
@@ -324,6 +340,9 @@ def main(argv=None) -> int:
         reasons = why_refused(Path(a.org_dir), a.agent, a.kind, a.target, a.model, a.owner, effort=a.effort)
         print("\n".join(reasons) if reasons else "ok")
         return 3 if reasons else 0
+    if a.cmd == "unchecked":
+        print("\n".join(unchecked_programs(a.agent, Path(a.org_dir))))
+        return 0
     if a.cmd == "payloads":
         try:
             eng = ec.load_engagement(a.kind, org_dir=Path(a.org_dir), agent=a.agent)

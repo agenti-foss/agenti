@@ -78,14 +78,16 @@ test creation/deletion, disabled afterwards.
    **Carve-out C — unlocked programs, BUILT recon agents only** (user, 2026-12-17):
    any installed program but the block/never-lists, option checks off per program
    (`manifest.unchecked`); such an agent needs "Intrusive testing allowed" (capability
-   `exploit`), runs them in the `recon` bwrap profile (no key reachable), keeps the
-   scope fence + IP checks, is labelled "not recon-only". Shipped agents (enum) never
+   `exploit`), runs them in the `recon` bwrap profile (no key reachable) on the run's
+   PRIVATE network (`private_net.py`: CAP_NET_RAW only inside it; its one cable is held
+   to the scope by root's nftables on the host end), keeps the IP checks, is labelled
+   "not recon-only". Shipped agents (enum) never
    take it. Detail: `docs/hardening.md`, "Unlocked programs".
 4. **Everything runs unprivileged** as `agenti-run` (nologin). Raw sockets come
    from the systemd unit's capabilities, narrowed per agent by a `.capabilities`
    file that can only *remove* from the template set (`CAP_NET_RAW`,
    `CAP_NET_ADMIN`: trafficmon only since run 3 F56/N03; enum, exploit and built recon agents ship an
-   empty file (a built one with unchecked programs: CAP_SYS_ADMIN, bounding set only, for bwrap); AF_PACKET: trafficmon only; native syscalls only (N13); file-analysis agents and trafficmon (its parsers) get `CAP_SYS_ADMIN` in the
+   empty file (a built one with unchecked programs: CAP_SYS_ADMIN, bounding set only, for bwrap); AF_PACKET: trafficmon, and a run with a private network (carve-out C; a packet socket still needs CAP_NET_RAW, which it holds only inside that network); native syscalls only (N13); file-analysis agents and trafficmon (its parsers) get `CAP_SYS_ADMIN` in the
    **bounding set only** for bubblewrap).
 5. **Agent run units are never `systemctl enable`d** (only the GUI, the relay's port
    socket (2026-10-23), the retention timer and `agenti-keys` (a oneshot unlocking
@@ -257,7 +259,7 @@ from `/proc/<pid>/mountinfo`.
   Recon-only switches are added, never chosen: netexec `--no-write-check`; nikto (`nikto_recon.py`, run 3
   F02) a fixed plugin list and classes, plus a config written into the scan's folder (`Program.prepare`)
   skipping every installed test that sends a body, non-GET, payload or macro; unreadable db = no nikto.
-- **Sandbox (file analysis; a built recon agent's unchecked programs use the `recon` profile):** bubblewrap tmpfs root, files read-only at
+- **Sandbox (file analysis; a built recon agent's unchecked programs use the `recon` profile on the run's private network, `private_net.py`):** bubblewrap tmpfs root, files read-only at
   `/in`, no network, empty env (bwrap itself too: it is pid 1 inside, F09), no caps,
   PID namespace, rlimits, wall clock,
   **seccomp deny-list on by default** (no libseccomp → refuses to run);

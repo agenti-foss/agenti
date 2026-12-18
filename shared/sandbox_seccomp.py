@@ -58,7 +58,7 @@ import ctypes.util
 import functools
 import tempfile
 
-__all__ = ["SeccompUnavailable", "available", "build", "policy", "AF_ALLOWED"]
+__all__ = ["SeccompUnavailable", "available", "build", "policy", "AF_ALLOWED", "AF_RAW_NET"]
 
 SCMP_ACT_ALLOW = 0x7FFF0000
 SCMP_CMP_MASKED_EQ = 7          # enum scmp_compare
@@ -75,6 +75,11 @@ def _errno(e: int) -> int:
 # netlink, packet, the crypto API, vsock, bluetooth, CAN, ... are all kernel
 # attack surface with no use here.
 AF_ALLOWED = (1, 2, 10)                          # AF_UNIX, AF_INET, AF_INET6
+# A program on a run's PRIVATE network (private_net.py: a program whose options
+# are not checked) builds its own packets (masscan, nmap -sS) and reads its
+# routes, so it may also open netlink and packet sockets. That network's only
+# way out is a cable whose far end root filters to the run's scope.
+AF_RAW_NET = (16, 17)                            # AF_NETLINK, AF_PACKET
 _AF_MAX = 64
 
 # clone(2) flags that create a new namespace.
@@ -176,10 +181,12 @@ def policy() -> list[tuple[str, str, list[str]]]:
     return out
 
 
-@functools.lru_cache(maxsize=1)
-def build() -> bytes:
+@functools.lru_cache(maxsize=2)
+def build(raw_net: bool = False) -> bytes:
     """The compiled BPF program (a multiple of 8 bytes: one sock_filter each).
-    Cached: the policy is code, so it is the same for every run."""
+    Cached: the policy is code, so it is the same for every run. `raw_net`:
+    the private-network variant (AF_RAW_NET allowed too)."""
+    allowed = AF_ALLOWED + (AF_RAW_NET if raw_net else ())
     lib = _lib()
     ctx = lib.seccomp_init(SCMP_ACT_ALLOW)
     if not ctx:
@@ -203,7 +210,7 @@ def build() -> bytes:
         # plain 64-bit equality let 0x1_0000_0010 (netlink with a high bit set)
         # slip past the rule and still open a netlink socket (audit run 1, F38).
         for fam in range(0, _AF_MAX):
-            if fam in AF_ALLOWED:
+            if fam in allowed:
                 continue
             eq = _ArgCmp(0, SCMP_CMP_MASKED_EQ, 0xFFFFFFFF, fam)
             add(_errno(EPERM), "socket", [eq])

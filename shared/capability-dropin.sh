@@ -310,6 +310,24 @@ EnvironmentFile=-$AGENTI_KEYS_RUN/org/users/$1/secrets.env
 EOF2
 }
 
+# pnet_dropin <pnet folder> <libdir>: the private network of a run whose
+# programs have option checks off (private_net.py, user's decision 2026-12-17).
+# The run sees its own folder (the template hides every other), may open raw
+# packet sockets (it holds CAP_NET_RAW only inside that network, whose cable
+# root's rules hold to the scope), and root removes the network when the run
+# ends, however it ends.
+pnet_dropin() {
+    cat <<EOF2
+# Rendered by the agenti CLI at start/resume — DO NOT hand-edit.
+# Programs with option checks off run on this run's private network.
+[Service]
+Environment=AGENTI_PRIVATE_NET=$1
+BindReadOnlyPaths=$1
+RestrictAddressFamilies=AF_PACKET
+ExecStopPost=+/usr/bin/python3 -I $2/private_net.py teardown --unit %n
+EOF2
+}
+
 # scope_dropin <networks...>: the kernel fence for one IP-scoped run (audit run
 # 1, fix 1b). Every packet the run sends or receives must be to/from one of the
 # run's approved networks or this machine; systemd enforces it with a cgroup

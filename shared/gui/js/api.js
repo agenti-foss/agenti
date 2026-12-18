@@ -1122,9 +1122,10 @@ const Agenti = (() => {
   // review, Launch, Settings → Agents): one text, in plain words.
   const UNCHECKED_TIP = "Agenti normally checks every option the agent gives a program against a reviewed list, "
     + "so the program can only look, never change or break anything. For this program that check is off: the agent "
-    + "may use any option, for example nmap scripts that try logins or known weaknesses. It still runs in a sandbox "
-    + "that can't reach Agenti's keys or files, only against the engagement's targets, and only while Settings → "
-    + "Engagement → Intrusive testing allowed is on. The run's report lists every such command.";
+    + "may use any option, for example nmap scripts that try logins or known weaknesses, or masscan's raw packets. "
+    + "It still runs in a sandbox that can't reach Agenti's keys or files, on a private network whose only way out "
+    + "is this machine's firewall, which lets through only traffic to the engagement's targets, and only while "
+    + "Settings → Engagement → Intrusive testing allowed is on. The run's report lists every such command.";
   const uncheckedTip = () => tip(UNCHECKED_TIP, "What does “options not checked” mean?");
   function tipEl() {
     if (tipBubble) return tipBubble;

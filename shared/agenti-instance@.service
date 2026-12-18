@@ -109,6 +109,9 @@ LimitCORE=0
 # what this run needs exists at all (see "ISOLATION BETWEEN USERS" above).
 ProtectSystem=strict
 TemporaryFileSystem=__ROOT__/org:ro
+# The private networks of runs whose programs have option checks off
+# (private_net.py): no run sees another's; its own comes back in its pnet.conf.
+TemporaryFileSystem=/run/agenti-pnet:ro
 BindPaths=__ROOT__/org/__AGENT__/instances/%i
 BindReadOnlyPaths=-__ROOT__/org/__AGENT__/agent-scope.json -__ROOT__/org/__AGENT__/tool-settings.json -__ROOT__/org/engagement.json -__ROOT__/org/engagement-pending.json -__ROOT__/org/approval.json -__ROOT__/org/secrets.env -__ROOT__/org/__AGENT__/secrets.env
 ReadWritePaths=__ROOT__/org/__AGENT__/instances/%i

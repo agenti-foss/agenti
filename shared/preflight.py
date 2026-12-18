@@ -382,14 +382,30 @@ def check_sandbox() -> None:
     if agent_scope_kind() != "files" and not unchecked:
         return
     import sandbox
+    if unchecked:
+        # They run on the run's private network (private_net.py, made by the
+        # start): probe through it, and see its route.
+        pnet = os.environ.get("AGENTI_PRIVATE_NET", "")
+        if not pnet:
+            add(False, "sandbox", f"{', '.join(unchecked)} (options not checked) run only on the run's private "
+                "network, and this run has none (no pnet.conf): start it with sudo agenti <agent> start, which "
+                "makes it")
+            return
+        ip = next((p for p in ("/usr/sbin/ip", "/usr/bin/ip", "/sbin/ip") if os.path.exists(p)), "/usr/sbin/ip")
+        command, profile = [ip, "-4", "route", "show", "default"], "recon"
+    else:
+        pnet, command, profile = "", ["/usr/bin/true"], "light"
     try:
-        probe = sandbox.run(["/usr/bin/true"], "recon" if unchecked else "light")
+        probe = sandbox.run(command, profile, private_net=Path(pnet) if pnet else None)
     except sandbox.SandboxUnavailable as e:
         add(False, "sandbox", f"{e}")
         return
-    if probe.ok:
-        add(True, "sandbox", (f"bubblewrap can create the sandbox for {', '.join(unchecked)} (options not checked), "
-                              "with its syscall filter") if unchecked
+    if probe.ok and unchecked and "default via" not in probe.stdout:
+        add(False, "sandbox", f"the run's private network has no route out ({probe.stdout.strip()[:120] or 'empty'}): "
+            "start the run again; sudo agenti verify checks that this machine can make one")
+    elif probe.ok:
+        add(True, "sandbox", (f"bubblewrap can create the sandbox for {', '.join(unchecked)} (options not checked) "
+                              "on the run's private network, with its syscall filter") if unchecked
             else "bubblewrap can create the analysis sandbox, with its syscall filter")
     else:
         add(False, "sandbox", f"bubblewrap cannot start under this unit ({probe.stderr.strip()[:200] or probe.exit_code}) — "
