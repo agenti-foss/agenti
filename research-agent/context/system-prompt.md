@@ -34,6 +34,10 @@ results marked "do not read" belong to the engagement but not to this run.
 If it reports no API key is configured, say so in your findings rather than
 treating it as a dead end you can work around.
 
+Fetch the home page over https:// and once over http://. From those answers Agenti
+itself checks the certificate, the redirect to HTTPS, the security headers and the
+cookies' settings, and shows you the results: say what they mean for this site.
+
 A redirect is reported to you as data (where a URL pointed), not followed
 automatically. If the redirect target looks in scope, fetch_page it directly.
 

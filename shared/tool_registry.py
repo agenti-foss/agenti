@@ -672,7 +672,8 @@ def _build_fetch_page(ctx: ToolContext, *, http_get: Callable, extract_html: Cal
         "Fetch ONE in-scope URL (http/https only). Saves the full response and "
         "returns a trimmed summary: title, text preview, and any in-scope links "
         "found. Redirects are reported, not followed — fetch the target "
-        "explicitly if it looks in scope.",
+        "explicitly if it looks in scope. Agenti also reads the site's security "
+        "headers, cookies' settings and certificate from the answer.",
         {"url": str},
     )
     async def fetch_page(args):
@@ -692,15 +693,17 @@ def _build_fetch_page(ctx: ToolContext, *, http_get: Callable, extract_html: Cal
         ctx.extra["fetch_count"] = count + 1
 
         ctx.log.info("FETCHING | %s", url)
-        result, err = await asyncio.to_thread(http_get, url)   # never blocks the run's clock
+        facts: dict = {}
+        result, err = await asyncio.to_thread(http_get, url, facts=facts)   # never blocks the run's clock
+        noticed = run_report.absorb_site(urlsplit_host(url), facts)
         if result is None and str(err).startswith("redirect ("):
             # Information, not a failure: the page answered with where to go,
             # and redirects are never followed on their own.
             ctx.actions.append({"action": f"fetch_page {url}", "verdict": err})
-            return reply(err)
+            return reply(err + noticed)
         if result is None:
             ctx.actions.append({"action": f"fetch_page {url}", "verdict": f"error: {err}"})
-            return reply(f"Fetch failed: {err}", error=True)
+            return reply(f"Fetch failed: {err}{noticed}", error=True)
 
         # Filename generation is passed IN, not reimplemented here: the
         # original used urlsplit(url).hostname (correctly handles a port or
@@ -740,7 +743,7 @@ def _build_fetch_page(ctx: ToolContext, *, http_get: Callable, extract_html: Cal
         if out_of_scope_links:
             lines += ["", f"({len(out_of_scope_links)} out-of-scope link(s) also seen on this "
                           f"page — not offered, not followed.)"]
-        return reply("\n".join(lines))
+        return reply("\n".join(lines) + noticed)
 
     return fetch_page
 

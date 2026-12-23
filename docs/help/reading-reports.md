@@ -57,6 +57,27 @@ the common ports. To look at all 65,535, tick **Scan every port** on Launch (or 
 at a terminal). It takes longer, and finds services hiding in unusual places. If the run ends
 before every host is done, the report names the ones left.
 
+## A website's security checks
+
+A research run also checks how well each website it reads protects its visitors. Agenti reads
+this from what the site sends with every page, so it asks the site for nothing extra:
+
+| Check | What it is about |
+|---|---|
+| **Certificate** | Whether browsers trust it, and how many days it has left. |
+| **Encryption** | The TLS version used for the visit. |
+| **Plain HTTP** | Whether an unencrypted visit is sent on to HTTPS. |
+| **Always HTTPS (HSTS)** | Whether browsers remember to use HTTPS from the start. |
+| **Script protection (CSP)** | Whether a script an attacker slips into a page would run. |
+| **Framing (clickjacking)** | Whether another site can show this one inside its own page. |
+| **File type guessing** | Whether a browser may run a file as something it isn't. |
+| **Cookies** | Whether cookies have their protective settings. Their values are never kept. |
+| **Software versions** | Whether the server announces version numbers. |
+
+**Missing** is not the same as *broken into*: these are layers of protection, and a simple page
+with no sign-in needs them less than a shop does. The checks show what one visitor is sent. They
+don't see pages behind a sign-in, or whether the server would also accept an older TLS version.
+
 ## If something looks critical
 
 The agent records it at once and keeps going, so the report has every critical problem and not

@@ -153,6 +153,7 @@ class Device:
     top_ports: int = 0                                              # the N most common were checked
     port_ranges: list[list[int]] = field(default_factory=list)      # ...and these
     services: dict[str, Service] = field(default_factory=dict)      # "21/tcp" -> Service
+    checks: dict[str, list[str]] = field(default_factory=dict)      # a website's: name -> [verdict, detail, meaning]
 
     @property
     def silent(self) -> bool:
@@ -393,6 +394,31 @@ def unfinished_ports() -> str | None:
     return (f"This run was asked to check every port. That was not finished for {', '.join(left[:20])}"
             f"{f' and {len(left) - 20} more' if len(left) > 20 else ''}: an open port there may be missing."
             ) if left else None
+
+
+def absorb_site(host: str, facts: dict) -> str:
+    """After a page of an in-scope site was fetched: what its answer says about
+    the site's security (site_security.py), into the report. Returns it for the
+    agent when it adds anything, or "". Never a reason for a fetch to fail."""
+    try:
+        import site_security
+        found = site_security.checks(facts)
+        dev = RECORDS.device(host) if found else None
+        if dev is None:
+            return ""
+        rank = (site_security.GOOD, site_security.NOTE, site_security.WEAK, site_security.BAD)
+        new = {}
+        for name, c in found.items():
+            old = dev.checks.get(name)
+            if old is None or rank.index(c.verdict) > rank.index(old[0]):     # pages differ: the worst one counts
+                dev.checks[name] = [c.verdict, _line(c.detail, 300), c.meaning]
+                new[name] = site_security.Check(c.verdict, dev.checks[name][1], c.meaning)
+        if new:
+            RECORDS.save()
+        return site_security.for_agent(new)
+    except Exception as e:  # noqa: BLE001
+        print(f"[warn] could not read the site's security settings: {e}")
+        return ""
 
 
 def absorb_scan(command: str, output: str) -> str:
@@ -646,6 +672,12 @@ def _devices(r: Records) -> list[str]:
             L += [f"**Open ports:** {len(services)}", "", "| Port | Service | Version | What it is |", "|---|---|---|---|"]
             L += [f"| {s.port}/{s.proto} | {_cell(s.name)} | {_cell(s.version)} | "
                   f"{SERVICES.get(s.name.lower(), '') or '—'} |" for s in services]
+        if d.checks:
+            import site_security
+            L += ["", "**Security checks:** read by Agenti from the site's own answers", "",
+                  "| Check | Result | What the site sent | Why it matters |", "|---|---|---|---|"]
+            L += [f"| {name} | {site_security.WORDS.get(verdict, verdict)} | {_cell(detail)} | {_cell(meaning)} |"
+                  for name, (verdict, detail, meaning) in d.checks.items()]
     return L
 
 

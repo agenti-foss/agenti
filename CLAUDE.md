@@ -165,7 +165,8 @@ from `/proc/<pid>/mountinfo`.
   recon, analysis, research and trafficmon run on it), `recon_programs.py` (run_scan option
   allow-lists), `run_report.py` (what a run records (`record_*` tools), CVSS, nmap parsing, the report's layout;
   severities look the same in `markdown.js`, `api/docx.py` and theme.css), `subagents.py` (model sessions the main
-  agent of a multi-address recon run may start: same unit and fence, a scope narrowed by code, one budget), `state.py`, `run_files.py` + `slot_read.py` (root's link-safe slot reading),
+  agent of a multi-address recon run may start: same unit and fence, a scope narrowed by code, one budget), `site_security.py` (a site's headers, cookies and certificate, judged from the research agent's own
+  fetches), `state.py`, `run_files.py` + `slot_read.py` (root's link-safe slot reading),
   `fsutil.py`, `preflight.py` (ExecStartPre), `sandbox.py`, `gen_capabilities.py`, `new_agent.py`.
 - CLI helpers in Python (the CLI shells to them): `run_views.py` (read views, team
   lists/results, agents catalog), `run_records.py` (ledger writes), `cli_text.py`

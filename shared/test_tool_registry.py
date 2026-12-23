@@ -362,7 +362,7 @@ check("...with the OSError text", "Unreadable:" in r["content"][0]["text"], True
 # ===========================================================================
 section("fetch_page / read_page / web_search (research family)")
 # ===========================================================================
-def fake_http_get(url):
+def fake_http_get(url, facts=None):
     if "fail" in url:
         return None, "connection refused"
     return {"status": 200, "content_type": "text/html", "text":

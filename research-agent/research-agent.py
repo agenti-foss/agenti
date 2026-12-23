@@ -73,6 +73,7 @@ import network_policy
 import run_report
 import scope_domain
 import session_runner
+import site_security
 from agent_contract import AgentContract
 from agent_runtime import Profile
 from scope_domain import DomainScope
@@ -158,8 +159,10 @@ LOG = logging.getLogger("research_agent")
 # 2. FETCH  (no third-party dependency: stdlib http.client + html.parser)
 # ---------------------------------------------------------------------------
 def _http_get(url: str, timeout: int = 15,
-              max_bytes: int = 2_000_000) -> tuple[dict | None, str | None]:
-    """A single, non-redirect-following GET. Returns (result, error).
+              max_bytes: int = 2_000_000, facts: dict | None = None) -> tuple[dict | None, str | None]:
+    """A single, non-redirect-following GET. Returns (result, error). `facts`,
+    when given, takes what the answer says about the site's security
+    (site_security.py): its headers and certificate, nothing more is asked.
 
     Deliberately does NOT use urllib.request's default opener, which follows
     redirects automatically: an in-scope URL redirecting to an out-of-scope
@@ -209,8 +212,12 @@ def _http_get(url: str, timeout: int = 15,
             "User-Agent": USER_AGENT,
             "Accept": "text/html,application/xhtml+xml,*/*;q=0.8",
         })
+        tls = conn.sock if parts.scheme == "https" else None       # the answer may close it
         resp = conn.getresponse()
         status = resp.status
+        if facts is not None:
+            site_security.read_answer(facts, scheme=parts.scheme, status=status, headers=resp.headers,
+                                      sock=tls, location=urljoin(url, resp.getheader("Location", "") or ""))
         if status in (301, 302, 303, 307, 308):
             location = resp.getheader("Location", "")
             return None, (f"redirect ({status}) to {location!r} — not followed "
@@ -224,7 +231,10 @@ def _http_get(url: str, timeout: int = 15,
         return {"status": status, "content_type": content_type,
                 "text": text, "truncated": truncated}, None
     except (OSError, http.client.HTTPException) as e:
-        return None, f"{type(e).__name__}: {e}"
+        problem = site_security.certificate_problem(e)
+        if problem and facts is not None:
+            facts["cert_problem"] = problem
+        return None, (f"the site's certificate is not trusted: {problem}" if problem else f"{type(e).__name__}: {e}")
     finally:
         conn.close()
 
