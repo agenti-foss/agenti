@@ -963,6 +963,8 @@ async function reportPagesChecks(ctx) {
   const list = await p.$$eval(".rp-list > *", (els) => els.map((e) => (e.classList.contains("sub-group") ? e.textContent : e.dataset.page || "main")).join(" "));
   check("report pages: the list, the worst devices first, the run's record last",
     list === "main Needs attention 192.0.2.50 Other devices 192.0.2.1 192.0.2.52 192.0.2.10 192.0.2.51 192.0.2.60 More Run record", list);
+  const paths = await p.$$eval(".attack-path", (c) => c.map((x) => x.querySelector("h3").textContent.slice(0, 14) + x.querySelectorAll("ol").length).join("|"));
+  check("report: each attack path in its own box, numbered", paths === "Attack path 1:1|Attack path 2:1", paths);
   let s = await now();
   check("report pages: the main report first, alone", s.shown === "Assessment Report — Example" && s.marked === "Main report" && s.hash === "", s);
   await p.click(".rp-list [data-page='192.0.2.50']");

@@ -54,6 +54,7 @@ could be read or changed) and Agenti calculates the score from that, with CVSS 3
 
 ## Possible attack paths
 
+Each path has its own box, numbered when there are several; one path doesn't depend on another.
 These are reasoning, not a test. The network enumeration agent never tries any of it: it looks,
 and never exploits. Use them to see which single fix breaks the most paths. If a run found
 something critical or high and the agent worked no path out, the report says so.

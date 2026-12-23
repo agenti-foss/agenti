@@ -1684,7 +1684,8 @@ button.sub-row:focus-visible { outline-offset: -2px; }   /* inside the row: its 
 /* "Label: value", the value in its own column however long it is. */
 .report p.kv-line { display: flow-root; margin: 0 0 4px; padding-left: 11.5em; }
 .report p.kv-line > strong:first-child { color: var(--text-dim); font-weight: 600; float: left; width: 11.5em; margin-left: -11.5em; padding-right: 1em; }
-/* Severities: the label, the row of counts, and a finding's card. */
+/* Severities: the label, the row of counts, and a finding's card (an attack path's is the same, in the accent). */
+.attack-path { --sev: var(--accent); }
 .sev-critical { --sev: var(--sev-critical); } .sev-high { --sev: var(--sev-high); }
 .sev-medium { --sev: var(--sev-medium); } .sev-low { --sev: var(--sev-low); } .sev-info { --sev: var(--sev-info); }
 .sev { display: inline-block; background: var(--sev); color: #fff; font-size: 0.78rem; font-weight: 650; line-height: 1.5; padding: 0 8px; border-radius: 999px; white-space: nowrap; font-variant-numeric: tabular-nums; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -1693,8 +1694,8 @@ button.sub-row:focus-visible { outline-offset: -2px; }   /* inside the row: its 
 .sev-counts > div.none { background: var(--bg-inset); color: var(--text-dim); }
 .sev-counts dt { font-size: 0.76rem; font-weight: 600; }
 .sev-counts dd { margin: 0; font-size: 1.5rem; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.report .finding { border: 1px solid var(--border); border-left: 5px solid var(--sev); border-radius: var(--radius-sm); padding: 14px 16px 10px; margin: 0 0 var(--space-4); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.report .finding h3 { margin: 0 0 10px; }
+.report :is(.finding, .attack-path) { border: 1px solid var(--border); border-left: 5px solid var(--sev); border-radius: var(--radius-sm); padding: 14px 16px 10px; margin: 0 0 var(--space-4); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.report :is(.finding, .attack-path) h3 { margin: 0 0 10px; }
 /* A report's pages (report-pages.js): one at a time on screen, all on paper. The
  * list of them stands beside the page, or folds into one button when the report
  * has little room (its own width counts, not the window's). Side by side, both are
@@ -1711,12 +1712,14 @@ button.sub-row:focus-visible { outline-offset: -2px; }   /* inside the row: its 
 .rp-plain > .sub-dot, .rp-pick.rp-plain .sub-dot { visibility: hidden; }
 .rp-pick { display: none; }
 .rp-back { margin-bottom: var(--space-4); }
+/* Focused by the keyboard, the line beside the page says so: a ring would cut through its text. */
+.rp-layout > .rp-body:focus-visible { outline: 0; }
 @container report (min-width: 760.02px) {
   .rp-layout { grid-template-rows: minmax(0, 1fr); height: calc(100dvh - var(--nav-h, 59px) - 32px); min-height: 320px; }
   .rp-nav { min-height: 0; }
   .rp-list { height: 100%; padding-right: 12px; border-right: 1px solid var(--border); }
   .rp-body { min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 14px; }
-  .rp-body:focus-visible { outline-offset: -2px; }
+  .rp-layout:has(> .rp-body:focus-visible) .rp-list { border-right-color: var(--accent); }
 }
 /* A finger has no margin to scroll the page by: there, a window at its end passes it on. */
 @media (hover: none) { .rp-list, .rp-body { overscroll-behavior: auto; } }
@@ -1740,7 +1743,7 @@ button.sub-row:focus-visible { outline-offset: -2px; }   /* inside the row: its 
 .report .rp-row:hover td { background: var(--bg-hover); }
 .report .rp-row .link-btn { white-space: nowrap; min-height: 0; padding: 0; vertical-align: baseline; }
 .report .finding h3 .sev { margin-right: 4px; }
-.report .finding p.kv-line { margin-bottom: 8px; }
+.report :is(.finding, .attack-path) p.kv-line { margin-bottom: 8px; }
 .report ul, .report ol { margin: 0 0 10px; padding-left: 1.4em; }
 .report li { margin: 2px 0; }
 .report blockquote {
@@ -1791,7 +1794,7 @@ button.sub-row:focus-visible { outline-offset: -2px; }   /* inside the row: its 
   .rp-layout, .report-page .rp-layout { height: auto; }
   .rp-body { overflow: visible; padding: 0; }
   .rp-page + .rp-page { break-before: page; }
-  .report .finding, .sev-counts { page-break-inside: avoid; border-color: #ccc; border-left-color: var(--sev); }
+  .report .finding, .report .attack-path, .sev-counts { page-break-inside: avoid; border-color: #ccc; border-left-color: var(--sev); }
   .sev-counts > div.none { background: #f3f3f3; color: #444; }
   @page { margin: 18mm 16mm; }
 }

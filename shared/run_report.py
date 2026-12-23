@@ -809,6 +809,11 @@ def _serious_findings(numbered: list[tuple[int, Finding]]) -> list[str]:
     return L + (["", *_finding_index(serious), "", _CVSS_NOTE] if serious else [])
 
 
+def _numbered_paths(paths: list[AttackPath]) -> list[tuple[str, AttackPath]]:
+    """(its heading, the path): numbered when there are several, so two never read as one."""
+    return [(f"Attack path {i}: {p.title}" if len(paths) > 1 else p.title, p) for i, p in enumerate(paths, 1)]
+
+
 def _paths(paths: list[AttackPath], *, expected: bool = False) -> list[str]:
     """`expected`: there are serious findings, so having none is said."""
     if not paths and not expected:
@@ -816,9 +821,10 @@ def _paths(paths: list[AttackPath], *, expected: bool = False) -> list[str]:
     L = ["", "---", "", "## Possible attack paths", ""]
     if not paths:
         return L + ["_The agent did not work any out in this run._"]
-    L.append("> How an attacker might combine these weaknesses. This is reasoning, not a test: none of it was tried.")
-    for p in paths:
-        L += ["", f"### {p.title}", "", f"**In plain English:** {p.plain}"]
+    several = f"{len(paths)} separate paths, each on its own. " if len(paths) > 1 else ""
+    L.append(f"> {several}How an attacker might combine these weaknesses. This is reasoning, not a test: none of it was tried.")
+    for title, p in _numbered_paths(paths):
+        L += ["", f"### {title}", "", f"**In plain English:** {p.plain}"]
         if p.hosts:
             L.append(f"**Through:** {', '.join(p.hosts)}")
         L.append("")
@@ -838,13 +844,13 @@ def _mentions(text: str, address: str) -> bool:
     return re.search(rf"(?<![\w.]){re.escape(address)}(?!\w|\.\w)", text, re.I) is not None
 
 
-def _device_page(d: Device, mine: list[tuple[int, Finding]], paths: list[AttackPath]) -> list[str]:
+def _device_page(d: Device, mine: list[tuple[int, Finding]], paths: list[tuple[str, AttackPath]]) -> list[str]:
     L = ["", DEVICE_PAGE + _device_title(d), "", *_device_facts(d), "", "## Weaknesses on this device", ""]
     L += ([*(_finding_index(mine) if len(mine) > 1 else []), *_finding_cards(mine)] if mine
           else ["_None was recorded._"])
     if paths:
         L += ["", "## Attack paths through this device", "", "Described in the main report:", "",
-              *(f"- **{p.title}:** {p.plain}" for p in paths)]
+              *(f"- **{title}:** {p.plain}" for title, p in paths)]
     if d.services:                          # last: it can be long
         L += ["", "## Open ports", *_port_table(d)]
     return L + _site_checks(d)
@@ -879,7 +885,7 @@ def sections(findings_text: str | None, *, note=None) -> tuple[list[str], list[s
     other = [(i, f) for i, f in numbered if i not in placed]
     main = (_summary(r, words, note) + _serious_findings(numbered) + _paths(r.paths, expected=expected)
             + _device_table(seen, silent, found))
-    pages = [ln for d in seen for ln in _device_page(d, found[d.address], [p for p in r.paths if p.touches(d.address)])]
+    pages = [ln for d in seen for ln in _device_page(d, found[d.address], [(t, p) for t, p in _numbered_paths(r.paths) if p.touches(d.address)])]
     if other:                    # about no device in the table: never dropped
         pages += ["", OTHER_PAGE, "", "Recorded for something that is not in the list of devices.", *_finding_cards(other)]
     return main, pages

@@ -239,6 +239,12 @@ check("the team document stops before the pages", ("Finding number 1" in team_re
 xml = docx._body(docx.parse_blocks(md))
 check("the Word file starts each page on a new sheet, the first excepted", xml.count("<w:pageBreakBefore/>"), 5)
 call(tools["record_attack_path"], title="t", hosts=["10.0.0.1"], plain_english="p", steps=[{"stage": "Impact", "action": "a"}, {"stage": "Impact", "action": "b"}])
+check("one path: no number", "\n### In through FTP\n" in "\n".join(rr._paths([p := rr.AttackPath(title="In through FTP", plain="They walk in.", hosts=["10.0.0.1"], steps=[("Impact", "x")])])))
+two = [p, rr.AttackPath(title="In through SSH", plain="They log in.", hosts=["10.0.0.11"], steps=[("Impact", "y")])]
+several = "\n".join(rr._paths(two))
+check("several paths: counted and numbered", ("> 2 separate paths, each on its own." in several, "### Attack path 1: In through FTP" in several, "### Attack path 2: In through SSH" in several), (True,) * 3)
+dev = rr.Device("10.0.0.11")
+check("...and a device's page uses the same number", "- **Attack path 2: In through SSH:** They log in." in rr._device_page(dev, [], [(t, q) for t, q in rr._numbered_paths(two) if q.touches(dev.address)]))
 check("...and with one there is nothing left to ask", rr.missing_paths(), "")
 fresh()
 md = rr.compose(HEADER, "## Findings\n\nText only.", body=BODY, footer="x")

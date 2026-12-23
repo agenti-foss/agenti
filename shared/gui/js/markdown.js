@@ -99,13 +99,15 @@ const AgentiMarkdown = (() => {
   const INLINE_DOCS = /(`[^`\n]+`)|(\*\*[^*\n]+?\*\*)|(\[[^\]\n]{1,300}\]\([^)\s]{1,2000}\))|((?<![\w*])[*_][^*_\n]+?[*_](?![\w*]))/g;
 
   // Severities (run_report.py): "**Critical 9.8**" is a coloured label, a
-  // level-3 heading that starts with one opens a coloured card, and a table
+  // level-3 heading that starts with one opens a coloured card (so does each
+  // attack path, in a plain one), and a table
   // whose header is the five of them is the row of counts. Reports and chat
   // only: in the help docs "**High**" is a word.
   const SEV_NAMES = ["Critical", "High", "Medium", "Low", "Info"];
   const SEV_LABEL = `(${SEV_NAMES.join("|")})( \\d{1,2}\\.\\d)?`;
   const SEV = new RegExp(`^${SEV_LABEL}$`);
   const SEV_HEAD = new RegExp(`^\\*\\*${SEV_LABEL}\\*\\* `);
+  const PATHS_SECTION = "Possible attack paths";
   const isSevTable = (head) => head.length === SEV_NAMES.length && head.every((c, i) => c === SEV_NAMES[i]);
 
   function inline(text, opts) {
@@ -142,14 +144,16 @@ const AgentiMarkdown = (() => {
     const o = opts || {};
     const il = (s) => inline(s, o);
     const parts = [];
-    let card = false;
+    let card = false, section = "";            // the level-2 heading it is under
     const endCard = () => { if (card) { parts.push("</section>"); card = false; } };
     for (const b of parseBlocks(md)) {
       if (b.kind === "heading" || b.kind === "hr") endCard();
       switch (b.kind) {
         case "heading": {
+          if (b.level < 3) section = b.text;
           const sev = !o.docLink && b.level === 3 && SEV_HEAD.exec(b.text);
           if (sev) { parts.push(`<section class="finding sev-${sev[1].toLowerCase()}">`); card = true; }
+          else if (!o.docLink && b.level === 3 && section === PATHS_SECTION) { parts.push('<section class="attack-path">'); card = true; }
           const lv = Math.min(b.level, 4);
           const id = o.headingId ? o.headingId(b.text) : "";
           parts.push(`<h${lv}${id ? ` id="${esc(id)}"` : ""}>${il(b.text)}</h${lv}>`);
