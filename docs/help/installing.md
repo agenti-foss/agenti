@@ -61,6 +61,10 @@ Two packages arrive:
 | `agenti-runtime` | Agenti's own Python and libraries, bundled. Installing downloads one more file: Anthropic's Claude Code program, from PyPI, checked against its pinned SHA-256 (it is Anthropic's, so it is fetched rather than shipped). |
 | `agenti` | Agenti itself: the command line, the agents and the web interface. |
 
+The installer shows its progress on one line and keeps `apt`'s own output in
+`/var/log/agenti-install.log` (only root can read it); if a step fails, it prints the
+end of that log. For plain lines instead, put `AGENTI_PLAIN=1` after `sudo`.
+
 When it finishes, the web interface is already running and reachable from
 your network over HTTPS (port 8420), and nobody can sign in until setup is
 done. The last lines it prints are the address to open and the setup code.
@@ -254,5 +258,6 @@ commands to delete it yourself. A script can answer yes in advance:
 | *the engagement does not allow intrusive testing* | The agent can do more than look. An admin switches on **Intrusive testing allowed** ([The engagement](engagement.md)). |
 | A run's report says *Invalid API key* | The key was revoked or mistyped. Replace it in **Settings → AI providers**, or `sudo /usr/lib/agenti/set-secret.sh` |
 | A run started from the terminal doesn't show on your dashboard | It belongs to your Linux username. Start it with `--owner <your Agenti name>`, or use the same name for both. |
+| The installer stopped with *installing agenti failed* | The lines above it are `apt`'s own reason; all of it is in `/var/log/agenti-install.log`. Fix the cause, then `sudo apt install agenti`. |
 | A report has no summary | The run hit its turn, budget or time limit first. What it had recorded, the commands it ran and their output are still in the report. |
 | Anything else | `sudo agenti verify`: each FAIL line names the fix. |

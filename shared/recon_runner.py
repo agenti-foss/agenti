@@ -293,7 +293,7 @@ ALL_PORTS_TASK = """
 The operator asked for EVERY TCP port of every live host, not only the common ones. For each one:
   nmap -sT -p- -T4 --min-rate 1000 --max-retries 2 <host>
 then look closer at what it found: nmap -sT -sV -p <those ports> <host>
-One host per command. A command is stopped after 15 minutes and its results are lost: if that
+A host that ignores pings looks down: add -Pn. One host per command. A command is stopped after 15 minutes and its results are lost: if that
 happens, split the ports (-p 1-20000, and so on). Do this for every live host, also when you
 have already found something critical.
 """

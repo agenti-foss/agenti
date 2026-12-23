@@ -47,7 +47,7 @@ from agent_tools import reply, tool
 from cli_text import inert
 
 RECORDS_FILE = "records.json"            # in the run's state/ folder
-MAX_DEVICES, MAX_FINDINGS, MAX_PATHS = 256, 300, 20
+MAX_DEVICES, MAX_FINDINGS, MAX_PATHS = 1024, 300, 20
 SEVERITIES = ("critical", "high", "medium", "low", "info")
 CONFIDENCE = {"confirmed": "Confirmed: the scan output shows it directly",
               "likely": "Likely: the version or behaviour matches a known problem",
@@ -149,9 +149,15 @@ class Device:
     role: str = ""
     mac: str = ""
     notes: str = ""
+    answered: bool | None = None                                    # did anything come back? None: nmap never looked
     top_ports: int = 0                                              # the N most common were checked
     port_ranges: list[list[int]] = field(default_factory=list)      # ...and these
     services: dict[str, Service] = field(default_factory=dict)      # "21/tcp" -> Service
+
+    @property
+    def silent(self) -> bool:
+        """Scanned, and nothing came back: not a device anyone has seen."""
+        return self.answered is False and not self.services
 
     @property
     def all_ports(self) -> bool:
@@ -265,27 +271,31 @@ class Records:
         return {s: sum(f.severity == s for f in self.findings) for s in SEVERITIES}
 
     # -- what nmap says -------------------------------------------------------
-    def absorb_nmap(self, argv: list[str], output: str) -> None:
+    def absorb_nmap(self, argv: list[str], output: str) -> list[str]:
         """Hosts, open ports, versions and coverage from one nmap run's own
-        output. The target writes the banners: every value goes through _line."""
+        output. The target writes the banners: every value goes through _line.
+        Returns the addresses nothing came back from."""
+        silent = []
         for block in re.split(r"(?m)^(?=Nmap scan report for )", output)[1:]:
-            self._absorb_host(block.splitlines(), _coverage(argv), assumed_up="-Pn" in argv)
+            dev = self._absorb_host(block.splitlines(), _coverage(argv), assumed_up="-Pn" in argv)
+            if dev and dev.silent:
+                silent.append(dev.address)
+        return silent
 
-    def _absorb_host(self, lines: list[str], covered: tuple[int, list], *, assumed_up: bool) -> None:
+    def _absorb_host(self, lines: list[str], covered: tuple[int, list], *, assumed_up: bool) -> Device | None:
         """One host's part of nmap's output."""
         m = _NMAP_HOST.match(lines[0])
         if m is None or "[host down" in lines[0]:
-            return
+            return None
         address, name = m.group(2) or m.group(1), m.group(1) if m.group(2) else ""
-        # With -Pn nmap calls every address "up", in use or not: only one that
-        # answered in some way (a port open or closed, a hardware address) counts.
-        if assumed_up and address not in self.devices and not any(
-                re.match(r"\d+/(tcp|udp)\s+(open|closed)\s|MAC Address: ", ln)
-                or re.search(r"\bclosed\b.*\bports\b|\bports\b.*\bclosed\b|conn-refused|reset\)", ln) for ln in lines):
-            return
         dev = self.device(address)
         if dev is None:
-            return
+            return None
+        # With -Pn nmap calls every address "up", in use or not: only one that
+        # answered in some way (a port open or closed, a hardware address) is.
+        dev.answered = dev.answered or not assumed_up or any(
+                re.match(r"\d+/(tcp|udp)\s+(open|closed)\s|MAC Address: ", ln)
+                or re.search(r"\bclosed\b.*\bports\b|\bports\b.*\bclosed\b|conn-refused|reset\)", ln) for ln in lines)
         dev.name = dev.name or _line(name, 80)
         gave_up = any(ln.startswith("Skipping host ") for ln in lines)      # --host-timeout: not all of it was checked
         if not gave_up:
@@ -316,6 +326,7 @@ class Records:
                     dev.os, dev.os_basis = value, "the machine's own SMB answer"
                 elif value:
                     dev.name = value
+        return dev
 
 
 _NMAP_HOST = re.compile(r"^Nmap scan report for (\S+)(?: \((\S+)\))?")
@@ -369,14 +380,19 @@ def unfinished_ports() -> str | None:
             ) if left else None
 
 
-def absorb_scan(command: str, output: str) -> None:
+def absorb_scan(command: str, output: str) -> str:
     """After any finished scan (tool_registry._save_scan): what code can read
-    from it by itself. Never a reason for a scan to fail."""
+    from it by itself. Returns what the agent should be told about it, or "".
+    Never a reason for a scan to fail."""
     try:
         argv = shlex.split(command)
         if argv and Path(argv[0]).name == "nmap":
-            RECORDS.absorb_nmap(argv, output)
+            silent = RECORDS.absorb_nmap(argv, output)
             RECORDS.save()
+            if silent:
+                return (f"\nNOTE: nothing came back from {', '.join(silent[:10])}{' and others' if len(silent) > 10 else ''}. "
+                        "With -Pn nmap calls every address \"up\", in use or not. Do not say it is reachable: it "
+                        "may be switched off, or a firewall drops everything.")
         elif argv and Path(argv[0]).name == "masscan":
             for port, proto, address in re.findall(r"^Discovered open port (\d{1,5})/(tcp|udp) on (\S+)", output, re.M):
                 if dev := RECORDS.device(address):
@@ -384,6 +400,7 @@ def absorb_scan(command: str, output: str) -> None:
             RECORDS.save()
     except Exception as e:  # noqa: BLE001
         print(f"[warn] could not read the scan's results into the report: {e}")
+    return ""
 
 
 # ---------------------------------------------------------------------------
@@ -580,8 +597,13 @@ def _summary(r: Records, words: str, note) -> list[str]:
 
 
 def _devices(r: Records) -> list[str]:
-    L = ["", "---", "", f"## Devices ({len(r.devices)})"]
-    for d in sorted(r.devices.values(), key=lambda d: _address_key(d.address)):
+    devices = sorted(r.devices.values(), key=lambda d: _address_key(d.address))
+    seen, silent = [d for d in devices if not d.silent], [d.address for d in devices if d.silent]
+    L = ["", "---", "", f"## Devices ({len(seen)})"]
+    if silent:
+        L += ["", f"**No answer:** {', '.join(silent[:20])}{f' and {len(silent) - 20} more' if len(silent) > 20 else ''}. "
+                  "Nothing came back from there: switched off, not in use, or a firewall drops everything."]
+    for d in seen:
         L += ["", f"### {d.address}{f' · {d.name}' if d.name else ''}", "",
               f"**IP address:** {d.address}"]
         L += [f"**{label}:** {value}" for label, value in (

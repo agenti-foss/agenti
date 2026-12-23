@@ -57,7 +57,19 @@ KEYS_UNIT="$SYSTEMD_DIR/agenti-keys.service"
 # Every service unit configure_service_units writes (and cmd_remove deletes).
 SERVICE_UNIT_FILES=("$AUTHD_UNIT" "$API_UNIT" "$API_SOCKET" "$RETENTION_SERVICE" "$RETENTION_TIMER" "$RELAY_UNIT" "$RELAY_SOCKET" "$KEYS_UNIT")
 
-step() { printf '\n%s\n' "$*"; }
+# A step's heading. During an install or upgrade (STEPS = how many there are),
+# with how far along it is: the package shows this in apt's output.
+STEPS=0; STEP_N=0
+step() {
+    [[ $STEPS -gt 0 ]] || { printf '\n%s\n' "$*"; return; }
+    local full='#' rest='-' bar='' i
+    case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in *[Uu][Tt][Ff]*) full='━' rest='─' ;; esac
+    STEP_N=$((STEP_N + 1))
+    for ((i = 1; i <= STEPS; i++)); do
+        if ((i <= STEP_N)); then bar+="$full$full$full"; else bar+="$rest$rest$rest"; fi
+    done
+    printf '\n  %s  %d/%d  %s\n' "$bar" "$STEP_N" "$STEPS" "$*"
+}
 
 # capability-dropin.sh: the only code that writes an agent's unit files.
 # shellcheck source=capability-dropin.sh
@@ -904,6 +916,7 @@ configure_main() {
             # after `configure.sh remove` (apt remove deletes the units). Both
             # start the GUI and enable it on boot; an upgrade only restarts.
             local first=0; [[ "${1:-}" == "--first" || ! -f "$API_UNIT" ]] && first=1
+            STEPS=6
             configure_accounts
             configure_state
             [[ -f "$AGENTI_API_CONF" ]] || write_first_api_conf
