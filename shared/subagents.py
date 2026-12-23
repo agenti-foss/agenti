@@ -436,7 +436,7 @@ class Pool:
              "_Helpers the main agent started. Each could reach only its own targets; the commands below name who ran them._", "",
              "| Subagent | Targets | Ended | Steps | Findings | Cost |", "|---|---|---|---|---|---|"]
         for s in self.subs:
-            ended = s.status + (f": {s.why}" if s.why else "")
+            ended = s.why if s.why.startswith(s.status) else s.status + (f": {s.why}" if s.why else "")
             cost = f"~${self.meter.of(s.id):.4f}" if self.price is not None or self.meter.of(s.id) else "not tracked"
             L.append(f"| {s.id} | {cell(s.targets)} | {cell(ended)} | {s.turn} | {len(s.findings)} | {cost} |")
         return L + ["", f"_Subagent model: {cell(self.model)}._"]
