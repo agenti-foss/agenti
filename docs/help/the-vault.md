@@ -123,7 +123,7 @@ vault is locked** at the top of every page.
 Either way the API keys unlock with it, unless a TPM chip already unlocked them.
 
 **After five wrong passphrases in 15 minutes,** unlocking from the browser pauses.
-The terminal always works. Every attempt from the browser is recorded in the
+The terminal always works, and unlocking there ends the pause. Every attempt from the browser is recorded in the
 server's log with the admin's name, never the passphrase:
 `sudo journalctl -t agenti | grep VAULT_UNLOCK`.
 

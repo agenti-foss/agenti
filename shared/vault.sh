@@ -437,7 +437,6 @@ cmd_unlock() {
             echo "ERROR: that is not the vault passphrase" >&2; exit "$WRONG_PASSPHRASE"
         fi
         [[ $rc -eq 0 ]] || die "the container could not be opened (cryptsetup exit $rc)"
-        rm -f "$WEB_TRIES"
         ok "LUKS opened"
     elif ! is_open; then
         # Do not guess a cause: a wrong passphrase, a canceled prompt and a
@@ -457,6 +456,7 @@ cmd_unlock() {
     fi
     mount "$DEV" "$DATA" || { cryptsetup close "$MAPPER"; die "mount failed"; }
     chown root:root "$DATA"; chmod 0751 "$DATA"
+    rm -f "$WEB_TRIES"          # someone knows it, here or in the browser: no more pause
     ok "mounted at $DATA"
     provision_data
     unlock_keys

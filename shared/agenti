@@ -1253,6 +1253,13 @@ See the ones you can pick:  sudo agenti models --provider $ready"
 Settings → AI providers, then:  sudo agenti models --provider openai   (or anthropic, local)"
     fi
 
+    # First, or the checks below find no engagement and say so.
+    if [[ "$(vault_state)" == locked ]]; then
+        [[ $DRY_RUN -eq 0 ]] || die_code vault-locked "the vault is locked, so this start can't be checked. Unlock it first, then run this again:
+  sudo agenti vault unlock"
+        ensure_vault
+    fi
+
     # Would preflight and the harness refuse this target or model? Asked here,
     # before a run slot exists, so a refused start leaves nothing behind and
     # --dry-run means something. They still decide; this only refuses sooner.

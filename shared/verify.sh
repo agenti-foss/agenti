@@ -520,6 +520,12 @@ VERBS
         else
             fail "the bridge did NOT refuse a request without a valid caller: ${_out:0:120} / ${_out2:0:120}"; rc=1
         fi
+        # With the vault locked, some of these are refused for that before the
+        # rule under test is reached: refused all the same, but not proof of it.
+        vault_refused() {
+            grep -q '"code": *"vault-locked"' <<<"$1" || return 1
+            warn "not checked while the vault is locked: $2 (refused, but because of the vault)"
+        }
         local _probe _why
         while IFS='|' read -r _why _probe; do
             [[ -z "$_why" ]] && continue
@@ -527,6 +533,7 @@ VERBS
             _out=$(api_agenti $_probe 2>&1 </dev/null || true)
             if refused "$_out"; then
                 ok "the bridge refuses $_why"
+            elif vault_refused "$_out" "$_why"; then :
             else
                 fail "the bridge did NOT refuse $_why: ${_out:0:160}"; rc=1
             fi
@@ -553,6 +560,7 @@ PROBES
         _out=$(api_agenti admin catalog remove deploy-verify-no-such-program --json 2>&1 || true)
         if grep -q "needs a fresh re-authentication" <<<"$_out"; then
             ok "'$API_USER' cannot change the program catalog without a re-authenticated approval"
+        elif vault_refused "$_out" "changing the program catalog without a grant"; then :
         else
             fail "'$API_USER' was NOT refused changing the program catalog without an approval grant:"
             printf '         %s\n' "${_out:0:200}" >&2
@@ -565,6 +573,7 @@ PROBES
                | api_agenti_body admin agent-build create --json 2>&1 || true)
         if grep -q "needs a fresh re-authentication" <<<"$_out"; then
             ok "'$API_USER' cannot build an agent without a re-authenticated approval"
+        elif vault_refused "$_out" "building an agent without a grant"; then :
         else
             fail "'$API_USER' was NOT refused building an agent without an approval grant:"
             printf '         %s\n' "${_out:0:200}" >&2
