@@ -737,8 +737,7 @@ unlock manually: sudo ./vault.sh unlock"
     # pasted command block, a cron job) that prompt cannot work, and the failure
     # reads like a wrong passphrase. Say what is actually wrong.
     if [[ ! -t 0 ]]; then
-        die_code vault-locked "the vault is locked and stdin is not a terminal, so the passphrase
-cannot be prompted for. Unlock it first, then re-run:
+        die_code vault-locked "the vault is locked. Unlock it first, then run this again:
   sudo agenti vault unlock"
     fi
     note 'vault is locked — unlocking\n'

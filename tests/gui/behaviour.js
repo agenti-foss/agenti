@@ -507,6 +507,7 @@ async function vaultLockedChecks(ctx) {
   check("vault locked: one banner, not one per refused call", (await p.$$("#vault-locked-banner")).length === 1);
   check("vault locked: the empty dashboard says why, not that nothing is running",
     /The vault is locked/.test(await p.textContent("#active-empty h3")) && await p.isVisible("#active-empty"));
+  check("vault locked: no launch button, since nothing can start", await p.isHidden("#launch-btn") && await p.isHidden("#launch-btn-empty"));
   const sent = [];
   await p.route("**/admin/vault/unlock", async (r) => {
     sent.push(r.request().postDataJSON());

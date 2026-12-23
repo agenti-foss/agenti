@@ -185,8 +185,10 @@ document.addEventListener("DOMContentLoaded", async function () {
   const agentTitle = (a) => agentTitles[a] || a;
   // Launch: only on your own dashboard, and only if an agent is installed.
   const canLaunch = can("launch") && !!(cat && (cat.agents || []).length);
-  document.getElementById("launch-btn").hidden = !canLaunch;
-  document.getElementById("launch-btn-empty").hidden = !canLaunch;
+  // Not offered while the vault is locked: every start would be refused.
+  const offerLaunch = canLaunch && dash.vault !== "locked";
+  document.getElementById("launch-btn").hidden = !offerLaunch;
+  document.getElementById("launch-btn-empty").hidden = !offerLaunch;
   const viewOnly = document.getElementById("view-only-note");
   viewOnly.hidden = !(can("launch") && !canLaunch);
   if (!viewOnly.hidden) {
