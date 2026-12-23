@@ -48,7 +48,6 @@ const AgentiReport = (() => {
     main.querySelectorAll("tbody tr").forEach((tr) => {
       const cells = [...tr.cells].map((c) => c.textContent.trim()), d = facts.get(cells[0]);
       if (!d || cells.length !== 5) return;
-      d.row = tr;
       d.what = cells[1] === "—" ? "" : cells[1];
       d.found = Number(cells[3]) || 0;
       const rank = RANK.indexOf(cells[4].split(" ")[0].toLowerCase());
@@ -102,15 +101,20 @@ const AgentiReport = (() => {
         const b = e.target.closest("[data-page]");
         if (b) { closeLists(); go(b.dataset.page); }
       });
-      // A row of the main report's table opens its device's page too.
-      devices.filter((d) => d.row).forEach((d) => {
+      // A row of the main report's tables opens its device's page too: the
+      // devices' by its first cell, the findings' by where each one is.
+      const keys = new Set(devices.map((d) => d.page.key));
+      pages[0].box.querySelectorAll("tbody tr").forEach((tr) => {
+        const cell = [tr.cells[0], tr.cells[tr.cells.length - 1]].find((c) => keys.has(c.textContent.trim().split(" ")[0]));
+        if (!cell) return;
+        const text = cell.textContent.trim(), key = text.split(" ")[0];
         const b = document.createElement("button");
         b.type = "button";
         b.className = "link-btn";
-        b.textContent = d.page.key;
-        d.row.cells[0].replaceChildren(b);
-        d.row.classList.add("rp-row");
-        d.row.addEventListener("click", () => go(d.page.key));
+        b.textContent = key;
+        cell.replaceChildren(b, text.slice(key.length));
+        tr.classList.add("rp-row");
+        tr.addEventListener("click", () => go(key));
       });
     } else {                       // one device or none: only the run's record waits
       back = document.createElement("button");

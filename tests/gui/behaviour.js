@@ -974,9 +974,13 @@ async function reportPagesChecks(ctx) {
   await p.goBack();
   await p.waitForFunction(() => document.querySelector(".rp-list [aria-current]").dataset.page === "");
   check("report pages: the browser's Back returns to the main report", (await now()).shown === "Assessment Report — Example");
-  await p.click(".rp-row:nth-child(2) td:nth-child(2)");
+  await p.click(".rp-page:first-child tbody .rp-row");               // the first finding's
+  await p.waitForFunction(() => location.hash === "#page=192.0.2.50");
+  await p.goBack();
+  await p.waitForFunction(() => document.querySelector(".rp-list [aria-current]").dataset.page === "");
+  await p.click(".rp-row:nth-child(2) td:nth-child(2)");             // the second device's
   await p.waitForFunction(() => location.hash !== "");
-  check("report pages: a row of the table of devices opens its page", (await now()).shown === "Device 192.0.2.10", await now());
+  check("report pages: a row of the findings or of the devices opens the device's page", (await now()).shown === "Device 192.0.2.10", await now());
   await p.reload();
   await p.waitForSelector(".rp-list");
   check("report pages: a link to a page opens that page", (await now()).shown === "Device 192.0.2.10", await now());

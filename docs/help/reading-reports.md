@@ -10,12 +10,12 @@ A report on several devices has a page for each, so the main report stays short:
 
 | Page | What it tells you |
 |---|---|
-| **Main report** | How many problems of each severity, a few sentences in plain English and **What to fix first**. Then the critical and high findings in short, the possible attack paths, and a table of every device. |
+| **Main report** | How many problems of each severity, a few sentences in plain English and **What to fix first**. Then a list of the critical and high findings, the possible attack paths, and a table of every device. |
 | **A page for each device** | Its address, name, operating system, what it seems to be for and which ports were checked. Then every weakness on it with the technical detail, the attack paths that go through it, and every open port. For a research run: a page for each website it read. |
 | **Run record** | Who authorized the run, the model, every command it ran or was refused, the raw output files and the instructions it had. |
 
 The list beside the report opens any page, with the devices that need attention first. On a phone
-it is one button at the top. A row in the table of devices opens that device too. The PDF and the
+it is one button at the top. A row in the main report's tables opens that device too. The PDF and the
 Word file have every page, each on a new sheet.
 
 A report on a single device is one page with all of this, and its run record.

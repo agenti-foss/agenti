@@ -181,7 +181,7 @@ check("the sections, in order", [ln[3:] for ln in lines if ln.startswith("## ")]
 check("the pages: the main report, one for each device, the record", [ln[2:] for ln in lines if ln.startswith("# ")],
       ["Assessment Report — E", "Device 10.0.0.5 · srv1", "Device 10.0.0.6", "Run record"])
 main_page = md.split("\n# Device ")[0]
-check("the main report: the serious finding in short, the other one counted", ("### **Critical 9.8** 1. Backdoored" in main_page, "**Technical detail:**" in main_page,
+check("the main report: a row for the serious finding, the other one counted", ("| 1 | **Critical 9.8** | Backdoored" in main_page, "**Technical detail:**" in main_page,
       "Login page" in main_page, "1 less serious finding is on the devices' pages" in main_page), (True, False, False, True))
 page5 = md.split("\n# Device 10.0.0.5")[1].split("\n# ")[0]
 check("the device's page: everything about it", ("**Technical detail:**" in page5, "| 21/tcp |" in page5, "2. Login page" in page5, "- **In through FTP:**" in page5), (True,) * 4)

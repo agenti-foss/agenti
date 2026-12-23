@@ -664,7 +664,7 @@ def _summary(r: Records, words: str, note) -> list[str]:
     urgent = [f for f in _worst_first(r.findings) if f.serious][:5]
     if urgent:
         L += ["", "### What to fix first", ""]
-        L += [f"{i}. {f.badge} {f.title} ({f.affected[0]}): {_line(f.fix, 300)}" for i, f in enumerate(urgent, 1)]
+        L += [f"{i}. {f.badge} {f.title} ({f.affected[0]}). {_line(f.plain, 300)} **Fix:** {_line(f.fix, 300)}" for i, f in enumerate(urgent, 1)]
     return L
 
 
@@ -758,24 +758,22 @@ def _finding_index(numbered: list[tuple[int, Finding]]) -> list[str]:
         f"{f' +{len(f.affected) - 1}' if len(f.affected) > 1 else ''} |" for i, f in numbered]
 
 
-def _finding_card(i: int, f: Finding, *, full: bool = True) -> list[str]:
-    """One finding: in full, or (`full` False) what the main report says of it."""
+def _finding_card(i: int, f: Finding) -> list[str]:
     L = ["", f"### {f.badge} {i}. {f.title}", "", f"**Where:** {', '.join(f.affected)}"]
-    if full and f.cves:
+    if f.cves:
         L.append(f"**Known as:** {', '.join(f.cves)}")
     L += [f"**How sure:** {CONFIDENCE[f.confidence]}", "", f"**In plain English:** {f.plain}", ""]
-    if full:
-        L += [f"**Technical detail:** {f.technical}", ""]
-        if f.evidence:
-            L += [f"**Evidence:** {_code(f.evidence)}", ""]
+    L += [f"**Technical detail:** {f.technical}", ""]
+    if f.evidence:
+        L += [f"**Evidence:** {_code(f.evidence)}", ""]
     L += [f"**How to fix it:** {f.fix}", ""]
-    if full and f.vector:
+    if f.vector:
         L.append(f"**CVSS 3.1:** {f.score:.1f} {f.severity.capitalize()} {_code(f.vector)}")
     return L
 
 
-def _finding_cards(numbered: list[tuple[int, Finding]], *, full: bool = True) -> list[str]:
-    return [ln for i, f in numbered for ln in _finding_card(i, f, full=full)]
+def _finding_cards(numbered: list[tuple[int, Finding]]) -> list[str]:
+    return [ln for i, f in numbered for ln in _finding_card(i, f)]
 
 
 def _findings(numbered: list[tuple[int, Finding]]) -> list[str]:
@@ -788,17 +786,17 @@ def _findings(numbered: list[tuple[int, Finding]]) -> list[str]:
 
 
 def _serious_findings(numbered: list[tuple[int, Finding]]) -> list[str]:
-    """The main report's: the critical and high ones, short."""
+    """The main report's: the critical and high ones, a row each."""
     serious = [(i, f) for i, f in numbered if f.serious]
     rest = len(numbered) - len(serious)
     L = ["", "---", "", "## Findings", ""]
     if not numbered:
         return L + ["_No weaknesses were recorded._"]
-    L += (["Only the critical and high ones are here, in short. The technical detail of each is on its device's page."]
+    L += (["Only the critical and high ones are listed here. What each means, the evidence and the fix are on its device's page."]
           if serious else ["_No critical or high weakness was recorded._"])
     if rest:
         L += ["", f"{rest} less serious finding{'s are' if rest != 1 else ' is'} on the devices' pages."]
-    return L + (["", *_finding_index(serious), "", _CVSS_NOTE] if serious else []) + _finding_cards(serious, full=False)
+    return L + (["", *_finding_index(serious), "", _CVSS_NOTE] if serious else [])
 
 
 def _paths(paths: list[AttackPath], *, expected: bool = False) -> list[str]:
