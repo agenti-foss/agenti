@@ -142,7 +142,8 @@ nothing to set up: it uses the AI key the run already has, and the searches go t
 and nobody else.
 
 - **What it costs:** the provider charges for each search ($0.01 when this was written) and for
-  the text it reads. A search usually comes to a few cents. It counts in the run's cost and
+  the text it reads: about 1 to 2 cents a search on a small model, up to about 10 on the
+  largest. It counts in the run's cost and
   against its budget, and a run makes at most 20.
 - **What it may look at:** any public site, or only your authorized domains when the agent asks
   for that. Domains the engagement excludes are left out of every search.
