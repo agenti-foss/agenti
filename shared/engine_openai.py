@@ -248,7 +248,6 @@ class OpenAISession:
         # Once any part of the session ran on an unpriced model, its total is
         # unknown for good: a partial dollar figure would read as the whole.
         self._cost_known = self.price is not None
-        self._bases = [model_registry.price_basis(spec.model, spec.model_prices)]
         self.effort = spec.effort
         self.contract = spec.contract
         self.tools = {t.name: t for t in spec.contract.tools}
@@ -308,9 +307,6 @@ class OpenAISession:
         if self.effort and self.effort not in model_registry.effort_levels(self.provider.name, bare):
             self.effort = None          # the new model has no such level: its own default
         self._cost_known = self._cost_known and price is not None
-        basis = model_registry.price_basis(model, self.spec.model_prices)
-        if basis not in self._bases:
-            self._bases.append(basis)
 
     async def receive_response(self):
         started = time.monotonic()
@@ -334,7 +330,6 @@ class OpenAISession:
                                  session_cost_usd=round(self._session_cost, 6) if known else None,
                                  session_id=self.session_id, total_cost_usd=round(cost, 6) if known else None,
                                  cost_note=None if known else model_registry.UNPRICED_NOTE,
-                                 cost_basis="; ".join(self._bases) if known else None,
                                  result=text, stop_reason=stop, usage=dict(usage),
                                  duration_ms=int((time.monotonic() - started) * 1000),
                                  duration_api_ms=api_ms)

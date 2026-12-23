@@ -66,7 +66,7 @@ ADMIN_VERBS = frozenset("""
 agent-build bindings catalog context-memory context-read context-web create-user delete-user
 disable-user enable-user enrol-check enrol-consume list-users mint-enrolment-link
 outputs-cat outputs-delete outputs-view passkey-commit passkey-list
-password-reset-check password-reset-consume policy prices rename-user reset-user-mfa reset-user-password
+password-reset-check password-reset-consume policy rename-user reset-user-mfa reset-user-password
 self set-api-key set-webauthn setup-first-admin tool-approvals update-check
 user-history web-bind
 """.split())
@@ -222,9 +222,6 @@ def check(argv: list[str]) -> None:
             has_role = any(a == "--role" or a.startswith("--role=") for a in argv)
             has_grant = any(a == "--grant" or a.startswith("--grant=") for a in argv)
             _need(has_grant or not has_role, "create-user --role without an approval grant")
-        if argv[1] == "prices":
-            # Show, or check now; the policy that allows the download is root's.
-            _need(argv[2:] in ([], ["--update"]), f"admin prices {argv[2:3]}")
         return
     # Default-deny: the first word must NAME AN INSTALLED AGENT. Matching the
     # name's shape was not enough: the CLI's own top-level words ('new' ...)

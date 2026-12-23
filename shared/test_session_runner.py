@@ -316,7 +316,7 @@ _lines = [session_runner.journal_line(m) for m in _msgs]
 check("no line carries the model's text, a tool's input or its result", any(_secret in ln for ln in _lines), False)
 check("...but each says what happened", _lines,
       ["[agent] text, %d chars; tool call: mcp__cracker__analyze_file" % len(_secret), "[tools] tool result",
-       "[result] success error=False turns=3 cost=$0.0123"])
+       "[result] success error=False turns=3 cost=~$0.0123"])
 
 section("a Claude reply carrying an error kind becomes one plain sentence (user's notes, 2026-12-17)")
 check("billing_error names the provider and its billing page",

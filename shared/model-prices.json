@@ -1,9 +1,10 @@
 {
- "about": "Agenti's built-in model prices, US dollars per million tokens (format 2): 'in' (what the model reads), 'out' (what it writes), 'cached' (input it already read on an earlier step, charged less; missing = the 'in' price), and 'long' when a request whose input is above 'long.above' tokens costs more (all of it at the long rates). The same list as agenti-foss/model-prices, copied in at each release. With the daily price update on, a newer signed copy from there wins model by model; an admin's price (Settings -> Engagement -> Advanced) wins over both. A model on none still runs, bounded by its turn and time caps, and its cost is reported as not tracked.",
+ "about": "Built-in list prices, USD per million tokens, for estimating what a run costs and stopping it near its dollar budget. Each model: 'in' (what it reads), 'out' (what it writes), 'cached' (input it already read on an earlier step; missing = the 'in' price), 'long' (rates for a request whose input is above 'long.above' tokens). A dated model id takes its family's price. A rate set at a terminal (agenti engagement set --model-price) wins; a model on neither still runs, bounded by its turn and time caps, its cost reported as not tracked. Refresh every release from the sources below.",
  "as_of": "2026-12-22",
  "sources": {
   "openai": "https://developers.openai.com/api/docs/pricing (Standard tier)",
-  "anthropic": "https://www.anthropic.com/pricing"
+  "anthropic": "Anthropic API list prices",
+  "cached": "LiteLLM's public price file, whose input and output prices matched this list on 2026-12-22"
  },
  "openai": {
   "gpt-6.3-astra": {

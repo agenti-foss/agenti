@@ -16,7 +16,7 @@ AgentiSettings.engagement = function (ctx) {
   //   * ON: a save becomes a pending change that ANOTHER admin approves or
   //     rejects (its author may withdraw it). The card gets an amber outline
   //     and says so; the dialog shows Current | Pending. Until it is decided,
-  //     runs must fit both versions. Caps, models and prices apply at once.
+  //     runs must fit both versions. Caps and models apply at once.
   // Nothing is ever lost by pressing the wrong button: Approve and Reject
   // are offered only while the form shows the change exactly as submitted.
   if (showEngagementBtn) {
@@ -83,7 +83,6 @@ AgentiSettings.engagement = function (ctx) {
         `default ${sec % 3600 === 0 ? `${sec / 3600} h` : sec % 60 === 0 ? `${sec / 60} min` : `${sec} s`}`);
       // A record with no list of its own uses the platform's (every provider's models).
       modelEntries = [...(pol.allowed_models && pol.allowed_models.length ? pol.allowed_models : (def.allowed_models || []))];
-      paintPrices(pol.model_prices || {});
       paintModels();
     }
     // The allowed list is data, not the checkboxes: they arrive after the
@@ -181,64 +180,6 @@ AgentiSettings.engagement = function (ctx) {
       refreshButtons();
     }
 
-    // ---- Advanced: model prices, one row each ----
-    function priceRow(name = "", pair = ["", ""]) {
-      const i = crypto.randomUUID().slice(0, 8);
-      const row = document.createElement("div");
-      row.className = "eng-price-row";
-      row.innerHTML = `
-        <div class="field"><label for="eng2-pm-${i}">Model</label>
-          <input id="eng2-pm-${i}" data-price="model" value="${esc(name)}" placeholder="e.g. openai:gpt-6.1-sol" autocomplete="off" spellcheck="false"></div>
-        <div class="field"><label for="eng2-pi-${i}">Input price</label>
-          <input id="eng2-pi-${i}" data-price="in" type="number" min="0" step="0.01" value="${esc(String(pair[0]))}"></div>
-        <div class="field"><label for="eng2-po-${i}">Output price</label>
-          <input id="eng2-po-${i}" data-price="out" type="number" min="0" step="0.01" value="${esc(String(pair[1]))}"></div>
-        <button type="button" class="btn btn-sm icon-only" aria-label="Remove this price" title="Remove this price">${Agenti.icon("close", 14)}</button>`;
-      row.querySelector("button").addEventListener("click", () => { row.remove(); refreshButtons(); });
-      return row;
-    }
-    function paintPrices(prices) {
-      const host = $id("eng2-model-prices");
-      host.replaceChildren(...Object.entries(prices).map(([n, pair]) => priceRow(n, pair)));
-      $id("eng-prices").open = Object.keys(prices).length > 0;
-      paintPriceList();
-    }
-    // Which list Agenti's own prices come from, and allowed models with none
-    // (price_list.py, Settings → Platform). Quiet if it can't be read.
-    async function paintPriceList() {
-      const el = $id("eng-price-list");
-      try {
-        const r = await Agenti.get("admin/prices");
-        const missing = Object.values(r.unpriced || {}).flat().map((m) => esc(m.name));
-        el.innerHTML = `Agenti's prices come from its price list of <strong>${esc(r.newest_as_of || "unknown")}</strong>`
-          + (r.enabled ? ", updated daily." : "; the daily update is off (Settings → Platform).")
-          + (missing.length ? ` <strong>No price yet:</strong> ${missing.join(", ")}.` : "");
-        el.hidden = false;
-        if (missing.length) $id("eng-prices").open = true;
-      } catch (err) {
-        el.hidden = true;
-      }
-    }
-    $id("eng2-add-price").addEventListener("click", () => {
-      const row = priceRow();
-      $id("eng2-model-prices").appendChild(row);
-      row.querySelector("input").focus();
-      refreshButtons();
-    });
-    function pricesFromForm() {
-      const out = {};
-      for (const row of $id("eng2-model-prices").querySelectorAll(".eng-price-row")) {
-        const name = row.querySelector('[data-price="model"]').value.trim();
-        const pin = row.querySelector('[data-price="in"]').value, pout = row.querySelector('[data-price="out"]').value;
-        if (!name && !pin && !pout) continue;
-        const values = [Number(pin), Number(pout)];
-        if (!name || pin === "" || pout === "" || values.some((v) => !Number.isFinite(v) || v < 0)) {
-          throw new Error("Each price needs a model name and two amounts of 0 or more: what the provider charges per million tokens read (input) and written (output).");
-        }
-        out[name] = values;
-      }
-      return out;
-    }
     const edited = () => formState() !== snapshot;
 
     // Pending view: each field the change touches says so, with what is in
@@ -444,7 +385,6 @@ AgentiSettings.engagement = function (ctx) {
         retention_days: parseInt($id("eng2-retention").value, 10) || 0,
         redact: linesOf("eng2-redact"),
         allowed_models: [...modelEntries],
-        model_prices: pricesFromForm(),
       };
       // An empty list means "the platform default" to the server, which would
       // quietly allow everything again: refuse it here, in words.

@@ -68,7 +68,7 @@ expect "vault off: the run units do not assert a mount" sh -c '! grep -q AssertP
 expect "the run units point at the bundled Python and the code folder" \
     grep -q '^ExecStart=/usr/lib/agenti-runtime/agent/bin/python3 /usr/lib/agenti/agents/enum/enum-agent.py$' /etc/systemd/system/agenti-enum-instance@.service
 expect "no run unit is enabled" sh -c '! ls /etc/systemd/system/*.wants/ 2>/dev/null | grep -q instance'
-expect "the GUI, retention and price units are rendered" test -f /etc/systemd/system/agenti-api.service -a -f /etc/systemd/system/agenti-retention.timer -a -f /etc/systemd/system/agenti-prices.timer
+expect "the GUI and retention units are rendered" test -f /etc/systemd/system/agenti-api.service -a -f /etc/systemd/system/agenti-retention.timer
 expect "a fresh install listens on the network" grep -qx 'BIND_HOST=0.0.0.0' /etc/agenti/api.conf
 expect "...over HTTPS, with its own certificate naming this machine" sh -c \
     'grep -qx "TLS_CERT=/var/lib/agenti/tls/api.crt" /etc/agenti/api.conf && openssl x509 -in /var/lib/agenti/tls/api.crt -noout -ext subjectAltName | grep -q "IP Address:127.0.0.1"'

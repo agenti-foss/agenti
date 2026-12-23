@@ -170,7 +170,7 @@ def journal_line(message) -> str:
         cost = getattr(message, "total_cost_usd", None)
         return (f"[result] {_j(getattr(message, 'subtype', '?'))} error={getattr(message, 'is_error', '?')} "
                 f"turns={getattr(message, 'num_turns', '?')}"
-                + (f" cost=${cost:.4f}" if isinstance(cost, (int, float)) else ""))
+                + (f" cost=~${cost:.4f}" if isinstance(cost, (int, float)) else ""))
     if kind == "SystemMessage":
         return f"[system] {_j(getattr(message, 'subtype', '?'))}"
     parts = []
@@ -558,7 +558,7 @@ async def run_session(s: Session) -> int:
         # so (engine_openai); the report shows that, not the last query's.
         if getattr(result, "session_cost_usd", None) is not None:
             result.total_cost_usd = result.session_cost_usd
-        cost = ("$%.4f" % result.total_cost_usd
+        cost = ("~$%.4f" % result.total_cost_usd
                 if result.total_cost_usd is not None else "unknown")
         print(f"  stop reason : subtype={_j(result.subtype)} "
               f"stop_reason={_j(result.stop_reason)} is_error={result.is_error}")

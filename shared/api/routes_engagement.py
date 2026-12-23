@@ -70,7 +70,6 @@ class EngagementSetRequest(BaseModel):
     max_budget_ceiling: Optional[float] = None
     timeout_ceiling: Optional[int] = None
     allowed_models: list[ArgValue] = []
-    model_prices: Optional[dict[ArgValue, tuple[float, float]]] = None
     # A ceiling left blank means "don't touch it" (the number fields above
     # are already None by default) — these are the explicit "revert this
     # ONE ceiling to the platform default" signal, mirroring the CLI's own
@@ -154,10 +153,6 @@ def set_engagement(body: EngagementSetRequest, request: Request,
         args += [f"--clear-{name}"] if clear else _opt((f"--{name}", value))
     args += (_each("--allowed-models", body.allowed_models) if body.allowed_models
              else ["--clear-allowed-models"])
-    if body.model_prices is not None:
-        args.append("--clear-model-prices")
-        for model, prices in body.model_prices.items():
-            args += ["--model-price", f"{model}={prices[0]},{prices[1]}"]
     # The grant is bound to the SHA-256 of exactly the arguments the CLI will
     # receive after "engagement set" (it hashes them the same way), so an
     # approval for one change can never be spent on another.

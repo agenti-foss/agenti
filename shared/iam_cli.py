@@ -1341,7 +1341,7 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
             return 0
 
         if a.cmd == "set-policy":
-            known = ("require-separate-approver", "update-check", "price-update", SECOND_APPROVER_POLICY_KEY)
+            known = ("require-separate-approver", "update-check", SECOND_APPROVER_POLICY_KEY)
             # require-2fa, in its two shapes (see two_factor_required()):
             # organization-wide, or per account. Per account names a
             # principal that must exist, so a typo cannot create a dangling
@@ -1364,13 +1364,6 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
                          "    (sudo agenti admin update-check, or the Platform tab). It only",
                          "    reports: nothing is downloaded or installed, and no request is",
                          "    made until someone asks"]
-            if a.key == "price-update" and a.value == "on":
-                extra = ["    once a day this machine downloads Agenti's signed model price list",
-                         "    from GitHub (agenti-foss/model-prices; nothing is sent, GitHub sees",
-                         "    this machine's IP address), checks its signature, and notes allowed",
-                         "    models with no price. Now:  sudo agenti admin prices --update"]
-            if a.key == "price-update" and a.value == "off":
-                extra = ["    no more downloads: runs keep the newest prices this machine has"]
             if a.key == "require-separate-approver" and a.value == "on":
                 extra = ["    a run is now refused when the user who approved the engagement",
                          "    is the one starting it — real segregation of duties"]
@@ -1418,7 +1411,7 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
         if a.cmd == "policy":
             data = {k: get_setting(conn, k, "off") for k in
                     ("require-separate-approver", SECOND_APPROVER_POLICY_KEY,
-                     WEBAUTHN_ENABLED_KEY, "update-check", "price-update")}
+                     WEBAUTHN_ENABLED_KEY, "update-check")}
             # require-2fa defaults ON — the one policy whose absence means the
             # strict answer — then every account override ever set.
             data[TWO_FACTOR_POLICY_KEY] = get_setting(conn, TWO_FACTOR_POLICY_KEY, "on")

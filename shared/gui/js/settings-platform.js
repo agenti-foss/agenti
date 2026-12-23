@@ -5,8 +5,6 @@
 window.AgentiSettings = window.AgentiSettings || {};
 AgentiSettings.platform = function (ctx) {
   const { esc, canManage, onPane, dashboard } = ctx;
-  // A command to run on the host, with its copy button.
-  const cmdLine = (cmd) => `<div class="copyable"><code class="cmd-block">${esc(cmd)}</code>${Agenti.copyButtonHtml(cmd, "Copy command")}</div>`;
 
   // ---------- Domain setup wizard for passkeys (admin) ----------
   // The one step this page deliberately does NOT turn into a button:
@@ -92,47 +90,6 @@ AgentiSettings.platform = function (ctx) {
           <span class="badge ${on ? "completed" : "incomplete"}" style="margin-left:6px;">${on ? "on" : "off"}</span></div>
           <div class="list-sub">${subHtml}</div></div></div>`;
     }
-    async function paintPrices(known) {
-      const panel = document.getElementById("prices-panel");
-      const out = document.getElementById("prices-state");
-      const bn = document.getElementById("prices-banner");
-      panel.hidden = false;
-      bn.innerHTML = "";
-      let r = known;
-      try {
-        if (!r) { out.innerHTML = `<p class="hint">Loading…</p>`; r = await Agenti.get("admin/prices"); }
-      } catch (err) {
-        out.innerHTML = "";
-        Agenti.banner(bn, "err", Agenti.errorText(err));
-        return;
-      }
-      const secs = (iso) => (iso ? Date.parse(iso) / 1000 : 0);
-      const lists = (r.lists || []).map((l) => l.source === "signed"
-        ? `<li>Downloaded, signed: prices as of <strong>${esc(l.as_of)}</strong> <span class="muted">(signed ${esc(Agenti.ago(secs(l.signed_at)))})</span></li>`
-        : `<li>Shipped with this version of Agenti: prices as of <strong>${esc(l.as_of)}</strong></li>`).join("");
-      const intro = (r.lists || []).length > 1 ? "Agenti uses the newer of these lists, model by model." : "Agenti works out what runs cost with this price list.";
-      const parts = [`<p>${intro} A price an admin sets in Settings → Engagement comes first.</p><ul class="price-lists">${lists}</ul>`];
-      if (!r.enabled) {
-        parts.push(`<p class="hint">The daily update is off, so prices change only when Agenti is updated, and no request is made. To turn it on, run on the host:</p>${cmdLine(r.enable_command)}`);
-      } else if (r.last_check) {
-        const lc = r.last_check;
-        parts.push(`<p class="hint">Last checked ${esc(Agenti.ago(secs(lc.at)))}${lc.ok ? (lc.result === "installed" ? ": a newer list was installed." : ": the list is current.") : "."}</p>`);
-        if (!lc.ok) Agenti.banner(bn, "warn", `The last download failed: ${lc.error || "unknown problem"}. Runs keep the prices above.`);
-      } else {
-        parts.push(`<p class="hint">On, not checked yet: the first check runs within a day, or now.</p>`);
-      }
-      if (r.stale && (!r.last_check || r.last_check.ok)) {
-        Agenti.banner(bn, "warn", "No signed price list from the last week. Runs keep the prices above, which may be out of date.");
-      }
-      const unpriced = Object.entries(r.unpriced || {});
-      if (unpriced.length) {
-        parts.push(`<p><strong>No price yet:</strong> ${unpriced.map(([, ms]) => ms.map((m) => esc(m.name)).join(", ")).join(", ")}.</p>
-          <p class="hint">Operators can still use them: their runs are held to turn and time limits, and their cost shows as not tracked until a price list has them or an admin adds a price (Settings → Engagement → Advanced: model prices).</p>`);
-      }
-      if (r.models_note) parts.push(`<p class="hint">${esc(r.models_note)}</p>`);
-      out.innerHTML = parts.join("");
-      document.getElementById("prices-check-row").hidden = !r.enabled;
-    }
     async function paintPolicies() {
       if (!policyList.children.length) policyList.innerHTML = `<p class="hint">Loading…</p>`;
       try {
@@ -166,9 +123,6 @@ AgentiSettings.platform = function (ctx) {
         const ucOn = pol["update-check"] === "on";
         rows.push(polRow("download", "Update checking (asks GitHub when you click)", ucOn,
             `Off by default. <code>sudo agenti admin set-policy update-check ${ucOn ? "off" : "on"}</code>`));
-        const puOn = pol["price-update"] === "on";
-        rows.push(polRow("coin", "Daily model price update (downloads a signed list from GitHub)", puOn,
-            `Off by default. <code>sudo agenti admin set-policy price-update ${puOn ? "off" : "on"}</code>`));
         const webauthnOn = pol["webauthn-enabled"] === "on";
         rows.push(polRow("fingerprint", "Passkey sign-in", webauthnOn, "Turned on from the domain panel below."));
 
@@ -349,6 +303,8 @@ AgentiSettings.platform = function (ctx) {
     // provider, address and key (model_registry.secret_digest); the key goes to
     // the server in the request body and reaches root on stdin. Nothing here
     // ever receives a key back: readiness is a yes/no from GET models?status.
+    // A command to run on the host, with its copy button.
+    const cmdLine = (cmd) => `<div class="copyable"><code class="cmd-block">${esc(cmd)}</code>${Agenti.copyButtonHtml(cmd, "Copy command")}</div>`;
     const pList = document.getElementById("providers-list");
     const relayCmd = (address) => {
       try {
@@ -491,21 +447,6 @@ AgentiSettings.platform = function (ctx) {
         } finally { btn.disabled = false; }
       });
     }
-
-    // Model prices (price_list.py): which lists are in force, the last daily
-    // check, and allowed models with no price. "Check now" downloads only when
-    // root switched the price-update policy on.
-    onPane("platform", () => paintPrices());
-    document.getElementById("prices-check-btn").addEventListener("click", async (ev) => {
-      const btn = ev.currentTarget;
-      btn.disabled = true;
-      try {
-        const r = await Agenti.post("admin/prices/update", {});
-        paintPrices(r);
-      } catch (err) {
-        Agenti.banner(document.getElementById("prices-banner"), "err", Agenti.errorText(err));
-      } finally { btn.disabled = false; }
-    });
 
     // Updates: report-only. The button calls GET admin/update-check, which asks GitHub
     // only if root switched the policy on; otherwise it answers with the command to enable it.

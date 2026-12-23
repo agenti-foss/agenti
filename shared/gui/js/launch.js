@@ -68,7 +68,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   let mode = "single";
   let selected = [];        // [{agent, scope_kind, tools}, ...]
   let currentCeiling = null; // {kind, inScope, outScope} for the single-mode selection
-  let currentPolicy = null;  // {max_turns_ceiling, max_budget_usd_ceiling, timeout_s_ceiling, allowed_models, model_prices}
+  let currentPolicy = null;  // {max_turns_ceiling, max_budget_usd_ceiling, timeout_s_ceiling, allowed_models}
 
   try {
     me = await Agenti.me();

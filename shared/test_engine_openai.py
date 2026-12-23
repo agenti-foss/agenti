@@ -103,6 +103,34 @@ check("...a short one at the short rates", round(mr.cost_usd(mr.price_for("opena
 check("every built-in price has a provider prefix the registry knows and a valid shape",
       all(p in mr.PROVIDERS and all(isinstance(v, mr.Price) for v in t.values()) for p, t in mr.builtin_prices().items()), True)
 
+_p = mr.Price(2.0, 10.0, 0.1, 272_000, 4.0, 15.0, 0.2)
+check("input the model already read is charged at the cached rate", round(mr.cost_usd(_p, 100_000, 2_000, 90_000), 6), 0.049)
+check("...also in a long request, at its long cached rate", round(mr.cost_usd(_p, 300_000, 1_000, 200_000), 6),
+      round((100_000 * 4.0 + 200_000 * 0.2 + 1_000 * 15.0) / 1e6, 6))
+check("...at the input rate when the model has no cached one", mr.cost_usd(mr.Price(1.0, 2.0), 1_000_000, 0, 500_000), 1.0)
+check("...and never more tokens than the input", mr.cost_usd(mr.Price(1.0, 2.0, 0.5), 1_000_000, 0, 9_000_000), 0.5)
+_u = {"cached_tokens": 800}
+check("Chat Completions: the cached part of the input is read",
+      engine_openai.ChatWire("s", []).parse({"choices": [{}], "usage": {"prompt_tokens": 1000, "prompt_tokens_details": _u}}).pcached, 800)
+check("Responses: the cached part of the input is read",
+      engine_openai.ResponsesWire("s", []).parse({"usage": {"input_tokens": 1000, "input_tokens_details": _u}}).pcached, 800)
+check("no usage details: nothing cached",
+      engine_openai.ChatWire("s", []).parse({"choices": [{}], "usage": {"prompt_tokens": 5}}).pcached, 0)
+
+import types  # noqa: E402
+import agent_runtime as _ar  # noqa: E402
+
+
+def _cost(model, cost, note=None):
+    return _ar._cost_text(types.SimpleNamespace(cost_note=note), cost, types.SimpleNamespace(model=model, max_budget_usd=1.0))
+
+
+check("a report's cost is an estimate, and says the bill is exact", _cost("openai:gpt-5.1", 0.00821),
+      "~$0.0082 (budget $1.0), an estimate: your provider's bill is the exact amount")
+check("...Claude's too", _cost("claude-opus-5-5", 0.5).startswith("~$0.5000 "), True)
+check("...a self-hosted model costs nothing", _cost("local:qwen3", 0.0), "$0 (self-hosted model)")
+check("...an unpriced one is not tracked", _cost("openai:gpt-9", None, mr.UNPRICED_NOTE).startswith("not tracked"), True)
+
 section("the model menu (user's notes, 2026-12-17: a clean dropdown)")
 _ids = ["gpt-4.1", "gpt-4.1-2025-04-14", "gpt-4o-mini-tts", "gpt-4o-transcribe", "text-embedding-3-large",
         "gpt-image-1", "gpt-5-search-api", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.1-terra",

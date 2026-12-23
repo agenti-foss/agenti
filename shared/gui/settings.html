@@ -313,13 +313,6 @@
             <div class="row" style="margin-top:12px;"><button type="button" class="btn" id="updates-check-btn">Check for updates</button></div>
           </div>
 
-          <div class="panel" id="prices-panel" hidden>
-            <h2 class="ih" data-icon="coin">Model prices<button type="button" class="info-tip" aria-label="More information" data-tip="Agenti works out what each run cost from the token counts the AI provider reports and these prices, and stops a run at its budget with them. They never change what you pay. The daily update downloads Agenti's signed price list from GitHub; it is off until you allow it on the host."></button></h2>
-            <div id="prices-banner" class="banner"></div>
-            <div id="prices-state" class="stack" style="gap:6px;"></div>
-            <div class="row" style="margin-top:12px;" id="prices-check-row" hidden><button type="button" class="btn" id="prices-check-btn" data-icon="refresh">Check now</button></div>
-          </div>
-
           <div class="panel" id="domain-setup-panel" hidden>
             <h2 class="ih" data-icon="globe">Set up your own domain for passkeys</h2>
             <p class="hint">Passkeys need a real domain name, not an IP address.</p>
@@ -662,15 +655,6 @@
           <span class="model-label" id="eng2-models-label">Models operators can use<button type="button" class="info-tip" aria-label="More information" data-tip="Every model of every connected AI provider is allowed until you narrow it. Untick a provider's “All” to choose its models one by one."></button></span>
           <div id="eng2-models" class="eng-models" role="group" aria-labelledby="eng2-models-label"><p class="hint">Loading the providers…</p></div>
         </div>
-        <details class="disclosure" id="eng-prices">
-          <summary>Advanced: model prices</summary>
-          <p class="hint">These prices don't change what you pay: your provider bills your account as usual. Agenti uses them only to show what each run cost and to stop a run when it reaches its budget.</p>
-          <p class="hint"><strong>Most organizations never need this.</strong> Agenti already knows the list prices of well-known models, so leave it empty unless your organization pays OpenAI a negotiated rate (enter it so Agenti's figures match your bill), or you use a model Agenti doesn't know yet (without a price, its runs are held to their turn and time limits instead, and their cost isn't tracked). Claude runs report their own cost, so a Claude price is rarely needed.</p>
-          <p class="hint"><strong>Input</strong> is what the model reads (its instructions and every scan result), <strong>output</strong> is what it writes; both in US dollars per million tokens, as providers list them (OpenAI's: <a href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noopener noreferrer">developers.openai.com/api/docs/pricing</a>; a negotiated rate is in your contract). A price lower than the real one lets runs spend more than their budget.</p>
-          <p class="hint" id="eng-price-list" hidden></p>
-          <div id="eng2-model-prices" class="eng-prices"></div>
-          <button type="button" class="btn btn-sm" id="eng2-add-price" data-icon="plus">Add a price</button>
-        </details>
       </details>
 
       <div class="field" id="eng-reject-field" hidden>

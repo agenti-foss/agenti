@@ -51,13 +51,11 @@ API_SOCKET="$SYSTEMD_DIR/agenti-api.socket"
 AUTHD_UNIT="$SYSTEMD_DIR/agenti-authd.service"
 RETENTION_SERVICE="$SYSTEMD_DIR/agenti-retention.service"
 RETENTION_TIMER="$SYSTEMD_DIR/agenti-retention.timer"
-PRICES_SERVICE="$SYSTEMD_DIR/agenti-prices.service"
-PRICES_TIMER="$SYSTEMD_DIR/agenti-prices.timer"
 RELAY_UNIT="$SYSTEMD_DIR/agenti-relay.service"
 RELAY_SOCKET="$SYSTEMD_DIR/agenti-relay.socket"
 KEYS_UNIT="$SYSTEMD_DIR/agenti-keys.service"
 # Every service unit configure_service_units writes (and cmd_remove deletes).
-SERVICE_UNIT_FILES=("$AUTHD_UNIT" "$API_UNIT" "$API_SOCKET" "$RETENTION_SERVICE" "$RETENTION_TIMER" "$PRICES_SERVICE" "$PRICES_TIMER" "$RELAY_UNIT" "$RELAY_SOCKET" "$KEYS_UNIT")
+SERVICE_UNIT_FILES=("$AUTHD_UNIT" "$API_UNIT" "$API_SOCKET" "$RETENTION_SERVICE" "$RETENTION_TIMER" "$RELAY_UNIT" "$RELAY_SOCKET" "$KEYS_UNIT")
 
 step() { printf '\n%s\n' "$*"; }
 
@@ -544,34 +542,6 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 EOF
-    # The daily model price update (price_list.py). It runs every day but makes
-    # no network request unless root switched the `price-update` policy on
-    # (off by default): a self-hosted security tool does not phone home unasked.
-    cat > "$PRICES_SERVICE" <<EOF
-# Rendered by $AGENTI_LIBDIR/configure.sh — DO NOT hand-edit.
-[Unit]
-Description=Agenti model price update — download the signed price list (only if the price-update policy is on)
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=oneshot
-ExecStart=$AGENTI_BIN admin prices --update --quiet
-EOF
-
-    cat > "$PRICES_TIMER" <<EOF
-# Rendered by $AGENTI_LIBDIR/configure.sh — DO NOT hand-edit.
-[Unit]
-Description=Update Agenti's model prices daily (when the price-update policy is on)
-
-[Timer]
-OnCalendar=daily
-RandomizedDelaySec=3h
-Persistent=true
-
-[Install]
-WantedBy=timers.target
-EOF
     # systemd holds the relay's port from boot, as it holds the GUI's: while the
     # relay was down any local user could take 127.0.0.1:8429 and receive every
     # IP-scoped run's model traffic (audit run 2; operator decision 5). The
@@ -697,14 +667,14 @@ start_services() {
     systemctl start agenti-keys.service 2>/dev/null || warn "the API keys did not unlock (sudo agenti keys status)"
     if [[ $first -eq 1 ]]; then
         systemctl enable --quiet agenti-authd.service agenti-api.socket agenti-api.service agenti-retention.timer \
-            agenti-prices.timer agenti-relay.socket
+            agenti-relay.socket
         systemctl stop agenti-relay.service 2>/dev/null || true     # a relay still holding the port itself
         systemctl restart agenti-relay.socket
         systemctl restart agenti-authd.service
         systemctl stop agenti-api.service 2>/dev/null || true     # a uvicorn still holding the port itself
         signout_everyone
         systemctl restart agenti-api.socket
-        systemctl restart agenti-api.service agenti-retention.timer agenti-prices.timer
+        systemctl restart agenti-api.service agenti-retention.timer
     else
         # An upgrade restarts what runs (or crashed), nothing more: if someone
         # turned the GUI off (agenti gui disable), it stays off. The port is
@@ -725,8 +695,6 @@ start_services() {
             systemctl enable --quiet agenti-relay.socket
             systemctl try-restart agenti-relay.service 2>/dev/null || true
         fi
-        # The price timer is new in 0.1.6: an upgrade from before it enables it here.
-        systemctl enable --now --quiet agenti-prices.timer
         for u in agenti-authd.service agenti-api.service agenti-retention.timer; do
             if systemctl is-active --quiet "$u" || systemctl is-failed --quiet "$u"; then
                 systemctl reset-failed "$u" 2>/dev/null || true
@@ -891,8 +859,8 @@ cmd_remove() {
     if have_systemd; then
         systemctl stop 'agenti-*-instance@*.service' 2>/dev/null || true
         systemctl disable --now --quiet agenti-api.service agenti-api.socket agenti-authd.service agenti-retention.timer \
-            agenti-prices.timer agenti-relay.socket agenti-keys.service 2>/dev/null || true
-        systemctl stop agenti-retention.service agenti-prices.service agenti-relay.service 2>/dev/null || true
+            agenti-relay.socket agenti-keys.service 2>/dev/null || true
+        systemctl stop agenti-retention.service agenti-relay.service 2>/dev/null || true
     fi
     signout_everyone
     local p

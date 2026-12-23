@@ -190,20 +190,6 @@
    "get_update_check"
   ],
   [
-   "/admin/prices",
-   [
-    "GET"
-   ],
-   "get_prices"
-  ],
-  [
-   "/admin/prices/update",
-   [
-    "POST"
-   ],
-   "post_prices_update"
-  ],
-  [
    "/admin/users",
    [
     "GET"
@@ -1480,60 +1466,6 @@
      [
       "admin",
       "policy"
-     ],
-     null
-    ]
-   ],
-   "status": 200
-  },
-  "GET /admin/prices": {
-   "answer": {
-    "agents": [],
-    "csrf": "csrf-route-test",
-    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "entry": {
-     "name": "nmap"
-    },
-    "history": [],
-    "live": {},
-    "models": [],
-    "ok": true,
-    "outputs": [],
-    "principal": "alice",
-    "report_markdown": "# r",
-    "results": [],
-    "rows": [],
-    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "slots": [],
-    "spec": {
-     "name": "webcheck"
-    },
-    "state": "inactive",
-    "teams": [],
-    "text": "",
-    "user": "alice"
-   },
-   "calls": [
-    [
-     "authd",
-     "authenticate",
-     {
-      "session_id": "<secret>"
-     }
-    ],
-    [
-     "authd",
-     "authorize",
-     {
-      "assertion": "assert:alice",
-      "permission": "iam:read"
-     }
-    ],
-    [
-     "agenti",
-     [
-      "admin",
-      "prices"
      ],
      null
     ]
@@ -4560,61 +4492,6 @@
       "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
      ],
      "a long test passphrase\n"
-    ]
-   ],
-   "status": 200
-  },
-  "POST /admin/prices/update": {
-   "answer": {
-    "agents": [],
-    "csrf": "csrf-route-test",
-    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "entry": {
-     "name": "nmap"
-    },
-    "history": [],
-    "live": {},
-    "models": [],
-    "ok": true,
-    "outputs": [],
-    "principal": "alice",
-    "report_markdown": "# r",
-    "results": [],
-    "rows": [],
-    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "slots": [],
-    "spec": {
-     "name": "webcheck"
-    },
-    "state": "inactive",
-    "teams": [],
-    "text": "",
-    "user": "alice"
-   },
-   "calls": [
-    [
-     "authd",
-     "authenticate",
-     {
-      "session_id": "<secret>"
-     }
-    ],
-    [
-     "authd",
-     "authorize",
-     {
-      "assertion": "assert:alice",
-      "permission": "iam:manage"
-     }
-    ],
-    [
-     "agenti",
-     [
-      "admin",
-      "prices",
-      "--update"
-     ],
-     null
     ]
    ],
    "status": 200

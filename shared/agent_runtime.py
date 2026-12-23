@@ -1176,23 +1176,23 @@ def report_header(*, title: str, engagement, status: str, agent_name: str,
         f"**Model:** {profile.model}" + (f" (effort: {getattr(profile, 'effort', None)})"
                                           if getattr(profile, "effort", None) else ""),
         f"**Turns:** {turns if turns is not None else 'n/a'} (cap {profile.max_turns})",
-        (f"**Cost:** {getattr(result, 'cost_note', None)}" if cost is None and getattr(result, "cost_note", None)
-         else f"**Cost:** {f'${cost:.4f}' if cost is not None else 'n/a'} (budget ${profile.max_budget_usd})"
-         + (f", {_cost_basis(result, profile)}" if cost is not None and _cost_basis(result, profile) else "")),
+        f"**Cost:** {_cost_text(result, cost, profile)}",
     ]
 
 
-def _cost_basis(result, profile) -> str:
-    """Where the cost figure came from: the engine's words (engine_openai),
-    else the provider's (the Claude SDK reports Claude's own figure)."""
-    basis = getattr(result, "cost_basis", None)
-    if basis:
-        return str(basis)
+def _cost_text(result, cost, profile) -> str:
+    """The run's cost as its report says it: always an estimate ("~"), since
+    no provider's API says what a request cost."""
+    import model_registry
+    note = getattr(result, "cost_note", None)
+    if cost is None:
+        return note or f"n/a (budget ${profile.max_budget_usd})"
     try:
-        import model_registry
-        return model_registry.price_basis(profile.model, None) if profile.model else ""
-    except Exception:       # a report never fails over a sentence about prices
-        return ""
+        if model_registry.PROVIDERS[model_registry.split(profile.model or "")[0]].free:
+            return "$0 (self-hosted model)"
+    except (KeyError, ValueError):
+        pass            # an odd model name never costs a report its cost line
+    return f"~${cost:.4f} (budget ${profile.max_budget_usd}), {model_registry.COST_NOTE}"
 
 
 # ---------------------------------------------------------------------------

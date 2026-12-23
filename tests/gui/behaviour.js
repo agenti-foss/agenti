@@ -435,7 +435,7 @@ async function teamChatChecks(ctx, thinking) {
 // Account asks for none of it; opening a tab asks for that tab's, once.
 async function settingsPaneChecks(ctx) {
   const tabReads = { engagement: ["/engagement", "/context/org"], users: ["/admin/users", "/admin/bindings"],
-                     platform: ["/admin/policy", "/dashboard", "/admin/prices"], agents: ["/agents"] };
+                     platform: ["/admin/policy", "/dashboard"], agents: ["/agents"] };
   const all = Object.values(tabReads).flat();
   const { p, errors } = await openPage(ctx, "signed-in", "/settings.html");
   const asked = [];
@@ -455,14 +455,6 @@ async function settingsPaneChecks(ctx) {
   }
   const summary = await p.evaluate(() => document.getElementById("eng-summary").textContent);
   check("settings: the engagement card is painted", /LAB-01/.test(summary), summary.trim().slice(0, 60));
-  // Model prices (price_list.py): the list in force, and with the daily update
-  // off, the host command to turn it on and no "Check now" button.
-  await p.click('#settings-tabs [data-pane="platform"]');
-  const prices = await p.textContent("#prices-state");
-  check("settings: Model prices names the list in force and how to turn the daily update on",
-    /Shipped with this version of Agenti: prices as of 2026-12-22/.test(prices) && /set-policy price-update on/.test(prices),
-    prices.trim().slice(0, 120));
-  check("settings: no Check now while the daily update is off", await p.isHidden("#prices-check-row"));
   check("settings: no script errors", errors.length === 0, errors);
   await p.close();
 }
@@ -516,7 +508,7 @@ async function modelMenuChecks(ctx) {
 }
 
 // Settings → Engagement: the models operators can use are ticked, not typed. What is ticked is
-// exactly what is saved (an old alias becomes the models it covered), and a price needs both amounts.
+// exactly what is saved (an old alias becomes the models it covered).
 async function engagementModelChecks(ctx) {
   const { p, errors } = await openPage(ctx, "signed-in", "/settings.html#engagement");
   await p.click("#eng-edit-btn");
@@ -542,12 +534,8 @@ async function engagementModelChecks(ctx) {
   body = await saved();
   check("engagement models: All ChatGPT models saves openai:* in place of the single models",
     body && body.allowed_models.includes("openai:*") && !body.allowed_models.includes("openai:gpt-5.6-terra"), body && body.allowed_models);
-  check("engagement models: the prices already set are kept", body && JSON.stringify(body.model_prices) === JSON.stringify({ "openai:gpt-5.6-terra": [2, 12] }), body && body.model_prices);
-  await p.click("#eng2-add-price");
-  await p.fill("#eng2-model-prices .eng-price-row:last-child [data-price=model]", "openai:my-finetune");
-  body = await saved();
-  check("engagement models: a price with no amounts is refused, in words",
-    body === null && /two amounts/.test(await p.textContent("#engagement-banner")), await p.textContent("#engagement-banner"));
+  check("engagement models: a save sends no prices, so rates set at a terminal stay as they are",
+    body && !("model_prices" in body), body && body.model_prices);
   check("engagement models: no script errors", errors.length === 0, errors);
   await p.close();
 }

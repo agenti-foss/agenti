@@ -457,8 +457,7 @@
     "webauthn-enabled": "on",
     "update-check": "off",
     "require-2fa": "on",
-    "engagement-second-approver": "off",
-    "price-update": "off"
+    "engagement-second-approver": "off"
    }
   },
   "GET /admin/tool-settings/enum": {
@@ -3109,28 +3108,6 @@
      "prompt_bytes": 20000,
      "name": 32
     }
-   }
-  },
-  "GET /admin/prices": {
-   "status": 200,
-   "body": {
-    "enabled": false,
-    "enable_command": "sudo agenti admin set-policy price-update on",
-    "disable_command": "sudo agenti admin set-policy price-update off",
-    "lists": [
-     {
-      "source": "shipped",
-      "as_of": "2026-12-22"
-     }
-    ],
-    "newest_as_of": "2026-12-22",
-    "last_check": null,
-    "unpriced": {},
-    "models_note": null,
-    "model_errors": {},
-    "stale": false,
-    "signed_age_days": null,
-    "outcome": null
    }
   }
  }

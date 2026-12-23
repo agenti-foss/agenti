@@ -716,18 +716,6 @@ PROBES
     else
         fail "agenti-retention.timer is not active — the 30-day sweep will not run"; rc=1
     fi
-    # The daily price update: armed always, downloading only with the
-    # price-update policy on (price_list.py); its key must be one openssl reads.
-    if systemctl is-active --quiet agenti-prices.timer; then
-        ok "agenti-prices.timer is armed (daily model price update; it downloads only if the price-update policy is on)"
-    else
-        fail "agenti-prices.timer is not active — re-run: sudo dpkg-reconfigure agenti"; rc=1
-    fi
-    if openssl pkey -pubin -in "$AGENTI_LIBDIR/price-list.pub" -noout 2>/dev/null; then
-        ok "the price list's signing key is in place"
-    else
-        fail "$AGENTI_LIBDIR/price-list.pub is missing or unreadable — downloaded price lists cannot be checked; reinstall Agenti"; rc=1
-    fi
     return $rc
 }
 

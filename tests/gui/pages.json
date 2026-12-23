@@ -35,7 +35,7 @@
     {"name": "settings-providers", "as": "signed-in", "path": "/settings.html#providers", "ready": "#pane-providers .provider-card"},
     {"name": "settings-engagement", "as": "signed-in", "path": "/settings.html#engagement", "ready": "#pane-engagement:not([hidden])"},
     {"name": "settings-engagement-dialog", "as": "signed-in", "path": "/settings.html#engagement", "click": "#eng-edit-btn", "ready": "#engagement-save"},
-    {"name": "settings-engagement-models", "as": "signed-in", "path": "/settings.html#engagement", "click": ["#eng-edit-btn", "#eng2-add-price"], "ready": "#eng2-models .eng-model"},
+    {"name": "settings-engagement-models", "as": "signed-in", "path": "/settings.html#engagement", "click": "#eng-edit-btn", "ready": "#eng2-models .eng-model"},
     {"name": "settings-engagement-pending", "as": "signed-in-pending", "path": "/settings.html#engagement", "ready": "#eng-card.attention"},
     {"name": "settings-engagement-pending-review", "as": "signed-in-pending", "path": "/settings.html#engagement", "click": "#eng-edit-btn", "ready": "#engagement-approve-pending:not([hidden])"},
     {"name": "settings-engagement-pending-mine", "as": "signed-in-pending-mine", "path": "/settings.html#engagement", "click": "#eng-edit-btn", "ready": "#engagement-withdraw-pending:not([hidden])"},

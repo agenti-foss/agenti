@@ -90,8 +90,7 @@ test creation/deletion, disabled afterwards.
    empty file (a built one with unchecked programs: CAP_SYS_ADMIN, bounding set only, for bwrap); AF_PACKET: trafficmon, and a run with a private network (carve-out C; a packet socket still needs CAP_NET_RAW, which it holds only inside that network); native syscalls only (N13); file-analysis agents and trafficmon (its parsers) get `CAP_SYS_ADMIN` in the
    **bounding set only** for bubblewrap).
 5. **Agent run units are never `systemctl enable`d** (only the GUI, the relay's port
-   socket (2026-10-23), the retention timer, the price timer (2026-12-22; it downloads
-   only with the `price-update` policy on) and `agenti-keys` (a oneshot unlocking
+   socket (2026-10-23), the retention timer and `agenti-keys` (a oneshot unlocking
    TPM-sealed keys) start on boot). **API keys are encrypted at all times**
    (2026-11-08, `keystore.py`): `secrets.enc` root 0600, sealed by TPM > vault >
    key passphrase; unlocked copies only in `/run/agenti-keys` (tmpfs noswap, root
@@ -270,12 +269,6 @@ from `/proc/<pid>/mountinfo`.
   caller identity, redaction, approvals, audit trail, forged records, run limits, run-written
   text, release expiry, vault moves): one entry per area in `docs/hardening.md`. Read the
   entry before touching that area, and update it with the code.
-- **Prices:** a run's cost = provider token counts x price (Claude: the SDK's own figure).
-  `model_registry.price_for`: the admin's price, else the shipped `model-prices.json` merged model
-  by model with the newer signed download (`price_list.py`, opt-in policy `price-update`, daily
-  timer; signed by agenti-foss/model-prices, key `price-list.pub`). Cached input has its own rate.
-  No price: the run still goes, turn/time-bounded, cost "not tracked". Settings → Platform lists
-  allowed models with no price. Detail: `docs/hardening.md`, "Model price list".
 - **Retention:** run working data, history rows, files and analysis output age
   out after 30 days (`agenti-retention.timer`); reports stay; kept outputs are
   permanent and quota-gated (`output:promote`, Keep this report).

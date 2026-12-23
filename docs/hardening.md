@@ -118,19 +118,3 @@ of these mechanisms, update its entry here.
   masscan and nmap -sS found the lab target's ports; a SYN to 192.0.2.1 and a forged source were
   counted as dropped and never seen on the real NIC (tcpdump). `agenti verify` runs
   `private_net.py selftest` (a pretend run, nothing sent; checks and leaves nothing).
-- **Model price list (2026-12-22, user's decisions: signed daily list, off by default, unpriced models
-  still run):** a run's dollar budget is only as good as its prices, so a forged list (prices too low)
-  would let runs overspend; it never grants access. `price_list.py` (root, `agenti admin prices
-  --update`, `agenti-prices.timer` daily) makes NO request unless root set the platform policy
-  `price-update` on (the API reads the state and may ask for a check, never set the policy). It GETs
-  `model-prices.signed` from agenti-foss/model-prices' "current" release: HTTPS only, also after
-  redirects; at most 1 MB; 20 s. Accepted only if its Ed25519 signature matches the shipped
-  `price-list.pub` (`openssl pkeyutl -verify -rawin`), it follows the list rules
-  (`model_registry.price_list_problems`, the same as the publisher's `tools/prices.py`: known
-  providers, model-id shape, prices 0-10000, cached <= input), and its `serial` is not below the kept
-  one (no replay of an old signed list). Kept in `/var/lib/agenti/prices/` (root 0755, files 0644:
-  runs and the API read it); readers (`model_registry._read_list`) take it only as a regular file,
-  O_NOFOLLOW, owned by root (or the reading account, in tests) and writable by nobody else, and
-  merge it with the shipped list model by model, the newer `as_of` winning. A failed or refused
-  download changes nothing. The signing key's private half is the publisher repo's Actions secret
-  (+ an offline copy); the publisher signs only `main`, and a person merges every price change.
