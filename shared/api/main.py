@@ -28,12 +28,13 @@ Deliberately NOT exposed:
   - creating accounts or granting/restoring authority without a grant: the web
     tier opens neither identity store, and every such change needs a
     re-authenticated, single-use grant agenti-authd mints (invariant 9).
-  - vault unlock/lock/passphrase — NEVER exposed. The vault passphrase must
-    never pass through any programmatic channel. Not deferred — refused.
+  - vault lock/passphrase change/disable — terminal only. The web may turn the
+    vault on (decision 6) and unlock it after a restart (user's decision,
+    2026-12-22), each behind a fresh grant, the passphrase in the request body
+    and on stdin only.
   - keys lock/passphrase change/reset, and reading a key in any form —
     terminal only. The web may unlock the API keys and set their FIRST key
-    passphrase (operator decision 2026-11-08), each behind a fresh grant; the
-    key passphrase is a different secret from the vault's.
+    passphrase (operator decision 2026-11-08), each behind a fresh grant.
 """
 from __future__ import annotations
 

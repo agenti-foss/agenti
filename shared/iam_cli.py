@@ -100,6 +100,7 @@ from iam import (
     web_approve_tool,
     web_approve_keys,
     web_approve_vault_enable,
+    web_approve_vault_unlock,
     web_bind,
     web_delete_principal,
     web_disable_principal,
@@ -123,7 +124,7 @@ mint-enrolment-link outputs-delete outputs-view passkey-commit passkey-list
 password-reset-check password-reset-consume policy rename-user reset-user-mfa reset-user-password
 self set-webauthn setup-first-admin user-history web-bind
 approve-agent-build approve-api-key approve-context-edit approve-engagement approve-exploit-action
-approve-keys approve-vault-enable approve-agent-scope approve-tool
+approve-keys approve-vault-enable approve-vault-unlock approve-agent-scope approve-tool
 can user-exists dashboard-access engagement-policy outputs-path outputs-list outputs-usage user
 """.split())
 # Of those, the ones with sub-verbs: only these sub-verbs.
@@ -475,6 +476,11 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
             q = add("approve-vault-enable", "consume a vault-enable approval grant for exactly this "
                     "container size and return who approved it — agenti vault enable does the work")
             q.add_argument("--size", required=True)
+            q.add_argument("--grant", required=True)
+
+        if _want("approve-vault-unlock"):
+            q = add("approve-vault-unlock", "consume a vault-unlock approval grant and return who "
+                    "approved it — agenti vault unlock does the work")
             q.add_argument("--grant", required=True)
 
         if _want("approve-keys"):
@@ -1082,6 +1088,9 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
 
         if a.cmd == "approve-vault-enable":
             return approved(web_approve_vault_enable, a.size)
+
+        if a.cmd == "approve-vault-unlock":
+            return approved(web_approve_vault_unlock)
 
         if a.cmd == "approve-api-key":
             return approved(web_approve_api_key, a.sha256)

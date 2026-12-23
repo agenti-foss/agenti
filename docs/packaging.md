@@ -111,7 +111,7 @@ Re-runnable; each step says when it is already done and can be skipped.
   (`chattr +i`), so with the vault locked nothing can write data to the
   unencrypted disk by mistake.
 - When enabled: after a boot nothing that needs data runs until
-  `sudo agenti vault unlock`; run units assert the mount, as today.
+  `sudo agenti vault unlock`, or an admin in the browser; run units assert the mount, as today.
 - `sudo agenti vault disable`: move the data back out (asks first).
 - Recommended instead, where possible: the operating system's full-disk
   encryption (Kali's installer offers it).

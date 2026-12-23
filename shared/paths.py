@@ -72,3 +72,7 @@ def keys_run() -> Path:
 
 def vault_enabled() -> bool:
     return (etc() / "vault.conf").is_file()
+
+
+def vault_locked() -> bool:
+    return vault_enabled() and not os.path.ismount(data_root())

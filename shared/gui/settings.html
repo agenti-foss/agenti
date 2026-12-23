@@ -303,6 +303,7 @@
             <h2 class="ih" data-icon="lock">Vault<button type="button" class="info-tip" aria-label="More information" data-tip="The vault keeps reports, scans and attached files in an encrypted container on this server. API keys are encrypted either way."></button></h2>
             <div id="vault-banner" class="banner"></div>
             <div id="vault-state" class="stack" style="gap:6px;"></div>
+            <div class="row" id="vault-unlock-row" style="margin-top:12px;" hidden><button type="button" class="btn btn-primary" id="vault-unlock-btn" data-icon="lock">Unlock the vault</button></div>
             <div class="row" id="vault-on-row" style="margin-top:12px;" hidden><button type="button" class="btn btn-primary" id="vault-on-btn" data-icon="lock">Turn on the vault</button></div>
           </div>
 
@@ -509,7 +510,7 @@
       <ul class="hint" style="margin:0; padding-left:1.2em;">
         <li><strong>There is no recovery if the passphrase is lost.</strong> Not even an admin can get the data back.</li>
         <li id="vault-replaces-key" hidden><strong>It replaces your API key passphrase.</strong> Unlocking the vault unlocks the API keys too, so this is the only one you need to keep from now on. You can use the same passphrase again or choose a new one.</li>
-        <li>After <strong>every restart</strong> of the server, someone must unlock it at the server's terminal: <code>sudo agenti vault unlock</code>. Until then nobody can start an agent or read a report (signing in still works).</li>
+        <li>After <strong>every restart</strong> of the server, an admin must unlock it, here in the browser or at the server's terminal. Until then nobody can start an agent or read a report (signing in still works).</li>
         <li>No run may be going while it is turned on. It takes a few minutes.</li>
       </ul>
       <div class="field">
@@ -527,7 +528,7 @@
         <label for="vault-pass2">The same passphrase again</label>
         <input type="password" id="vault-pass2" minlength="12" maxlength="512" autocomplete="new-password" required>
       </div>
-      <label class="check-row"><input type="checkbox" id="vault-ack" required> <span>I have stored the passphrase somewhere safe, and I understand it must be typed at the server after every restart.</span></label>
+      <label class="check-row"><input type="checkbox" id="vault-ack" required> <span>I have stored the passphrase somewhere safe, and I understand it must be typed after every restart of the server.</span></label>
       <div class="btn-row">
         <button type="submit" class="btn btn-primary" data-icon="lock">Continue</button>
         <button type="button" class="btn" id="vault-cancel" data-dialog-close>Cancel</button>

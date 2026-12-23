@@ -126,7 +126,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     if (keys.state === "locked") {
       kb.className = "banner err";
       kb.innerHTML = `<strong>The API keys are locked after a restart.</strong> No run can start until they are unlocked. `
-        + (keys.seal === "vault" ? `Unlock the vault at the server: <code>sudo agenti vault unlock</code>`
+        + (keys.seal === "vault" ? `They unlock with the vault, at the server: <code>sudo agenti vault unlock</code>`
            : admin ? `<a href="settings.html#platform">Unlock them</a> in Settings → Platform.`
            : `Ask an admin to unlock them (Settings → Platform).`);
     } else {
@@ -140,8 +140,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   }
 
   if (dash.vault === "locked") {
-    Agenti.banner(pageBanner, "err",
-      "The vault is locked — no agent can run, and reports can't be read, until someone unlocks it on the host: sudo agenti vault unlock");
+    await Agenti.vaultLockedBanner();
   } else if (dash.storage && dash.storage.encrypted === false) {
     // Decision 5 (audit run 1): runs work on an unencrypted disk, and every
     // dashboard says so, with the way to fix it.

@@ -185,11 +185,13 @@ def check(argv: list[str]) -> None:
     if first == "dashboard":
         return
     if first == "vault":
-        # Only turning it on, with its grant (decision 6); the passphrase is the
-        # request body on stdin. Everything else about the vault is terminal-only.
+        # Only turning it on (decision 6) and unlocking it (user, 2026-12-22),
+        # each with its grant; the passphrase is the request body on stdin.
+        # Everything else about the vault is terminal-only.
         rest = argv[2:]
-        _need(len(argv) > 1 and argv[1] == "enable"
-              and all(a.startswith(("--size=", "--grant=")) for a in rest)
+        takes = {"enable": ("--size=", "--grant="), "unlock": ("--grant=",)}
+        _need(len(argv) > 1 and argv[1] in takes
+              and all(a.startswith(takes[argv[1]]) for a in rest)
               and any(a.startswith("--grant=") for a in rest), f"vault {argv[1:2]}")
         return
     if first == "keys":

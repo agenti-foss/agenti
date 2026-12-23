@@ -36,7 +36,9 @@
 #   vault.sh unlock | lock
 #   vault.sh passphrase             change it (the data is not touched)
 #
-# NEVER handles the passphrase itself: cryptsetup prompts for it on the terminal.
+# At the terminal it NEVER handles the passphrase itself: cryptsetup prompts for
+# it. From the browser (enable, unlock) it arrives on stdin and goes straight to
+# cryptsetup's stdin.
 set -euo pipefail
 
 HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
@@ -381,12 +383,63 @@ EOF
 
 
 # ---------------------------------------------------------------------------
+# Wrong passphrases from the browser, one epoch second per line. Each attempt
+# already costs an admin a fresh re-authentication; this also stops a taken-over
+# admin session from guessing on. The terminal is never limited: whoever is
+# root there could copy the container and guess offline anyway.
+WEB_TRIES="${AGENTI_VAULT_TRIES:-/run/agenti-vault.tries}" WEB_TRIES_MAX=5 WEB_TRIES_WINDOW=900
+web_tries_left() {
+    local since n=0
+    since=$(( $(date +%s) - WEB_TRIES_WINDOW ))
+    [[ ! -f "$WEB_TRIES" ]] || n=$(awk -v s="$since" '$1 + 0 > s' "$WEB_TRIES" | wc -l)
+    (( n < WEB_TRIES_MAX ))
+}
+# The exit statuses cmd_vault_unlock_web (agenti) tells apart.
+WRONG_PASSPHRASE=3 TOO_MANY_TRIES=4
+
+unlock_keys() {
+    local ks_out state
+    if ks_out=$(agenti_keystore unlock --auto 2>/dev/null); then
+        state=$(printf '%s' "$ks_out" | agenti_json_field state)
+        [[ "$state" != unlocked ]] || ok "API keys unlocked"
+        [[ "$state" != locked ]] \
+            || warn "the API keys use their own passphrase: sudo agenti keys unlock"
+    else
+        warn "the API keys did not unlock: $(printf '%s' "$ks_out" | agenti_json_field error)"
+    fi
+}
+
+# --passphrase-stdin: the browser's path (user's decision, 2026-12-22), reached
+# only through `agenti vault unlock --grant` after an admin re-authenticated.
+# The passphrase is one line on stdin, held in this shell's memory and handed
+# to cryptsetup on its stdin: never an argument, a file or a log line.
 cmd_unlock() {
+    local from_stdin=0 pp="" rc=0
+    case "${1:-}" in
+        "") ;;
+        --passphrase-stdin) from_stdin=1; IFS= read -r pp || true ;;
+        *) die "unknown option for vault unlock: $1" ;;
+    esac
     agenti_vault_enabled || { ok "the vault is off — there is nothing to unlock (data: $DATA)"; exit 0; }
     need_cryptsetup
     [[ -f "$IMG" ]] || die "the container $IMG is missing (vault enabled in $AGENTI_VAULT_CONF)."
-    if is_mounted; then ok "already unlocked and mounted at $DATA"; exit 0; fi
-    if ! is_open; then
+    # The keys too: locked on their own (agenti keys lock), they open with the vault.
+    if is_mounted; then ok "already unlocked and mounted at $DATA"; unlock_keys; exit 0; fi
+    if [[ $from_stdin -eq 1 ]]; then
+        web_tries_left || { echo "ERROR: too many wrong passphrases" >&2; exit "$TOO_MANY_TRIES"; }
+        # An open but unmounted container still asks for the passphrase here.
+        local -a how=(open --key-file=- "$IMG" "$MAPPER")
+        ! is_open || how=(open --test-passphrase --key-file=- "$IMG")
+        printf '%s' "$pp" | cryptsetup "${how[@]}" || rc=$?
+        pp=""
+        if [[ $rc -eq 2 ]]; then        # cryptsetup: no key slot opens with it
+            ( umask 077; date +%s >> "$WEB_TRIES" )
+            echo "ERROR: that is not the vault passphrase" >&2; exit "$WRONG_PASSPHRASE"
+        fi
+        [[ $rc -eq 0 ]] || die "the container could not be opened (cryptsetup exit $rc)"
+        rm -f "$WEB_TRIES"
+        ok "LUKS opened"
+    elif ! is_open; then
         # Do not guess a cause: a wrong passphrase, a canceled prompt and a
         # damaged header all exit non-zero, and guessing wrong makes a harmless
         # cancel look like data loss.
@@ -406,15 +459,7 @@ cmd_unlock() {
     chown root:root "$DATA"; chmod 0751 "$DATA"
     ok "mounted at $DATA"
     provision_data
-    local ks_out state
-    if ks_out=$(agenti_keystore unlock --auto 2>/dev/null); then
-        state=$(printf '%s' "$ks_out" | agenti_json_field state)
-        [[ "$state" != unlocked ]] || ok "API keys unlocked"
-        [[ "$state" != locked ]] \
-            || warn "the API keys use their own passphrase: sudo agenti keys unlock"
-    else
-        warn "the API keys did not unlock: $(printf '%s' "$ks_out" | agenti_json_field error)"
-    fi
+    unlock_keys
     echo; echo "unlocked. Agents can run until you lock or power off."
 }
 
@@ -463,7 +508,7 @@ case "$verb" in
     status)     cmd_status ;;
     enable)     cmd_enable "$@" ;;
     disable)    cmd_disable ;;
-    unlock)     cmd_unlock ;;
+    unlock)     cmd_unlock "$@" ;;
     lock)       cmd_lock ;;
     passphrase) cmd_passphrase ;;
     *) usage >&2; die "unknown vault command '$verb'" ;;

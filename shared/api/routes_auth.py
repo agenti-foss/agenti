@@ -23,6 +23,7 @@ from routes_common import (
     _call,
     _client_addr,
 )
+import paths
 import sessions
 from authd_client import AuthdError, call as authd_call
 from rbac import Caller, _authd, authenticated, require, resolved_access
@@ -118,6 +119,9 @@ def me(caller: Caller = Depends(authenticated())) -> dict:
         "authenticated_via": caller.via,
         "role": access["role"],
         "permissions": list(access["permissions"]),
+        # Every page's top bar asks this, so every page can say it (the
+        # vault-locked banner; only an admin gets its Unlock button).
+        "vault_locked": paths.vault_locked(),
         # Session callers only (a key has no second factor): whether 2FA is
         # enrolled, and whether the require-2fa policy is holding this session
         # to the enrollment routes until it is (rbac.MFA_SETUP_ALLOWED_PATHS).

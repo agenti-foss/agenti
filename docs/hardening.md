@@ -118,3 +118,15 @@ of these mechanisms, update its entry here.
   masscan and nmap -sS found the lab target's ports; a SYN to 192.0.2.1 and a forged source were
   counted as dropped and never seen on the real NIC (tcpdump). `agenti verify` runs
   `private_net.py selftest` (a pretend run, nothing sent; checks and leaves nothing).
+- **Unlocking the vault from the browser (user's decision, 2026-12-22, replacing "never exposed"):**
+  the web tier may turn the vault on and unlock it; lock, disable and passphrase changes stay at the
+  terminal. `POST /admin/vault/unlock` (iam:manage) spends a fresh `vault-unlock` grant (no grace),
+  the passphrase goes request body → stdin of the bridge → stdin of `vault.sh unlock
+  --passphrase-stdin` (its own systemd job, so the mount is the host's) → stdin of cryptsetup: never
+  an argument, a file or a log line. Wrong ones (cryptsetup exit 2 → exit 3 → code
+  `vault-passphrase`) are counted in `/run/agenti-vault.tries`, under the vault's lock: 5 in 15 min
+  and this path refuses before asking cryptsetup (code `vault-tries`); the terminal is never limited.
+  An open but unmounted container is still checked (`--test-passphrase`). Each attempt is logged:
+  `VAULT_UNLOCK | by=… | via=api | rc=…`. What remains: whoever controls the web tier can capture a
+  passphrase typed there (already true of enable). `/auth/me` says `vault_locked`, so every page
+  shows the banner to everyone signed in; only an admin gets the button, and root re-checks.

@@ -44,7 +44,7 @@ A summary; `MEMORY.md` has the full build standards for every review and build.
    history found bugs that review could not; expect the same.
 5. **Reports to the operator: plain language first**, mechanism detail in the
    history file, not the chat reply.
-6. **Never handle the vault passphrase.** Never ask for it; the operator types it.
+6. **Never handle the operator's vault passphrase.** Never ask for it; they type it.
 
 **Test accounts:** an admin and two operators (password, TOTP, passkey; two are needed
 to test "someone else's run"), credentials out of the repo; throwaway accounts only to
@@ -98,7 +98,7 @@ test creation/deletion, disabled afterwards.
    verb returns a key; the web may only unlock / set the first passphrase (grant). **The vault is optional** (operator decision
    2026-10-20; full-disk encryption recommended instead): when on, the data root
    is a LUKS container, nothing that needs data runs until `agenti vault
-   unlock`, and locked it is an empty `chattr +i` folder. Code is never inside.
+   unlock` (or an admin in the browser, grant + passphrase on stdin: 2026-12-22; lock/disable/change: terminal only), and locked it is an empty `chattr +i` folder. Code is never inside.
 6. **Auditability.** Every validation decision, run, operator message, grant and
    authz decision is logged; reports reproduce every operator input and name
    every attached file with its SHA-256.

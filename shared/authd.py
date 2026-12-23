@@ -530,7 +530,7 @@ class Service:
                  "bind", "rename-principal", "delete-principal", "enable-principal", "disable-principal",
                  "reset-password", "reset-mfa",
                  "edit-context", "build-agent", "remove-agent", "update-agent", "edit-catalog",
-                 "action-approve", "action-reject", "vault-enable", "set-api-key",
+                 "action-approve", "action-reject", "vault-enable", "vault-unlock", "set-api-key",
                  "keys-unlock", "keys-seal", "agent-scope-set", "tool-approve")
 
     @staticmethod
@@ -658,6 +658,11 @@ class Service:
             if not re.fullmatch(r"[1-9][0-9]{0,3}G", size):
                 raise AuthError(400, "action.size must be whole gigabytes, like 8G")
             return ga.vault_enable(size, resource)
+
+        if op == "vault-unlock":
+            # Unlocking the vault after a restart. Bound to the op alone; the
+            # passphrase never comes here.
+            return ga.vault_unlock(resource)
 
         if op in iam.KEYS_OPS:
             # Settings → Platform → API key encryption: unlock the keys after a

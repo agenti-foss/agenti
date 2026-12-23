@@ -246,7 +246,7 @@ commands to delete it yourself. A script can answer yes in advance:
 | *this identity store is from an older Agenti (schema v1…)* | Agenti supports fresh installs only. Move the old store aside (the message gives the exact command) and run `sudo agenti setup`. |
 | *no Anthropic API key reached this run* | No key is set at any level. **Settings → AI providers**, or `sudo agenti setup`, or set one for the agent or the user (above). |
 | The web interface does not load | `agenti gui status`, then `sudo agenti gui logs -n 40` |
-| *the vault is locked* | `sudo agenti vault unlock` (see **The vault**) |
+| *the vault is locked* | An admin unlocks it in the browser, or `sudo agenti vault unlock` (see **The vault**) |
 | *…is not approved as it stands* | An admin opens Settings → Engagement and presses **Save and close** (with the second approver on, another admin approves it). |
 | *REFUSING: target … is outside the authorized engagement scope* | The target isn't in the engagement. Pick one inside it, or have an admin add it. |
 | *…the engagement change by … does not cover it* | A change waits for another admin; until it is decided, a run must fit both versions. See [The engagement](engagement.md). |

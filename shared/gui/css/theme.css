@@ -2602,6 +2602,7 @@ mark.docs-mark.docs-mark-on {
 .banner-card .banner-text { min-width: 0; color: var(--text-dim); font-size: 0.86rem; line-height: 1.5; }
 .banner-card .banner-title { display: block; margin-bottom: 2px; color: var(--text); font-weight: 600; font-size: 0.9rem; }
 .banner-card .banner-text a { font-weight: 550; }
+.vault-unlock-btn { display: flex; margin-top: var(--space-2); }
 .banner-card > .banner-x {
   position: absolute; top: 9px; right: 9px; width: 26px; height: 26px; min-height: 0; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;

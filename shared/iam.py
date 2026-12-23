@@ -783,6 +783,13 @@ def web_approve_vault_enable(conn, runtime, size: str, grant_id: str) -> str:
     return _consume_admin_grant(conn, runtime, grant_id, action, ORG_RESOURCE)
 
 
+def web_approve_vault_unlock(conn, runtime, grant_id: str) -> str:
+    """Consumes a 'vault-unlock' grant and re-checks, fresh, that the approver
+    is an admin (unlocking lets runs start again: invariant 9). Returns the
+    approver; vault.sh does the work, the passphrase never comes here."""
+    return _consume_admin_grant(conn, runtime, grant_id, ga.vault_unlock(ORG_RESOURCE), ORG_RESOURCE)
+
+
 KEYS_OPS = ("keys-unlock", "keys-seal")
 
 
@@ -2031,7 +2038,7 @@ def _require_data_mounted(what: str) -> None:
     and own API key under the data root. With the vault on and locked that
     folder is an empty mount point, so nothing would move, and the next account
     given the old name would inherit it all (audit run 3, F37)."""
-    if paths.vault_enabled() and not os.path.ismount(paths.data_root()):
+    if paths.vault_locked():
         raise IAMError(f"the vault is locked, so the account's data cannot be {what} — unlock it "
                        f"first (sudo agenti vault unlock), then try again. Nothing was changed.")
 

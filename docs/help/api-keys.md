@@ -17,7 +17,7 @@
 | This server has | The keys unlock | You do |
 |---|---|---|
 | A **TPM** security chip | by themselves, at every start-up | nothing |
-| The **vault** turned on | together with the vault | `sudo agenti vault unlock`, as before |
+| The **vault** turned on | together with the vault | unlock the vault after every restart, in the browser or with `sudo agenti vault unlock` |
 | Neither | with a **key passphrase** you chose | unlock after every restart: Settings → Platform → **API key encryption**, or `sudo agenti keys unlock` |
 
 Settings → Platform → **API key encryption** always shows which one applies
@@ -88,7 +88,7 @@ start until they are unlocked again.
 | Message | What it means | What to do |
 |---|---|---|
 | "The API keys are locked: unlock them in Settings → Platform…" | The server restarted, and the keys use a key passphrase. | Unlock them (above). |
-| "the API keys are locked with the vault" | The keys unlock with the vault, which is locked. | `sudo agenti vault unlock` |
+| "the API keys are locked with the vault" | The keys unlock with the vault, which is locked. | Unlock the vault: the button in the browser, or `sudo agenti vault unlock` |
 | "this machine has no TPM chip and the vault is off, so the API keys need a key passphrase" | The first key on this server needs a passphrase. | Fill in the key passphrase fields when saving the key. |
 | "that is not the key passphrase" | A typo, or the wrong passphrase. | Try again. Forgotten? See above. |
 | "this machine's TPM no longer unseals the API keys" | New motherboard, or the TPM was cleared. | `sudo agenti keys reset`, then save the keys again. |

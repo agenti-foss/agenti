@@ -474,10 +474,65 @@ async function vaultWindowChecks(ctx) {
     const told = await p.isVisible("#vault-replaces-key");
     check(`vault window: keys sealed by ${seal}: ${seal === "passphrase" ? "says the vault's passphrase replaces the key passphrase" : "says nothing about a key passphrase"}`,
       told === (seal === "passphrase"));
-    if (process.env.SHOT && told) await p.screenshot({ path: process.env.SHOT });
     check(`vault window (${seal}): no script errors`, errors.length === 0, errors);
     await p.close();
   }
+}
+
+// A locked vault (user, 2026-12-22): the banner is on every page for everyone who signs in; only an
+// admin gets the button. It asks for the passphrase, then who you are; a wrong one asks again.
+async function vaultLockedChecks(ctx) {
+  const open = async (page, admin) => {
+    const { p, errors } = await openPage(ctx, "signed-in", "/docs.html");
+    await p.route("**/auth/me", async (r) => {
+      const res = await r.fetch(), me = await res.json();
+      await r.fulfill({ response: res, json: { ...me, vault_locked: true,
+        permissions: admin ? me.permissions : me.permissions.filter((x) => !x.startsWith("iam:")) } });
+    });
+    await p.goto(new URL(page, p.url()).href);
+    await p.waitForSelector("#vault-locked-banner.show");
+    return { p, errors };
+  };
+  for (const page of ["/dashboard.html", "/launch.html", "/settings.html", "/docs.html"]) {
+    const { p } = await open(page, false);
+    check(`vault locked: an operator on ${page} is told to ask an admin, with no button`,
+      /Ask an admin to unlock it/.test(await p.textContent("#vault-locked-banner")) && !(await p.$(".vault-unlock-btn")));
+    await p.close();
+  }
+  const { p, errors } = await open("/dashboard.html", true);
+  check("vault locked: one banner, not one per refused call", (await p.$$("#vault-locked-banner")).length === 1);
+  const sent = [];
+  await p.route("**/admin/vault/unlock", async (r) => {
+    sent.push(r.request().postDataJSON());
+    await r.fulfill(sent.length === 1
+      ? { status: 400, headers: { "X-Agenti-Code": "vault-passphrase" }, json: { detail: "That isn't the vault passphrase. Check it and try again." } }
+      : { status: 200, json: { ok: true, vault: "unlocked" } });
+  });
+  if (process.env.SHOT) await p.screenshot({ path: `${process.env.SHOT}-banner.png` });
+  await p.click(".vault-unlock-btn");
+  await p.waitForSelector("#agenti-ask-dialog[open]");
+  check("vault locked: the passphrase is hidden while typed", await p.getAttribute("#ask-input", "type") === "password");
+  if (process.env.SHOT) await p.screenshot({ path: `${process.env.SHOT}-ask.png` });
+  const approve = async (pass) => {
+    await p.fill("#ask-input", pass);
+    await p.click("#agenti-ask-dialog .ask-go");
+    await p.waitForSelector("#approval-password", { state: "visible" });
+    await p.fill("#approval-password", "pw");
+    if (await p.isVisible("#approval-code")) await p.fill("#approval-code", "123456");
+    await p.click(".approval-confirm");
+  };
+  await approve("wrong one ");
+  await p.waitForSelector("#agenti-ask-dialog[open] .ask-error.show");
+  check("vault locked: a wrong passphrase asks again and says why, the field empty",
+    /isn't the vault passphrase/.test(await p.textContent(".ask-error")) && await p.inputValue("#ask-input") === "");
+  if (process.env.SHOT) await p.screenshot({ path: `${process.env.SHOT}-wrong.png` });
+  const reloaded = p.waitForEvent("load");
+  await approve("the right one");
+  await reloaded;
+  check("vault locked: it is sent exactly as typed, with a fresh confirmation each time",
+    sent.length === 2 && sent[0].passphrase === "wrong one " && sent[1].passphrase === "the right one" && sent.every((b) => b.password === "pw"), sent.length);
+  check("vault locked: no script errors", errors.length === 0, errors);
+  await p.close();
 }
 
 // The launch page's model menu (models.js): reads like the Claude and ChatGPT
@@ -792,6 +847,7 @@ async function docsSearchChecks(ctx) {
     await dashboardCardChecks(ctx);
     await settingsPaneChecks(ctx);
     await vaultWindowChecks(ctx);
+    await vaultLockedChecks(ctx);
     await teamChatChecks(ctx, false);
     await teamChatChecks(ctx, true);
     await docsSearchChecks(ctx);

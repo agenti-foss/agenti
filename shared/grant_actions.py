@@ -114,6 +114,10 @@ def vault_enable(size: str, resource: str) -> dict:
     return {"op": "vault-enable", "size": size, "resource": resource}
 
 
+def vault_unlock(resource: str) -> dict:
+    return {"op": "vault-unlock", "resource": resource}
+
+
 def keys_op(op: str, resource: str) -> dict:
     """keys-unlock or keys-seal."""
     return {"op": op, "resource": resource}

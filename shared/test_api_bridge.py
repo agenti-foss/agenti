@@ -142,7 +142,12 @@ check("...while the console-only engagement verbs stay refused",
 check("create-user with a role passes only together with its approval grant",
       (allowed(["admin", "create-user", "x", "--kind", "user", "--role", "admin", "--grant=G"]),
        allowed(["admin", "create-user", "x", "--kind", "user", "--role", "admin"])), (True, False))
-check("decision 6: only 'vault enable' with its grant reaches root; every other vault verb is refused",
+check("vault unlock reaches root only with its grant and nothing else (user, 2026-12-22)",
+      (allowed(["vault", "unlock", "--grant=G", "--json"]), allowed(["vault", "unlock", "--grant=G", "--size=8G"]),
+       allowed(["vault", "unlock", "--grant=G", "--passphrase-stdin"]), allowed(["vault", "lock", "--grant=G"]),
+       allowed(["vault", "passphrase", "--grant=G"])),
+      (True, False, False, False, False))
+check("decision 6: 'vault enable' reaches root only with its grant; no grant, no unlock; never disable",
       (allowed(["vault", "enable", "--size=8G", "--grant=G", "--json"]),
        allowed(["vault", "enable", "--size=8G"]),
        allowed(["vault", "unlock"]), allowed(["vault", "disable", "--grant=G"]),
@@ -388,9 +393,10 @@ for _v, _ok in (("a long passphrase", True), ("two\nlines here!", False), ("tab\
     except ValueError:
         _got = False
     check(f"_no_control({_v!r}): {'kept' if _ok else 'refused'}", _got, _ok)
-check("all three passphrase fields use the Passphrase type (none a bare str)",
-      (_src.count("passphrase: Passphrase") + _src.count("passphrase: Optional[Passphrase]"),
-       "passphrase: Annotated[str" in _src or "passphrase: Optional[Annotated[str" in _src), (3, False))
+check("all four passphrase fields use a Passphrase type, which refuses line breaks (none a bare str)",
+      (_src.count("passphrase: Passphrase") + _src.count("passphrase: Optional[Passphrase]")
+       + _src.count("passphrase: ExistingPassphrase"),
+       "passphrase: Annotated[str" in _src or "passphrase: Optional[Annotated[str" in _src), (4, False))
 
 section("names: reserved words only in a command position, never for a user")
 for _kind, _name, _ok in (("agent", "admin", False), ("team", "engagement", False),

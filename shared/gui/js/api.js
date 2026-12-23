@@ -84,8 +84,9 @@ const Agenti = (() => {
       throw new ApiError(403, data.detail.message || "two-factor authentication must be set up first");
     }
     if (!res.ok) {
-      throw new ApiError(res.status, messageOf(data, res.statusText || `HTTP ${res.status}`),
-                         res.headers.get("X-Agenti-Code") || "");
+      const code = res.headers.get("X-Agenti-Code") || "";
+      if (code === "vault-locked") vaultLockedBanner();      // whatever page this is
+      throw new ApiError(res.status, messageOf(data, res.statusText || `HTTP ${res.status}`), code);
     }
     return data;
   }
@@ -388,7 +389,9 @@ const Agenti = (() => {
   // with Cancel focused, so Enter alone never confirms it. A newer question
   // replaces one still unanswered, which then answers "no".
   let _askDlg = null, _askFinish = null;
-  function ask({ title, body, ok, danger, word, input, notice } = {}) {
+  // input.secret: a passphrase (hidden while typed, kept exactly as typed).
+  // `error`: why the same question is asked again.
+  function ask({ title, body, ok, danger, word, input, notice, error } = {}) {
     if (!_askDlg) {
       _askDlg = document.createElement("dialog");
       _askDlg.id = "agenti-ask-dialog";
@@ -397,6 +400,7 @@ const Agenti = (() => {
         <form class="stack" method="dialog">
           <div class="approval-head"><span class="ask-icon"></span><h2 class="approval-title"></h2></div>
           <p class="approval-desc"></p>
+          <div class="banner err ask-error" role="alert"></div>
           <div class="field ask-field">
             <label for="ask-input"></label>
             <input type="text" id="ask-input" autocomplete="off" spellcheck="false">
@@ -415,19 +419,23 @@ const Agenti = (() => {
     const typed = word || input;
     dlg.classList.toggle("danger-modal", !!(danger || word));
     $(".approval-head").classList.toggle("danger-head", !!(danger || word));
-    $(".ask-icon").innerHTML = icon(danger || word ? "warning" : "info", 22);
+    $(".ask-icon").innerHTML = icon(danger || word ? "warning" : input && input.secret ? "lock" : "info", 22);
     $(".approval-title").textContent = title || "Are you sure?";
     $(".approval-desc").textContent = body || "";
     $(".approval-desc").hidden = !body;
     field.hidden = !typed;
     $('label[for="ask-input"]').textContent = word ? `Type ${word} to continue` : (input && input.label) || "";
+    const secret = !!(input && input.secret), read = () => (secret ? box.value : box.value.trim());
+    $(".ask-error").textContent = error || "";
+    $(".ask-error").classList.toggle("show", !!error);
+    box.type = secret ? "password" : "text";
     box.value = ""; box.placeholder = (input && input.placeholder) || "";
     box.classList.toggle("approval-confirm-input", !!word);
     box.autocapitalize = word ? "characters" : "sentences";
     go.className = `btn ask-go ${danger || word ? "btn-danger danger-go" : "btn-primary"}`;
     go.textContent = ok || (notice ? "OK" : word ? "Continue" : "Confirm");
     cancel.hidden = !!notice;
-    const ready = () => (word ? box.value.trim() === word : input ? !!box.value.trim() : true);
+    const ready = () => (word ? read() === word : input ? !!read() : true);
     go.disabled = !ready();
     return new Promise((resolve) => {
       let answer = notice ? true : input ? null : false;
@@ -435,7 +443,7 @@ const Agenti = (() => {
       const onSubmit = (e) => {
         e.preventDefault();
         if (!ready()) return;
-        answer = input ? box.value.trim() : true;
+        answer = input ? read() : true;
         dlg.close();
       };
       const onCancel = () => dlg.close();
@@ -447,6 +455,7 @@ const Agenti = (() => {
         form.removeEventListener("submit", onSubmit);
         cancel.removeEventListener("click", onCancel);
         dlg.removeEventListener("close", onClose);
+        if (secret) box.value = "";
         _askFinish = null;
         resolve(answer);
       };
@@ -616,6 +625,65 @@ const Agenti = (() => {
   function approvePost(path, body, opts) {
     return requireApproval({ ...opts, submit: (creds) => call("POST", path, { ...body, ...creds }) });
   }
+
+  // ---- the locked vault ----------------------------------------------------
+  // Unlock it (user, 2026-12-22): the passphrase window, then the approval
+  // popup. A wrong passphrase comes back to the passphrase window, which says
+  // so. True once it is unlocked, false if the person backed out.
+  async function unlockVault() {
+    let error = "";
+    for (;;) {
+      const passphrase = await ask({
+        title: "Unlock the vault", ok: "Continue", error,
+        body: "Type the vault passphrase. The vault and the API keys stay unlocked until the server restarts.",
+        input: { label: "Vault passphrase", secret: true },
+      });
+      if (passphrase === null) return false;
+      const r = await requireApproval({
+        title: "Unlock the vault", description: "Confirm it's you to unlock the vault.",
+        submit: (creds) => call("POST", "admin/vault/unlock", { passphrase, ...creds }).catch((err) => {
+          if (err.code === "vault-passphrase" || err.code === "vault-tries") return { error: errorText(err) };
+          throw err;
+        }),
+      });
+      if (!r) return false;
+      if (!r.error) return true;
+      error = r.error;
+    }
+  }
+  // The one banner about it, at the top of whatever page meets a locked vault:
+  // an admin gets the button, anyone else is told whom to ask.
+  let _vaultBanner = null;
+  async function vaultLockedBanner() {
+    if (_vaultBanner || window.top !== window) return;
+    const main = document.querySelector("main");
+    if (!main) return;
+    const el = _vaultBanner = document.createElement("div");
+    el.id = "vault-locked-banner"; el.className = "banner err no-print"; el.setAttribute("role", "status");
+    const me = await memoGet("auth/me").catch(() => ({}));
+    const admin = (me.permissions || []).includes("iam:manage");
+    el.innerHTML = `<strong>The vault is locked.</strong> No agent can run and reports can't be read until it is unlocked. `
+      + (admin ? "" : "Ask an admin to unlock it.");
+    const text = cardBanner(el, "lock");
+    if (admin) {
+      const btn = document.createElement("button");
+      btn.type = "button"; btn.className = "btn btn-sm btn-primary vault-unlock-btn";
+      btn.innerHTML = `${icon("lock", 14)}<span>Unlock the vault</span>`;
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        try {
+          if (!(await unlockVault())) return;
+          if (/dashboard\.html$/.test(location.pathname)) flash("The vault is unlocked. Agents can run again.");
+          location.reload();
+        } finally { btn.disabled = false; }
+      });
+      text.appendChild(btn);
+    }
+    const back = main.firstElementChild;
+    if (back && back.classList.contains("back-link")) back.after(el); else main.prepend(el);
+    el.classList.add("show");
+  }
+
   // The popup's credentials as the self-service routes name them.
   function selfCreds(creds, field = "password") {
     return { [field]: creds.password || undefined, totp: creds.totp || undefined, reauth: creds.reauth };
@@ -1617,7 +1685,7 @@ const Agenti = (() => {
     copyButton, copyButtonHtml, showCopyable, qrCode, linkUrl, linkToken,
     webauthnCreate, webauthnGet, webauthnOriginHint, webauthnConfig, passkeysUsable, passkeyCanceled,
     requireApproval, approvePost, selfCreds, ask,
-    cardBanner, dismissibleBanner, noProviderBanner, hiddenBannerCount, showHiddenBanners, forgetClosedBanners, tip, uncheckedTip, codeWait,
+    vaultLockedBanner, unlockVault, cardBanner, dismissibleBanner, noProviderBanner, hiddenBannerCount, showHiddenBanners, forgetClosedBanners, tip, uncheckedTip, codeWait,
     icon, ti, avatarInner, roleAtLeast, roleLabel,
     userHistory, userLabel,
   };

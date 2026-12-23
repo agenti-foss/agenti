@@ -73,6 +73,7 @@ SHAPES = [
     ("action-approve", ga.action_decision("action-approve", "exploit", H16, H64, "alice", R),
      {"op": "action-approve", "agent": "exploit", "request_id": H16, "options_hash": H64, "owner": "alice", "resource": R}),
     ("vault-enable", ga.vault_enable("8G", R), {"op": "vault-enable", "size": "8G", "resource": R}),
+    ("vault-unlock", ga.vault_unlock(R), {"op": "vault-unlock", "resource": R}),
     ("keys-unlock", ga.keys_op("keys-unlock", R), {"op": "keys-unlock", "resource": R}),
     ("set-api-key", ga.set_api_key(H64, R), {"op": "set-api-key", "sha256": H64, "resource": R}),
     ("agent-scope-set (decision 6)", ga.agent_scope("enum", "cidr", H64, R),

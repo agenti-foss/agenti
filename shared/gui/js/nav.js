@@ -99,6 +99,7 @@ function renderNav(active) {
   Agenti.me().then((m) => {
     document.getElementById("whoami-user").textContent = m.user || "";
     who.hidden = !m.user;
+    if (m.vault_locked) Agenti.vaultLockedBanner();
   }).catch(() => { /* the page reports its own errors */ });
 }
 

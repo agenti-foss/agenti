@@ -114,7 +114,7 @@ network, turn the vault on:
 sudo agenti vault enable          # creates an encrypted container, moves the data in
 ```
 
-The cost: after **every** reboot, someone must run `sudo agenti vault unlock`
+The cost: after **every** reboot, an admin must unlock it in the browser or run `sudo agenti vault unlock`
 and type the passphrase before anyone can start an agent or read a report.
 Sign-in still works while it is locked. There is no recovery if the passphrase
 is lost. `sudo agenti vault disable` moves the data back out.
@@ -163,5 +163,5 @@ yourself.
 | Another computer can't reach the GUI | `agenti gui status`: if it shows `127.0.0.1`, `sudo agenti gui configure --bind 0.0.0.0 --tls`; a firewall must allow TCP 8420 |
 | The installer says *this machine's clock is wrong* | `sudo timedatectl set-ntp true`, then run it again |
 | The GUI does not load | `agenti gui status`, then `sudo agenti gui logs -n 40` |
-| *the vault is locked* | `sudo agenti vault unlock` |
+| *the vault is locked* | unlock it in the browser (an admin), or `sudo agenti vault unlock` |
 | Anything else | `sudo agenti verify`: its FAIL lines name the fix |

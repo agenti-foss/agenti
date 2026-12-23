@@ -155,10 +155,11 @@ AgentiSettings.platform = function (ctx) {
         const d = await dashboard(fresh);
         const st = d.storage || {};
         document.getElementById("vault-on-row").hidden = d.vault !== "off";
+        document.getElementById("vault-unlock-row").hidden = d.vault !== "locked";
         if (d.vault === "unlocked") {
-          vState.innerHTML = `<p><strong>The vault is on and unlocked.</strong> Locking, unlocking, changing the passphrase and turning it off are done at the server's terminal (<code>sudo agenti vault --help</code>).</p>`;
+          vState.innerHTML = `<p><strong>The vault is on and unlocked.</strong> After a restart of the server, an admin unlocks it here. Locking it, changing the passphrase and turning it off are done at the server's terminal (<code>sudo agenti vault --help</code>).</p>`;
         } else if (d.vault === "locked") {
-          vState.innerHTML = `<p><strong>The vault is locked.</strong> Unlock it at the server: <code>sudo agenti vault unlock</code></p>`;
+          vState.innerHTML = `<p><strong>The vault is locked.</strong> No agent can run and reports can't be read until it is unlocked. At the server's terminal: <code>sudo agenti vault unlock</code></p>`;
         } else if (st.encrypted) {
           vState.innerHTML = `<p>The vault is off, but this server's disk is encrypted (full-disk encryption), so the data is encrypted at rest. You can still add the vault.</p>`;
         } else {
@@ -172,6 +173,9 @@ AgentiSettings.platform = function (ctx) {
       }
     }
     onPane("platform", () => paintVault());
+    document.getElementById("vault-unlock-btn").addEventListener("click", async () => {
+      if (await Agenti.unlockVault()) location.reload();
+    });
     vBtn.addEventListener("click", async () => {
       vForm.reset(); vFormBanner.className = "banner err";
       // Only someone with a key passphrase has one for the vault's to replace
@@ -196,7 +200,7 @@ AgentiSettings.platform = function (ctx) {
           description: `Confirm it's you to create a ${size.replace("G", " GB")} encrypted vault and move the data into it.`,
         });
         if (!r) { Agenti.banner(vBanner, "warn", "Canceled — nothing was changed."); return; }
-        Agenti.banner(vBanner, "ok", "The vault is on. After every restart of the server, someone must unlock it at its terminal: sudo agenti vault unlock");
+        Agenti.banner(vBanner, "ok", "The vault is on. After every restart of the server, an admin must unlock it, here or at its terminal: sudo agenti vault unlock");
         await paintVault(true);
       } catch (err) {
         Agenti.banner(vBanner, "err", Agenti.errorText(err));
@@ -238,7 +242,7 @@ AgentiSettings.platform = function (ctx) {
         } else if (k.state === "locked") {
           kState.innerHTML = `<p>Sealed by ${esc(SEALED_BY[k.seal] || "")}</p>`;
           if (k.seal === "vault") {
-            Agenti.banner(kBanner, "err", "The API keys are locked with the vault, so no run can start. Unlock the vault at the server: sudo agenti vault unlock");
+            Agenti.banner(kBanner, "err", "The API keys are locked with the vault, so no run can start until the vault is unlocked (above).");
           } else {
             Agenti.banner(kBanner, "err", "The API keys are locked after a restart, so no run can start until they are unlocked.");
             kMode = "unlock"; kRow.hidden = false; kBtn.lastChild.textContent = "Unlock the keys";

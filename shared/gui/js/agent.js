@@ -522,10 +522,6 @@ document.addEventListener("DOMContentLoaded", async function () {
   }
   paintHeader(status);
 
-  if (status.vault === "locked") {
-    say("err", els.awaiting, "The vault is LOCKED — nothing can run and reports are unreadable until it is unlocked on the host.");
-  }
-
   // ---------- controls (icon buttons in the composer) ----------
   // Which are offered follows the run's state (paintControls, on every
   // status). After an action the page re-reads the status and repaints.

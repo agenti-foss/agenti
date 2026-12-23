@@ -194,7 +194,7 @@ list_agents() { agenti_installed_agents; }
 # The data root is usable. With the vault on and locked, nothing is visible.
 require_data() {
     if agenti_vault_enabled && ! agenti_data_ready; then
-        die "the vault is locked, so no data is visible.
+        die_code vault-locked "the vault is locked, so no data is visible.
 unlock it:  sudo agenti vault unlock"
     fi
     [[ -d "$AGENTI_ROOT" ]] || die "the data folder $AGENTI_ROOT does not exist.
@@ -737,7 +737,7 @@ unlock manually: sudo ./vault.sh unlock"
     # pasted command block, a cron job) that prompt cannot work, and the failure
     # reads like a wrong passphrase. Say what is actually wrong.
     if [[ ! -t 0 ]]; then
-        die "the vault is locked and stdin is not a terminal, so the passphrase
+        die_code vault-locked "the vault is locked and stdin is not a terminal, so the passphrase
 cannot be prompted for. Unlock it first, then re-run:
   sudo agenti vault unlock"
     fi
@@ -3496,11 +3496,12 @@ cmd_keys() {
     esac
 }
 
-# The one vault action the web tier may start (decision 6, audit run 1): turn
+# The vault from the web (decision 6, audit run 1): turn
 # it on, after an admin re-authenticated for exactly this size. The passphrase
 # arrives on stdin (the bridge passes the request body through) and goes
-# straight to vault.sh's stdin: never an argument, never stored. Unlock, lock,
-# disable and passphrase changes stay at the terminal.
+# straight to vault.sh's stdin: never an argument, never stored. The web may
+# also unlock it (cmd_vault_unlock_web); lock, disable and passphrase changes
+# stay at the terminal.
 cmd_vault_enable_web() {
     local size="" grant=""
     while [[ $# -gt 0 ]]; do
@@ -3524,6 +3525,38 @@ Nothing was changed. Details on the server: sudo journalctl -t agenti -n 20"
     fi
     if [[ $JSON -eq 1 ]]; then
         python3 -c 'import json,sys; print(json.dumps({"ok": True, "vault": "unlocked", "size": sys.argv[1], "approved_by": sys.argv[2]}))' "$size" "$by"
+    else
+        printf '%s\n' "$out"
+    fi
+}
+
+# Unlock it from the browser after a restart (user's decision, 2026-12-22: any
+# admin can get Agenti going again without terminal access). A fresh admin
+# re-authentication every time; the passphrase arrives on stdin and goes
+# straight to vault.sh's. Every attempt is logged, and vault.sh stops this path
+# after too many wrong ones.
+cmd_vault_unlock_web() {
+    local grant=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --grant=*) grant="${1#*=}"; shift ;;
+            *) die "REFUSING: 'vault unlock' from the web takes only --grant=<id>, with the passphrase on stdin." ;;
+        esac
+    done
+    [[ -n "$grant" ]] || die "REFUSING: unlocking the vault from the web needs a fresh re-authentication (an approval grant)."
+    _consume_grant approve-vault-unlock "--grant=$grant"
+    local by="$GRANT_BY" out rc=0
+    out=$(_own_job "agenti-vault-unlock-$$" "$VAULT_SH" unlock --passphrase-stdin 2>&1) || rc=$?
+    logger -t agenti "VAULT_UNLOCK | by=$by | via=api | rc=$rc" 2>/dev/null || true
+    case "$rc" in
+        0) ;;
+        3) die_code vault-passphrase "That isn't the vault passphrase. Check it and try again." ;;
+        4) die_code vault-tries "Too many wrong passphrases. Try again in 15 minutes, or unlock it at the server: sudo agenti vault unlock" ;;
+        *) die "the vault was not unlocked: $(printf '%s' "$out" | grep 'ERROR' | tail -n 1 | sed 's/^ERROR: *//')
+Details on the server: sudo agenti vault status" ;;
+    esac
+    if [[ $JSON -eq 1 ]]; then
+        python3 -c 'import json,sys; print(json.dumps({"ok": True, "vault": "unlocked", "approved_by": sys.argv[1]}))' "$by"
     else
         printf '%s\n' "$out"
     fi
@@ -6004,6 +6037,9 @@ case "${1:-}" in
     vault) need_root
            if [[ "${2:-}" == enable ]] && _from_api; then
                shift 2; cmd_vault_enable_web "$@"; exit 0
+           fi
+           if [[ "${2:-}" == unlock ]] && _from_api; then
+               shift 2; cmd_vault_unlock_web "$@"; exit 0
            fi
            console_only "vault ${2:-status}"; shift; cmd_vault "$@"; exit 0 ;;
     keys) need_root

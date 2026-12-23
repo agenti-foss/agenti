@@ -106,6 +106,9 @@ def _no_control(v: str) -> str:
 # A key or vault passphrase: it goes to root as one stdin line, so a line
 # break would split it. Checked before any approval is asked for.
 Passphrase = Annotated[str, Field(min_length=12, max_length=512), AfterValidator(_no_control)]
+# One that already exists (unlocking the vault), so of any length: chosen at the
+# terminal, it was held to cryptsetup's rules, not to ours.
+ExistingPassphrase = Annotated[str, Field(min_length=1, max_length=512), AfterValidator(_no_control)]
 
 
 # A grant id from authd (secrets.token_urlsafe: base64url, so about 1 in 64

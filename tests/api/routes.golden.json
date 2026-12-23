@@ -442,6 +442,13 @@
    "vault_enable"
   ],
   [
+   "/admin/vault/unlock",
+   [
+    "POST"
+   ],
+   "vault_unlock"
+  ],
+  [
    "/admin/agent-builder/catalog",
    [
     "GET"
@@ -2418,7 +2425,8 @@
     ],
     "role": "admin",
     "totp_enrolled": true,
-    "user": "alice"
+    "user": "alice",
+    "vault_locked": false
    },
    "calls": [
     [
@@ -5267,6 +5275,76 @@
       "vault",
       "enable",
       "--size=8G",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
+     ],
+     "a long test passphrase\n"
+    ]
+   ],
+   "status": 200
+  },
+  "POST /admin/vault/unlock": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "assertion": "assert:alice",
+      "permission": "iam:manage"
+     }
+    ],
+    [
+     "authd",
+     "approve_action",
+     {
+      "action": {
+       "op": "vault-unlock",
+       "resource": "org"
+      },
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "vault",
+      "unlock",
       "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
      ],
      "a long test passphrase\n"

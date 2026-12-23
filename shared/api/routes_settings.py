@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from routes_common import (
     AgentName,
     ArgValue,
+    ExistingPassphrase,
     Passphrase,
     ReauthRequest,
     ReauthToken,
@@ -325,11 +326,28 @@ class VaultEnableRequest(BaseModel):
 def vault_enable(body: VaultEnableRequest, request: Request,
                  caller: Caller = Depends(require("iam:manage"))) -> dict:
     """Settings → Platform → Vault → Turn on, the grant bound to the container
-    size. Unlock, lock, disable and passphrase changes stay at the host's
+    size. Lock, disable and passphrase changes stay at the host's
     terminal. Allocating, formatting and copying the data in takes minutes."""
     return _with_passphrase(["vault", "enable", f"--size={body.size}"], body, request, caller,
                             "Turning the vault on", "sudo agenti vault enable",
                             {"op": "vault-enable", "size": body.size}, timeout=1800)
+
+
+class VaultUnlockRequest(BaseModel):
+    passphrase: ExistingPassphrase
+    password: Optional[ArgValue] = None
+    totp: Optional[ArgValue] = None
+    reauth: Optional[ReauthToken] = None
+
+
+@router.post("/admin/vault/unlock")
+def vault_unlock(body: VaultUnlockRequest, request: Request,
+                 caller: Caller = Depends(require("iam:manage"))) -> dict:
+    """The "vault is locked" banner's button and Settings → Platform → Vault,
+    after a restart. A wrong passphrase answers with the code vault-passphrase."""
+    return _with_passphrase(["vault", "unlock"], body, request, caller,
+                            "Unlocking the vault", "sudo agenti vault unlock",
+                            {"op": "vault-unlock"}, timeout=180)
 
 
 def _agent_build(*args: str, stdin_text: Optional[str] = None, timeout: float = 30) -> dict:
