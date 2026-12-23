@@ -5,7 +5,9 @@
 // level-1 heading. On screen one page shows at a time, beside a list of them all,
 // the devices with the worst weaknesses first; the PDF (the browser's print) has
 // every page, each on a new sheet, and so does the Word file. Used by report.html
-// and by "Show report here" on a run's page.
+// and by "Show report here" on a run's page. With room for the list beside it, the
+// two are windows of their own, as tall as the screen: each scrolls under the
+// mouse, and the page around them scrolls everywhere else (theme.css, `.rp-body`).
 //
 //   AgentiReport.paginate(el, { hash: true })   el holds the rendered report
 //
@@ -79,7 +81,7 @@ const AgentiReport = (() => {
     if (pages.length < 2) { if (pages[0]) el.replaceChildren(...pages[0].box.childNodes); return; }
     const devices = readDevices(pages[0].box, pages.filter((p) => p.title.startsWith(DEVICE)));
     const boxes = pages.map((p) => p.box);
-    let layout = el, nav = null, back = null;
+    let layout = el, nav = null, back = null, body = null, current = null;
 
     if (devices.length) {
       el.classList.add("rp-paged");
@@ -90,7 +92,11 @@ const AgentiReport = (() => {
       nav.setAttribute("aria-label", "Pages of this report");
       nav.innerHTML = `<button type="button" class="btn rp-pick" aria-expanded="false"><span class="sub-dot" aria-hidden="true"></span><span class="rp-now"></span><span class="rp-count">${pages.length} pages</span>${Agenti.icon("chevron-down", 14)}</button>
         <div class="rp-list">${listHtml(pages, devices)}</div>`;
-      const body = document.createElement("div");
+      body = document.createElement("div");
+      body.className = "rp-body";
+      body.tabIndex = 0;                          // so the keyboard can scroll it
+      body.setAttribute("role", "region");
+      body.setAttribute("aria-label", "The report's page");
       body.append(...boxes);
       layout.append(nav, body);
       el.replaceChildren(layout);
@@ -133,8 +139,14 @@ const AgentiReport = (() => {
       });
     }
 
-    function show(key, { scroll = true } = {}) {
+    // Whether the report's page scrolls in a window of its own (theme.css decides).
+    const windowed = () => body !== null && getComputedStyle(body).overflowY === "auto";
+
+    // `back`: the browser's Back or Forward, which returns to where the page was left.
+    function show(key, { scroll = true, back: returning = false } = {}) {
       const page = pages.find((p) => p.key === key) || pages[0];
+      if (current && body) current.top = body.scrollTop;
+      current = page;
       pages.forEach((p) => p.box.classList.toggle("rp-off", p !== page));
       if (back) back.hidden = page === pages[0];
       if (nav) {
@@ -146,7 +158,10 @@ const AgentiReport = (() => {
           pick.querySelector(".rp-now").textContent = b.querySelector(".sub-name").textContent;
         });
       }
-      if (scroll && layout.getBoundingClientRect().top < 0) layout.scrollIntoView({ block: "start" });
+      if (windowed()) {
+        body.scrollTop = returning ? page.top || 0 : 0;
+        if (scroll) layout.scrollIntoView({ block: "nearest" });               // all of the window on screen
+      } else if (scroll && layout.getBoundingClientRect().top < 0) layout.scrollIntoView({ block: "start" });
     }
     function go(key) {
       if (!hash) return show(key);
@@ -156,10 +171,10 @@ const AgentiReport = (() => {
     const fromHash = () => { const m = /^#page=(.+)$/.exec(location.hash); try { return m ? decodeURIComponent(m[1]) : ""; } catch (e) { return ""; } };
     if (hash) {
       if (el.rpPages) window.removeEventListener("popstate", el.rpPages);      // another report in the same place
-      el.rpPages = () => show(fromHash());
+      el.rpPages = () => show(fromHash(), { back: true });
       window.addEventListener("popstate", el.rpPages);
     }
-    show(hash ? fromHash() : "", { scroll: false });
+    show(hash ? fromHash() : "", { scroll: !hash && windowed() });
   }
 
   return { paginate };

@@ -1592,6 +1592,7 @@ code.value {
 .sub-row { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 2px 11px; width: 100%; padding: 9px 10px; min-height: 0; text-align: left; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font: inherit; font-weight: 400; white-space: normal; }
 button.sub-row { cursor: pointer; }
 button.sub-row:hover:not(:disabled), button.sub-row:focus-visible { background: var(--bg-hover); }
+button.sub-row:focus-visible { outline-offset: -2px; }   /* inside the row: its list scrolls, and would cut it off */
 .sub-row[aria-current="true"] { background: var(--accent-soft); }
 .sub-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--info); flex: 0 0 auto; }
 .working > .sub-dot { background: var(--ok); }
@@ -1688,21 +1689,38 @@ button.sub-row:hover:not(:disabled), button.sub-row:focus-visible { background: 
 .report .finding h3 { margin: 0 0 10px; }
 /* A report's pages (report-pages.js): one at a time on screen, all on paper. The
  * list of them stands beside the page, or folds into one button when the report
- * has little room (its own width counts, not the window's). */
+ * has little room (its own width counts, not the window's). Side by side, both are
+ * windows as tall as the screen that scroll by themselves; the page around them
+ * scrolls when the mouse is anywhere else. */
 .rp-paged { container: report / inline-size; }
 .report-main:has(.rp-layout) { max-width: 1160px; }
-.rp-layout { display: grid; grid-template-columns: 276px minmax(0, 1fr); gap: 26px; align-items: start; scroll-margin-top: calc(var(--nav-h, 59px) + 16px); }
-.rp-nav { position: sticky; top: calc(var(--nav-h, 59px) + 16px); font-family: var(--font); }
-.rp-list { max-height: calc(100vh - var(--nav-h, 59px) - 32px); overflow-y: auto; overscroll-behavior: contain; padding-right: 12px; border-right: 1px solid var(--border); }
+.rp-layout { display: grid; grid-template-columns: 276px minmax(0, 1fr); gap: 26px; scroll-margin: calc(var(--nav-h, 59px) + 16px) 0 16px; }
+.rp-nav { font-family: var(--font); }
+.rp-list { overflow-y: auto; overscroll-behavior: contain; }
 .rp-list .sub-dot, .rp-pick .sub-dot { background: var(--sev, var(--border-strong)); }
 .rp-list .sub-name, .rp-list .sub-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rp-list .sub-side { flex-wrap: nowrap; white-space: nowrap; }
 .rp-plain > .sub-dot, .rp-pick.rp-plain .sub-dot { visibility: hidden; }
 .rp-pick { display: none; }
 .rp-back { margin-bottom: var(--space-4); }
+@container report (min-width: 760.02px) {
+  .rp-layout { grid-template-rows: minmax(0, 1fr); height: calc(100dvh - var(--nav-h, 59px) - 32px); min-height: 320px; }
+  .rp-nav { min-height: 0; }
+  .rp-list { height: 100%; padding-right: 12px; border-right: 1px solid var(--border); }
+  .rp-body { min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 14px; }
+  .rp-body:focus-visible { outline-offset: -2px; }
+}
+/* A finger has no margin to scroll the page by: there, a window at its end passes it on. */
+@media (hover: none) { .rp-list, .rp-body { overscroll-behavior: auto; } }
+/* The full page: the windows take what the toolbar leaves, so nothing is below the fold. */
+@media screen and (min-width: 900px) {
+  .report-page .report-main:has(.rp-layout) { display: flex; flex-direction: column; flex: none; height: calc(100dvh - var(--nav-h, 59px)); min-height: 480px; }
+  .report-page .report:has(.rp-layout) { flex: 1; min-height: 0; }
+  .report-page .rp-layout { height: 100%; min-height: 0; }
+}
 @container report (max-width: 760px) {
   .rp-layout { display: block; }
-  .rp-nav { z-index: 20; top: calc(var(--nav-h, 59px) + 8px); margin-bottom: var(--space-4); }
+  .rp-nav { position: sticky; z-index: 20; top: calc(var(--nav-h, 59px) + 8px); margin-bottom: var(--space-4); }
   .rp-pick { display: flex; width: 100%; justify-content: flex-start; gap: 10px; }
   .rp-pick .rp-count { margin-left: auto; font-weight: 400; color: var(--text-dim); font-size: 0.82rem; }
   .rp-pick.rp-plain .sub-dot { display: none; }
@@ -1762,6 +1780,8 @@ button.sub-row:hover:not(:disabled), button.sub-row:focus-visible { background: 
   .report tr { page-break-inside: avoid; }
   .report h2, .report h3 { page-break-after: avoid; }
   .rp-off, .rp-layout { display: block; }
+  .rp-layout, .report-page .rp-layout { height: auto; }
+  .rp-body { overflow: visible; padding: 0; }
   .rp-page + .rp-page { break-before: page; }
   .report .finding, .sev-counts { page-break-inside: avoid; border-color: #ccc; border-left-color: var(--sev); }
   .sev-counts > div.none { background: #f3f3f3; color: #444; }

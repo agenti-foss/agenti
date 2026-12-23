@@ -984,9 +984,11 @@ async function reportPagesChecks(ctx) {
   await p.reload();
   await p.waitForSelector(".rp-list");
   check("report pages: a link to a page opens that page", (await now()).shown === "Device 192.0.2.10", await now());
+  await windowChecks(p, false);
   await p.emulateMedia({ media: "print" });
-  const print = await p.evaluate(() => ({ pages: [...document.querySelectorAll(".rp-page")].filter((x) => x.offsetHeight > 0).length, list: document.querySelector(".rp-nav").offsetHeight }));
-  check("report pages: on paper every page, and no list", print.pages === 8 && print.list === 0, print);
+  const print = await p.evaluate(() => ({ pages: [...document.querySelectorAll(".rp-page")].filter((x) => x.offsetHeight > 0).length, list: document.querySelector(".rp-nav").offsetHeight,
+    hidden: document.querySelector(".rp-body").scrollHeight - document.querySelector(".rp-body").offsetHeight, main: document.querySelector(".report-main").offsetHeight > 2000 }));
+  check("report pages: on paper every page, nothing cut off, and no list", print.pages === 8 && print.list === 0 && print.hidden <= 0 && print.main, print);
   await p.emulateMedia({ media: "screen" });
 
   await p.setViewportSize({ width: 390, height: 844 });
@@ -1004,6 +1006,46 @@ async function reportPagesChecks(ctx) {
   check("report pages: no script errors", errors.length === 0, errors);
   await p.setViewportSize({ width: 1440, height: 900 });
   await p.close();
+
+  // The same report under "Show report here", on the page of a run that ended.
+  const several = Object.entries(JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "subagents.json"), "utf8")).answers)
+    .find(([k]) => k.startsWith("GET /agents/enum/report?copy=run-0d5e55a2"))[1];
+  const run = await openPage(ctx, "run-ends", "/agent.html?agent=enum&copy=run-5c1a7e20");
+  await run.p.route("**/agents/enum/report?*", (r) => r.fulfill({ json: several.body || several }));
+  await run.p.waitForSelector("#ag-report-toggle", { state: "visible" });
+  await run.p.click("#ag-report-toggle");
+  await run.p.waitForSelector("#ag-report-body .rp-list");
+  await windowChecks(run.p, true);
+  check("report on the run's page: no script errors", run.errors.length === 0, run.errors);
+  await run.p.close();
+}
+
+// The list and the report's page are windows: the mouse wheel moves the one it is
+// over, and the page itself only when it is over neither.
+async function windowChecks(p, inPage) {
+  const where = inPage ? "report on the run's page" : "report pages";
+  await p.setViewportSize({ width: 1440, height: 620 });
+  await p.click(".rp-list [data-page='']");
+  await p.waitForTimeout(100);
+  const at = () => p.evaluate(() => ({ page: Math.round(scrollY), body: document.querySelector(".rp-body").scrollTop, list: document.querySelector(".rp-list").scrollTop }));
+  const box = await p.evaluate(() => { const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, b: b.bottom }; };
+    return { body: r(".rp-body"), list: r(".rp-list"), fits: document.querySelector(".rp-list").scrollHeight <= document.querySelector(".rp-list").clientHeight, h: innerHeight }; });
+  check(`${where}: both windows are whole on the screen`, box.body.y >= 0 && box.body.b <= box.h && box.list.b <= box.h, box);
+  const wheel = async (x, y, dy) => { const a = await at(); await p.mouse.move(x, y); await p.mouse.wheel(0, dy); await p.waitForTimeout(250); const b = await at(); return { page: b.page - a.page, body: b.body - a.body, list: b.list - a.list }; };
+  let m = await wheel(box.body.x + box.body.w / 2, box.body.y + 200, 150);
+  check(`${where}: over the report, only the report scrolls`, m.body > 0 && m.page === 0 && m.list === 0, m);
+  m = await wheel(box.body.x + box.body.w / 2, box.body.y + 200, 20000);
+  m = await wheel(box.body.x + box.body.w / 2, box.body.y + 200, 300);
+  check(`${where}: at the report's end the page stays put`, m.body === 0 && m.page === 0, m);
+  m = await wheel(box.list.x + 40, box.list.y + 100, 100);
+  check(`${where}: over the list, only the list scrolls`, m.page === 0 && m.body === 0 && (m.list > 0 || box.fits), m);
+  m = await wheel(8, box.body.y + 200, inPage ? -200 : 40);
+  check(`${where}: over the margin, only the page scrolls`, m.page !== 0 && m.body === 0 && m.list === 0, m);
+  await p.click(".rp-list [data-page='192.0.2.50']");
+  await p.waitForTimeout(100);
+  const top = await p.evaluate(() => [document.querySelector(".rp-body").scrollTop, document.querySelector(".rp-body").getBoundingClientRect().bottom <= innerHeight]);
+  check(`${where}: another page opens at its top, whole on the screen`, top[0] === 0 && top[1], top);
+  await p.setViewportSize({ width: 1440, height: 900 });
 }
 
 (async () => {

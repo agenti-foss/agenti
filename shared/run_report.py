@@ -489,7 +489,7 @@ def make_record_tools(holder, *, announce=None) -> tuple:
           "versions and which ports were checked are filled in from nmap's output by themselves.",
           {"type": "object", "required": ["address"], "properties": {
               "address": {**_S, "description": "its IP address (or host name)"},
-              "name": {**_S, "description": "the name it gives itself: host, NetBIOS or domain name"},
+              "name": {**_S, "description": "the one name it gives itself (host, NetBIOS or domain name) and nothing else; other names and remarks go in notes"},
               "os": {**_S, "description": "operating system and version, as exactly as you can tell"},
               "os_basis": {**_S, "description": "how you know, e.g. SMB answer, SSH banner"},
               "role": {**_S, "description": "what it seems to be for, in plain words, e.g. file server"},
@@ -689,8 +689,18 @@ def _device_name(d: Device) -> str:
     return "" if d.name.lower() == d.address.lower() else d.name
 
 
+def _short_name(d: Device, limit: int = 32) -> str:
+    """The name alone, for a title: agents add remarks and second names ("web1.lan;
+    IRC says irc.example"). Never cut mid-word; the page has the whole text."""
+    name = re.split(r"\s*[;,|(]|\s+(?:/|[-\u2013\u2014]|aka|and|or)\s", _line(_device_name(d), 200), maxsplit=1)[0].strip()
+    name = re.sub(r"(?<=\w)\.(?:localdomain|local|lan|home|home\.arpa|internal)\.?$", "", name, flags=re.I)
+    if len(name) > limit:
+        name = name[:limit + 1].rsplit(" ", 1)[0] if " " in name[:limit + 1] else name.split(".")[0]
+    return name if len(name) <= limit else ""
+
+
 def _device_title(d: Device) -> str:
-    name = _line(_device_name(d).split(" (")[0], 40)
+    name = _short_name(d)
     return d.address + (f" · {name}" if name else "")
 
 
@@ -741,7 +751,7 @@ def _device_table(seen: list[Device], silent: list[str], found: dict[str, list])
          "| Address | What it is | Open ports | Findings | Worst |", "|---|---|---|---|---|"]
     for d in seen:
         mine = [f for _, f in found[d.address]]
-        what = _device_name(d).split(" (")[0] or d.role or d.os
+        what = _short_name(d) or d.role or d.os
         L.append(f"| {d.address} | {_cell(_line(what, 60))} | {len(d.services) or '—'} | {len(mine) or '—'} | "
                  f"{mine[0].badge if mine else '—'} |")
     return L

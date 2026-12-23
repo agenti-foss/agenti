@@ -226,6 +226,11 @@ check("asked for attack paths, naming the serious ones", all(w in rr.missing_pat
 md = rr.compose(HEADER, WORDS, footer="x")
 page = {p.split("\n")[0].split(" · ")[0]: p for p in md.split("\n# ")[1:]}
 check("a page for each device, one for the rest, the record", list(page), ["Device 10.0.0.1", "Device 10.0.0.11", "Device 10.0.0.12", "Other findings", "Run record"])
+for given, short in (("web1.localdomain; IRC says irc.Web1.LAN", "web1"), ("SHATTER", "SHATTER"), ("printer, second floor", "printer"),
+                     ("shop.example.com", "shop.example.com"), ("nas (Synology)", "nas"), ("tv - living room", "tv"), ("Living-Room-TV", "Living-Room-TV"),
+                     ("a" * 40 + ".example.com", ""), ("mail01." + "long-part." * 5 + "example", "mail01"),
+                     ("Smart television in the big living room", "Smart television in the big"), ("10.0.0.9", ""), ("", "")):
+    check(f"a short name for a title: {given[:24]!r}", rr._short_name(rr.Device("10.0.0.9", name=given)), short)
 check("10.0.0.1 is not 10.0.0.11", [k for k, v in page.items() if "Finding number 1" in v], ["Device 10.0.0.1"])
 check("a finding on two devices is on both pages", [k for k, v in page.items() if "Finding number 2" in v], ["Device 10.0.0.11", "Device 10.0.0.12"])
 check("one about no listed device is never dropped", [k for k, v in page.items() if "Finding number 3" in v or "Finding number 4" in v], ["Other findings"])

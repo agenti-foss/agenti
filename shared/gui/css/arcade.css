@@ -288,6 +288,9 @@
   border-radius: 3px;
 }
 [data-skin="arcade"] .empty-state .empty-icon, [data-skin="arcade"] .cat-icon { border: 2px solid var(--border-strong); }
+/* An AI provider's logo is no category tile: no frame, and round in the round model label. */
+[data-skin="arcade"] :is(.model-chip, .provider-choice, .provider-card-head, .eng-provider-all) .cat-icon { border: 0; }
+[data-skin="arcade"] .model-chip .cat-icon { border-radius: 50%; }
 [data-skin="arcade"] .empty-state h3 { font-family: var(--font-display); font-weight: 400; font-size: 0.7rem; text-transform: uppercase; line-height: 1.6; }
 
 /* ---------- avatars: the sprite instead of the initials ---------- */
