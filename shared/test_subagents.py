@@ -186,8 +186,12 @@ async def pointed():
     check("...and never one a subagent has", ("10.0.0.1," in pool.next_hosts()), False)
     await pool.collect()
 asyncio.run(pointed())
-check("only the main agent's scans say it", ("after_scan" in rr.TOOL_CTX.extra, "after_scan" in rr._equip_subagent(
-    subagents.Subagent("sub-1", "x", rr.ALLOWED_NETWORKS, "t", "m"), run_report.make_record_tools(None)[:2])[0].tools[0].description), (True, False))
+_built = []
+_build = rr.tool_registry.build_tools
+rr.tool_registry.build_tools = lambda names, ctx, **kw: (_built.append(ctx), _build(names, ctx, **kw))[1]
+rr._equip_subagent(subagents.Subagent("sub-1", "x", rr.ALLOWED_NETWORKS, "t", "m"), run_report.make_record_tools(None)[:2])
+rr.tool_registry.build_tools = _build
+check("only the main agent's scans say it", ("after_scan" in rr.TOOL_CTX.extra, "after_scan" in _built[0].extra), (True, False))
 
 print("\n=== how many, and the shared money ===")
 

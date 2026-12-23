@@ -78,7 +78,8 @@ SUB_BRIEFING = """
 ===== YOU ARE A SUBAGENT =====
 The main agent of this run gave you part of the work. Do that part thoroughly and only that: other
 hosts are someone else's, and commands against them are refused. Unless your task says otherwise, scan
-your host's ports yourself, identify what runs on every open one (-sV), and go through them all. You can't ask anyone a question:
+your host's ports yourself (nmap's usual 1,000; every port only when an EVERY PORT section above asks
+for it: small devices can hang), identify what runs on every open one (-sV), and go through them all. You can't ask anyone a question:
 decide, and say what you decided.
 Record devices with record_device and every weakness with record_finding as you go: the report is
 built from those records, not from your closing message.
