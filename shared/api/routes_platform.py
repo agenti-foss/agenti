@@ -98,3 +98,16 @@ def docs_show(page: DocPage, caller: Caller = Depends(authenticated())) -> dict:
 @router.get("/admin/update-check")
 def get_update_check(caller: Caller = Depends(require("iam:read"))) -> dict:
     return _call("admin", "update-check")
+
+
+# The model price list (price_list.py): its state, and "check now". A check
+# downloads only when root switched the `price-update` policy on; the policy
+# itself is never set from here.
+@router.get("/admin/prices")
+def get_prices(caller: Caller = Depends(require("iam:read"))) -> dict:
+    return _call("admin", "prices")
+
+
+@router.post("/admin/prices/update")
+def post_prices_update(caller: Caller = Depends(require("iam:manage"))) -> dict:
+    return _call("admin", "prices", "--update", timeout=120)

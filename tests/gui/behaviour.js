@@ -435,7 +435,7 @@ async function teamChatChecks(ctx, thinking) {
 // Account asks for none of it; opening a tab asks for that tab's, once.
 async function settingsPaneChecks(ctx) {
   const tabReads = { engagement: ["/engagement", "/context/org"], users: ["/admin/users", "/admin/bindings"],
-                     platform: ["/admin/policy", "/dashboard"], agents: ["/agents"] };
+                     platform: ["/admin/policy", "/dashboard", "/admin/prices"], agents: ["/agents"] };
   const all = Object.values(tabReads).flat();
   const { p, errors } = await openPage(ctx, "signed-in", "/settings.html");
   const asked = [];
@@ -455,6 +455,14 @@ async function settingsPaneChecks(ctx) {
   }
   const summary = await p.evaluate(() => document.getElementById("eng-summary").textContent);
   check("settings: the engagement card is painted", /LAB-01/.test(summary), summary.trim().slice(0, 60));
+  // Model prices (price_list.py): the list in force, and with the daily update
+  // off, the host command to turn it on and no "Check now" button.
+  await p.click('#settings-tabs [data-pane="platform"]');
+  const prices = await p.textContent("#prices-state");
+  check("settings: Model prices names the list in force and how to turn the daily update on",
+    /Shipped with this version of Agenti: prices as of 2026-12-22/.test(prices) && /set-policy price-update on/.test(prices),
+    prices.trim().slice(0, 120));
+  check("settings: no Check now while the daily update is off", await p.isHidden("#prices-check-row"));
   check("settings: no script errors", errors.length === 0, errors);
   await p.close();
 }

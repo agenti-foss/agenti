@@ -87,6 +87,8 @@ class ResultMessage:
     session_cost_usd: float | None = None
     # Why the cost is None, in words for the report (an unpriced model).
     cost_note: str | None = None
+    # Where the cost figure comes from, in words for the report.
+    cost_basis: str | None = None
 
 
 # ---- what a session needs --------------------------------------------------

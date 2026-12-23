@@ -23,7 +23,7 @@ engine's own: what the model can do is exactly the tool list.
 Caps, per query() as the Claude SDK applies them (session_runner and
 pump_channels add them up across the run): turns = model calls; budget = tokens
 x the model's price (model_registry.price_for: the admin's, else Agenti's
-list). A model with no known price still runs (user's decision, 2026-12-17):
+list), cached input at its cached rate. A model with no known price still runs (user's decision, 2026-12-17):
 its turn cap and session_runner's wall clock bound it, and its cost is
 reported as not tracked (None) rather than as $0.
 
@@ -123,9 +123,19 @@ class ProviderRefused(EngineError):
 # answers the same four questions; the loop below never looks inside.
 # ---------------------------------------------------------------------------
 class _Reply:
-    def __init__(self, text: str, calls: list, pin: int, pout: int, done_reason: str, kept: list):
+    def __init__(self, text: str, calls: list, pin: int, pout: int, done_reason: str, kept: list,
+                 pcached: int = 0):
         self.text, self.calls, self.pin, self.pout = text, calls, pin, pout
+        self.pcached = pcached    # of pin, served from the provider's cache (charged at the cached rate)
         self.done_reason, self.kept = done_reason, kept   # kept: items to append to the conversation
+
+
+def _cached(details) -> int:
+    """The cached part of a request's input (usage.*_tokens_details.cached_tokens)."""
+    try:
+        return max(int((details or {}).get("cached_tokens") or 0), 0)
+    except (AttributeError, TypeError, ValueError):
+        return 0
 
 
 class ChatWire:
@@ -164,7 +174,7 @@ class ChatWire:
             kept["tool_calls"] = msg["tool_calls"]
         u = reply.get("usage") or {}
         return _Reply(text, calls, int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0),
-                      choice.get("finish_reason") or "stop", [kept])
+                      choice.get("finish_reason") or "stop", [kept], _cached(u.get("prompt_tokens_details")))
 
 
 class ResponsesWire:
@@ -209,7 +219,7 @@ class ResponsesWire:
         u = reply.get("usage") or {}
         done = (reply.get("incomplete_details") or {}).get("reason") or reply.get("status") or "completed"
         return _Reply("\n".join(t for t in texts if t), calls, int(u.get("input_tokens") or 0),
-                      int(u.get("output_tokens") or 0), done, kept)
+                      int(u.get("output_tokens") or 0), done, kept, _cached(u.get("input_tokens_details")))
 
 
 WIRES = {"chat": ChatWire, "responses": ResponsesWire}
@@ -238,6 +248,7 @@ class OpenAISession:
         # Once any part of the session ran on an unpriced model, its total is
         # unknown for good: a partial dollar figure would read as the whole.
         self._cost_known = self.price is not None
+        self._bases = [model_registry.price_basis(spec.model, spec.model_prices)]
         self.effort = spec.effort
         self.contract = spec.contract
         self.tools = {t.name: t for t in spec.contract.tools}
@@ -297,6 +308,9 @@ class OpenAISession:
         if self.effort and self.effort not in model_registry.effort_levels(self.provider.name, bare):
             self.effort = None          # the new model has no such level: its own default
         self._cost_known = self._cost_known and price is not None
+        basis = model_registry.price_basis(model, self.spec.model_prices)
+        if basis not in self._bases:
+            self._bases.append(basis)
 
     async def receive_response(self):
         started = time.monotonic()
@@ -320,6 +334,7 @@ class OpenAISession:
                                  session_cost_usd=round(self._session_cost, 6) if known else None,
                                  session_id=self.session_id, total_cost_usd=round(cost, 6) if known else None,
                                  cost_note=None if known else model_registry.UNPRICED_NOTE,
+                                 cost_basis="; ".join(self._bases) if known else None,
                                  result=text, stop_reason=stop, usage=dict(usage),
                                  duration_ms=int((time.monotonic() - started) * 1000),
                                  duration_api_ms=api_ms)
@@ -351,7 +366,7 @@ class OpenAISession:
             usage["input_tokens"] += reply.pin
             usage["output_tokens"] += reply.pout
             if self.price is not None:
-                cost += model_registry.cost_usd(self.price, reply.pin, reply.pout)
+                cost += model_registry.cost_usd(self.price, reply.pin, reply.pout, reply.pcached)
             blocks: list = [TextBlock(reply.text)] if reply.text else []
             for call_id, name, arguments in reply.calls:
                 try:

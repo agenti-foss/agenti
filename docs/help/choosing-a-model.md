@@ -95,15 +95,42 @@ sudo agenti models --provider openai --all
 
 ## What a run costs
 
-A run's budget is in US dollars. Agenti ships the prices of well-known Claude
-and ChatGPT models, updated with each release, and stops a run when its
-budget is spent. A model Agenti has no price for still runs: it is held to its
-turn and time limits instead, and Launch, the console and the report say its
-cost is **not tracked**. To set a price, for a negotiated rate or a model
-Agenti does not know, open **Advanced: model prices** in the same section and
-add the model with its input and output price in US dollars per million
-tokens, as providers list them. An administrator's price replaces Agenti's
-own. At a terminal:
+A run's budget is in US dollars. Agenti counts what each run costs and stops
+it when its budget is spent. These figures are Agenti's own bookkeeping: they
+never change what you pay, which is whatever your provider bills your account.
+
+Providers charge by the **token**, a piece of a word (about three quarters of
+one on average), with two prices per model in US dollars per million tokens:
+**input**, what the model reads (its instructions, the target and every scan
+result fed back to it, re-read at each step), and **output**, what it writes
+(its reasoning, the commands it asks for, the report). Output costs more.
+
+- **Claude:** Anthropic's toolkit reports each run's cost itself, at list
+  price, and Agenti uses that figure.
+- **ChatGPT (OpenAI):** OpenAI reports only how many tokens were read and
+  written, so Agenti multiplies them by the model's price. Input the model
+  already read on an earlier step (most of a run's input, since every step
+  re-reads the run so far) is **cached** and charged at the provider's lower
+  cached rate, as on your bill. Agenti ships the list prices of well-known
+  models, updated with each release; the **daily price update** (off by
+  default; see [Updates and model prices](updates.md)) keeps them current in
+  between, from a list signed by Agenti.
+
+Each report says where its cost figure came from, for example "ChatGPT (OpenAI)
+list prices, from Agenti's price list of 2026-12-22".
+
+A model Agenti has no price for still runs: it is held to its turn and time
+limits instead, and Launch, the console and the report say its cost is **not
+tracked**.
+
+**Advanced: model prices** (same section): most organizations never need it. Add a model
+there with its input and output price only when your organization pays a
+negotiated rate, so Agenti's figures match your bill, or for a model Agenti
+does not know yet. OpenAI lists its prices on its
+[pricing page](https://developers.openai.com/api/docs/pricing); a negotiated
+rate is in your contract. An administrator's price replaces Agenti's own; a price
+lower than the real one lets runs spend more than their budget. A Claude price
+is rarely needed, since Claude runs report their own cost. At a terminal:
 
 ```sh
 sudo agenti engagement set --model-price openai:YOUR_MODEL=INPUT,OUTPUT

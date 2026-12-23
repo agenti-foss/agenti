@@ -89,19 +89,19 @@ check("openai:* allows any OpenAI model", mr.allowed("openai:gpt-9", ["openai:*"
 check("...and no Claude model", mr.allowed("sonnet", ["openai:*"]), False)
 check("an alias in the list allows its model by id", mr.allowed("claude-sonnet-5", ["sonnet"]), True)
 check("an exact entry allows only itself", mr.allowed("openai:gpt-5.1-mini", ["openai:gpt-5.1"]), False)
-check("a self-hosted model is free", mr.price_for("local:llama3", {}), (0.0, 0.0))
-check("a known cloud model has Agenti's list price with no admin price", mr.price_for("openai:gpt-5.1", {}), (1.25, 10.0))
-check("...a dated id takes its family's price", mr.price_for("openai:gpt-4.1-2025-04-14", None), (2.0, 8.0))
-check("...a Claude alias its model's", mr.price_for("haiku", None), (1.0, 5.0))
+check("a self-hosted model is free", mr.price_for("local:llama3", {})[:2], (0.0, 0.0))
+check("a known cloud model has Agenti's list price with no admin price", mr.price_for("openai:gpt-5.1", {})[:2], (1.25, 10.0))
+check("...a dated id takes its family's price", mr.price_for("openai:gpt-4.1-2025-04-14", None)[:2], (2.0, 8.0))
+check("...a Claude alias its model's", mr.price_for("haiku", None)[:2], (1.0, 5.0))
 check("...and an unknown model has none", mr.price_for("openai:gpt-9-unknown", {}), None)
-check("the admin's price wins over the list", mr.price_for("openai:gpt-5.1", {"openai:gpt-5.1": [1, 2]}), (1.0, 2.0))
+check("the admin's price wins over the list", mr.price_for("openai:gpt-5.1", {"openai:gpt-5.1": [1, 2]})[:2], (1.0, 2.0))
 check("a long request is charged at the long rates, all of it",
       round(mr.cost_usd(mr.price_for("openai:gpt-6.1-sol", None), 300_000, 1_000), 6),
       round((300_000 * 4.0 + 1_000 * 15.0) / 1e6, 6))
 check("...a short one at the short rates", round(mr.cost_usd(mr.price_for("openai:gpt-6.1-sol", None), 1_000, 1_000), 6),
       round((1_000 * 2.0 + 1_000 * 10.0) / 1e6, 6))
 check("every built-in price has a provider prefix the registry knows and a valid shape",
-      all(p in mr.PROVIDERS and all(mr._price_tuple(v) for v in t.values()) for p, t in mr.builtin_prices().items()), True)
+      all(p in mr.PROVIDERS and all(isinstance(v, mr.Price) for v in t.values()) for p, t in mr.builtin_prices().items()), True)
 
 section("the model menu (user's notes, 2026-12-17: a clean dropdown)")
 _ids = ["gpt-4.1", "gpt-4.1-2025-04-14", "gpt-4o-mini-tts", "gpt-4o-transcribe", "text-embedding-3-large",
@@ -141,7 +141,7 @@ check("effort: OpenAI reasoning models low-high (+ xhigh from GPT-5.2), older ch
       (mr.effort_levels("openai", "gpt-6.1-sol"), mr.effort_levels("openai", "o3"), mr.effort_levels("openai", "gpt-4.1"),
        mr.effort_levels("local", "qwen3:32b")),
       (["low", "medium", "high", "xhigh"], ["low", "medium", "high"], [], []))
-check("a stated price is found by any spelling", mr.price_for("openai:gpt-5.1", {"openai:gpt-5.1": [1.25, 10]}), (1.25, 10.0))
+check("a stated price is found by any spelling", mr.price_for("openai:gpt-5.1", {"openai:gpt-5.1": [1.25, 10]})[:2], (1.25, 10.0))
 check("cost is tokens x price per million", round(mr.cost_usd((2.0, 8.0), 1_000_000, 500_000), 6), 6.0)
 
 

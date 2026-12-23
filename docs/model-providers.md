@@ -110,8 +110,11 @@ relay tunnels the TCP connection the same way.
   does (`error_max_turns`).
 - **Budget:** cost = tokens x price. Claude: the SDK's own figure. OpenAI:
   admin-set prices in the policy (`model_prices`) first, then the shipped list
-  `model-prices.json` (USD per million input/output tokens, long-context rates
-  where a provider has them; updated each release). Since 2026-12-17 (user
+  `model-prices.json` (format 2: USD per million tokens for input, output and
+  CACHED input (`usage.*_tokens_details.cached_tokens`, charged at the cached
+  rate since 2026-12-22), long-context rates where a provider has them; updated
+  each release), merged model by model with the newer signed download
+  (`price_list.py`, opt-in policy `price-update`, from agenti-foss/model-prices). Since 2026-12-17 (user
   decision) a cloud model with no known price **runs**, bounded by its turn and
   time caps; its cost is reported as "not tracked" (`UNPRICED_NOTE`), never as
   $0. Self-hosted models cost 0 (turns and the wall clock still bound them).

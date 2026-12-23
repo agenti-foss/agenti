@@ -4200,6 +4200,33 @@ reinstall it:  $REINSTALL"
     return $rc
 }
 
+# prices: Agenti's model price list (price_list.py). Showing it needs nothing;
+# --update downloads the signed list now, and only when root switched the
+# `price-update` policy on (off by default: no network request otherwise).
+# agenti-prices.timer runs `admin prices --update --quiet` daily.
+cmd_prices() {
+    local pl; pl=$(code_file price_list.py) || die "price_list.py is missing, so the price list cannot be shown.
+reinstall it:  $REINSTALL"
+    local enabled="" args=(--root "$AGENTI_ROOT")
+    if [[ -f "$IAM_PY" ]]; then
+        enabled=$(iam_run --json policy 2>/dev/null | agenti_json_field price-update) || enabled=""
+    fi
+    [[ "$enabled" == "on" ]] && args+=(--enabled)
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --update) [[ $EUID -eq 0 ]] || die "updating the price list needs root:  sudo agenti admin prices --update"
+                      args+=(--update); shift ;;
+            --quiet)  args+=(--quiet); shift ;;
+            -h|--help) python3 "$pl" --help; return 0 ;;
+            *) die "unknown option for 'admin prices': $1 (use --update or nothing)" ;;
+        esac
+    done
+    [[ $JSON -eq 1 ]] && args+=(--json)
+    local rc=0
+    python3 "$pl" "${args[@]}" || rc=$?
+    return $rc
+}
+
 cmd_retention_sweep() {
     local dry_run=0 days=30 only_agent=""
     while [[ $# -gt 0 ]]; do
@@ -4793,6 +4820,10 @@ _admin_usage() {
   update-check                 is a newer release out? Report-only (installs nothing);
                                 off by default: allow it with
                                   sudo agenti admin set-policy update-check on
+  prices [--update]            Agenti's model price list: which lists are in force, the last
+                                daily check, allowed models with no price. --update
+                                downloads the signed list now (root); off by default:
+                                  sudo agenti admin set-policy price-update on
   retention-sweep [--dry-run] [--days N] [--agent A]
                                 delete run working data + task history older
                                 than N days (default 30) — CLAUDE.md decision 7.
@@ -4872,6 +4903,10 @@ Prices are USD per million tokens; this uses the organization's engagement polic
         update-check)
             shift
             cmd_update_check "$@"
+            ;;
+        prices)
+            shift
+            cmd_prices "$@"
             ;;
         outputs-cat)
             # Deliberately its OWN case, not forwarded to iam.py like the

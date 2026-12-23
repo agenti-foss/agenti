@@ -201,6 +201,23 @@ AgentiSettings.engagement = function (ctx) {
       const host = $id("eng2-model-prices");
       host.replaceChildren(...Object.entries(prices).map(([n, pair]) => priceRow(n, pair)));
       $id("eng-prices").open = Object.keys(prices).length > 0;
+      paintPriceList();
+    }
+    // Which list Agenti's own prices come from, and allowed models with none
+    // (price_list.py, Settings → Platform). Quiet if it can't be read.
+    async function paintPriceList() {
+      const el = $id("eng-price-list");
+      try {
+        const r = await Agenti.get("admin/prices");
+        const missing = Object.values(r.unpriced || {}).flat().map((m) => esc(m.name));
+        el.innerHTML = `Agenti's prices come from its price list of <strong>${esc(r.newest_as_of || "unknown")}</strong>`
+          + (r.enabled ? ", updated daily." : "; the daily update is off (Settings → Platform).")
+          + (missing.length ? ` <strong>No price yet:</strong> ${missing.join(", ")}.` : "");
+        el.hidden = false;
+        if (missing.length) $id("eng-prices").open = true;
+      } catch (err) {
+        el.hidden = true;
+      }
     }
     $id("eng2-add-price").addEventListener("click", () => {
       const row = priceRow();

@@ -61,7 +61,7 @@
       "icon": "lock"
     },
     "updates": {
-      "summary": "Checking whether a newer release is out. Report-only.",
+      "summary": "Checking whether a newer release is out (report-only), and the daily model price update.",
       "icon": "refresh"
     },
     "api-keys": {

@@ -1,56 +1,329 @@
 {
-  "about": "Built-in list prices, USD per million tokens, so a run's dollar budget can be enforced without anyone typing a price (user's notes, 2026-12-17). Each entry is [input, output] or [input, output, long input, long output, above]: the long rates apply to a request whose input exceeds 'above' tokens. A model id with a date suffix (gpt-4o-2024-08-06) takes its family's price. An admin's price (Settings -> Engagement -> Advanced) wins over this list; a model on neither still runs, bounded by its turn and time caps, and its cost is reported as not tracked. Refresh every release from the sources below.",
-  "as_of": "2026-12-17",
-  "sources": {
-    "openai": "https://developers.openai.com/api/docs/pricing (Standard tier)",
-    "anthropic": "Anthropic API list prices (claude-api reference, cached 2026-11-03)"
+ "about": "Agenti's built-in model prices, US dollars per million tokens (format 2): 'in' (what the model reads), 'out' (what it writes), 'cached' (input it already read on an earlier step, charged less; missing = the 'in' price), and 'long' when a request whose input is above 'long.above' tokens costs more (all of it at the long rates). The same list as agenti-foss/model-prices, copied in at each release. With the daily price update on, a newer signed copy from there wins model by model; an admin's price (Settings -> Engagement -> Advanced) wins over both. A model on none still runs, bounded by its turn and time caps, and its cost is reported as not tracked.",
+ "as_of": "2026-12-22",
+ "sources": {
+  "openai": "https://developers.openai.com/api/docs/pricing (Standard tier)",
+  "anthropic": "https://www.anthropic.com/pricing"
+ },
+ "openai": {
+  "gpt-6.3-astra": {
+   "in": 8.0,
+   "out": 40.0,
+   "cached": 0.4,
+   "long": {
+    "above": 272000,
+    "in": 16.0,
+    "out": 60.0,
+    "cached": 0.8
+   }
   },
-  "openai": {
-    "gpt-6.3-astra": [8.00, 40.00, 16.00, 60.00, 272000],
-    "gpt-6.2-astra": [8.00, 40.00, 16.00, 60.00, 272000],
-    "gpt-6-astra": [10.00, 50.00, 20.00, 75.00, 272000],
-    "gpt-6.2-sol": [2.00, 10.00, 4.00, 15.00, 272000],
-    "gpt-6.1-sol": [2.00, 10.00, 4.00, 15.00, 272000],
-    "gpt-6-sol": [2.00, 10.00, 4.00, 15.00, 272000],
-    "gpt-6.1-terra": [1.00, 5.00, 2.00, 7.50, 272000],
-    "gpt-6-luna": [0.10, 0.50, 0.20, 0.75, 272000],
-    "gpt-6-cyber": [20.00, 100.00, 40.00, 150.00, 272000],
-    "gpt-5.6-sol": [5.00, 30.00, 10.00, 45.00, 272000],
-    "gpt-5.6-terra": [2.00, 12.00, 4.00, 18.00, 272000],
-    "gpt-5.6-luna": [0.20, 1.20, 0.40, 1.80, 272000],
-    "gpt-5.6-cyber": [12.50, 75.00],
-    "gpt-5.5": [5.00, 30.00, 10.00, 45.00, 272000],
-    "gpt-5.5-pro": [30.00, 180.00, 60.00, 270.00, 272000],
-    "gpt-5.5-cyber-preview": [12.50, 75.00],
-    "gpt-5.4": [2.50, 15.00, 5.00, 22.50, 272000],
-    "gpt-5.4-pro": [30.00, 180.00, 60.00, 270.00, 272000],
-    "gpt-5.4-mini": [0.75, 4.50],
-    "gpt-5.4-nano": [0.20, 1.25],
-    "gpt-5.3-codex": [1.75, 14.00],
-    "gpt-5.2": [1.75, 14.00],
-    "gpt-5.2-pro": [21.00, 168.00],
-    "gpt-5.1": [1.25, 10.00],
-    "gpt-4.1": [2.00, 8.00],
-    "gpt-4.1-mini": [0.40, 1.60],
-    "gpt-4o": [2.50, 10.00],
-    "gpt-4o-mini": [0.15, 0.60],
-    "chat-latest": [5.00, 30.00]
+  "gpt-6.2-astra": {
+   "in": 8.0,
+   "out": 40.0,
+   "cached": 0.4,
+   "long": {
+    "above": 272000,
+    "in": 16.0,
+    "out": 60.0,
+    "cached": 0.8
+   }
   },
-  "anthropic": {
-    "claude-fable-5-2": [8.00, 40.00],
-    "claude-mythos-5-2": [8.00, 40.00],
-    "claude-fable-5-1": [10.00, 50.00],
-    "claude-mythos-5-1": [10.00, 50.00],
-    "claude-fable-5": [10.00, 50.00],
-    "claude-opus-5-5": [4.00, 20.00],
-    "claude-opus-5": [5.00, 25.00],
-    "claude-opus-4-8": [5.00, 25.00],
-    "claude-opus-4-7": [5.00, 25.00],
-    "claude-opus-4-6": [5.00, 25.00],
-    "claude-sonnet-5-5": [2.00, 10.00],
-    "claude-sonnet-5": [2.00, 10.00],
-    "claude-sonnet-4-6": [3.00, 15.00],
-    "claude-haiku-5-5": [0.10, 0.50, 0.50, 2.50, 100000],
-    "claude-haiku-4-5": [1.00, 5.00]
+  "gpt-6-astra": {
+   "in": 10.0,
+   "out": 50.0,
+   "cached": 1.0,
+   "long": {
+    "above": 272000,
+    "in": 20.0,
+    "out": 75.0,
+    "cached": 2.0
+   }
+  },
+  "gpt-6.2-sol": {
+   "in": 2.0,
+   "out": 10.0,
+   "cached": 0.1,
+   "long": {
+    "above": 272000,
+    "in": 4.0,
+    "out": 15.0,
+    "cached": 0.2
+   }
+  },
+  "gpt-6.1-sol": {
+   "in": 2.0,
+   "out": 10.0,
+   "cached": 0.1,
+   "long": {
+    "above": 272000,
+    "in": 4.0,
+    "out": 15.0,
+    "cached": 0.2
+   }
+  },
+  "gpt-6-sol": {
+   "in": 2.0,
+   "out": 10.0,
+   "cached": 0.2,
+   "long": {
+    "above": 272000,
+    "in": 4.0,
+    "out": 15.0,
+    "cached": 0.4
+   }
+  },
+  "gpt-6.1-terra": {
+   "in": 1.0,
+   "out": 5.0,
+   "cached": 0.05,
+   "long": {
+    "above": 272000,
+    "in": 2.0,
+    "out": 7.5,
+    "cached": 0.1
+   }
+  },
+  "gpt-6-luna": {
+   "in": 0.1,
+   "out": 0.5,
+   "cached": 0.01,
+   "long": {
+    "above": 272000,
+    "in": 0.2,
+    "out": 0.75,
+    "cached": 0.02
+   }
+  },
+  "gpt-6-cyber": {
+   "in": 20.0,
+   "out": 100.0,
+   "cached": 2.0,
+   "long": {
+    "above": 272000,
+    "in": 40.0,
+    "out": 150.0,
+    "cached": 4.0
+   }
+  },
+  "gpt-5.6-sol": {
+   "in": 5.0,
+   "out": 30.0,
+   "cached": 0.5,
+   "long": {
+    "above": 272000,
+    "in": 10.0,
+    "out": 45.0,
+    "cached": 1.0
+   }
+  },
+  "gpt-5.6-terra": {
+   "in": 2.0,
+   "out": 12.0,
+   "cached": 0.2,
+   "long": {
+    "above": 272000,
+    "in": 4.0,
+    "out": 18.0,
+    "cached": 0.4
+   }
+  },
+  "gpt-5.6-luna": {
+   "in": 0.2,
+   "out": 1.2,
+   "cached": 0.02,
+   "long": {
+    "above": 272000,
+    "in": 0.4,
+    "out": 1.8,
+    "cached": 0.04
+   }
+  },
+  "gpt-5.6-cyber": {
+   "in": 12.5,
+   "out": 75.0,
+   "cached": 1.25
+  },
+  "gpt-5.5": {
+   "in": 5.0,
+   "out": 30.0,
+   "cached": 0.5,
+   "long": {
+    "above": 272000,
+    "in": 10.0,
+    "out": 45.0,
+    "cached": 1.0
+   }
+  },
+  "gpt-5.5-pro": {
+   "in": 30.0,
+   "out": 180.0,
+   "long": {
+    "above": 272000,
+    "in": 60.0,
+    "out": 270.0
+   }
+  },
+  "gpt-5.5-cyber-preview": {
+   "in": 12.5,
+   "out": 75.0,
+   "cached": 1.25
+  },
+  "gpt-5.4": {
+   "in": 2.5,
+   "out": 15.0,
+   "cached": 0.25,
+   "long": {
+    "above": 272000,
+    "in": 5.0,
+    "out": 22.5,
+    "cached": 0.5
+   }
+  },
+  "gpt-5.4-pro": {
+   "in": 30.0,
+   "out": 180.0,
+   "long": {
+    "above": 272000,
+    "in": 60.0,
+    "out": 270.0
+   }
+  },
+  "gpt-5.4-mini": {
+   "in": 0.75,
+   "out": 4.5,
+   "cached": 0.075
+  },
+  "gpt-5.4-nano": {
+   "in": 0.2,
+   "out": 1.25,
+   "cached": 0.02
+  },
+  "gpt-5.3-codex": {
+   "in": 1.75,
+   "out": 14.0,
+   "cached": 0.175
+  },
+  "gpt-5.2": {
+   "in": 1.75,
+   "out": 14.0,
+   "cached": 0.175
+  },
+  "gpt-5.2-pro": {
+   "in": 21.0,
+   "out": 168.0
+  },
+  "gpt-5.1": {
+   "in": 1.25,
+   "out": 10.0,
+   "cached": 0.125
+  },
+  "gpt-4.1": {
+   "in": 2.0,
+   "out": 8.0,
+   "cached": 0.5
+  },
+  "gpt-4.1-mini": {
+   "in": 0.4,
+   "out": 1.6,
+   "cached": 0.1
+  },
+  "gpt-4o": {
+   "in": 2.5,
+   "out": 10.0,
+   "cached": 1.25
+  },
+  "gpt-4o-mini": {
+   "in": 0.15,
+   "out": 0.6,
+   "cached": 0.075
+  },
+  "chat-latest": {
+   "in": 5.0,
+   "out": 30.0,
+   "cached": 0.5
   }
+ },
+ "anthropic": {
+  "claude-fable-5-2": {
+   "in": 8.0,
+   "out": 40.0,
+   "cached": 0.2
+  },
+  "claude-mythos-5-2": {
+   "in": 8.0,
+   "out": 40.0,
+   "cached": 0.2
+  },
+  "claude-fable-5-1": {
+   "in": 10.0,
+   "out": 50.0,
+   "cached": 0.25
+  },
+  "claude-mythos-5-1": {
+   "in": 10.0,
+   "out": 50.0,
+   "cached": 0.25
+  },
+  "claude-fable-5": {
+   "in": 10.0,
+   "out": 50.0,
+   "cached": 1.0
+  },
+  "claude-opus-5-5": {
+   "in": 4.0,
+   "out": 20.0,
+   "cached": 0.2
+  },
+  "claude-opus-5": {
+   "in": 5.0,
+   "out": 25.0,
+   "cached": 0.5
+  },
+  "claude-opus-4-8": {
+   "in": 5.0,
+   "out": 25.0,
+   "cached": 0.5
+  },
+  "claude-opus-4-7": {
+   "in": 5.0,
+   "out": 25.0,
+   "cached": 0.5
+  },
+  "claude-opus-4-6": {
+   "in": 5.0,
+   "out": 25.0,
+   "cached": 0.5
+  },
+  "claude-sonnet-5-5": {
+   "in": 2.0,
+   "out": 10.0,
+   "cached": 0.1
+  },
+  "claude-sonnet-5": {
+   "in": 2.0,
+   "out": 10.0,
+   "cached": 0.2
+  },
+  "claude-sonnet-4-6": {
+   "in": 3.0,
+   "out": 15.0,
+   "cached": 0.3
+  },
+  "claude-haiku-5-5": {
+   "in": 0.1,
+   "out": 0.5,
+   "cached": 0.01,
+   "long": {
+    "above": 100000,
+    "in": 0.5,
+    "out": 2.5,
+    "cached": 0.05
+   }
+  },
+  "claude-haiku-4-5": {
+   "in": 1.0,
+   "out": 5.0,
+   "cached": 0.1
+  }
+ }
 }

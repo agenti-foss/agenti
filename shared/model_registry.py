@@ -21,12 +21,15 @@ from __future__ import annotations
 import json
 import hashlib
 import http.client
+import os
 import re
+import stat
 import time
 import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 from dataclasses import dataclass
+from typing import NamedTuple
 
 
 @dataclass(frozen=True)
@@ -146,75 +149,275 @@ def allowed(name: str, entries: list[str]) -> bool:
 # ---------------------------------------------------------------------------
 # Prices: USD per million tokens. Claude's spend is the Claude SDK's own
 # figure; for the OpenAI-compatible engine a run's dollar budget is tokens x
-# price. Agenti ships list prices (model-prices.json, refreshed each release);
-# an admin's price (policy.model_prices) wins over it. A cloud model on
-# neither still runs (user's decision, 2026-12-17): its turn and time caps
-# bound it, and its cost is reported as not tracked. A self-hosted model
-# costs nothing.
+# price. Agenti ships list prices (model-prices.json, refreshed each release)
+# and, when root switched the daily price update on, keeps a newer copy that
+# price_list.py downloaded and checked against Agenti's signing key
+# (/var/lib/agenti/prices); the newer of the two wins, model by model. An
+# admin's price (policy.model_prices) wins over both. A cloud model on none
+# still runs (user's decision, 2026-12-17): its turn and time caps bound it,
+# and its cost is reported as not tracked. A self-hosted model costs nothing.
+#
+# A price has a rate for input, for output and, as providers charge it, a
+# lower one for CACHED input (what the model already read on an earlier step:
+# most of an agent's input, since every step re-reads the run so far), plus
+# higher rates for a long request when the provider has them.
 # ---------------------------------------------------------------------------
 _DATED = re.compile(r"-(\d{4}-\d{2}-\d{2}|\d{8})$")
-_BUILTIN: dict | None = None
+
+
+class Price(NamedTuple):
+    """USD per million tokens. `cached` None = the input price; `above` 0 =
+    no long-request rates (else a request whose input exceeds it is charged
+    at the long rates, all of it, as providers do)."""
+    input: float
+    output: float
+    cached: float | None = None
+    above: int = 0
+    long_input: float = 0.0
+    long_output: float = 0.0
+    long_cached: float | None = None
 
 
 UNPRICED_NOTE = ("not tracked: Agenti knows no price for this model, so the run was bounded by its turn "
                  "and time caps instead of the dollar budget (an admin can add a price in Settings → "
                  "Engagement → Advanced)")
 
+# The price list's rules: the same in the publisher's tool
+# (agenti-foss/model-prices, tools/prices.py). Keep them in step.
+PRICE_LIST_FORMAT = 2
+PRICE_LIST_PROVIDERS = ("openai", "anthropic")
+_PRICE_META = {"format", "serial", "signed_at", "as_of", "about", "sources"}
+_PRICE_MODEL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+_MAX_PRICE = 10_000.0
+_MAX_PRICED_MODELS = 2_000
+PRICE_LIST_MAX_BYTES = 1_000_000
 
-def builtin_prices() -> dict:
-    """{provider: {model id: [in, out] or [in, out, long in, long out, above]}}."""
-    global _BUILTIN
-    if _BUILTIN is None:
+
+def _amount(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= _MAX_PRICE
+
+
+def price_entry_problems(name: str, e) -> list[str]:
+    where = f"{name}:"
+    if not isinstance(e, dict):
+        return [f"{where} a price is an object with 'in' and 'out'"]
+    out = []
+    unknown = set(e) - {"in", "out", "cached", "long"}
+    if unknown:
+        out.append(f"{where} unknown fields {sorted(unknown)}")
+    for k in ("in", "out"):
+        if not _amount(e.get(k)):
+            out.append(f"{where} '{k}' must be a number from 0 to {_MAX_PRICE:g}")
+    if "cached" in e and not (_amount(e["cached"]) and _amount(e.get("in")) and e["cached"] <= e["in"]):
+        out.append(f"{where} 'cached' must be a number no higher than 'in'")
+    if "long" in e:
+        lg = e["long"]
+        if not isinstance(lg, dict) or set(lg) - {"above", "in", "out", "cached"}:
+            out.append(f"{where} 'long' takes 'above', 'in', 'out' and 'cached'")
+        else:
+            a = lg.get("above")
+            if not (isinstance(a, int) and not isinstance(a, bool) and 1 <= a <= 100_000_000):
+                out.append(f"{where} 'long.above' must be a whole number of tokens")
+            for k in ("in", "out"):
+                if not _amount(lg.get(k)):
+                    out.append(f"{where} 'long.{k}' must be a number from 0 to {_MAX_PRICE:g}")
+            if "cached" in lg and not (_amount(lg["cached"]) and _amount(lg.get("in")) and lg["cached"] <= lg["in"]):
+                out.append(f"{where} 'long.cached' must be a number no higher than 'long.in'")
+    return out
+
+
+def price_list_problems(doc, *, signed: bool) -> list[str]:
+    """Everything wrong with a price list ([] = good). `signed`: the fields
+    the publisher's signing adds (format, serial, signed_at) must be there."""
+    if not isinstance(doc, dict):
+        return ["the list must be a JSON object"]
+    out = []
+    unknown = set(doc) - _PRICE_META - set(PRICE_LIST_PROVIDERS)
+    if unknown:
+        out.append(f"unknown top-level fields {sorted(unknown)}")
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(doc.get("as_of", ""))):
+        out.append("'as_of' must be a date, YYYY-MM-DD")
+    if signed:
+        if doc.get("format") != PRICE_LIST_FORMAT:
+            out.append(f"'format' must be {PRICE_LIST_FORMAT}")
+        if not (isinstance(doc.get("serial"), int) and not isinstance(doc.get("serial"), bool) and doc["serial"] > 0):
+            out.append("'serial' must be a positive whole number")
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", str(doc.get("signed_at", ""))):
+            out.append("'signed_at' must be a UTC time, YYYY-MM-DDTHH:MM:SSZ")
+    total = 0
+    for p in PRICE_LIST_PROVIDERS:
+        table = doc.get(p, {})
+        if not isinstance(table, dict):
+            out.append(f"'{p}' must be an object of model prices")
+            continue
+        total += len(table)
+        for name, e in table.items():
+            if not _PRICE_MODEL_ID.fullmatch(str(name)):
+                out.append(f"{p}: {name!r} is not a model id")
+            out += [f"{p}: {x}" for x in price_entry_problems(str(name), e)]
+    if total > _MAX_PRICED_MODELS:
+        out.append(f"{total} models: at most {_MAX_PRICED_MODELS}")
+    return out
+
+
+def _to_price(v) -> Price | None:
+    """A list entry ({in, out, cached?, long?}) or an admin's [in, out]."""
+    if isinstance(v, dict):
+        if price_entry_problems("x", v):
+            return None
+        lg = v.get("long") or {}
+        return Price(float(v["in"]), float(v["out"]),
+                     float(v["cached"]) if "cached" in v else None,
+                     int(lg.get("above", 0)), float(lg.get("in", 0.0)), float(lg.get("out", 0.0)),
+                     float(lg["cached"]) if "cached" in lg else None)
+    if isinstance(v, (list, tuple)) and len(v) == 2:
         try:
-            data = json.loads((Path(__file__).resolve().parent / "model-prices.json").read_text())
-            _BUILTIN = {p: dict(data.get(p) or {}) for p in PROVIDERS}
-        except (OSError, ValueError):
-            _BUILTIN = {p: {} for p in PROVIDERS}
-    return _BUILTIN
+            pin, pout = float(v[0]), float(v[1])
+        except (TypeError, ValueError):
+            return None
+        return Price(pin, pout) if pin >= 0 and pout >= 0 else None
+    return None
 
 
-def _price_tuple(v) -> tuple | None:
-    if not isinstance(v, (list, tuple)) or len(v) not in (2, 5):
+def signed_price_list_path() -> Path:
+    """Where price_list.py keeps the last verified download (root's, 0644)."""
+    return Path(os.environ.get("AGENTI_STATE", "/var/lib/agenti")) / "prices" / "model-prices.json"
+
+
+def _read_list(path: Path, *, signed: bool) -> dict | None:
+    """A price list file, or None. The downloaded copy counts only as root
+    (or this very account, in tests) left it, writable by nobody else: its
+    signature was checked when it was written, by root."""
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except OSError:
         return None
     try:
-        out = tuple(float(x) for x in v)
-    except (TypeError, ValueError):
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > PRICE_LIST_MAX_BYTES:
+            return None
+        if signed and (st.st_uid not in (0, os.geteuid()) or st.st_mode & 0o022):
+            return None
+        with os.fdopen(fd, "rb") as f:
+            fd = -1
+            doc = json.loads(f.read(PRICE_LIST_MAX_BYTES + 1))
+    except (OSError, ValueError):
         return None
-    return out if all(x >= 0 for x in out) else None
+    finally:
+        if fd >= 0:
+            os.close(fd)
+    return doc if not price_list_problems(doc, signed=signed) else None
 
 
-def price_for(name: str, model_prices: dict | None) -> tuple | None:
-    """(input, output) USD per million tokens, or (input, output, long input,
-    long output, above) when long requests cost more; None when unknown.
-    The admin's price first, then the built-in list (a dated id takes its
-    family's price)."""
-    provider, model = split(name)
-    if PROVIDERS[provider].free:
-        return (0.0, 0.0)
+_LISTS: dict = {"key": None, "prices": {}, "as_of": {}, "lists": []}
+
+
+def price_lists() -> list[dict]:
+    """The lists in force, oldest first: [{source: "shipped"|"signed",
+    as_of, signed_at?, serial?}]."""
+    _load_lists()
+    return [dict(x) for x in _LISTS["lists"]]
+
+
+def _load_lists() -> None:
+    shipped = Path(__file__).resolve().parent / "model-prices.json"
+    signed = signed_price_list_path()
+    key = []
+    for f in (shipped, signed):
+        try:
+            st = os.stat(f)
+            key.append((st.st_mtime_ns, st.st_size, st.st_ino, st.st_mode, st.st_uid))
+        except OSError:
+            key.append(None)
+    if _LISTS["key"] == key:
+        return
+    lists = []
+    for path, source in ((shipped, "shipped"), (signed, "signed")):
+        doc = _read_list(path, signed=source == "signed")
+        if doc is not None:
+            meta = {"source": source, "as_of": doc["as_of"]}
+            if source == "signed":
+                meta.update(signed_at=doc["signed_at"], serial=doc["serial"])
+            lists.append((meta, doc))
+    # The newer list wins, model by model; a tie goes to the signed download.
+    lists.sort(key=lambda x: (x[0]["as_of"], x[0]["source"] == "signed"))
+    prices: dict = {p: {} for p in PROVIDERS}
+    as_of: dict = {p: {} for p in PROVIDERS}
+    for meta, doc in lists:
+        for p in PRICE_LIST_PROVIDERS:
+            for name, e in (doc.get(p) or {}).items():
+                price = _to_price(e)
+                if price is not None and p in prices:
+                    prices[p][name], as_of[p][name] = price, meta["as_of"]
+    _LISTS.update(key=key, prices=prices, as_of=as_of, lists=[m for m, _ in lists])
+
+
+def builtin_prices() -> dict:
+    """{provider: {model id: Price}}: the shipped list and the signed download, merged."""
+    _load_lists()
+    return _LISTS["prices"]
+
+
+def _list_entry(provider: str, model: str) -> tuple[Price, str] | None:
+    """(price, the date of the list it came from), a dated id taking its family's."""
+    _load_lists()
+    for candidate in (model, _DATED.sub("", model)):
+        found = _LISTS["prices"].get(provider, {}).get(candidate)
+        if found:
+            return found, _LISTS["as_of"][provider][candidate]
+    return None
+
+
+def _admin_price(name: str, model_prices: dict | None) -> Price | None:
     want = canonical(name)
     for k, v in (model_prices or {}).items():
         try:
-            if canonical(k) == want and isinstance(v, (list, tuple)) and len(v) == 2:
-                return (float(v[0]), float(v[1]))
+            if canonical(k) == want:
+                found = _to_price(v)
+                if found:
+                    return found
         except (ModelNameError, TypeError, ValueError):
             continue
-    table = builtin_prices().get(provider) or {}
-    for candidate in (model, _DATED.sub("", model)):
-        found = _price_tuple(table.get(candidate))
-        if found:
-            return found
     return None
+
+
+def price_for(name: str, model_prices: dict | None) -> Price | None:
+    """The model's price, or None when unknown: the admin's first, then
+    Agenti's lists (a dated id takes its family's price)."""
+    provider, model = split(name)
+    if PROVIDERS[provider].free:
+        return Price(0.0, 0.0)
+    found = _admin_price(name, model_prices)
+    if found:
+        return found
+    entry = _list_entry(provider, model)
+    return entry[0] if entry else None
 
 
 def price_source(name: str, model_prices: dict | None) -> str:
     """'free', 'admin', 'builtin' or 'none': where a model's price comes from."""
-    provider, _ = split(name)
+    provider, model = split(name)
     if PROVIDERS[provider].free:
         return "free"
-    if price_for(name, model_prices) is None:
-        return "none"
-    return "builtin" if price_for(name, None) == price_for(name, model_prices) and not any(
-        _same(k, name) for k in (model_prices or {})) else "admin"
+    if _admin_price(name, model_prices):
+        return "admin"
+    return "builtin" if _list_entry(provider, model) else "none"
+
+
+def price_basis(name: str, model_prices: dict | None) -> str:
+    """Where a run's cost figure comes from, in words, for its report."""
+    provider, model = split(name)
+    if provider == "anthropic":
+        # The Claude SDK reports Claude's cost itself; no price here changes it.
+        return "Claude Code's own figure, at Anthropic's list prices"
+    src = price_source(name, model_prices)
+    if src == "free":
+        return "self-hosted model: no charge"
+    if src == "admin":
+        return "your organization's price for this model (Settings → Engagement)"
+    if src == "none":
+        return UNPRICED_NOTE
+    return f"{PROVIDERS[provider].label} list prices, from Agenti's price list of {_list_entry(provider, model)[1]}"
 
 
 def _same(a: str, b: str) -> bool:
@@ -224,13 +427,19 @@ def _same(a: str, b: str) -> bool:
         return False
 
 
-def cost_usd(price: tuple, prompt_tokens: int, completion_tokens: int) -> float:
-    """What one request cost. A long request (input above the price's
-    threshold) is charged at the long rates for all of it, as providers do."""
-    pin, pout = price[0], price[1]
-    if len(price) == 5 and prompt_tokens > price[4]:
-        pin, pout = price[2], price[3]
-    return (prompt_tokens * pin + completion_tokens * pout) / 1_000_000
+def cost_usd(price, prompt_tokens: int, completion_tokens: int, cached_tokens: int = 0) -> float:
+    """What one request cost. `prompt_tokens` counts all input, `cached_tokens`
+    the part of it the provider served from its cache (at the cached rate). A
+    long request (input above the price's threshold) is charged at the long
+    rates for all of it, as providers do."""
+    price = price if isinstance(price, Price) else Price(*price)
+    if price.above and prompt_tokens > price.above:
+        pin, pout, pc = price.long_input, price.long_output, price.long_cached
+    else:
+        pin, pout, pc = price.input, price.output, price.cached
+    cached = min(max(int(cached_tokens or 0), 0), max(prompt_tokens, 0))
+    return ((prompt_tokens - cached) * pin + cached * (pin if pc is None else pc)
+            + completion_tokens * pout) / 1_000_000
 
 
 # ---------------------------------------------------------------------------

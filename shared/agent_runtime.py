@@ -1177,8 +1177,22 @@ def report_header(*, title: str, engagement, status: str, agent_name: str,
                                           if getattr(profile, "effort", None) else ""),
         f"**Turns:** {turns if turns is not None else 'n/a'} (cap {profile.max_turns})",
         (f"**Cost:** {getattr(result, 'cost_note', None)}" if cost is None and getattr(result, "cost_note", None)
-         else f"**Cost:** {f'${cost:.4f}' if cost is not None else 'n/a'} (budget ${profile.max_budget_usd})"),
+         else f"**Cost:** {f'${cost:.4f}' if cost is not None else 'n/a'} (budget ${profile.max_budget_usd})"
+         + (f", {_cost_basis(result, profile)}" if cost is not None and _cost_basis(result, profile) else "")),
     ]
+
+
+def _cost_basis(result, profile) -> str:
+    """Where the cost figure came from: the engine's words (engine_openai),
+    else the provider's (the Claude SDK reports Claude's own figure)."""
+    basis = getattr(result, "cost_basis", None)
+    if basis:
+        return str(basis)
+    try:
+        import model_registry
+        return model_registry.price_basis(profile.model, None) if profile.model else ""
+    except Exception:       # a report never fails over a sentence about prices
+        return ""
 
 
 # ---------------------------------------------------------------------------
