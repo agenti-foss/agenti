@@ -385,6 +385,7 @@ def _offer_subagents(profile: Profile) -> None:
                                    tools=CONTRACT.tools + tools)
     TOOL_ALLOWLIST_HOOK = CONTRACT.make_tool_allowlist_hook(LOG)
     SYSTEM_PROMPT += subagents.MAIN_BRIEFING
+    TOOL_CTX.extra["after_scan"] = SUBAGENTS.next_hosts
 
 
 def configure(profile: Profile) -> Profile:

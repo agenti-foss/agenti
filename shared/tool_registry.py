@@ -495,6 +495,8 @@ def _save_scan(ctx: ToolContext, command: str, ran: str, full: str, **record) ->
     (ctx.workdir / filename).write_text(full)
     ctx.actions.append({"command": ran, "verdict": "ok", "output": filename, **record})
     remark = run_report.absorb_scan(ran, full)
+    if after := ctx.extra.get("after_scan"):          # the main agent's, when it may start subagents
+        remark += after()
     n_lines = len(full.splitlines())
     body = summarize_text(full, ctx.trim_bytes)
     index = "\n".join(_build_scan_index(full))

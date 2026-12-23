@@ -30,6 +30,7 @@ Standard library plus the harness.
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import re
 import shutil
 import time
@@ -184,6 +185,7 @@ class Pool:
         self._changed = asyncio.Event()
         self._watcher: asyncio.Task | None = None
         self._closing = False
+        self._pointed_at: set[str] = set()
         # Another provider or model may not take the run's effort level: its own default then.
         provider, bare = model_registry.split(model)
         if effort and effort not in model_registry.effort_levels(provider, bare):
@@ -249,6 +251,26 @@ class Pool:
             return reply(await self.collect(stop_for_operator=True) or "Every subagent has reported back.")
 
         return start_subagent, wait_for_subagents
+
+    def next_hosts(self) -> str:
+        """After a scan by the main agent: the hosts with open services nobody
+        has looked at yet, said where the next step is decided. An agent told
+        only in its instructions often took its sweep for the assessment."""
+        taken = [n for s in self.subs for n in s.scope]
+        new = []
+        for d in run_report.RECORDS.devices.values():
+            try:
+                ip = ipaddress.ip_address(d.address)
+            except ValueError:
+                continue
+            if d.services and not any(ip in n for n in taken):
+                new.append(d.address)
+        if len(new) < 2 or set(new) <= self._pointed_at or len(self.subs) >= MAX_TOTAL:
+            return ""
+        self._pointed_at |= set(new)
+        return (f"\nNEXT STEP: these hosts have open services and nobody has assessed them yet: {', '.join(new[:40])}. "
+                f"This scan only found them. Start a subagent for each now with start_subagent (small or similar "
+                f"devices can share one), then wait_for_subagents.")
 
     # -- waiting ---------------------------------------------------------------
     def outstanding(self) -> bool:

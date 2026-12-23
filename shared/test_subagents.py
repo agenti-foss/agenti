@@ -166,6 +166,29 @@ async def scoped():
     check("the report's table", any(ln.startswith("| sub-1 | 10.0.0.5 | done | 1 | 1 | ~$0.1000 |") for ln in pool.report_section()))
 asyncio.run(scoped())
 
+
+
+async def pointed():
+    pool = pool_for()
+
+    async def SCRIPT(s):
+        yield done()
+    globals()["SCRIPT"] = SCRIPT
+    sweep = "".join(f"Nmap scan report for 10.0.0.{i}\nPORT STATE SERVICE\n22/tcp open ssh\n\n" for i in (1, 2, 3))
+    run_report.absorb_scan("nmap 10.0.0.1", sweep.split("\n\n")[0])
+    check("one host found: nothing to hand out", pool.next_hosts(), "")
+    run_report.absorb_scan("nmap 10.0.0.0/28", sweep)
+    said = pool.next_hosts()
+    check("a sweep's answer names the hosts to hand out", all(f"10.0.0.{i}" in said for i in (1, 2, 3)) and "start_subagent" in said)
+    check("...once", pool.next_hosts(), "")
+    pool._pointed_at.clear()
+    await call(pool, "start_subagent", targets=["10.0.0.1"], task="t")
+    check("...and never one a subagent has", ("10.0.0.1," in pool.next_hosts()), False)
+    await pool.collect()
+asyncio.run(pointed())
+check("only the main agent's scans say it", ("after_scan" in rr.TOOL_CTX.extra, "after_scan" in rr._equip_subagent(
+    subagents.Subagent("sub-1", "x", rr.ALLOWED_NETWORKS, "t", "m"), run_report.make_record_tools(None)[:2])[0].tools[0].description), (True, False))
+
 print("\n=== how many, and the shared money ===")
 
 
