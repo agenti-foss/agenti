@@ -107,6 +107,12 @@ check("every baseline program is allowed",
       rr.ALLOWED_BINARIES, {p["name"] for p in tc.baseline_programs(tc.load_catalog(CATALOG))})
 check("the tools are exactly run_scan and read_scan (plus the harness's own)",
       [n for n in rr.CONTRACT.tool_names if n in ("run_scan", "read_scan")], ["run_scan", "read_scan"])
+_real = tc.which_program
+tc.which_program = lambda n: None if n == "nikto" else f"/usr/bin/{n}"
+rr.setup(root / "agents" / "enum" / "manifest.json")
+tc.which_program = _real
+check("the agent is told every installed program it has, and not a missing one",
+      sorted(n for n in rr.ALLOWED_BINARIES if f"- {n}: " in rr.PROGRAMS_BRIEFING), sorted(rr.ALLOWED_BINARIES - {"nikto"}))
 check("ask_operator and suggest_preference are always offered",
       {"ask_operator", "suggest_preference"} <= set(rr.CONTRACT.tool_names), True)
 check("no team tools for a solo run", {"team_message", "propose_complete"} & set(rr.CONTRACT.tool_names), set())

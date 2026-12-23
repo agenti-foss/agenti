@@ -230,5 +230,16 @@ check("a program not on the agent's allow-list is refused even if named unchecke
                              scope_ceiling=NARROW, unchecked=frozenset({"othertool"}))[0], False)
 check("a program with checks on in the same agent keeps them", unchecked("dig --bogus-option 10.0.0.5")[0], False)
 
+# What the agent is told of its programs: it knew none of their names until 2026-12-23.
+told = rp.briefing({"nmap": "port scanner.", "smbclient": "SMB client", "mytool": "an installed program", "dig": "DNS"}, frozenset({"mytool", "dig"}))
+check("every program is named with its purpose", all(f"- {n}: {p}" in told for n, p in (("nmap", "port scanner. E.g. nmap"), ("smbclient", "SMB client. E.g. smbclient"), ("mytool", "an installed program\n"))), True)
+check("...with no example of ours for one whose options are not checked", "- dig: DNS\n" in told, True)
+check("nmap's limits and scripts are said", "-sS, -sU, -O" in told and "smb2-security-mode" in told, True)
+check("...only to an agent that has nmap with checks", ["-sS, -sU" in rp.briefing({"nmap": "x"}, u) for u in (frozenset(), frozenset({"nmap"}))] + ["-sS, -sU" in rp.briefing({"dig": "x"})], [True, False, False])
+check("only its own programs are suggested", ("(139, 445): smbclient\n" in told, "netexec" in told, "a website" in told), (True, False, False))
+for name in {n for _, names in rp._REACH_FOR for n in names}:
+    check(f"a suggested program exists: {name}", rp.program_for(name) is not None, True)
+check("nmap may bound its scripts' time", rp.check("nmap -sV --script-timeout 30s 10.0.0.5").argv[-3:], ["--script-timeout", "30s", "10.0.0.5"])
+
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)

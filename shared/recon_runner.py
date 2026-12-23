@@ -50,6 +50,7 @@ from engagement_context import (INTRUSIVE_CAPABILITY, build_system_prompt, outsi
                                 load_engagement, EngagementError)
 import agent_runtime
 import paths
+import recon_programs
 import run_report
 import session_runner
 import subagents
@@ -79,6 +80,7 @@ PROFILE: Profile | None = None
 
 ALLOWED_BINARIES: set = set()
 TOOL_PURPOSES: dict = {}
+PROGRAMS_BRIEFING = ""     # what the agent is told of its programs (recon_programs.briefing)
 # Programs whose options this agent runs unchecked (a BUILT agent's, admin's
 # choice; never a shipped agent's: enum stays recon-only, user 2026-12-17).
 UNCHECKED: frozenset = frozenset()
@@ -218,7 +220,7 @@ def setup(manifest_path: Path) -> None:
     allow-list, and the contract/tools/hook built from them. Called once, by
     main(), before configure()."""
     global SCOPE, AGENT_NAME, AGENT_TITLE, AGENT_DESCRIPTION, AGENT_DIR
-    global ALLOWED_BINARIES, TOOL_PURPOSES, _OFFERED, UNCHECKED
+    global ALLOWED_BINARIES, TOOL_PURPOSES, _OFFERED, UNCHECKED, PROGRAMS_BRIEFING
     global CONTRACT, MCP_SERVER, TOOL_ALLOWLIST_HOOK, _SCAN_CONFIG
     import tool_catalog as tc
     import tool_settings_store as tss
@@ -237,7 +239,6 @@ def setup(manifest_path: Path) -> None:
     # <agent>/instances/<slot>).
     AGENT_DIR = Path(os.environ["AGENTI_INSTANCE"]) if os.environ.get("AGENTI_INSTANCE") \
         else ORG_DIR / AGENT_NAME
-
 
     try:
         catalog = tss.catalog_for(SHARED_DIR, strict=True)
@@ -259,6 +260,11 @@ def setup(manifest_path: Path) -> None:
             baseline=ALLOWED_BINARIES, denied_patterns=base_denied)
     except agent_runtime.ToolSettingsError as e:
         sys.exit(f"REFUSING: {e}")
+    # One that is allowed but not installed would cost the agent a step.
+    known = {p["name"]: p.get("purpose", "") for p in (*tc.baseline_programs(catalog), *catalog.get("programs", []))}
+    PROGRAMS_BRIEFING = recon_programs.briefing(
+        {n: TOOL_PURPOSES.get(n) or known.get(n) or "an installed program"
+         for n in effective_binaries if tc.which_program(n)}, UNCHECKED)
     _SCAN_CONFIG = {"run_scan": {"allowed_binaries": effective_binaries,
                                  "denied_patterns": effective_denied,
                                  "unchecked": UNCHECKED & set(effective_binaries),
@@ -355,7 +361,7 @@ def _equip_subagent(sub, record_tools: tuple) -> tuple:
     names, tools = tool_registry.build_tools(["run_scan", "read_scan"], ctx, config=_SCAN_CONFIG)
     contract = dataclasses.replace(CONTRACT, tool_names=names + tuple(t.name for t in record_tools),
                                    tools=tools + tuple(record_tools))
-    prompt = (build_system_prompt(ENGAGEMENT) + "\n\n" + _this_run(sub.scope) + "\n"
+    prompt = (build_system_prompt(ENGAGEMENT) + "\n\n" + _this_run(sub.scope) + "\n" + PROGRAMS_BRIEFING
               + agent_runtime.today_note() + run_report.RECORDING
               + agent_runtime.compose_instructions(RUN_CTX) + (ALL_PORTS_TASK if PROFILE.all_ports else "")
               + subagents.SUB_BRIEFING)
@@ -467,7 +473,7 @@ def configure(profile: Profile) -> Profile:
     except agent_runtime.RunContextError as e:
         sys.exit(f"REFUSING: {e}")
     SYSTEM_PROMPT = (build_system_prompt(ENGAGEMENT) + "\n\n"
-                     + _this_run(ALLOWED_NETWORKS) + "\n" + agent_runtime.run_briefing(AGENT_DIR) + "\n"
+                     + _this_run(ALLOWED_NETWORKS) + "\n" + PROGRAMS_BRIEFING + agent_runtime.run_briefing(AGENT_DIR) + "\n"
                      + agent_runtime.compose_instructions(RUN_CTX))
     if profile.all_ports:
         if "nmap" not in _SCAN_CONFIG["run_scan"]["allowed_binaries"]:

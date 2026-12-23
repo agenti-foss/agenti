@@ -878,8 +878,7 @@ const Agenti = (() => {
   // rows ("0101…", shared/qr.py, error correction Q so the dots scan
   // easily), never from markup — nothing here can run script. Colors are
   // CSS variables (--qr-card/--qr-ink/--qr-eye in theme.css), so one code
-  // follows light, dark and Arcade live; dark mode keeps dark ink on a light
-  // card, which every authenticator app reads (an inverted code is not).
+  // follows light, dark and Arcade live. In dark mode the code is light on dark.
   const SVG_NS = "http://www.w3.org/2000/svg";
   function qrCode(rows, label) {
     if (!Array.isArray(rows) || !rows.length) return null;
@@ -1405,17 +1404,12 @@ const Agenti = (() => {
     // A wrench (the wrench icon's own shape) crossed with a hammer whose handle
     // breaks where the wrench passes over it, so no lines touch (note 2026-11-08).
     tools: '<path transform="rotate(45 10 10)" d="M8.5 1.33V4.2H11.5V1.33A3.6 3.6 0 0 1 11.4 7.92V15.6a1.4 1.4 0 0 1 -2.8 0V7.92A3.6 3.6 0 0 1 8.5 1.33z"/><g transform="rotate(-45 10 10)"><rect x="7.4" y="1.4" width="5.2" height="3.2" rx="1.1"/><path d="M8.8 4.6V7M11.2 4.6V7M8.8 13V15.8a1.2 1.2 0 0 0 2.4 0V13"/></g>',
-    pixel: '<path d="M4 4h3v3H4zM8.5 4h3v3h-3zM13 4h3v3h-3zM4 8.5h3v3H4zM13 8.5h3v3h-3zM4 13h3v3H4zM8.5 13h3v3h-3zM13 13h3v3h-3z"/>',
     star: '<path d="m10 2.8 2.2 4.6 5 .7-3.6 3.5.9 5L10 14.2l-4.5 2.4.9-5L2.8 8.1l5-.7z"/>',
-    coin: '<circle cx="10" cy="10" r="7"/><path d="M10 6v8M7.8 8.2c.5-.9 1.4-1.2 2.2-1.2 1.4 0 2.2.7 2.2 1.6 0 2.2-4.4 1-4.4 3.2 0 .9.8 1.6 2.2 1.6.9 0 1.7-.3 2.2-1.2"/>',
-    calc: '<rect x="4.5" y="2.5" width="11" height="15" rx="1.6"/><path d="M7 5.5h6M7.5 9.5h.1M10 9.5h.1M12.5 9.5h.1M7.5 12.5h.1M10 12.5h.1M12.5 12.5h.1M7.5 15h5"/>',
-    clipboard: '<rect x="4.5" y="4" width="11" height="13" rx="1.5"/><path d="M7.5 4V3h5v1M7 9h6M7 12.5h4"/>',
     // A small set for the launch page's agent cards. Same
     // 20x20/1.7px-stroke/currentColor style as every icon above.
     globe: '<circle cx="10" cy="10" r="7"/><path d="M3 10h14M10 3c2.4 2 2.4 12 0 14M10 3c-2.4 2-2.4 12 0 14"/>',
     activity: '<path d="M2.5 10.5h3l2-5.5 3 11 2-8 1.5 2.5h3.5"/>',
     image: '<rect x="3" y="4.5" width="14" height="11" rx="1.6"/><circle cx="7.2" cy="8.5" r="1.3"/><path d="M4 14l3.8-3.8 2.7 2.7 1.8-1.8 3.7 3.7"/>',
-    upload: '<path d="M10 13V3.5M6.3 7 10 3.3 13.7 7M4 16h12"/>',
     paperclip: '<path d="M15.5 9.5l-5.6 5.6a3.6 3.6 0 0 1-5.1-5.1l6-6a2.4 2.4 0 0 1 3.4 3.4l-6 6a1.2 1.2 0 0 1-1.7-1.7L11.9 6.3"/>',
     terminal: '<rect x="2.5" y="3.5" width="15" height="13" rx="1.8"/><path d="M6 8l2.5 2L6 12M10.5 12.5H14"/>',
     target: '<circle cx="10" cy="10" r="7"/><circle cx="10" cy="10" r="3.5"/><circle cx="10" cy="10" r=".6"/>',

@@ -301,7 +301,7 @@ NMAP = Program(
         ("--top-ports", _f("scan the N most common ports", "int")),
         ("-T", _f("timing template 0-5", "choice", choices=tuple("012345"), attached=True)),
         ("--max-retries --min-rate --max-rate --min-parallelism --max-parallelism", _f("a number", "int")),
-        ("--host-timeout --scan-delay --max-rtt-timeout", _f("a time, e.g. 30s", "number")),
+        ("--host-timeout --script-timeout --scan-delay --max-rtt-timeout", _f("a time, e.g. 30s", "number")),
         ("--script", _f("allow-listed NSE scripts, comma separated: " + ", ".join(NSE_SCRIPTS), "text",
                         pattern=_NSE)),
         ("--version-intensity", _f("0-9", "choice", choices=tuple("0123456789"))),
@@ -640,3 +640,40 @@ def check(command: str) -> Checked:
     if prog.needs_target and not out.targets:
         raise ArgError(f"no target in the command. Example: {prog.examples[0] if prog.examples else ''}")
     return out
+
+
+# --------------------------------------------------------------------------- what the agent is told
+# Which program answers what, once a port scan has found the service. Only the
+# ones an agent has are named to it.
+_REACH_FOR = (
+    ("Windows file sharing (139, 445)", ("enum4linux-ng", "smbclient", "netexec", "rpcclient", "smbmap", "nbtscan")),
+    ("a domain controller (88, 389, 636)", ("ldapsearch", "GetNPUsers.py", "GetUserSPNs.py", "netexec", "enum4linux-ng")),
+    ("a website", ("whatweb", "curl", "nikto", "gobuster", "wafw00f")),
+    ("encryption (443 and other TLS ports)", ("sslscan", "sslyze", "testssl.sh")),
+    ("name service (53)", ("dig",)),
+    ("Unix file sharing (111, 2049)", ("showmount",)),
+    ("device management (SNMP, 161)", ("snmpwalk",)),
+    ("a VPN gateway (500)", ("ike-scan",)),
+)
+
+
+def briefing(purposes: dict[str, str], unchecked: frozenset | set = frozenset()) -> str:
+    """The run's programs, installed ones only, for the agent's instructions: name -> purpose, with an
+    example each. Without it an agent knows only that run_scan takes "an
+    allow-listed command": in 33 runs none reached for anything but nmap and curl."""
+    L = ["===== YOUR PROGRAMS =====",
+         "run_scan runs ONE of these per call, as a plain command line (no shell, so no pipes, loops or "
+         "redirects). Several targets are separated by spaces. No other program is on this run's list:"]
+    for name, purpose in sorted(purposes.items()):
+        prog = None if name in unchecked else program_for(name)
+        L.append(f"- {name}: {purpose.rstrip('.')}" + (f". E.g. {'  or  '.join(prog.examples)}" if prog and prog.examples else ""))
+    if "nmap" in purposes and "nmap" not in unchecked:
+        L.append("nmap here scans by connecting (-sT): -sS, -sU, -O, -sC, -A and output files are refused. --script takes only: "
+                 + ", ".join(NSE_SCRIPTS) + ".")
+    reach = [(what, [n for n in names if n in purposes]) for what, names in _REACH_FOR]
+    if any(names for _, names in reach):
+        L.append("A port scan is where the work starts. Then look closer with the program made for what you found:")
+        L += [f"- {what}: {', '.join(names)}" for what, names in reach if names]
+        L.append("Read-only, with no login unless you were given one. Keep nikto and gobuster for servers: they send many "
+                 "requests, too many for a phone, TV, printer or smart-home device, or when asked for a light touch.")
+    return "\n".join(L) + "\n\n"

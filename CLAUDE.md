@@ -10,8 +10,7 @@ organization's internal team**, running on a Kali Linux box, with Claude,
 OpenAI and compatible self-hosted models through one run loop. CLI binary `agenti`, shipped as a `.deb` (`docs/packaging.md`).
 
 - **One org, many users. Two roles:** `operator` and `admin`. Every operator may
-  use every agent. No tenants, no agent kits, no viewer role, no per-user agent
-  grants (all of that is history).
+  use every agent. No tenants, no viewer role, no per-user agent grants.
 - **Agents today:** `enum` (network enumeration, CIDR scope), `research` (OSINT,
   domain scope), `trafficmon` (passive capture, CIDR scope), `pcap-analyser`
   (file-analysis: tshark/capinfos/suricata on attached captures), `cracker`
@@ -25,24 +24,21 @@ OpenAI and compatible self-hosted models through one run loop. CLI binary `agent
 - **Grammar:** `agenti <agent> <verb>`, `agenti team <name> <verb>`,
   `agenti engagement …`, `agenti admin …`, `agenti docs …`. API: `/agents/{a}/…`,
   `/teams/{t}/…`, `/engagement`, `/outputs`, `/dashboard`, `/docs`, `/admin/…`.
-- **Fresh install only.** No migration code from the old multi-tenant layout.
 - The honest claim is **"auditable, bounded, isolated, admin-authorized for real
   targets"** — never "safe". Never let copy or defaults imply otherwise.
 
 ## Standing rules from the operator
-A summary; `MEMORY.md` has the full build standards for every review and build.
 1. **CLI before GUI.** Every operation exists as a CLI verb first; the API shells
    out to that verb; the GUI calls the API. One implementation, never two.
 2. **Comprehensive error messages and `--help`, baked in from the start.** Every
    failure says what went wrong, why, and the exact command to fix it.
 3. **Real forks get asked, not decided silently** — security/crypto posture,
    anything destructive, defaults with a behavioral trade-off. Routine
-   implementation choices do not. (See `MEMORY.md` for working style.)
+   implementation choices do not.
 4. **Live-hardware verification is the standard.** Unit tests plus a real run on
-   the box through the real deployed units. Every "first real deploy" in the
-   history found bugs that review could not; expect the same.
-5. **Reports to the operator: plain language first**, mechanism detail in the
-   history file, not the chat reply.
+   the box through the real deployed units: every first real deploy found bugs
+   that review could not.
+5. **Reports to the operator: plain language first**, mechanism detail in the docs.
 6. **Never handle the operator's vault passphrase.** Never ask for it; they type it.
 
 **Test accounts:** an admin and two operators (password, TOTP, passkey; two are needed
@@ -250,6 +246,8 @@ from `/proc/<pid>/mountinfo`.
   out_of_scope. The checked argv runs as typed; each option once; no `,`/`;` in URLs; IPv6 in
   brackets; credential values literal; cwd and HOME = a fresh empty temp dir; stderr kept.
   `scope_cidr.network()` is the one IP parser (IPv4-mapped → IPv4). No table, no run.
+  The agent is told its programs, with examples, by `recon_programs.briefing` (a tool's
+  description alone names none: 33 runs used only nmap).
   Recon-only switches are added, never chosen (netexec, nmap, nikto: `docs/hardening.md`, "Recon-only switches").
 - **Sandbox (file analysis; unchecked programs: the `recon` profile on `private_net.py`'s network):** bubblewrap tmpfs root, files read-only at
   `/in`, no network, empty env (bwrap itself too: it is pid 1 inside, F09), no caps,
@@ -277,15 +275,14 @@ the way the package does (install-tree.sh into /, configure.sh, then verify.sh);
 `--verify` = `sudo agenti verify` (isolation, immutability, capabilities, live
 HTTP, a real privilege-escalation attempt, the narrow-verb table). Needs
 agenti-runtime installed. Packages: `packaging/build-runtime.sh dist/`,
-`packaging/build-deb.sh dev dist/ [--edition exploit|cracker]`. GUI assets are
-version-stamped and `no-cache`; a stale page is a deploy that did not run.
+`packaging/build-deb.sh dev dist/ [--edition exploit|cracker]`. It installs uncommitted edits
+too: check `git status`. A stale page is a deploy that did not run.
 
 **GUI views (CI):** `shared/ci.sh gui` (`tests/gui/`, every page in pages.json against
 API answers recorded from a test box; new page or call → pages.json / record.js, `docs/ci.md`).
 
-**Live GUI check:** `shared/gui_check.py` (Selenium, real login, 390/1440 px; env
-`AGENTI_GUI_BASE USER PW_FILE TOTP_FILE ADMIN EXPECT_SECURE`). Click-throughs: Playwright
-(`~/.local/agenti-tools/gui-drive/`, CDP virtual authenticator for passkeys). WebAuthn
+**Live GUI check:** `shared/gui_check.py` (Selenium, real login, 390/1440 px; its `AGENTI_GUI_*`
+settings are in the file) or Playwright (CDP virtual authenticator for passkeys). WebAuthn
 needs the real origin.
 
 **Recurring traps (each has bitten at least twice):**
@@ -303,9 +300,7 @@ needs the real origin.
 - `refuse_iam_writes_from_api` matches the **top-level verb name**: a new
   mutating verb must be added there AND to `cmd_admin`'s dispatch, and a
   read-only sub-verb of a refused verb needs its own top-level name.
-- IAM is two hardcoded roles (`iam.BUILTIN_ROLES`, a `role` column on
-  principals, schema v2). A v1 store is REFUSED on any open (decision 4, fresh
-  installs only); there is no migration.
+- IAM is two hardcoded roles (`iam.BUILTIN_ROLES`, schema v2); a v1 store is REFUSED.
 - base64url values can start with `-`: pass as `--flag=value`.
 - Pydantic silently drops unknown fields — a new spec field must be added to
   the request model or it never reaches the CLI.
@@ -324,30 +319,20 @@ needs the real origin.
 - bwrap applies mounts in order: nothing mounts inside a ro-bind, and anything
   before `--tmpfs /` is hidden. Test sandbox programs through `analyze_file`.
 
-## Current state (2026-12-17)
+## Current state (2026-12-23)
 
-- **Released: 0.1.5** (2026-12-17) on GitHub and the hand-signed apt repo apt.agenti-foss.org; `main`
-  fast-forwards `agenti-foss/agenti`. `agenti-runtime` fetches Claude Code at install (SHA-256 pinned).
-- **Security audits:** three runs, all fixed and released; summary in `docs/help/security-testing.md`
+- **Released: 0.1.5**; `main` holds 0.1.6, unreleased, and fast-forwards `agenti-foss/agenti` at a release
+  (GitHub and the hand-signed apt.agenti-foss.org). `agenti-runtime` fetches Claude Code at install (SHA-256 pinned).
+- **Security audits:** three runs, all fixed and released; `docs/help/security-testing.md`
   (a finding is listed only once its fix is released). CodeQL gate: `.github/codeql-reviewed.json`.
 - **Docs search** (`js/docs.js`): the website's `static/docs.js` is a port: change both.
-- `deploy.sh` installs the WORKING TREE: check `git status` for another session's edits first.
 - **Plugins:** `agenti-exploit` / `agenti-cracker` (`packaging/plugins/<agent>.conf`); plugin API 2
-  (manifest `programs_module`, `slot_dirs`, `module_catalog`, `enabled_capabilities`: `docs/open-core-split.md`);
-  `test_plugin_isolation.py` proves the core alone.
+  (`docs/open-core-split.md`); `test_plugin_isolation.py` proves the core alone. Core AGPL-3.0; those
+  agents are proprietary, each in a private repo.
 - **Slots:** `<owner>.run-<8 hex>` (`--copy` pins it; the GUI always sends `?copy=`); no `--copy` = the
   run going, else the latest; `attach` without `--copy` stages in `<owner>`.
-
-### Open questions / next work
-1. Paid-agent apt hosting is on hold. **Licensing:** core AGPL-3.0; advanced agents
-   proprietary, each in a private repo. Publish only on request (`docs/release-signing.md`).
-2. Not built: notifications/escalation, request rate limiting beyond the login
-   throttle, aggregate spend caps, MCP access over the API. On purpose never:
-   `--export-objects` or any writing program in the sandbox.
-
-## Deferred, with the caveats intact
-
-- **Cross-platform:** a second implementation of LUKS and systemd, not a port.
-- **Git hygiene:** engagement data lives in the vault, never the repo; `secrets.env`,
-  `engagement_config*.py`, `.mcp.json` are ignored. Lab addresses and domains stay out of
-  committed files (examples use RFC 1918 ranges and example.com).
+- **Not built:** notifications/escalation, request rate limiting beyond the login throttle, aggregate
+  spend caps, MCP access over the API. On purpose never: `--export-objects` or any writing program in
+  the sandbox. Another OS means a second implementation of LUKS and systemd, not a port.
+- **Git hygiene:** engagement data and real addresses or domains never enter the repo (examples use
+  RFC 1918 and documentation ranges, example.com); `secrets.env`, `engagement_config*.py`, `.mcp.json` are ignored.

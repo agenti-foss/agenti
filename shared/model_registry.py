@@ -39,7 +39,6 @@ class Provider:
     key_required: bool
     base_url: str          # "" = read from base_url_env
     base_url_env: str = ""
-    relay_host: str = ""   # host:port the egress relay must allow by default
     wire: str = "chat"     # engine_openai's format: "responses" (OpenAI) or "chat" (Chat Completions)
     bare_ids: bool = False   # its models are written without the prefix (the default provider's)
     free: bool = False       # a model costs nothing, so it needs no price
@@ -54,11 +53,10 @@ class Provider:
 
 PROVIDERS: dict[str, Provider] = {
     "anthropic": Provider("anthropic", "Claude (Anthropic)", "claude", "ANTHROPIC_API_KEY", True,
-                          "https://api.anthropic.com/v1", relay_host="api.anthropic.com:443",
-                          bare_ids=True, auth="x-api-key"),
+                          "https://api.anthropic.com/v1", bare_ids=True, auth="x-api-key"),
     # The Responses API: OpenAI's reasoning models take tools only there.
     "openai": Provider("openai", "ChatGPT (OpenAI)", "openai", "OPENAI_API_KEY", True,
-                       "https://api.openai.com/v1", relay_host="api.openai.com:443", wire="responses"),
+                       "https://api.openai.com/v1", wire="responses"),
     # Anything speaking the OpenAI-compatible Chat Completions API: Ollama,
     # vLLM, LM Studio, llama.cpp server, LiteLLM. Its address is the
     # organization's (LOCAL_LLM_BASE_URL); root adds it to the relay.
