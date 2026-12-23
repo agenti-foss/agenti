@@ -1,0 +1,64 @@
+# Reading a report
+
+Every run writes a report, however it ends. It opens with the result and keeps the
+technical record for the end, so you can stop reading where you have what you need.
+The page, the PDF and the Word file are the same report.
+
+## What is in it
+
+| Section | What it tells you |
+|---|---|
+| **Summary** | How many problems of each severity, a few sentences in plain English, and **What to fix first**. |
+| **Devices** | One entry per device: its address, name, operating system, what it seems to be for, which ports were checked, and every open port with what it is. |
+| **Findings** | A table of everything found, worst first, then one card for each. |
+| **Possible attack paths** | How an attacker might combine the findings, step by step. |
+| **Run details** and the rest | Who authorized the run, the model, every command it ran or was refused, the raw output files and the instructions it had. |
+
+A run that recorded nothing shows the agent's own text under **Findings** instead.
+
+## A finding
+
+Each card answers the same questions: where it is, how sure the agent is, what it means **in
+plain English**, the technical detail, the evidence, how to fix it, and its CVSS score.
+
+**How sure** matters as much as the severity:
+
+- **Confirmed:** the scan output shows it directly.
+- **Likely:** the version or behaviour matches a known problem. The software may have been
+  patched without its version changing, so check before you act.
+- **Needs checking:** a sign of a problem, not proof.
+
+## Severity and CVSS
+
+CVSS is the common scale for how serious a weakness is, from 0 to 10:
+
+| Severity | Score |
+|---|---|
+| **Critical** | 9.0 to 10 |
+| **High** | 7.0 to 8.9 |
+| **Medium** | 4.0 to 6.9 |
+| **Low** | 0.1 to 3.9 |
+| **Info** | 0: worth knowing, not a weakness |
+
+The agent describes the weakness (can it be reached over the network, does it need a login, what
+could be read or changed) and Agenti calculates the score from that, with CVSS 3.1. It is an
+**estimate**: for a published problem with a CVE number, the official score is at
+[nvd.nist.gov](https://nvd.nist.gov). It also doesn't know how important the device is to you.
+
+## Possible attack paths
+
+These are reasoning, not a test. The network enumeration agent never tries any of it: it looks,
+and never exploits. Use them to see which single fix breaks the most paths.
+
+## Which ports were checked
+
+**Ports checked** comes from the scans themselves, not from what the agent says. Normally that is
+the common ports. To look at all 65,535, tick **Scan every port** on Launch (or add `--all-ports`
+at a terminal). It takes longer, and finds services hiding in unusual places. If the run ends
+before every host is done, the report names the ones left.
+
+## If something looks critical
+
+The agent records it at once and keeps going, so the report has every critical problem and not
+only the first. On the run's page each finding appears in its colour the moment it is recorded;
+you don't have to wait for the report.

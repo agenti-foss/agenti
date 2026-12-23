@@ -98,6 +98,15 @@ const AgentiMarkdown = (() => {
   const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+?\*\*)|(\[[^\]\n]{1,300}\]\((?:https?:\/\/)[^)\s]{1,2000}\))|((?<![\w*])[*_][^*_\n]+?[*_](?![\w*]))/g;
   const INLINE_DOCS = /(`[^`\n]+`)|(\*\*[^*\n]+?\*\*)|(\[[^\]\n]{1,300}\]\([^)\s]{1,2000}\))|((?<![\w*])[*_][^*_\n]+?[*_](?![\w*]))/g;
 
+  // Severities (run_report.py): "**Critical 9.8**" is a coloured label, a
+  // level-3 heading that starts with one opens a coloured card, and a table
+  // whose header is the five of them is the row of counts. Reports and chat
+  // only: in the help docs "**High**" is a word.
+  const SEV_NAMES = ["Critical", "High", "Medium", "Low", "Info"];
+  const SEV = /^(Critical|High|Medium|Low|Info)( \d{1,2}\.\d)?$/;
+  const SEV_HEAD = /^\*\*(Critical|High|Medium|Low|Info)( \d{1,2}\.\d)?\*\* /;
+  const isSevTable = (head) => head.length === SEV_NAMES.length && head.every((c, i) => c === SEV_NAMES[i]);
+
   function inline(text, opts) {
     const o = opts || {};
     const rx = o.docLink ? INLINE_DOCS : INLINE;
@@ -110,7 +119,10 @@ const AgentiMarkdown = (() => {
       if (code) out += `<code>${esc(code.slice(1, -1))}</code>`;
       // Code inside bold or italic ("**`10.0.0.5` answered**", as models
       // write): the same rules again, on text that holds no * of its own.
-      else if (bold) out += `<strong>${inline(bold.slice(2, -2), o)}</strong>`;
+      else if (bold && !o.docLink && SEV.test(bold.slice(2, -2))) {
+        const s = bold.slice(2, -2);
+        out += `<span class="sev sev-${SEV.exec(s)[1].toLowerCase()}">${esc(s)}</span>`;
+      } else if (bold) out += `<strong>${inline(bold.slice(2, -2), o)}</strong>`;
       else if (link) {
         const lm = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(link);
         if (/^https?:\/\//.test(lm[2])) {
@@ -130,9 +142,14 @@ const AgentiMarkdown = (() => {
     const o = opts || {};
     const il = (s) => inline(s, o);
     const parts = [];
+    let card = false;
+    const endCard = () => { if (card) { parts.push("</section>"); card = false; } };
     for (const b of parseBlocks(md)) {
+      if (b.kind === "heading" || b.kind === "hr") endCard();
       switch (b.kind) {
         case "heading": {
+          const sev = !o.docLink && b.level === 3 && SEV_HEAD.exec(b.text);
+          if (sev) { parts.push(`<section class="finding sev-${sev[1].toLowerCase()}">`); card = true; }
           const lv = Math.min(b.level, 4);
           const id = o.headingId ? o.headingId(b.text) : "";
           parts.push(`<h${lv}${id ? ` id="${esc(id)}"` : ""}>${il(b.text)}</h${lv}>`);
@@ -146,6 +163,10 @@ const AgentiMarkdown = (() => {
         case "hr": parts.push("<hr>"); break;
         case "table": {
           const [head, ...rows] = b.rows;
+          if (!o.docLink && rows.length === 1 && isSevTable(head)) {
+            parts.push(`<dl class="sev-counts">${head.map((name, k) => `<div class="sev-${name.toLowerCase()}${rows[0][k] === "0" ? " none" : ""}"><dt>${name}</dt><dd>${il(rows[0][k] ?? "")}</dd></div>`).join("")}</dl>`);
+            break;
+          }
           const n = Math.max(...b.rows.map((r) => r.length));
           const cells = (r, tag) => Array.from({ length: n }, (_, k) => `<${tag}>${il(r[k] ?? "")}</${tag}>`).join("");
           parts.push(`<div class="table-scroll"><table><thead><tr>${cells(head, "th")}</tr></thead><tbody>${rows.map((r) => `<tr>${cells(r, "td")}</tr>`).join("")}</tbody></table></div>`);
@@ -154,6 +175,7 @@ const AgentiMarkdown = (() => {
         default: break;
       }
     }
+    endCard();
     return parts.join("\n");
   }
 

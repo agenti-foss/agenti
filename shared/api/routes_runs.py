@@ -163,6 +163,8 @@ class StartRequest(BaseModel):
     # How hard the model thinks; None = the model's own default. Whether the
     # chosen model takes it is the CLI's check (run_coverage precheck).
     effort: Optional[Literal["low", "medium", "high", "xhigh", "max"]] = None
+    # "Scan every port": all 65,535 TCP ports of every host.
+    all_ports: bool = False
     dry_run: bool = False
     # Every start is its own isolated run (its own target, state, reports and
     # unit). None = the CLI generates a label and returns it as "copy"; a form
@@ -189,6 +191,8 @@ def start(agent: AgentName, body: StartRequest,
                  ("--window", body.window), ("--linger", body.linger), ("--effort", body.effort))
     if body.name:
         args += ["--name", body.name]
+    if body.all_ports:
+        args.append("--all-ports")
     if body.dry_run:
         args.append("--dry-run")
     if body.instructions:

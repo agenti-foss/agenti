@@ -33,6 +33,10 @@ A hand-written agent is one file, `<name>-agent/<name>-agent.py`, built from:
   scope kind, whether it needs the network, and a `build(ctx)` factory.
 - **`shared/agent_runtime.py`** — everything every agent shares: run-config,
   secrets, audit log, state, the operator and team channels, the report header.
+- **`shared/run_report.py`** — the report. Every agent gets `record_device`,
+  `record_finding` and `record_attack_path`, is told how to use them, and hands
+  `compose()` its header and its own sections; severities, CVSS scores and layout
+  are not yours to do.
 
 ## Start from the scaffold
 

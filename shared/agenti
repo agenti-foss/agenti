@@ -897,7 +897,7 @@ agenti — control surface for scoped AI agents
 
   agenti <agent> start -t <ip/cidr> --model <name> [opts]
                                               start a run [--json]
-          opts: --model (REQUIRED) --effort --budget --turns --timeout --window --linger --say --follow --dry-run
+          opts: --model (REQUIRED) --effort --all-ports --budget --turns --timeout --window --linger --say --follow --dry-run
   agenti <agent> rename "<name>"              give a run a name people read (start
                                               makes one up, e.g. amber-falcon, unless
                                               given --name); display only
@@ -969,6 +969,8 @@ start options
       --effort <level>     how hard the model thinks: low | medium | high |
                            xhigh | max (the levels a model takes: agenti models);
                            left out, the model's own default
+      --all-ports          check all 65,535 TCP ports of every host, not only the
+                           common ones (slower; an agent that runs nmap)
       --budget <usd>       spend ceiling for this run — left blank, defaults
                            to the organization's own ceiling; may only NARROW it
       --turns <n>          max agentic turns — same narrowing-only rule
@@ -1152,7 +1154,7 @@ cmd_start() {
     # verb ($(_via)), never a caller's claim. WHO launched it is the slot's owner.
     local launched_via; launched_via="$(_via)"
     local linger=""
-    local model="" budget="" turns="" timeout="" window="" run_name="" effort="" say_text="" say_seen=0
+    local model="" budget="" turns="" timeout="" window="" run_name="" effort="" say_text="" say_seen=0 all_ports=""
 
     # Every value flag checks $# before `shift 2`, which under set -e would
     # otherwise end the script with no message.
@@ -1195,6 +1197,7 @@ cmd_start() {
             --linger)
                 [[ $# -ge 2 ]] || die "--linger needs a value in seconds, e.g. --linger 300"
                 linger="$2"; shift 2 ;;
+            --all-ports) all_ports=1; shift ;;
             --follow|-f) follow=1; shift ;;
             --dry-run)   DRY_RUN=1; shift ;;
             *) die "unknown option for start: $1" ;;
@@ -1232,6 +1235,9 @@ Attach the file(s) and start it without one:
 A target is always required — the agent never scans a whole engagement scope by
 default, and it may only NARROW what the engagement authorizes."
     fi
+
+    [[ -z "$all_ports" ]] || { [[ "$scope_kind" == cidr ]] && _agent_has_program "$agent" nmap; } \
+        || die "--all-ports is for an agent that scans with nmap, and '$agent' does not. Leave it out."
 
     # Mandatory. The allowed list is fetched only for the message; the harness
     # (load_run_config) is the enforcement point.
@@ -1367,14 +1373,16 @@ Attach one first (or use the paperclip on Launch):
     local json
     json=$(python3 -c '
 import json, sys
-model, effort, *rest = sys.argv[1:]
+model, effort, all_ports, *rest = sys.argv[1:]
 out = {"model": model}
 if effort:
     out["effort"] = effort
+if all_ports:
+    out["all_ports"] = True
 for key, v in zip(("max_turns", "max_budget_usd", "timeout_s", "window_s", "linger_s"), rest):
     if v:
         out[key] = float(v) if "." in v else int(v)
-print(json.dumps(out, separators=(",", ":")))' "$model" "$effort" "$turns" "$budget" "$timeout" "$window" "$linger") \
+print(json.dumps(out, separators=(",", ":")))' "$model" "$effort" "$all_ports" "$turns" "$budget" "$timeout" "$window" "$linger") \
         || die "could not build run-config.json"
     _write_run_marker "$dir/run-config.json" "$json"
     # After run-config.json: a fresh run takes in only what was sent once it
@@ -1984,6 +1992,15 @@ _agent_scope_kind() {
     local capf; capf=$(master_dir "$1")/capabilities.json
     [[ -r "$capf" ]] || return 0
     python3 "$(lib_dir)/scope_kinds.py" "$capf" 2>/dev/null
+}
+
+# Is <program> one of the agent's own (as built or shipped)? An admin's later
+# change to its list is the harness's to check.
+_agent_has_program() {
+    python3 -c 'import json, sys
+d = json.load(open(sys.argv[1]))
+sys.exit(0 if any(i.get("name") == sys.argv[2] for i in (d.get("command_line_tools") or {}).get("items") or []) else 1)' \
+        "$(master_dir "$1")/capabilities.json" "$2" 2>/dev/null
 }
 
 # agenti <agent> agent-scope [show | set --in X ... --out Y ...]

@@ -76,6 +76,13 @@
 
           <div id="run-model-picker" class="launch-section"></div>
 
+          <!-- An agent that scans with nmap -->
+          <label class="check-row" id="all-ports-field" hidden>
+            <input type="checkbox" id="run-all-ports">
+            <span><span class="check-title">Scan every port</span>
+            <span class="hint">All 65,535 on each host, not only the common ones. Finds services in unusual places; takes longer.</span></span>
+          </label>
+
           <div class="field" id="files-field">
             <label><span id="files-label">Files for the agent</span> <span class="hint" id="files-need">(optional)</span></label>
             <div id="run-files"></div>

@@ -36,6 +36,10 @@
       "summary": "Keeping a report permanently, and re-enabling a disabled user.",
       "icon": "star"
     },
+    "reading-reports": {
+      "summary": "What each part of a report means: severities, CVSS scores, devices, ports and attack paths.",
+      "icon": "file"
+    },
     "private-dashboards": {
       "summary": "Who can see which runs.",
       "icon": "lock"

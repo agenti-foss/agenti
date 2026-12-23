@@ -53,9 +53,10 @@ st.start(engagement_id="E1", target="10.0.0.1/32", profile_name="dev",
          launched_by="alice", launched_via="api")
 st.session_started("sess-aaaa")
 for i in range(1, 4):
-    st.record_finding(turn=i, tool="run_scan", verdict="ok", summary=f"f{i}")
-check("three findings recorded", len(ledger_lines()), 3)
-check("count matches ledger", snapshot()["findings_count"], 3)
+    st.record_event(turn=i, tool="run_scan", verdict="ok", summary=f"f{i}")
+check("three steps in the ledger", len(ledger_lines()), 3)
+st.set_findings({"critical": 1, "high": 2})
+check("findings_count is what was recorded, not the steps", snapshot()["findings_count"], 3)
 check("attribution recorded", (snapshot()["launched_by"], snapshot()["launched_via"]),
       ("alice", "api"))
 check("no resume_count yet", snapshot().get("resume_count", 0), 0)
@@ -79,9 +80,9 @@ check("stale terminal status cleared", snapshot().get("status"), None)
 check("re-attribution applied", (snapshot()["launched_by"], snapshot()["launched_via"]),
       ("bob", "cli"))
 
-st.record_finding(turn=4, tool="run_scan", verdict="ok", summary="f4")
+st.record_event(turn=4, tool="run_scan", verdict="ok", summary="f4")
 check("post-resume finding APPENDS", len(ledger_lines()), 4)
-check("count continues from before", snapshot()["findings_count"], 4)
+check("a step is not a finding", snapshot()["findings_count"], 3)
 
 st.resume(session_id="sess-aaaa")
 check("second resume increments again", snapshot()["resume_count"], 2)
@@ -103,9 +104,9 @@ section("atomicity: a torn snapshot is never observed")
 # good snapshot or the new one, never a half-written file.
 st.start(engagement_id="E3", target="x", profile_name="dev")
 for i in range(50):
-    st.record_finding(turn=i, tool="t", verdict="ok", summary="s")
+    st.record_event(turn=i, tool="t", verdict="ok", summary="s")
     json.loads((tmp / "state" / "state.json").read_text())  # raises if torn
-check("50 rapid writes all parse", snapshot()["findings_count"], 50)
+check("50 rapid writes all parse", snapshot()["turn"], 49)
 
 # ---------------------------------------------------------------------------
 # GUI phase 2 (CLAUDE.md §4 step 6): run_id, history.jsonl, acknowledgments.
@@ -242,12 +243,12 @@ check("merge_acks and apply_hidden compose (a hidden row can also be acked)",
 
 
 # ---------------------------------------------------------------------------
-section("record_event: in the ledger, in order, NOT counted as a finding")
+section("record_event: in the ledger, in order")
 ev = state.StateStore(tmp / "events")
 ev.start(engagement_id="E", target="10.0.0.0/24", profile_name="dev", launched_by="t")
 ev.record_event(turn=1, tool="agent:says", verdict="text", summary="I will scan the host.")
 ev.record_event(turn=1, tool="run_scan", verdict="call", summary="nmap -sV 10.0.0.5")
-ev.record_finding(turn=1, tool="run_scan", verdict="ok", summary="3 open ports")
+ev.record_event(turn=1, tool="run_scan", verdict="ok", summary="3 open ports")
 ev.record_event(turn=2, tool="agent:says", verdict="text", summary="Done.")
 rows = state.read_findings(tmp / "events")
 check("four ledger rows, in order", [r["tool"] for r in rows], ["agent:says", "run_scan", "run_scan", "agent:says"])
@@ -269,7 +270,7 @@ _rf.MAX_READ_BYTES = _cap
 check("past the read cap, a ledger reads from its END (the latest rows), whole lines only",
       [r["summary"] for r in _tail], ["row 28", "row 29"])
 live = state.read_live_status(tmp / "events")
-check("findings_count counts only the result", live["findings_count"], 1)
+check("no step counts as a finding", live["findings_count"], 0)
 check("turn advances on an event too", live["turn"], 2)
 
 section("finished(report=): the history row names its own report")
@@ -333,7 +334,6 @@ check("a narration over the limit is clipped with an ellipsis", (lambda: (
       (True, agent_runtime.NARRATION_MAX_CHARS + 1))
 check("tidy_narration drops runs of blank lines and trailing spaces",
       agent_runtime.tidy_narration("a  \n\n\n\nb   c\n"), "a\n\nb c")
-check("only results count as findings", state.read_live_status(tmp / "tracker")["findings_count"], 2)
 check("an unmatched result falls back to '?' at the current turn", (lambda: (
     tr.track(UserMessage([ToolResultBlock("nope", [{"type": "text", "text": "late"}])])),
     state.read_findings(tmp / "tracker")[-1]["tool"])[1])(), "?")

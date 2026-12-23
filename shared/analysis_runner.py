@@ -37,6 +37,7 @@ from pathlib import Path
 import agent_runtime
 import analysis_programs
 import paths
+import run_report
 import session_runner
 import tool_registry
 from agent_contract import AgentContract
@@ -288,27 +289,23 @@ def write_report(profile: Profile, result, started: float, status: str,
     path = reports / f"{AGENT_NAME}-{now:%Y%m%d-%H%M%S}.md"
 
     findings = findings or agent_runtime.findings_text(result)
-    L = agent_runtime.report_header(
+    header = agent_runtime.report_header(
         title=f"{AGENT_TITLE} — Analysis Report", engagement=None, status=status,
         agent_name=AGENT_NAME, profile=profile, scope_label="analyzed",
         scope_desc=SCOPE.describe(), started=started, result=result,
         resumed_from=resumed_from,
     )
-    if note:
-        L += ["", f"> **Note:** {note}"]
-    # The attached files (with their SHA-256 and who attached them) and every
-    # note and message the run received.
-    L += agent_runtime.report_inputs(AGENT_DIR, since=started)
-    L += session_runner.findings_block(findings)
-    L += session_runner.commands_block(
+    body = session_runner.commands_block(
         EXECUTED_COMMANDS, denied_note="refused by the argument rules — the boundary held.")
-    L += session_runner.outputs_block("Saved outputs", "analysis", ANALYSIS_DIR, EXECUTED_COMMANDS)
-    L += agent_runtime.context_versions_markdown(RUN_CTX)
-    L += ["", "---", "",
-          f"_Generated {now:%Y-%m-%d %H:%M:%S} UTC. Analysis only — nothing was run against "
-          f"any host, and every program ran in a sandbox._", ""]
+    body += session_runner.outputs_block("Saved outputs", "analysis", ANALYSIS_DIR, EXECUTED_COMMANDS)
+    body += agent_runtime.context_versions_markdown(RUN_CTX)
     try:
-        agent_runtime.write_report_text(path, "\n".join(L))
+        # report_inputs: the attached files (with their SHA-256 and who attached
+        # them) and every note and message the run received.
+        agent_runtime.write_report_text(path, run_report.compose(
+            header, findings, note=note, inputs=agent_runtime.report_inputs(AGENT_DIR, since=started), body=body,
+            footer=f"Generated {now:%Y-%m-%d %H:%M:%S} UTC. Analysis only — nothing was run against "
+                   f"any host, and every program ran in a sandbox."))
     except OSError as e:
         print(f"[warn] could not write report: {e}")
         return None

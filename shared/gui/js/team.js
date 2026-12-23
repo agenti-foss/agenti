@@ -364,6 +364,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       if (ts < sinceTs) return;
       const tool = AX.baseTool(r.tool);
       if (tool.startsWith("operator:") || tool === "team_message" || tool === "propose_complete") return;
+      if (tool === "record_finding") return;                         // its agent:finding row says it
       if (tool === "ask_operator" && r.verdict !== "call") return;   // the question is the call; its result is plumbing
       items.push({ ts, seq: 1e9 + i, agent, tool, row: r });
     }));
@@ -415,6 +416,11 @@ document.addEventListener("DOMContentLoaded", async function () {
       if (it.tool === "agent:says") {
         flushSteps(); prev = null;
         out.push(bubble({ side: "agent", h: hue(it.agent), name: it.agent, initials: it.agent, ts: r.ts, body: r.summary, thought: true }));
+        return;
+      }
+      if (it.tool === "agent:finding") {
+        flushSteps(); prev = null;
+        out.push(AX.findingHtml(r));
         return;
       }
       if (it.tool === "ask_operator") {

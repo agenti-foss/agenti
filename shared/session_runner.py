@@ -27,6 +27,7 @@ from typing import Any, Callable
 import agent_runtime
 import model_registry
 import model_session
+import run_report
 import state
 from agent_runtime import Profile
 
@@ -93,17 +94,9 @@ def summarize_tool_content(content) -> str:
 # in order, and whatever is particular to its kind.
 # ---------------------------------------------------------------------------
 def findings_block(findings: str | None) -> list[str]:
-    L = ["", "---", "", "## Findings", ""]
-    if findings:
-        body = findings.strip()
-        # The model frequently opens with its own "## Findings"/"# ..." heading;
-        # drop a leading duplicate so the section isn't titled twice.
-        body = re.sub(r"^#{1,3}\s*(findings|assessment)[^\n]*\n+", "", body,
-                      count=1, flags=re.IGNORECASE)
-        L.append(agent_runtime.contain_findings(body))
-    else:
-        L.append("_No findings were produced — the run did not reach a summary._")
-    return L
+    """What the run found, from its records (run_report.sections). For a report
+    writer that lays out its own page; the core's use run_report.compose."""
+    return run_report.sections(findings)
 
 
 def _table_cell(text: str, limit: int = 600) -> str:
@@ -338,6 +331,7 @@ async def run_session(s: Session) -> int:
             STATE.start(engagement_id=s.engagement_id, target=s.target_label,
                         profile_name=profile.name,
                         launched_by=launched_by, launched_via=launched_via)
+        run_report.RECORDS.open(STATE.state_dir, resumed=resumed)
         agent_runtime.log_run_attribution(log, agent_name=s.contract.name,
                                           launched_by=launched_by,
                                           launched_via=launched_via)

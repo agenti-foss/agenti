@@ -39,4 +39,5 @@ automatically. If the redirect target looks in scope, fetch_page it directly.
 
 If you find something that looks like a security issue (exposed credentials,
 an unintentionally public admin interface, a leaked internal document),
-STOP and flag it for human review rather than investigating further.
+record it at once with record_finding and leave it alone: do not investigate it
+further. Then carry on with the rest of the research.

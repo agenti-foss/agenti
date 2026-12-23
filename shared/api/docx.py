@@ -181,6 +181,12 @@ _INLINE = re.compile(
 )
 
 
+# Severities, as markdown.js shows them: "**Critical 9.8**" is a coloured
+# label, and the row of counts (a table whose header is the five) is coloured.
+SEVERITY_FILL = {"Critical": "B3123F", "High": "C2410C", "Medium": "8F5F00", "Low": "2563AB", "Info": "5C6470"}
+_SEV = re.compile(r"(Critical|High|Medium|Low|Info)( \d{1,2}\.\d)?")
+
+
 def inline_runs(text: str) -> list[tuple[str, dict]]:
     """[(text, {bold, italic, code}), ...] — links become 'text (url)'."""
     runs: list[tuple[str, dict]] = []
@@ -191,6 +197,8 @@ def inline_runs(text: str) -> list[tuple[str, dict]]:
         code, bold, link, italic = m.groups()
         if code:
             runs.append((code[1:-1], {"code": True}))
+        elif bold and (sev := _SEV.fullmatch(bold[2:-2])):
+            runs.append((bold[2:-2], {"bold": True, "sev": sev.group(1)}))
         elif bold:
             # Code inside bold ("**`10.0.0.5` answered**"): the same rules on
             # the inner text, each run keeping the bold (markdown.js mirrors it).
@@ -226,6 +234,9 @@ def _run(text: str, fmt: dict) -> str:
         props += "<w:i/>"
     if fmt.get("code"):
         props += '<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/><w:sz w:val="19"/>'
+    if fmt.get("sev"):
+        props += f'<w:color w:val="FFFFFF"/><w:shd w:val="clear" w:color="auto" w:fill="{SEVERITY_FILL[fmt["sev"]]}"/>'
+        text = f"\u00a0{text}\u00a0"
     rpr = f"<w:rPr>{props}</w:rPr>" if props else ""
     return f"<w:r>{rpr}{_t(text)}</w:r>"
 
@@ -253,13 +264,17 @@ def _table(rows: list[list[str]]) -> str:
                      for side in ("top", "left", "bottom", "right", "insideH", "insideV"))
            + '</w:tblBorders><w:tblCellMar><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr>'
            '<w:tblGrid>' + "".join('<w:gridCol/>' for _ in range(ncols)) + '</w:tblGrid>']
+    counts = bool(rows) and rows[0] == list(SEVERITY_FILL)
     for ri, row in enumerate(rows):
         out.append("<w:tr>")
         for ci in range(ncols):
             cell = row[ci] if ci < len(row) else ""
             runs = "".join(_run(t, {**f, "bold": f.get("bold") or ri == 0})
                            for t, f in inline_runs(cell)) or _run("", {})
-            shade = '<w:shd w:val="clear" w:color="auto" w:fill="EEEEEE"/>' if ri == 0 else ""
+            if counts and ri == 0:
+                runs = _run(cell, {"bold": True, "sev": cell})
+            fill = SEVERITY_FILL[cell] if counts and ri == 0 else "EEEEEE"
+            shade = f'<w:shd w:val="clear" w:color="auto" w:fill="{fill}"/>' if ri == 0 else ""
             out.append(f"<w:tc><w:tcPr>{shade}</w:tcPr><w:p>{runs}</w:p></w:tc>")
         out.append("</w:tr>")
     out.append("</w:tbl><w:p/>")

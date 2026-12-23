@@ -51,7 +51,7 @@
         "1. List the attached file(s) with list_files, and say what each one is. For a packet capture, use capinfos for its size, time span and packet count, then tshark -z io,phs for the protocols in it.",
         "2. <describe what to look for, step by step>", "",
         "## What to produce",
-        "End with a short report: what the file contains, what you found (with frame numbers and the evidence for each point), and what you could not determine.", "",
+        "A finding recorded for each point (with frame numbers and the evidence), and a short closing summary: what the file contains, how serious it is, and what you could not determine.", "",
         "## Rules",
         "- Analyze only: never try to log in to, exploit or contact anything the file mentions.",
         "- Cite exact evidence: frame numbers, addresses, protocols, field values.",
@@ -63,11 +63,11 @@
       "1. Look at the authorized target(s) you were given, using only the programs you were given.",
       "2. <describe the job, step by step>", "",
       "## What to produce",
-      "End with a short findings summary: what you looked at, what you found, and how sure you are.", "",
+      "A finding recorded for every weakness, a device record for every host, and a short closing summary: what you looked at, how serious it is, and what to do first.", "",
       "## Rules",
       "- Reconnaissance only: look, never exploit, brute-force or disrupt anything.",
       "- Stay inside the scope for this run; commands outside it are refused.",
-      "- If something looks critical, stop and say so plainly for a human to review.",
+      "- Record each finding the moment you see it. If one looks critical, record it and keep going: finish the job.",
       "- If you need a decision, ask the operator with ask_operator."].join("\n") + "\n";
   }
 

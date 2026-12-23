@@ -72,7 +72,7 @@ def make_run(slot: Path, *, target: str, model: str, steps, finish: dict | None,
         st.start(engagement_id="TEST-01", target=target, profile_name="default", launched_by=by, launched_via="api")
         st.session_started("sess-" + slot.name[-8:])
         for turn, (tool, verdict, summary) in enumerate(steps, 1):
-            st.record_finding(turn=turn, tool=tool, verdict=verdict, summary=summary)
+            st.record_event(turn=turn, tool=tool, verdict=verdict, summary=summary)
         if question:
             st.set_awaiting_operator(question)
         if finish:

@@ -46,6 +46,8 @@ document.addEventListener("DOMContentLoaded", async function () {
   const runTurnsInput = document.getElementById("run-turns");
   const runBudgetInput = document.getElementById("run-budget");
   const runTimeoutInput = document.getElementById("run-timeout");
+  const allPortsField = document.getElementById("all-ports-field");
+  const allPorts = document.getElementById("run-all-ports");
 
   // Every start is its own isolated run, so a launch reserves that run's label
   // up front: files attached before "Run" is pressed wait in THAT run's own
@@ -135,6 +137,8 @@ document.addEventListener("DOMContentLoaded", async function () {
   const looseTip = (a) => `${a.unchecked.join(", ")} ${a.unchecked.length === 1 ? "runs" : "run"} with any options, in a sandbox, `
     + "still inside the engagement's scope. It starts only while the engagement allows intrusive testing.";
 
+  const scansPorts = (a) => a.scope_kind === "cidr" && (a.programs || []).includes("nmap");
+
   function toggleSelect(agentInfo, card) {
     if (mode === "single") {
       selected = [agentInfo];
@@ -179,6 +183,8 @@ document.addEventListener("DOMContentLoaded", async function () {
     ceilingInfo.innerHTML = ""; ceilingBanner.hidden = true;
     currentCeiling = null;
     runTurnsInput.value = ""; runBudgetInput.value = ""; runTimeoutInput.value = "";
+    allPortsField.hidden = !scansPorts(agentInfo);
+    allPorts.checked = false;
     if (Agenti.takesTarget(kind)) {
       await paintCeiling(agentInfo.agent, kind);
     }
@@ -417,6 +423,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   });
 
   function openTeamRunPanel() {
+    allPortsField.hidden = true;
     if (!selected.length) { runPanel.hidden = true; return; }
     runPanel.hidden = false;
     runBanner.className = "banner";
@@ -570,6 +577,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       if (effort) body.effort = effort;
       AgentiModels.rememberEffort(effort);
       if (target) body.target = target;
+      if (!allPortsField.hidden && allPorts.checked) body.all_ports = true;
       const runName = runNameInput.value.trim();
       if (runName) body.name = runName;
       if (copy) body.copy = copy;

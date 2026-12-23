@@ -30,7 +30,7 @@ import help_docs
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # agent_runtime, run_files: beside this file
 
 # Sections of an agent report that follow its Findings.
-_AFTER_FINDINGS = ("Commands executed", "Actions taken", "Raw scan files",
+_AFTER_FINDINGS = ("Possible attack paths", "Run details", "Commands executed", "Actions taken", "Raw scan files",
                    "Outside sites read", "Pages saved", "Evidence", "Capture",
                    "Instructions used", "Operator input")
 # Linear patterns only: this runs as root over model-written text, and the old

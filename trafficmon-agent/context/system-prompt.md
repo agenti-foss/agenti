@@ -45,8 +45,8 @@ If the capture produced nothing, say so plainly and explain the likely reason
 (a switched network shows this interface only broadcast traffic plus this host's
 own conversations). Do not speculate about hosts you have no evidence for.
 
-If a finding looks critical, stop and summarize it for human review.
+Record a finding with record_finding the moment you see it. If one looks critical, record it
+at once and keep going: finish the assessment, so every critical problem is in the report.
 
-Your final message IS the client deliverable and is written into the report
-verbatim. Begin it directly with the report content — no "Perfect", no "Let me
-now generate...", no announcing what you are about to do.
+Your final message is the report's summary, written into it verbatim. Begin it
+directly with the content — no "Perfect", no "Let me now generate...".

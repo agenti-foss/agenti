@@ -50,6 +50,7 @@ from engagement_context import (INTRUSIVE_CAPABILITY, build_system_prompt, outsi
                                 load_engagement, EngagementError)
 import agent_runtime
 import paths
+import run_report
 import session_runner
 from agent_contract import AgentContract
 from agent_runtime import Profile
@@ -76,6 +77,7 @@ ENGAGEMENT = None
 PROFILE: Profile | None = None
 
 ALLOWED_BINARIES: set = set()
+RUN_BINARIES: set = set()       # those, as an admin's settings leave them
 TOOL_PURPOSES: dict = {}
 # Programs whose options this agent runs unchecked (a BUILT agent's, admin's
 # choice; never a shipped agent's: enum stays recon-only, user 2026-12-17).
@@ -214,7 +216,7 @@ def setup(manifest_path: Path) -> None:
     allow-list, and the contract/tools/hook built from them. Called once, by
     main(), before configure()."""
     global SCOPE, AGENT_NAME, AGENT_TITLE, AGENT_DESCRIPTION, AGENT_DIR
-    global ALLOWED_BINARIES, TOOL_PURPOSES, _OFFERED, UNCHECKED
+    global ALLOWED_BINARIES, RUN_BINARIES, TOOL_PURPOSES, _OFFERED, UNCHECKED
     global CONTRACT, MCP_SERVER, TOOL_ALLOWLIST_HOOK
     import tool_catalog as tc
     import tool_settings_store as tss
@@ -255,6 +257,7 @@ def setup(manifest_path: Path) -> None:
             baseline=ALLOWED_BINARIES, denied_patterns=base_denied)
     except agent_runtime.ToolSettingsError as e:
         sys.exit(f"REFUSING: {e}")
+    RUN_BINARIES = set(effective_binaries)
     tool_names, tools = tool_registry.build_tools(
         ["run_scan", "read_scan"], TOOL_CTX,
         config={"run_scan": {"allowed_binaries": effective_binaries,
@@ -282,6 +285,18 @@ def setup(manifest_path: Path) -> None:
     MCP_SERVER = None   # built by engine_claude, only for a run on Claude
     TOOL_ALLOWLIST_HOOK = CONTRACT.make_tool_allowlist_hook(LOG)
 
+
+
+ALL_PORTS_TASK = """
+
+===== EVERY PORT =====
+The operator asked for EVERY TCP port of every live host, not only the common ones. For each one:
+  nmap -sT -p- -T4 --min-rate 1000 --max-retries 2 <host>
+then look closer at what it found: nmap -sT -sV -p <those ports> <host>
+One host per command. A command is stopped after 15 minutes and its results are lost: if that
+happens, split the ports (-p 1-20000, and so on). Do this for every live host, also when you
+have already found something critical.
+"""
 
 
 def _load_run_target(profile: Profile, ceiling: list) -> list:
@@ -386,6 +401,11 @@ def configure(profile: Profile) -> Profile:
     SYSTEM_PROMPT = (build_system_prompt(ENGAGEMENT) + "\n\n"
                      + _this_run + "\n" + agent_runtime.run_briefing(AGENT_DIR) + "\n"
                      + agent_runtime.compose_instructions(RUN_CTX))
+    if profile.all_ports:
+        if "nmap" not in RUN_BINARIES:
+            sys.exit("REFUSING: this run was asked to scan every port, but an admin removed nmap from "
+                     f"{AGENT_NAME}'s programs. Start it without --all-ports (untick \"Scan every port\").")
+        SYSTEM_PROMPT += ALL_PORTS_TASK
     if _OFFERED:
         # Only said when an admin actually offered something: otherwise the
         # tool does not exist and there is nothing to mention.
@@ -441,40 +461,33 @@ def write_report(profile: Profile, result, started: float, status: str,
 
     findings = findings or agent_runtime.findings_text(result)
 
-    L = agent_runtime.report_header(
+    header = agent_runtime.report_header(
         title="Assessment Report", engagement=ENGAGEMENT, status=status,
         agent_name=AGENT_NAME, profile=profile, scope_label="scanned",
         scope_desc=SCOPE.describe(ALLOWED_NETWORKS), started=started, result=result,
         resumed_from=resumed_from,
     )
-    if note:
-        L += ["", f"> **Note:** {note}"]
-
-    # Every note and steering message this run received.
-    # In EVERY report, not just ones that got input: "the operator steered this
-    # run" is material context for whoever reads the findings.
-    L += agent_runtime.report_inputs(AGENT_DIR, since=started)
-
-    L += session_runner.findings_block(findings)
-    L += session_runner.commands_block(
+    body = session_runner.commands_block(
         EXECUTED_COMMANDS, denied_note="denied by the scope/allow-list validator — the boundary held.")
     unchecked_ran = [a["command"] for a in EXECUTED_COMMANDS if a.get("options_checked") is False]
     if UNCHECKED:
-        L += ["", "## Commands run without option checks", "",
+        body += ["", "## Commands run without option checks", "",
               f"An admin switched option checks off for: {', '.join(sorted(UNCHECKED))}. These commands ran in "
               f"the sandbox on the run's private network, whose only way out is held to the scope by this "
               f"machine's firewall, with any options the agent chose:", ""]
-        L += [f"- `{c}`" for c in unchecked_ran] or ["- (none this run)"]
-    L += session_runner.outputs_block("Raw scan files", "scans", SCAN_DIR, EXECUTED_COMMANDS)
-
-    L += agent_runtime.context_versions_markdown(RUN_CTX)
-    L += ["", "---", "",
-          f"_Generated {now:%Y-%m-%d %H:%M:%S} UTC. "
-          + ("Not recon-only: some programs ran without option checks (listed above)._" if UNCHECKED
-             else "Enumeration only — no exploitation was attempted._"), ""]
+        body += [f"- `{c}`" for c in unchecked_ran] or ["- (none this run)"]
+    body += session_runner.outputs_block("Raw scan files", "scans", SCAN_DIR, EXECUTED_COMMANDS)
+    body += agent_runtime.context_versions_markdown(RUN_CTX)
+    footer = (f"Generated {now:%Y-%m-%d %H:%M:%S} UTC. "
+              + ("Not recon-only: some programs ran without option checks (listed above)." if UNCHECKED
+                 else "Enumeration only — no exploitation was attempted."))
 
     try:
-        agent_runtime.write_report_text(path, "\n".join(L))
+        # report_inputs: every note and steering message this run received, in
+        # EVERY report: "the operator steered this run" is material context.
+        agent_runtime.write_report_text(path, run_report.compose(
+            header, findings, note=[note, run_report.unfinished_ports() if profile.all_ports else None], inputs=agent_runtime.report_inputs(AGENT_DIR, since=started),
+            body=body, footer=footer))
     except OSError as e:
         print(f"[warn] could not write report: {e}")
         return None

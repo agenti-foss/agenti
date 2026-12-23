@@ -78,6 +78,13 @@ const AgentiActivity = (() => {
   const sayHtml = (cls, metaHtml, body) => `<div class="say ${cls}"><div class="say-meta">${metaHtml}</div>
         <div class="say-body md">${body}</div></div>`;
 
+  // A finding the agent recorded: "High 7.5 · title · where" (run_report.py).
+  function findingHtml(f) {
+    const [label, ...rest] = String(f.summary || "").split(" · ");
+    const sev = ["critical", "high", "medium", "low"].includes(f.verdict) ? f.verdict : "info";
+    return `<div class="act-finding"><span class="sev sev-${sev}">${esc(label)}</span><span>${esc(rest.join(" · "))}</span></div>`;
+  }
+
   function clampify(el) {
     // Called after the node is in the page, when its height can be measured.
     const body = el.querySelector(".say-body");
@@ -139,6 +146,8 @@ const AgentiActivity = (() => {
       if (tool === "propose_complete") return f.verdict === "call" ? this._vote(f) : undefined;
       if (tool === "ask_operator") return f.verdict === "call" ? this._ask(f) : undefined;
       if (tool === "model_switch") return this._modelSwitch(f);
+      if (tool === "agent:finding") return this._finding(f);
+      if (tool === "record_finding") return undefined;      // the line above says it
       if (this.opts.session) {
         // The Claude Agent SDK loading its own tool definitions: not a step
         // the run took, so one quiet line, and its (empty) result is dropped.
@@ -147,6 +156,13 @@ const AgentiActivity = (() => {
       }
       if (f.verdict === "call") return this._step(f, tool, live);
       return this._result(f, tool);
+    }
+
+    // ---- a finding the agent recorded ----------------------------------------
+    _finding(f) {
+      this._closeGroup();
+      this.lastSay = null;
+      return this._append(this._html(findingHtml(f)));
     }
 
     // ---- a model switch, as the run applied (or refused) it ------------------
@@ -390,5 +406,5 @@ const AgentiActivity = (() => {
   // the operator's own color. Shared by the team page and the dashboard card.
   const MEMBER_HUES = [168, 280, 28, 330, 120, 48, 200, 0];
 
-  return { Feed, bodyHtml, sayHtml, baseTool, stepsMeta, MEMBER_HUES };
+  return { Feed, bodyHtml, sayHtml, findingHtml, baseTool, stepsMeta, MEMBER_HUES };
 })();

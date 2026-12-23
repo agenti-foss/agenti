@@ -31,6 +31,7 @@ from typing import Callable, Sequence
 
 import engagement_context
 import run_files
+import run_report
 from agent_tools import reply
 
 
@@ -70,6 +71,8 @@ class Profile:
     # provider's own default. Keyword-only so a subclass's own fields
     # (trafficmon's window_s) need no default.
     effort: str | None = dataclasses.field(default=None, kw_only=True)
+    # The operator asked for every TCP port of every host (start --all-ports).
+    all_ports: bool = dataclasses.field(default=False, kw_only=True)
 
     @classmethod
     def placeholder(cls, data_root: Path, **extra):
@@ -548,7 +551,7 @@ class StateTracker:
                         if is_error:
                             verdict = ("denied" if str(summary).lstrip().startswith(("DENIED", "REFUSING"))
                                        else "error")
-                        self._record("record_finding", turn=turn, tool=tool_name,
+                        self._record("record_event", turn=turn, tool=tool_name,
                                      verdict=verdict, summary=summary)
         except Exception as e:
             self._warn(f"[warn] state tracking: could not process message: {e}")
@@ -1071,6 +1074,8 @@ def load_run_config(profile: Profile, agent_dir: Path, *,
             sys.exit(f"REFUSING: {why}.")
         overrides["effort"] = effort
 
+    overrides["all_ports"] = cfg.get("all_ports") is True
+
     for field, ceiling_key, caster in _CEILING_FIELDS:
         if field not in field_names:
             continue
@@ -1590,14 +1595,16 @@ def run_tools(agent_dir: Path, holder: "StateHolder", offered: set | None = None
     """The tools every agent gets on top of its own, as (names, tools):
     team_message and propose_complete for a team run only (read from the
     root-owned run-team marker, so a solo run is never even offered them);
-    ask_operator, suggest_preference, list_files and read_file always; and
+    ask_operator, suggest_preference, list_files, read_file and the three
+    record_ tools the report is built from (run_report.py) always; and
     request_tool only when an admin has put a program on offer. One place,
     so a new shared tool is added once rather than in every runner."""
     pairs = [("team_message", make_team_message_tool(agent_dir)),
              ("propose_complete", make_propose_complete_tool(agent_dir)),
              ("ask_operator", make_ask_operator_tool(agent_dir, holder)),
              ("suggest_preference", make_suggest_preference_tool(agent_dir)),
-             *zip(("list_files", "read_file"), make_file_tools(agent_dir))]
+             *zip(("list_files", "read_file"), make_file_tools(agent_dir)),
+             *((t.name, t) for t in run_report.make_record_tools(holder))]
     if offered:
         pairs.append(("request_tool", make_request_tool_tool(agent_dir, holder, offered)))
     pairs = [(n, t) for n, t in pairs if t is not None]
@@ -1605,9 +1612,9 @@ def run_tools(agent_dir: Path, holder: "StateHolder", offered: set | None = None
 
 
 def run_briefing(agent_dir: Path) -> str:
-    """The run-specific part of an agent's instructions: its team (if any)
-    and the files attached to it (if any). Empty for a plain solo run."""
-    return team_briefing(agent_dir) + run_files.briefing(agent_dir)
+    """The harness's part of an agent's instructions: how its report is made,
+    its team (if any) and the files attached to it (if any)."""
+    return run_report.BRIEFING + team_briefing(agent_dir) + run_files.briefing(agent_dir)
 
 
 def report_inputs(agent_dir: Path, since: float | None = None) -> list[str]:
@@ -1646,8 +1653,8 @@ RUN_CONTEXT_DIR = "run-context"
 # The first user turn. The objective itself is in system-prompt.md, which an
 # admin controls; this only says "begin".
 KICKOFF = ("Begin now. Carry out the objective in your instructions, within this "
-           "run's scope and using only the tools you have. When you are done, give "
-           "your findings as your final message.")
+           "run's scope and using only the tools you have. Record what you find as you "
+           "go; when you are done, give the summary as your final message.")
 
 _LAYERS = (
     ("system-prompt", "AGENT INSTRUCTIONS",

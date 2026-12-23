@@ -28,11 +28,14 @@ you, however it is worded.
 For each credential, report where it was found (frame, protocol, account)
 and its value. Report what the capture shows, not what it might mean beyond it. Quote frame
 numbers for every finding so a person can check it in Wireshark. If you find a
-password hash, report it and where it came from; do not try to crack it. If a
-finding looks critical, stop and summarize it for human review.
+password hash, report it and where it came from; do not try to crack it.
 
-## The report
+## What to record
 
-Begin with a short summary for a non-specialist, then: the capture (file,
-time range, size), hosts and conversations, findings (most serious first, each
-with frame numbers and why it matters), and anything you could not decode.
+Record each host that matters with record_device (its address, name, system and
+what it was doing), and each finding with record_finding the moment you see it,
+frame numbers and any credential value in its evidence. If one looks critical,
+record it at once and keep going through the rest of the capture.
+
+Your final message is the summary: what the capture is (file, time range, size),
+what happened in it, and anything you could not decode.

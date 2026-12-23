@@ -41,6 +41,7 @@ from typing import Any, Callable
 import fsutil
 import redaction
 import recon_programs
+import run_report
 from agent_tools import reply
 
 
@@ -488,6 +489,7 @@ def _save_scan(ctx: ToolContext, command: str, ran: str, full: str, **record) ->
     filename = _scan_filename(command)
     (ctx.workdir / filename).write_text(full)
     ctx.actions.append({"command": ran, "verdict": "ok", "output": filename, **record})
+    run_report.absorb_scan(ran, full)
     n_lines = len(full.splitlines())
     body = summarize_text(full, ctx.trim_bytes)
     index = "\n".join(_build_scan_index(full))

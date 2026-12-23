@@ -87,7 +87,7 @@ the run may do; **Decline** is one click.
 
 ## Report and marking a run complete
 
-**Report** shows this run's report, and lets you open it full-page, save it as PDF or
+**Report** shows this run's report ([Reading a report](reading-reports.md) explains it), and lets you open it full-page, save it as PDF or
 download it as a Word file. A Word file is built on its own, with a time limit, so
 a huge or odd report can never slow Agenti down for anyone else: if it is too large
 (over 4 MB) or takes too long, you are told so; open it full-page or save it as PDF

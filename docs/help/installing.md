@@ -254,5 +254,5 @@ commands to delete it yourself. A script can answer yes in advance:
 | *the engagement does not allow intrusive testing* | The agent can do more than look. An admin switches on **Intrusive testing allowed** ([The engagement](engagement.md)). |
 | A run's report says *Invalid API key* | The key was revoked or mistyped. Replace it in **Settings → AI providers**, or `sudo /usr/lib/agenti/set-secret.sh` |
 | A run started from the terminal doesn't show on your dashboard | It belongs to your Linux username. Start it with `--owner <your Agenti name>`, or use the same name for both. |
-| A report's Findings section is empty | The run hit its turn, budget or time limit before writing its summary. The commands it ran and their output are still in the report. |
+| A report has no summary | The run hit its turn, budget or time limit first. What it had recorded, the commands it ran and their output are still in the report. |
 | Anything else | `sudo agenti verify`: each FAIL line names the fix. |

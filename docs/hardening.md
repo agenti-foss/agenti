@@ -50,7 +50,9 @@ of these mechanisms, update its entry here.
   writes+fsyncs the tombstone before commit; rename/delete refuse while the vault is locked; rename moves
   sign-in state in one transaction first; a run's audit.log is `chattr +a` from every start.
 - **Forged records (run-3 F15 F18 F19 F61 N11):** model findings pass `agent_runtime.contain_findings`
-  (headings demoted to ###, open fence closed); team entries render one line each, member_ended from a
+  (headings demoted to ###, open fence closed) and a report's records `run_report._line` (one inert
+  line, no `**` or `](`, always after a label, in a cell or in code; the run's own `**Status:**` stands
+  above them); team entries render one line each, member_ended from a
   fixed text; root's text views print run-written fields through `cli_text.inert`; journal text goes
   through session_runner `_j`; memory suggestions with Cf/Co/Cn/Cc characters are refused (`has_invisible`).
 - **Run limits (run-3 F12 F17 F32 F53):** caps are per RUN: `_FollowupGuard` (Claude: turns + usage-priced

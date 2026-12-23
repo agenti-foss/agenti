@@ -194,25 +194,15 @@ class StateStore:
         st["updated"] = time.time()
         self._write(st)
 
-    def record_finding(self, *, turn: int, tool: str, verdict: str, summary: str) -> None:
-        """One entry per tool RESULT. `summary` should be short and free of
-        secrets/raw output — this file is meant to be cheap to read
-        entirely, not a second copy of scans/. The full tool output already
-        lives in scans/ or reports/; this just indexes it. Counts towards
-        findings_count, which is what the dashboard shows."""
-        self._append(turn=turn, tool=tool, verdict=verdict, summary=summary, counts=True)
-
     def record_event(self, *, turn: int, tool: str, verdict: str, summary: str) -> None:
-        """A ledger entry that is NOT a finding: what the agent said between
-        tool calls (tool="agent:says", verdict="text") and what it is about
-        to call (verdict="call", summary=the arguments). These make the
-        console read like a terminal — what it is thinking, what it is doing
-        now, what came back — without inflating the findings count, which
-        stays "results the run produced". Same file, same ordering, so a
-        reader never has to merge two streams by timestamp."""
-        self._append(turn=turn, tool=tool, verdict=verdict, summary=summary, counts=False)
-
-    def _append(self, *, turn: int, tool: str, verdict: str, summary: str, counts: bool) -> None:
+        """One line of the run's ledger, in order: what the agent said
+        (tool="agent:says", verdict="text"), what it is about to call
+        (verdict="call", summary=the arguments), what came back (verdict ok,
+        denied or error), a finding it recorded (tool="agent:finding",
+        verdict=its severity). These make the console read like a terminal.
+        `summary` should be short and free of secrets/raw output — this file is
+        meant to be cheap to read entirely, not a second copy of scans/, where
+        the full tool output already lives."""
         entry = {
             "turn": turn,
             "tool": tool,
@@ -222,11 +212,19 @@ class StateStore:
         }
         with self._findings_path.open("a") as f:
             f.write(json.dumps(redaction.redact_obj(entry)) + "\n")
+        self._update(turn=turn)
+
+    def set_findings(self, by_severity: dict[str, int]) -> None:
+        """How many findings the agent has recorded (run_report.py), which is
+        what the dashboard shows, and how many of each severity."""
+        self._update(findings_count=sum(by_severity.values()), severities=dict(by_severity))
+
+    def turn(self) -> int:
+        return int(self._read().get("turn") or 0)
+
+    def _update(self, **fields: Any) -> None:
         st = self._read()
-        st["turn"] = turn
-        if counts:
-            st["findings_count"] = st.get("findings_count", 0) + 1
-        st["updated"] = time.time()
+        st.update(fields, updated=time.time())
         self._write(st)
 
     def record_inbox(self, *, turn: int, entry: dict) -> None:
@@ -235,7 +233,7 @@ class StateStore:
         it did next. A separate stream would force every reader — including the
         GUI — to merge two files by timestamp and get it subtly wrong."""
         kind = entry.get("kind", "note")
-        self.record_finding(
+        self.record_event(
             turn=turn,
             tool=f"operator:{kind}",
             verdict="received",

@@ -70,6 +70,7 @@ from engagement_context import (build_system_prompt, engagement_entries, exclude
 import agent_runtime
 import paths
 import network_policy
+import run_report
 import scope_domain
 import session_runner
 from agent_contract import AgentContract
@@ -549,30 +550,13 @@ def write_report(profile: Profile, result, started: float, status: str,
 
     findings = findings or agent_runtime.findings_text(result)
 
-    L = agent_runtime.report_header(
+    header = agent_runtime.report_header(
         title="Research Report", engagement=ENGAGEMENT, status=status,
         agent_name=AGENT_NAME, profile=profile, scope_label="researched",
         scope_desc=SCOPE.describe(ALLOWED_DOMAINS), started=started, result=result,
         resumed_from=resumed_from,
     )
-    if note:
-        L += ["", f"> **Note:** {note}"]
-
-    # Every note and steering message this run received.
-    # In EVERY report, not just ones that got input: "the operator steered this
-    # run" is material context for whoever reads the findings.
-    L += agent_runtime.report_inputs(AGENT_DIR, since=started)
-
-    L += ["", "---", "", "## Findings", ""]
-    if findings:
-        body = findings.strip()
-        body = re.sub(r"^#{1,3}\s*(findings|research)[^\n]*\n+", "", body,
-                      count=1, flags=re.IGNORECASE)
-        L.append(agent_runtime.contain_findings(body))
-    else:
-        L.append("_No findings were produced — the run did not reach a summary._")
-
-    L += ["", "---", "", "## Actions taken", ""]
+    L = ["", "---", "", "## Actions taken", ""]
     if EXECUTED_ACTIONS:
         for a in EXECUTED_ACTIONS:
             out = f" ({a['output']})" if a.get("output") else ""
@@ -610,12 +594,14 @@ def write_report(profile: Profile, result, started: float, status: str,
         L.append("_None saved._")
 
     L += agent_runtime.context_versions_markdown(RUN_CTX)
-    L += ["", "---", "",
-          f"_Generated {now:%Y-%m-%d %H:%M:%S} UTC. Passive OSINT only — "
-          f"no authentication or interaction was attempted._", ""]
 
     try:
-        agent_runtime.write_report_text(path, "\n".join(L))
+        # report_inputs: every note and steering message this run received, in
+        # EVERY report: "the operator steered this run" is material context.
+        agent_runtime.write_report_text(path, run_report.compose(
+            header, findings, note=note, inputs=agent_runtime.report_inputs(AGENT_DIR, since=started), body=L,
+            footer=f"Generated {now:%Y-%m-%d %H:%M:%S} UTC. Passive OSINT only — "
+                   f"no authentication or interaction was attempted."))
     except OSError as e:
         print(f"[warn] could not write report: {e}")
         return None

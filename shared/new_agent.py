@@ -234,6 +234,7 @@ from engagement_context import (build_system_prompt, assert_in_window,
                                 load_engagement, EngagementError)
 import agent_runtime
 import paths
+import run_report
 import session_runner
 from agent_contract import AgentContract
 from agent_runtime import Profile
@@ -420,23 +421,13 @@ def write_report(profile: Profile, result, started: float, status: str,
 
     findings = findings or agent_runtime.findings_text(result)
 
-    L = agent_runtime.report_header(
+    header = agent_runtime.report_header(
         title="{name} Report", engagement=ENGAGEMENT, status=status,
         agent_name=AGENT_NAME, profile=profile, scope_label="acted on",
         scope_desc=SCOPE.describe(ALLOWED_TARGETS), started=started, result=result,
         resumed_from=resumed_from,
     )
-    if note:
-        L += ["", f"> **Note:** {{note}}"]
-
-    # Every note and steering message this run received (CLAUDE.md §3h).
-    L += agent_runtime.report_inputs(AGENT_DIR, since=started)
-
-    L += ["", "---", "", "## Findings", ""]
-    L.append(agent_runtime.contain_findings(findings.strip()) if findings else
-            "_No findings were produced — the run did not reach a summary._")
-
-    L += ["", "---", "", "## Actions taken", ""]
+    L = ["", "---", "", "## Actions taken", ""]
     if EXECUTED_ACTIONS:
         for a in EXECUTED_ACTIONS:
             L.append(f"- `{{a['action']}}` — {{a['verdict']}}")
@@ -444,10 +435,11 @@ def write_report(profile: Profile, result, started: float, status: str,
         L.append("_No actions were taken._")
 
     L += agent_runtime.context_versions_markdown(RUN_CTX)
-    L += ["", "---", "", f"_Generated {{now:%Y-%m-%d %H:%M:%S}} UTC._", ""]
 
     try:
-        agent_runtime.write_report_text(path, "\\n".join(L))
+        agent_runtime.write_report_text(path, run_report.compose(
+            header, findings, note=note, inputs=agent_runtime.report_inputs(AGENT_DIR, since=started), body=L,
+            footer=f"Generated {{now:%Y-%m-%d %H:%M:%S}} UTC."))
     except OSError as e:
         print(f"[warn] could not write report: {{e}}")
         return None
@@ -547,7 +539,7 @@ def scaffold(args: argparse.Namespace) -> Path:
             "## How you work\n\n"
             "TODO: describe how to use your real tools here. This placeholder only "
             "knows about record_note, the stub tool.\n\n"
-            "If a finding looks critical, stop and summarize it for human review.\n")
+            "If a finding looks critical, record it at once with record_finding and keep going.\n")
     except OSError as e:
         if created_dir:
             import shutil
