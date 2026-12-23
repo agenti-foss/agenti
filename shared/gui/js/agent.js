@@ -193,6 +193,77 @@ document.addEventListener("DOMContentLoaded", async function () {
     you: viewUser || "You", session: true,
     onModel: (m) => { currentModel = m; paintModel(); },
   });
+  // ---------- subagents ----------
+  // Helpers the agent started (subagents.py). Each is a tab above the
+  // console; its own console takes the main one's place while it is picked.
+  // Messages always go to the main agent.
+  const subs = { tabs: document.getElementById("ag-subagents"), bar: document.getElementById("ag-subagent-bar"),
+                 el: document.getElementById("ag-sub-feed"), open: "", stream: null, rows: [] };
+  const subFeed = new AgentiActivity.Feed(subs.el, { you: viewUser || "You", session: true });
+  const SUB_WORDS = { waiting: "waiting its turn", working: "working", done: "done", stopped: "stopped", failed: "failed" };
+  const subBusy = (r) => r.status === "working" || r.status === "waiting";
+  const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  function paintSubagents(live, runGoing) {
+    subs.rows = Array.isArray(live.subagents) ? live.subagents : [];
+    subs.tabs.hidden = !subs.rows.length;
+    const working = subs.rows.filter((r) => r.status === "working").length;
+    const tab = (id, cls, name, about) => `<button type="button" role="tab" class="subagent ${cls}" data-sub="${esc(id)}"
+      aria-selected="${subs.open === id}"><span class="dot" aria-hidden="true"></span><span class="subagent-name">${esc(name)}</span><span class="subagent-about">${esc(about)}</span></button>`;
+    const html = tab("", runGoing ? "working" : "done", "Main agent", working ? `${count(working, "subagent")} working` : count(subs.rows.length, "subagent"))
+      + subs.rows.map((r) => tab(r.id, SUB_WORDS[r.status] ? r.status : "stopped", `${r.id} · ${r.target}`,
+          `${SUB_WORDS[r.status] || r.status} · ${count(r.turn || 0, "step")} · ${count(r.findings || 0, "finding")}`)).join("");
+    if (subs.html !== html) {                      // keep the keyboard's place across a repaint
+      const focused = subs.tabs.contains(document.activeElement) ? document.activeElement.dataset.sub : null;
+      subs.tabs.innerHTML = subs.html = html;
+      if (focused !== null) subs.tabs.querySelector(`[data-sub="${CSS.escape(focused)}"]`)?.focus();
+    }
+    const row = subs.rows.find((r) => r.id === subs.open);
+    if (!row) return;
+    const bar = `<div class="subagent-task"><strong>Its task:</strong> ${esc(row.task || "")}${row.why ? `<br><strong>Why it ended:</strong> ${esc(row.why)}` : ""}</div>`
+      + (subBusy(row) && runGoing && may("agent:stop") ? `<button type="button" class="btn btn-sm danger" data-stop-sub="${esc(row.id)}">Stop ${esc(row.id)}</button>` : "");
+    if (subs.barHtml !== bar) subs.bar.innerHTML = subs.barHtml = bar;
+    subFeed.working(row.status === "working" && runGoing);
+  }
+  async function openSubagent(id) {
+    if (subs.stream) { subs.stream.close(); subs.stream = null; }
+    subs.open = id;
+    subs.bar.hidden = subs.el.hidden = !id;
+    els.feed.hidden = !!id;
+    subs.barHtml = "";
+    paintSubagents(status.live || {}, isActive);
+    if (!id) { els.feed.scrollTop = els.feed.scrollHeight; return; }
+    subFeed.clear();
+    const q = `subagent=${encodeURIComponent(id)}`;
+    if (isActive) {
+      subs.stream = Agenti.stream(u(`${base}/stream?${q}`), {
+        ended: (d) => { if (subs.stream) subs.stream.close(); subs.stream = null; say("err", els.msg, d.reason || "This live feed ended — reload the page."); },
+        reset: () => subFeed.clear(), finding: (f) => subFeed.add(f, { live: true }), error: () => { /* reconnects */ },
+      });
+      return;
+    }
+    try {
+      const fx = await Agenti.get(u(`${base}/findings?n=500&${q}`));
+      if (subs.open !== id) return;
+      subFeed.clear();
+      if (fx && fx.length) { fx.forEach((f) => subFeed.add(f)); subs.el.scrollTop = 0; }
+      else subFeed.empty("It had not started when the run ended.");
+    } catch (e) { subFeed.empty(Agenti.errorText(e)); }
+  }
+  subs.tabs.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-sub]");
+    if (b && b.dataset.sub !== subs.open) openSubagent(b.dataset.sub);
+  });
+  subs.bar.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-stop-sub]");
+    if (!b) return;
+    const id = b.dataset.stopSub;
+    if (!(await Agenti.ask({ title: `Stop ${id}?`, ok: `Stop ${id}`, danger: true,
+      body: "Only this subagent ends. What it recorded stays in the report, and the run goes on without it." }))) return;
+    b.disabled = true;
+    try { await Agenti.post(u(`${base}/subagents/${encodeURIComponent(id)}/stop`)); say("ok", els.msg, `Stopping ${id}.`); }
+    catch (err) { say("err", els.msg, Agenti.errorText(err)); b.disabled = false; }
+  });
+
   // A run's report page: `r` a history row (its file), or none for the latest.
   const reportHref = (r, extra) => `report.html?agent=${encodeURIComponent(agent)}`
     + (copy ? `&copy=${encodeURIComponent(copy)}` : "") + (r && r.report ? `&file=${encodeURIComponent(r.report)}` : "")
@@ -519,6 +590,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     // "Working… 12s" at the foot of the console while the run is busy, not
     // while it is paused or waiting on someone.
     feed.working(st.state === "active" && st.freezer !== "frozen" && !question);
+    paintSubagents(l, st.state === "active");
   }
   paintHeader(status);
 
@@ -891,6 +963,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   }
   async function finishRun() {
     liveFeed.close(); liveFeed = null; sawLive = false;
+    if (subs.stream) { subs.stream.close(); subs.stream = null; }
     await loadHistory();   // its outcome, report and "Mark complete"
     paintReport();
     feed.finish(reportHref(selected));

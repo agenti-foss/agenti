@@ -60,6 +60,7 @@ PrincipalName = Annotated[str, AfterValidator(lambda v: validate_name(v, "user")
 # name rule as every other segment: it becomes part of a path and of a systemd
 # unit name. None on a start means "generate one" (the reply says which); None
 # on any other route means the one run going, else the latest.
+SubagentId = Annotated[str, Field(pattern=r"^sub-[1-9][0-9]?$")]     # one of a run's subagents
 CopyLabel = Annotated[str, AfterValidator(lambda v: validate_name(v, "copy"))]
 
 

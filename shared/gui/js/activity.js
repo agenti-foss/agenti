@@ -148,6 +148,8 @@ const AgentiActivity = (() => {
       if (tool === "model_switch") return this._modelSwitch(f);
       if (tool === "agent:finding") return this._finding(f);
       if (tool === "record_finding") return undefined;      // the line above says it
+      if (tool === "agent:subagent") return this._muted(`Subagent ${f.verdict}: ${f.summary || ""}`);
+      if (tool === "start_subagent" && f.verdict !== "error") return undefined;   // the same
       if (this.opts.session) {
         // The Claude Agent SDK loading its own tool definitions: not a step
         // the run took, so one quiet line, and its (empty) result is dropped.

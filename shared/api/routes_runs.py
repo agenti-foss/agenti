@@ -26,6 +26,7 @@ from routes_common import (
     STREAM_MAX_S,
     STREAM_POLL_S,
     STREAM_REAUTH_S,
+    SubagentId,
     UploadName,
     _attach,
     _call,
@@ -125,8 +126,9 @@ def report_docx_route(agent: AgentName,
 @router.get("/agents/{agent}/findings")
 def findings(agent: AgentName, n: Count = 20,
              copy: Optional[CopyLabel] = None, user: Optional[PrincipalName] = None,
+             subagent: Optional[SubagentId] = None,
              caller: Caller = Depends(require("agent:read"))) -> list:
-    return _call(agent, "findings", "-n", str(n),
+    return _call(agent, "findings", "-n", str(n), *_opt(("--subagent", subagent)),
                  *_slot(_owner(caller, user), copy))
 
 
@@ -165,6 +167,9 @@ class StartRequest(BaseModel):
     effort: Optional[Literal["low", "medium", "high", "xhigh", "max"]] = None
     # "Scan every port": all 65,535 TCP ports of every host.
     all_ports: bool = False
+    # Whether the agent may hand hosts to subagents (it decides), and their model.
+    subagents: bool = True
+    subagent_model: Optional[ArgValue] = None
     dry_run: bool = False
     # Every start is its own isolated run (its own target, state, reports and
     # unit). None = the CLI generates a label and returns it as "copy"; a form
@@ -193,6 +198,9 @@ def start(agent: AgentName, body: StartRequest,
         args += ["--name", body.name]
     if body.all_ports:
         args.append("--all-ports")
+    if not body.subagents:
+        args.append("--no-subagents")
+    args += _opt(("--subagent-model", body.subagent_model))
     if body.dry_run:
         args.append("--dry-run")
     if body.instructions:
@@ -206,6 +214,14 @@ def stop(agent: AgentName, copy: Optional[CopyLabel] = None,
          user: Optional[PrincipalName] = None,
          caller: Caller = Depends(require("agent:stop"))) -> dict:
     return _call(agent, "stop", *_slot(_owner(caller, user), copy))
+
+
+@router.post("/agents/{agent}/subagents/{subagent}/stop")
+def stop_subagent(agent: AgentName, subagent: SubagentId, copy: Optional[CopyLabel] = None,
+                  user: Optional[PrincipalName] = None,
+                  caller: Caller = Depends(require("agent:stop"))) -> dict:
+    """End one subagent of a live run; the run goes on without it."""
+    return _call(agent, "stop-subagent", subagent, *_slot(_owner(caller, user), copy))
 
 
 @router.post("/agents/{agent}/pause")
@@ -383,10 +399,11 @@ STREAM_FINDINGS_N = 5000     # the whole ledger; a run's ledger is tens to hundr
 @router.get("/agents/{agent}/stream")
 async def stream(agent: AgentName, request: Request,
                  copy: Optional[CopyLabel] = None, user: Optional[PrincipalName] = None,
+                 subagent: Optional[SubagentId] = None,
                  caller: Caller = Depends(require("agent:read"))) -> StreamingResponse:
     # Resolved once, before streaming: every poll below follows this one run.
     # In a worker thread, like every other authd call in an async route.
-    poll_args = _slot(await asyncio.to_thread(_owner, caller, user), copy)
+    poll_args = [*_opt(("--subagent", subagent)), *_slot(await asyncio.to_thread(_owner, caller, user), copy)]
 
     async def gen() -> AsyncIterator[str]:
         busy = _stream_take(caller.principal)

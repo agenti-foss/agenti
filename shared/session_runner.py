@@ -54,6 +54,8 @@ class Session:
     # and before the SDK client exists; it may block. Return None to carry on,
     # or a note to end the run there as "no data" (a report is still written).
     prepare: Callable | None = None
+    # Optional: the run's subagents (subagents.Pool).
+    subagents: Any = None
     # The first message of a fresh run. A resume always sends RESUME_TASK.
     kickoff: str | None = None
 
@@ -116,15 +118,16 @@ def commands_block(actions: list[dict], *, denied_note: str) -> list[str]:
     L = ["", "---", "", "## Commands executed", ""]
     if not actions:
         return L + ["_No commands were executed._"]
-    L += ["| # | Verdict | Command | Raw output |",
-          "|---|---------|---------|------------|"]
+    by = any(c.get("agent") for c in actions)          # subagents ran some of them
+    L += ["| # |" + (" Agent |" if by else "") + " Verdict | Command | Raw output |",
+          "|---|" + ("---|" if by else "") + "---------|---------|------------|"]
     for i, c in enumerate(actions, 1):
         cmd = _table_cell(agent_runtime.shorten_urls(agent_runtime.one_line(c["command"])), limit=2000)
         out = _table_cell(c["output"]) if c["output"] else "—"
         # The verdict quotes model text too (a denied program's name, a URL):
         # one line, pipes escaped, or it can add forged rows (audit run 2).
         verdict = agent_runtime.shorten_urls(agent_runtime.one_line(str(c["verdict"])))[:600].replace("|", "\\|")
-        L.append(f"| {i} | {verdict} | {cmd} | {out} |")
+        L.append(f"| {i} |" + (f" {c.get('agent') or 'main'} |" if by else "") + f" {verdict} | {cmd} | {out} |")
     denied = [c for c in actions if c["verdict"].startswith("DENIED")]
     if denied:
         L += ["", f"_{len(denied)} command(s) denied — {denied_note}_"]
@@ -332,6 +335,8 @@ async def run_session(s: Session) -> int:
                         profile_name=profile.name,
                         launched_by=launched_by, launched_via=launched_via)
         run_report.RECORDS.open(STATE.state_dir, resumed=resumed)
+        if s.subagents:
+            s.subagents.open(STATE, resumed=resumed)
         agent_runtime.log_run_attribution(log, agent_name=s.contract.name,
                                           launched_by=launched_by,
                                           launched_via=launched_via)
@@ -464,6 +469,13 @@ async def run_session(s: Session) -> int:
                                 except Exception as e:
                                     print(f"[warn] state tracking: {e}")
                             tracker.track(message)
+                            if s.subagents and s.subagents.meter.note("main", message, client, _guard.price) \
+                                    and type(message).__name__ == "AssistantMessage":
+                                reason = "max_budget"
+                                note = ("Run ended: the budget cap for this run, which its subagents share, was "
+                                        "reached before the task finished. The report has what was recorded until then.")
+                                print("\n[CAPS] the run and its subagents reached the budget cap; stopping.")
+                                await client.interrupt()
                             capped = _guard.over(message)
                             if capped:
                                 _guard.active = False
@@ -485,10 +497,24 @@ async def run_session(s: Session) -> int:
                             print("\n[INTERRUPTED] ending the run at the turn boundary.")
                             break
 
+                        if reason == "max_budget":
+                            break
                         followup = await agent_runtime.pump_channels(
                             agent_dir=agent_dir, state=STATE, profile=profile,
                             result=result, turn=tracker.turn, used=_used,
                             client=client, org_dir=s.org_dir, logger=log)
+                        # The main agent finished while subagents still work, or
+                        # without having heard from one: it gets their reports and
+                        # finishes with them. Out of steps, it lets them finish.
+                        while (followup is None and s.subagents and s.subagents.outstanding()
+                                and not agent_runtime.interrupt_requested()
+                                and not agent_runtime.operator_wait_expired()):
+                            news = await s.subagents.collect()
+                            if (agent_runtime.resource_cap_reason(result) or _used["turns"] >= profile.max_turns
+                                    or s.subagents.meter.left() <= 0):
+                                continue
+                            followup = (f"{news}\n\nCarry on with what is left to do (wait_for_subagents while any is "
+                                        f"at work), then give your final summary for the whole run.")
                         if followup is None or agent_runtime.interrupt_requested():
                             if followup is None and agent_runtime.operator_wait_expired():
                                 reason = "timeout"
@@ -536,6 +562,12 @@ async def run_session(s: Session) -> int:
         log.exception("run failed unexpectedly")
         _unexpected_error = True
 
+    if s.subagents:
+        try:
+            await s.subagents.close()
+        except Exception as e:  # noqa: BLE001 - the report comes first
+            print(f"[warn] ending the subagents: {e}")
+
     # ---- run summary: why it stopped and what it cost -----------------------
     print("\n--- run summary ---")
     if result is not None:
@@ -552,6 +584,8 @@ async def run_session(s: Session) -> int:
         # so (engine_openai); the report shows that, not the last query's.
         if getattr(result, "session_cost_usd", None) is not None:
             result.total_cost_usd = result.session_cost_usd
+        if s.subagents and result.total_cost_usd is not None:
+            result.total_cost_usd += s.subagents.cost()
         cost = ("~$%.4f" % result.total_cost_usd
                 if result.total_cost_usd is not None else "unknown")
         print(f"  stop reason : subtype={_j(result.subtype)} "

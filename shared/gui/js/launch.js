@@ -48,6 +48,12 @@ document.addEventListener("DOMContentLoaded", async function () {
   const runTimeoutInput = document.getElementById("run-timeout");
   const allPortsField = document.getElementById("all-ports-field");
   const allPorts = document.getElementById("run-all-ports");
+  const subField = document.getElementById("subagents-field");
+  const subBox = document.getElementById("run-subagents");
+  const subModelBox = document.getElementById("subagent-model");
+  const subModelBtn = document.getElementById("subagent-model-btn");
+  const subModelHost = document.getElementById("subagent-model-picker");
+  let subModel = null;       // the subagents' own model picker, once asked for
 
   // Every start is its own isolated run, so a launch reserves that run's label
   // up front: files attached before "Run" is pressed wait in THAT run's own
@@ -137,6 +143,28 @@ document.addEventListener("DOMContentLoaded", async function () {
   const looseTip = (a) => `${a.unchecked.join(", ")} ${a.unchecked.length === 1 ? "runs" : "run"} with any options, in a sandbox, `
     + "still inside the engagement's scope. It starts only while the engagement allows intrusive testing.";
 
+  // Subagents are for a target of more than one address (the CLI and the run
+  // hold the same rule: with one, there is nothing to hand out).
+  const manyAddresses = (text) => {
+    const t = targetTokens(text);
+    return t.length > 1 || t.some((x) => /\/\d+$/.test(x) && !/^[^:]*\/32$|\/128$/.test(x));
+  };
+  function paintSubagents() {
+    const a = mode === "single" ? selected[0] : null;
+    subField.hidden = !(a && a.scope_kind === "cidr" && (a.tools || []).includes("run_scan") && manyAddresses(runTargetInput.value));
+    subModelBox.hidden = !subBox.checked;
+  }
+  function useOwnModel(on) {
+    document.getElementById("subagent-model-same").textContent = on ? "They use their own model:" : "They use the same model as the agent.";
+    subModelBtn.textContent = on ? "Use the same" : "Choose another";
+    subModelHost.hidden = !on;
+    subModel = on ? AgentiModels.mount(subModelHost, { agent: selected[0].agent, compact: true }) : null;
+    if (!on) subModelHost.innerHTML = "";
+  }
+  subBox.addEventListener("change", paintSubagents);
+  subModelBtn.addEventListener("click", () => useOwnModel(!subModel));
+  runTargetInput.addEventListener("input", paintSubagents);
+
   const scansPorts = (a) => a.scope_kind === "cidr" && (a.programs || []).includes("nmap");
 
   function toggleSelect(agentInfo, card) {
@@ -185,6 +213,9 @@ document.addEventListener("DOMContentLoaded", async function () {
     runTurnsInput.value = ""; runBudgetInput.value = ""; runTimeoutInput.value = "";
     allPortsField.hidden = !scansPorts(agentInfo);
     allPorts.checked = false;
+    subBox.checked = true;
+    useOwnModel(false);
+    paintSubagents();
     if (Agenti.takesTarget(kind)) {
       await paintCeiling(agentInfo.agent, kind);
     }
@@ -424,6 +455,7 @@ document.addEventListener("DOMContentLoaded", async function () {
 
   function openTeamRunPanel() {
     allPortsField.hidden = true;
+    paintSubagents();
     if (!selected.length) { runPanel.hidden = true; return; }
     runPanel.hidden = false;
     runBanner.className = "banner";
@@ -578,6 +610,8 @@ document.addEventListener("DOMContentLoaded", async function () {
       AgentiModels.rememberEffort(effort);
       if (target) body.target = target;
       if (!allPortsField.hidden && allPorts.checked) body.all_ports = true;
+      if (!subField.hidden && !subBox.checked) body.subagents = false;
+      else if (!subField.hidden && subModel && subModel.value) body.subagent_model = subModel.value;
       const runName = runNameInput.value.trim();
       if (runName) body.name = runName;
       if (copy) body.copy = copy;

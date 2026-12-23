@@ -128,6 +128,31 @@ ok1, why1 = validate_shell_command("curl -I http://10.0.0.5/", allowed_binaries=
                                    scope=rr.SCOPE, scope_ceiling=rr.SCOPE.ceiling_from_engagement(
                                        types.SimpleNamespace(in_scope=["10.0.0.0/24"], out_of_scope=[])))
 check("a plain header request to an in-scope host passes", ok1, True)
+
+section("a program's own rules judge only that program (live, 2026-12-22)")
+_cat = tc.load_catalog(CATALOG)
+_every = {p["name"] for p in _cat["programs"]} | {p["name"] for p in tc.baseline_programs(_cat)}
+_rules = rr.DENIED_PATTERNS + tc.patterns_for_programs(_every, _cat) + tc.builtin_extra_denied(_cat, _every)
+
+
+def _verdict(cmd):
+    return validate_shell_command(cmd, allowed_binaries=_every, denied_patterns=_rules, scope=rr.SCOPE,
+                                  scope_ceiling=rr.SCOPE.ceiling_from_engagement(
+                                      types.SimpleNamespace(in_scope=["10.0.0.0/24"], out_of_scope=[])))
+
+
+check("nmap -p works for an agent that also has smbmap", _verdict("nmap -sT -sV -p 21,22,445 10.0.0.5"), (True, "ok"))
+import recon_programs as _rp  # noqa: E402
+for _p in sorted(_every):
+    _prog = _rp.program_for(_p)
+    for _ex in (_prog.examples if _prog else ()):
+        check(f"with every catalog program enabled, still runs: {_ex}", _verdict(_ex)[0], True)
+check("smbmap's rule still holds for smbmap", "denied pattern" in _verdict("smbmap -H 10.0.0.5 -p secret")[1], True)
+check("...by path and quoted too", ["denied pattern" in _verdict(c)[1] for c in ("/usr/bin/smbmap -p x -H 10.0.0.5", "'smbmap' -p x -H 10.0.0.5")], [True, True])
+check("netexec's by its other name", "denied pattern" in _verdict("nxc smb 10.0.0.5 -x id")[1], True)
+check("a rule that lost its program judges everything", validate_shell_command(
+    "nmap -p 80 10.0.0.5", allowed_binaries=_every, denied_patterns=[str.__str__(r) + "" for r in _rules], scope=rr.SCOPE,
+    scope_ceiling=[])[0], False)
 ok2, why2 = validate_shell_command("curl -X POST http://10.0.0.5/", allowed_binaries=rr.ALLOWED_BINARIES,
                                    denied_patterns=rr.DENIED_PATTERNS + tc.patterns_for_programs({"curl"}, tc.load_catalog(CATALOG)),
                                    scope=rr.SCOPE, scope_ceiling=rr.SCOPE.ceiling_from_engagement(

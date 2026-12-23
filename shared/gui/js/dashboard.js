@@ -230,10 +230,12 @@ document.addEventListener("DOMContentLoaded", async function () {
     + (sl.name ? `<div class="run-kind">${esc(agentTitle(sl.agent))}</div>` : "");
   function slotMeta(sl, run) {
     const live = run || sl.live || {};
+    const subs = run ? 0 : (live.subagents || []).filter((s) => s.status === "working").length;
     return [
       String(sl.target || live.target || "") || "no target",
       live.turn !== undefined && !run ? `turn ${live.turn}` : null,
       live.findings_count !== undefined ? `${live.findings_count} finding${live.findings_count === 1 ? "" : "s"}` : null,
+      subs ? `${subs} subagent${subs === 1 ? "" : "s"} working` : null,
       run ? `ended ${Agenti.ago(run.ended)}` : (sl.model ? AgentiModels.displayName(sl.model) : null),
     ].filter(Boolean).join(" · ");
   }

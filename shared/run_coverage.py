@@ -333,10 +333,16 @@ def main(argv=None) -> int:
     pc.add_argument("--target", default="")
     pc.add_argument("--model", default="")
     pc.add_argument("--effort", default="")
+    pc.add_argument("--subagent-model", default="")
     pc.add_argument("--owner", required=True, help="run owner whose provider keys take priority")
     a = ap.parse_args(argv)
     if a.cmd == "precheck":
         reasons = why_refused(Path(a.org_dir), a.agent, a.kind, a.target, a.model, a.owner, effort=a.effort)
+        if a.subagent_model and not reasons:
+            # The same questions about the subagents' model (its effort falls
+            # back to the model's default, so it is not one of them).
+            reasons = [f"the subagents' model: {r}" for r in
+                       why_refused(Path(a.org_dir), a.agent, a.kind, a.target, a.subagent_model, a.owner)]
         print("\n".join(reasons) if reasons else "ok")
         return 3 if reasons else 0
     if a.cmd == "unchecked":

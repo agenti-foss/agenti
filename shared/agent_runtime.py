@@ -73,6 +73,10 @@ class Profile:
     effort: str | None = dataclasses.field(default=None, kw_only=True)
     # The operator asked for every TCP port of every host (start --all-ports).
     all_ports: bool = dataclasses.field(default=False, kw_only=True)
+    # May the main agent start subagents (subagents.py), and on which model
+    # (None: the run's own).
+    subagents: bool = dataclasses.field(default=False, kw_only=True)
+    subagent_model: str | None = dataclasses.field(default=None, kw_only=True)
 
     @classmethod
     def placeholder(cls, data_root: Path, **extra):
@@ -1055,13 +1059,20 @@ def load_run_config(profile: Profile, agent_dir: Path, *,
                      f"  {', '.join(policy['allowed_models'])}\n"
                      "  e.g.: sudo agenti <agent> start ... --model "
                      f"{policy['allowed_models'][0] if policy['allowed_models'] else 'sonnet'}")
-        canon = engagement_context.canonical_model(str(requested))
-        if not engagement_context.model_allowed(canon, policy):
-            sys.exit(f"REFUSING: model '{requested}' is not allowed for this organization. "
-                     f"Allowed: {', '.join(policy['allowed_models']) or '(none configured)'}\n"
-                     "  An admin can widen this in the organization's Engagement policy "
-                     "(Settings, or `agenti engagement set --allowed-models ...`).")
-        overrides["model"] = canon
+
+        def allowed(name: str) -> str:
+            canon = engagement_context.canonical_model(name)
+            if not engagement_context.model_allowed(canon, policy):
+                sys.exit(f"REFUSING: model '{name}' is not allowed for this organization. "
+                         f"Allowed: {', '.join(policy['allowed_models']) or '(none configured)'}\n"
+                         "  An admin can widen this in the organization's Engagement policy "
+                         "(Settings, or `agenti engagement set --allowed-models ...`).")
+            return canon
+        overrides["model"] = allowed(str(requested))
+        if cfg.get("subagents") is True:
+            overrides["subagents"] = True
+            if cfg.get("subagent_model"):
+                overrides["subagent_model"] = allowed(str(cfg["subagent_model"]))
 
     if "effort" in field_names and cfg.get("effort"):
         # Effort changes how much the model thinks, never what it may do, so

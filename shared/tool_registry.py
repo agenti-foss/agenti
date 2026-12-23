@@ -259,7 +259,8 @@ def check_shell_command(command: str, *, allowed_binaries: set, denied_patterns:
     Layers, each able only to refuse:
       1. the program must be one this agent is allowed (admin settings);
       2. the raw string must not match a denied pattern (shell metacharacters,
-         the catalog's per-program patterns) — kept as a second net;
+         and, for its own program only, the catalog's patterns) — kept as a
+         second net;
       3. recon_programs.check: every option must be on the program's reviewed
          list, and every argument that names a host must be a literal IP/CIDR
          or a URL whose host is one (F01, F03);
@@ -276,11 +277,15 @@ def check_shell_command(command: str, *, allowed_binaries: set, denied_patterns:
         return False, "Unparseable command", []
     if not parts:
         return False, "Empty command", []
-    prog = recon_programs.program_for(parts[0].rsplit("/", 1)[-1])
-    binary = prog.name if prog else parts[0].rsplit("/", 1)[-1]
+    typed = parts[0].rsplit("/", 1)[-1]
+    prog = recon_programs.program_for(typed)
+    binary = prog.name if prog else typed
     if binary not in allowed_binaries and parts[0] not in allowed_binaries:
         return False, f"Binary {binary!r} is not in the allow-list", []
     for pattern in denied_patterns:
+        owner = getattr(pattern, "program", None)        # tool_catalog.ProgramRule
+        if owner and owner not in (typed, binary) and not (prog and recon_programs.program_for(owner) is prog):
+            continue
         if re.search(pattern, command):
             return False, f"Command matches denied pattern: {pattern}", []
     if parts[0] in unchecked or binary in unchecked:

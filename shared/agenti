@@ -897,7 +897,7 @@ agenti — control surface for scoped AI agents
 
   agenti <agent> start -t <ip/cidr> --model <name> [opts]
                                               start a run [--json]
-          opts: --model (REQUIRED) --effort --all-ports --budget --turns --timeout --window --linger --say --follow --dry-run
+          opts: --model (REQUIRED) --effort --all-ports --no-subagents --subagent-model --budget --turns --timeout --window --linger --say --follow --dry-run
   agenti <agent> rename "<name>"              give a run a name people read (start
                                               makes one up, e.g. amber-falcon, unless
                                               given --name); display only
@@ -940,6 +940,8 @@ agenti — control surface for scoped AI agents
   agenti <agent> send-list [--json]           what this run could hand over, and the model and
                                               limits it ran with
   agenti <agent> findings [-n N] [--since=T]  per-turn findings ledger, live or finished
+                [--subagent sub-1]            ...of one subagent of the run
+  agenti <agent> stop-subagent <sub-1>        end one subagent; the run goes on
   agenti <agent> report [--last|<file>]       read a findings report
   agenti <agent> reports | scans              list outputs
   agenti <agent> engagement [--json]          this agent's VIEW of the engagement
@@ -971,6 +973,10 @@ start options
                            left out, the model's own default
       --all-ports          check all 65,535 TCP ports of every host, not only the
                            common ones (slower; an agent that runs nmap)
+      --no-subagents       do all of it in one conversation. Otherwise, for a target
+                           of more than one address, the agent may hand hosts to
+                           subagents, which share the run's scope, money and time
+      --subagent-model <m> the model the subagents use (default: the run's own)
       --budget <usd>       spend ceiling for this run — left blank, defaults
                            to the organization's own ceiling; may only NARROW it
       --turns <n>          max agentic turns — same narrowing-only rule
@@ -1154,7 +1160,7 @@ cmd_start() {
     # verb ($(_via)), never a caller's claim. WHO launched it is the slot's owner.
     local launched_via; launched_via="$(_via)"
     local linger=""
-    local model="" budget="" turns="" timeout="" window="" run_name="" effort="" say_text="" say_seen=0 all_ports=""
+    local model="" budget="" turns="" timeout="" window="" run_name="" effort="" say_text="" say_seen=0 all_ports="" subagents=1 sub_model=""
 
     # Every value flag checks $# before `shift 2`, which under set -e would
     # otherwise end the script with no message.
@@ -1198,6 +1204,10 @@ cmd_start() {
                 [[ $# -ge 2 ]] || die "--linger needs a value in seconds, e.g. --linger 300"
                 linger="$2"; shift 2 ;;
             --all-ports) all_ports=1; shift ;;
+            --no-subagents) subagents=""; shift ;;
+            --subagent-model)
+                [[ $# -ge 2 ]] || die "--subagent-model needs a value, e.g. --subagent-model haiku (leave it out for the run's own model)"
+                sub_model="$2"; shift 2 ;;
             --follow|-f) follow=1; shift ;;
             --dry-run)   DRY_RUN=1; shift ;;
             *) die "unknown option for start: $1" ;;
@@ -1239,6 +1249,13 @@ default, and it may only NARROW what the engagement authorizes."
     [[ -z "$all_ports" ]] || { [[ "$scope_kind" == cidr ]] && _agent_has_program "$agent" nmap; } \
         || die "--all-ports is for an agent that scans with nmap, and '$agent' does not. Leave it out."
 
+    # Subagents belong to the recon agents (run_scan against addresses).
+    [[ "$scope_kind" == cidr ]] && _agent_has_tool "$agent" run_scan || {
+        [[ -z "$sub_model" ]] || die "'$agent' never starts subagents, so --subagent-model does nothing. Leave it out."
+        subagents=""
+    }
+    [[ -n "$subagents" || -z "$sub_model" ]] || die "--no-subagents and --subagent-model contradict each other: give one."
+
     # Mandatory. The allowed list is fetched only for the message; the harness
     # (load_run_config) is the enforcement point.
     if [[ -z "$model" ]]; then
@@ -1268,7 +1285,8 @@ Settings → AI providers, then:  sudo agenti models --provider openai   (or ant
     # --dry-run means something. They still decide; this only refuses sooner.
     local pre prc=0
     pre=$(python3 "$LIBDIR/run_coverage.py" precheck --org-dir "$(org_dir)" --agent "$agent" \
-            --kind "$scope_kind" --target "$target" --model "$model" --effort "$effort" --owner "$OWNER" 2>&1) || prc=$?
+            --kind "$scope_kind" --target "$target" --model "$model" --effort "$effort" --subagent-model "$sub_model" \
+            --owner "$OWNER" 2>&1) || prc=$?
     if [[ $prc -eq 3 ]]; then
         die "REFUSING to start '$agent'${target:+ against '$target'}; nothing was created or run:
 $(printf '%s\n' "$pre" | sed 's/^/  - /')"
@@ -1350,7 +1368,7 @@ Attach one first (or use the paperclip on Launch):
         # cmd_team_start opts out of the run-team clear: it writes run-team
         # BEFORE systemctl start, since a write after it would race the agent
         # building its tool list.
-        rm -f "$dir/run-resume-session" "$dir/run-tool-grants.json" "$dir/run-tool-decisions.json" \
+        rm -f "$dir/run-resume-session" "$dir/run-subagent-stop" "$dir/run-tool-grants.json" "$dir/run-tool-decisions.json" \
             "$dir/state/tool-requests.jsonl"
         [[ "${_TEAM_START_IN_PROGRESS:-0}" == "1" ]] || rm -f "$dir/run-team"
     fi
@@ -1373,16 +1391,20 @@ Attach one first (or use the paperclip on Launch):
     local json
     json=$(python3 -c '
 import json, sys
-model, effort, all_ports, *rest = sys.argv[1:]
+model, effort, all_ports, subagents, sub_model, *rest = sys.argv[1:]
 out = {"model": model}
 if effort:
     out["effort"] = effort
 if all_ports:
     out["all_ports"] = True
+if subagents:
+    out["subagents"] = True
+    if sub_model:
+        out["subagent_model"] = sub_model
 for key, v in zip(("max_turns", "max_budget_usd", "timeout_s", "window_s", "linger_s"), rest):
     if v:
         out[key] = float(v) if "." in v else int(v)
-print(json.dumps(out, separators=(",", ":")))' "$model" "$effort" "$all_ports" "$turns" "$budget" "$timeout" "$window" "$linger") \
+print(json.dumps(out, separators=(",", ":")))' "$model" "$effort" "$all_ports" "$subagents" "$sub_model" "$turns" "$budget" "$timeout" "$window" "$linger") \
         || die "could not build run-config.json"
     _write_run_marker "$dir/run-config.json" "$json"
     # After run-config.json: a fresh run takes in only what was sent once it
@@ -1598,19 +1620,20 @@ Start a new run instead:
 # -n findings in one call and one process (it made two CLI calls a tick).
 cmd_snapshot() {
     local agent="$1"; shift
-    local n=20 since=0
+    local n=20 since=0 sub=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
             -n) [[ $# -ge 2 ]] || die "-n needs a number of entries, e.g. -n 200"; n="$2"; shift 2 ;;
             --since=*) since="${1#*=}"; shift ;;
+            --subagent) [[ $# -ge 2 ]] || die "--subagent needs a name, e.g. --subagent sub-1"; sub=$(valid_subagent "$2"); shift 2 ;;
             *)  die "unknown option for snapshot: $1
-usage: sudo agenti $agent snapshot [-n N] [--since=EPOCH]" ;;
+usage: sudo agenti $agent snapshot [-n N] [--since=EPOCH] [--subagent sub-1]" ;;
         esac
     done
     [[ "$n" =~ ^[1-9][0-9]{0,4}$ ]] || die "-n must be a whole number from 1 to 99999, got '$n'."
     [[ "$since" =~ ^[0-9]{1,12}(\.[0-9]{1,9})?$ ]] || die "--since must be a time in epoch seconds, e.g. --since=1731284345.5, got '$since'."
     python3 "$(lib_dir)/run_views.py" snapshot --slot "$(agent_dir "$agent")" --agent "$agent" \
-        --owner="$OWNER" --copy="$COPY" --vault "$(vault_state)" --unit "$(unit "$agent")" -n "$n" --since "$since" \
+        --owner="$OWNER" --copy="$COPY" --vault "$(vault_state)" --unit "$(unit "$agent")" -n "$n" --since "$since" --subagent "$sub" \
         || die "could not read this run's status and findings"
 }
 
@@ -2002,6 +2025,12 @@ d = json.load(open(sys.argv[1]))
 sys.exit(0 if any(i.get("name") == sys.argv[2] for i in (d.get("command_line_tools") or {}).get("items") or []) else 1)' \
         "$(master_dir "$1")/capabilities.json" "$2" 2>/dev/null
 }
+_agent_has_tool() {
+    python3 -c 'import json, sys
+d = json.load(open(sys.argv[1]))
+sys.exit(0 if any(t.get("name") == sys.argv[2] for t in d.get("mcp_tools") or []) else 1)' \
+        "$(master_dir "$1")/capabilities.json" "$2" 2>/dev/null
+}
 
 # agenti <agent> agent-scope [show | set --in X ... --out Y ...]
 # An agent's OWN scope: it can only NARROW what the
@@ -2358,17 +2387,47 @@ cmd_scans() {
     python3 "$(lib_dir)/run_views.py" scans --slot "$dir"
 }
 
+valid_subagent() {
+    [[ "$1" =~ ^sub-[1-9][0-9]?$ ]] || die "'$1' is not a subagent's name; they are sub-1, sub-2, ... (sudo agenti <agent> status --json lists a run's)"
+    printf '%s' "$1"
+}
+
+# End ONE subagent of a live run; the run goes on without it. Root names it in
+# a marker the run reads every second (subagents.py): the run cannot write it.
+cmd_stop_subagent() {
+    local agent="$1"; shift
+    [[ $# -eq 1 ]] || die "stop-subagent takes ONE subagent's name:
+  sudo agenti $agent stop-subagent sub-1${COPY:+ --copy $COPY}"
+    local id; id=$(valid_subagent "$1")
+    run_active "$agent" || die "no run of '$agent' is going, so there is no subagent to stop."
+    local dir; dir=$(agent_dir "$agent")
+    python3 -c 'import sys
+sys.path.insert(0, sys.argv[1])
+import state
+rows = (state.read_live_status(__import__("pathlib").Path(sys.argv[2]) / "state") or {}).get("subagents")
+sys.exit(0 if any(isinstance(r, dict) and r.get("id") == sys.argv[3] for r in (rows if isinstance(rows, list) else [])) else 1)' \
+        "$(lib_dir)" "$dir" "$id" || die "this run has no subagent '$id'."
+    local before=""; [[ -f "$dir/run-subagent-stop" ]] && before=$(cat "$dir/run-subagent-stop")
+    _write_run_marker "$dir/run-subagent-stop" "${before:+$before }$id"
+    if [[ $JSON -eq 1 ]]; then
+        printf '{"agent":%s,"subagent":%s,"stopping":true}\n' "$(json_str "$agent")" "$(json_str "$id")"
+    else
+        ok "stopping $id; the run goes on without it"
+    fi
+}
+
 cmd_findings() {
     # The per-turn findings ledger (shared/state.py): an index into scans and
     # reports (tool, verdict, short summary), the last 20 entries unless -n.
     local agent="$1"; shift
-    local n=20 since=0
+    local n=20 since=0 sub=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
             -n) [[ $# -ge 2 ]] || die "-n needs a number of entries, e.g. -n 50"; n="$2"; shift 2 ;;
             --since=*) since="${1#*=}"; shift ;;
+            --subagent) [[ $# -ge 2 ]] || die "--subagent needs a name, e.g. --subagent sub-1"; sub=$(valid_subagent "$2"); shift 2 ;;
             *)  die "unknown option for findings: $1
-usage: sudo agenti $agent findings [-n N] [--since=EPOCH]" ;;
+usage: sudo agenti $agent findings [-n N] [--since=EPOCH] [--subagent sub-1]" ;;
         esac
     done
     [[ "$n" =~ ^[1-9][0-9]{0,4}$ ]] || die "-n must be a whole number from 1 to 99999, got '$n'."
@@ -2377,7 +2436,7 @@ usage: sudo agenti $agent findings [-n N] [--since=EPOCH]" ;;
     # END when it is past the read cap, and a torn or non-row line skipped
     # (one bad line used to empty the whole JSON feed).
     local -a extra=(); [[ $JSON -eq 1 ]] && extra=(--json)
-    python3 "$(lib_dir)/run_views.py" findings --slot "$(agent_dir "$agent")" -n "$n" --since "$since" "${extra[@]}" \
+    python3 "$(lib_dir)/run_views.py" findings --slot "$(agent_dir "$agent")" -n "$n" --since "$since" --subagent "$sub" "${extra[@]}" \
         || die "could not read this run's findings"
 }
 
@@ -6130,6 +6189,7 @@ snapshot        agent   yes  yes  no   cmd_snapshot
 show            agent   yes  yes  yes  cmd_show
 history         agent   yes  no   no   cmd_history
 findings        agent   yes  yes  no   cmd_findings
+stop-subagent   slot    yes  yes  no   cmd_stop_subagent
 files           agent   yes  no   no   cmd_files
 send-list       slot    yes  yes  no   cmd_send_list
 send            agent   yes  yes  no   cmd_send

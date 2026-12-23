@@ -219,6 +219,15 @@ class StateStore:
         what the dashboard shows, and how many of each severity."""
         self._update(findings_count=sum(by_severity.values()), severities=dict(by_severity))
 
+    def set_subagents(self, rows: list[dict]) -> None:
+        """The run's subagents, as subagents.py lists them; none, no field."""
+        if rows or "subagents" in self._read():
+            self._update(subagents=rows)
+
+    def subagents(self) -> list[dict]:
+        rows = self._read().get("subagents")
+        return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+
     def turn(self) -> int:
         return int(self._read().get("turn") or 0)
 
@@ -361,6 +370,13 @@ def read_findings(state_dir: Path, limit: int | None = None) -> list[dict[str, A
     # One corrupt line (a torn write from a crash mid-append) or a bare `1` (valid
     # JSON; a run writes this file) must not lose every entry before it.
     return fsutil.parse_jsonl(_state_text(state_dir, FINDINGS_FILENAME, tail=True) or "", tail=limit)
+
+
+def read_subagent_findings(slot: Path, sub_id: str, limit: int | None = None) -> list[dict[str, Any]]:
+    """One subagent's own ledger (subagents.py). `sub_id` is checked by the
+    CLI; the walk starts at the slot, so nothing a run planted is followed."""
+    return fsutil.parse_jsonl(_slot_text(Path(slot), f"state/subagents/{sub_id}/{FINDINGS_FILENAME}", tail=True) or "",
+                              tail=limit)
 
 
 def read_recent_activity(state_dir: Path, scan: int = 150, cap: int = 60) -> list[dict[str, Any]]:

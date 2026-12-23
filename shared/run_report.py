@@ -409,17 +409,18 @@ def absorb_scan(command: str, output: str) -> str:
 _S = {"type": "string"}
 
 
-def make_record_tools(holder) -> tuple:
+def make_record_tools(holder, *, announce=None) -> tuple:
     """record_device, record_finding and record_attack_path. `holder`: the
-    run's StateHolder, for the live count and the console's line."""
+    run's StateHolder, for the live count and the console's line;
+    `announce(finding, text)` does that instead for a subagent."""
 
-    def announce(severity: str, text: str) -> None:
+    def on_console(f: Finding, text: str) -> None:
         st = holder.state
         if st is None:
             return
         try:
             st.set_findings(RECORDS.counts())
-            st.record_event(turn=st.turn(), tool="agent:finding", verdict=severity, summary=text)
+            st.record_event(turn=st.turn(), tool="agent:finding", verdict=f.severity, summary=text)
         except Exception as e:  # noqa: BLE001 - observability, never a reason to fail
             print(f"[warn] could not show a finding live: {e}")
 
@@ -487,7 +488,7 @@ def make_record_tools(holder) -> tuple:
                     severity_of(score), confidence if confidence in CONFIDENCE else "possible", text["evidence"], cves)
         n = RECORDS.add_finding(f)
         RECORDS.save()
-        announce(f.severity, f"{f.severity.capitalize()}{f' {f.score:.1f}' if f.score else ''} · {f.title} · {affected[0]}"
+        (announce or on_console)(f, f"{f.severity.capitalize()}{f' {f.score:.1f}' if f.score else ''} · {f.title} · {affected[0]}"
                  + (f" and {len(affected) - 1} more" if len(affected) > 1 else ""))
         return reply(f"Recorded as finding {n}: {f.severity}{f', CVSS {f.score:.1f}' if f.score else ''}. Carry on.")
 
@@ -526,18 +527,21 @@ def _as_list(value) -> list:
     return value if isinstance(value, list) else [value] if value not in (None, "") else []
 
 
-BRIEFING = """\
-===== HOW YOUR REPORT IS MADE =====
+RECORDING = """\
+===== HOW THE REPORT IS MADE =====
 Agenti builds the report from what you RECORD, so record as you go, not at the end:
 - record_finding for every weakness you see, however small, the moment you see it. One call per
-  weakness. If something is critical, record it at once and KEEP GOING: finish the assessment, so
+  weakness: different services are different findings. An open port by itself is not one. If something is critical, record it at once and KEEP GOING: finish the assessment, so
   every critical problem ends up in the report, not only the first.
 - record_device when you learn a device's name, operating system or role.
-- record_attack_path near the end: how an attacker might chain the serious findings. Reasoning
-  only. Never try any of it.
 Say what the evidence supports: a version number alone is "likely", not "confirmed". A password,
 token or key you come across: record where it is, and its value only if your agent instructions
 ask for the value.
+"""
+
+BRIEFING = RECORDING + """\
+- record_attack_path near the end: how an attacker might chain the serious findings. Reasoning
+  only. Never try any of it.
 Your FINAL message becomes the report's Summary. Write it for someone who is not technical: three to
 six sentences on what you looked at, how worried they should be and what to do first. No headings, no
 tables, no list of findings (the report has them already). Where your agent instructions describe

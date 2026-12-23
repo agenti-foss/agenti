@@ -1578,6 +1578,23 @@ code.value {
 .console-status { font-size: 0.8rem; color: var(--text-dim); }
 .console-status.running { color: var(--ok); }
 .console-status.paused { color: var(--warn); }
+/* The agents of one run: the main one, then each subagent, as tabs. */
+.subagents { display: flex; gap: var(--space-2); overflow-x: auto; padding: 2px; }
+.subagent {
+  flex: 0 0 auto; display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; text-align: left;
+  padding: 7px 12px; min-height: 0; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--bg-elevated); color: var(--text);
+}
+.subagent[aria-selected="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.subagent .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--info); }
+.subagent.working .dot { background: var(--ok); animation: agenti-pulse 1.2s ease-in-out infinite; }
+.subagent.waiting .dot { background: var(--warn); }
+.subagent.failed .dot { background: var(--err); }
+.subagent-name { font-size: 0.84rem; font-weight: 550; }
+.subagent-about { grid-column: 2; font-size: 0.74rem; color: var(--text-dim); font-weight: 400; }
+.subagent-bar { display: flex; gap: var(--space-3); align-items: flex-start; justify-content: space-between; font-size: 0.84rem; color: var(--text-dim); }
+.subagent-task { min-width: 0; overflow-wrap: anywhere; max-height: 6.5em; overflow-y: auto; }
+.subagent-model { margin: -4px 0 10px 26px; }
 /* Every console is also .console.activity, which sets its type and padding. */
 .console {
   background: var(--bg-inset); border: 1px solid var(--border); border-radius: var(--radius-sm);

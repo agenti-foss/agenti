@@ -36,6 +36,7 @@ Run:      sudo agenti <agent> start -t <target> --model sonnet
 """
 
 import argparse
+import dataclasses
 import json
 import logging
 import os
@@ -52,6 +53,7 @@ import agent_runtime
 import paths
 import run_report
 import session_runner
+import subagents
 from agent_contract import AgentContract
 from agent_runtime import Profile
 from scope_cidr import CIDRScope
@@ -109,6 +111,8 @@ TOOL_CTX = tool_registry.ToolContext(
 
 RUN_CTX: dict = {}       # this run's instruction files, loaded by configure()
 SYSTEM_PROMPT = ""        # composed by configure()
+SUBAGENTS: "subagents.Pool | None" = None      # when this run may start any
+_SCAN_CONFIG: dict = {}   # run_scan's allow-list and rules, the same for a subagent
 _OFFERED: set = set()     # programs an admin offered for operators to approve
 _STATE_HOLDER = agent_runtime.StateHolder()
 CONTRACT = None
@@ -217,7 +221,7 @@ def setup(manifest_path: Path) -> None:
     main(), before configure()."""
     global SCOPE, AGENT_NAME, AGENT_TITLE, AGENT_DESCRIPTION, AGENT_DIR
     global ALLOWED_BINARIES, RUN_BINARIES, TOOL_PURPOSES, _OFFERED, UNCHECKED
-    global CONTRACT, MCP_SERVER, TOOL_ALLOWLIST_HOOK
+    global CONTRACT, MCP_SERVER, TOOL_ALLOWLIST_HOOK, _SCAN_CONFIG
     import tool_catalog as tc
     import tool_settings_store as tss
 
@@ -258,17 +262,16 @@ def setup(manifest_path: Path) -> None:
     except agent_runtime.ToolSettingsError as e:
         sys.exit(f"REFUSING: {e}")
     RUN_BINARIES = set(effective_binaries)
-    tool_names, tools = tool_registry.build_tools(
-        ["run_scan", "read_scan"], TOOL_CTX,
-        config={"run_scan": {"allowed_binaries": effective_binaries,
-                             "denied_patterns": effective_denied,
-                             "unchecked": UNCHECKED & set(effective_binaries),
-                             # A program the operator approves for THIS run is
-                             # added at call time — see make_run_grants_reader.
-                             "dynamic_allow": agent_runtime.make_run_grants_reader(
-                                 agent_dir=AGENT_DIR, org_dir=ORG_DIR,
-                                 shared_dir=SHARED_DIR, agent=AGENT_NAME,
-                                 baseline=ALLOWED_BINARIES)}})
+    _SCAN_CONFIG = {"run_scan": {"allowed_binaries": effective_binaries,
+                                 "denied_patterns": effective_denied,
+                                 "unchecked": UNCHECKED & set(effective_binaries),
+                                 # A program the operator approves for THIS run is
+                                 # added at call time — see make_run_grants_reader.
+                                 "dynamic_allow": agent_runtime.make_run_grants_reader(
+                                     agent_dir=AGENT_DIR, org_dir=ORG_DIR,
+                                     shared_dir=SHARED_DIR, agent=AGENT_NAME,
+                                     baseline=ALLOWED_BINARIES)}}
+    tool_names, tools = tool_registry.build_tools(["run_scan", "read_scan"], TOOL_CTX, config=_SCAN_CONFIG)
     # The tools every agent shares (team, ask_operator, files, request_tool
     # when an admin offers a program) — agent_runtime.run_tools.
     _OFFERED = agent_runtime.offered_programs(
@@ -307,6 +310,81 @@ def _load_run_target(profile: Profile, ceiling: list) -> list:
     path = AGENT_DIR / "run-target"
     text = path.read_text() if path.exists() else ""
     return SCOPE.narrow(ceiling, text, required=True)
+
+
+# ---------------------------------------------------------------------------
+# Subagents (subagents.py). Scope and tools are this runner's, so what one may
+# reach and run is decided here: the run's own programs and rules, against a
+# scope no wider than the targets the main agent gave it.
+# ---------------------------------------------------------------------------
+class _RanBy(list):
+    """The run's command ledger, as one subagent's tools append to it."""
+
+    def __init__(self, who: str):
+        super().__init__()
+        self._who = who
+
+    def append(self, entry: dict) -> None:
+        EXECUTED_COMMANDS.append({**entry, "agent": self._who})
+
+
+class _NamedLog(logging.LoggerAdapter):
+    """Audit lines that say which subagent they are about."""
+
+    def process(self, msg, kwargs):
+        return f"[{self.extra['who']}] {msg}", kwargs
+
+
+def _narrow_for_subagent(text: str) -> tuple[list, str]:
+    try:
+        nets = SCOPE.narrow(ALLOWED_NETWORKS, text, required=True)
+    except SystemExit:
+        raise ValueError(f"'{text[:200]}' is not inside this run's scope ({SCOPE.describe(ALLOWED_NETWORKS)}). "
+                         f"Give addresses or networks from it.") from None
+    return nets, SCOPE.describe(nets)
+
+
+def _this_run(nets: list) -> str:
+    return ("SCOPE FOR THIS RUN\n"
+            f"You may scan ONLY: {SCOPE.describe(nets)}\n"
+            "This is a subset of the engagement scope, selected for this run. Any "
+            "command targeting anything else will be denied.\n")
+
+
+def _equip_subagent(sub, record_tools: tuple) -> tuple:
+    log = _NamedLog(LOG, {"who": sub.id})
+    ctx = tool_registry.ToolContext(log=log, scope=SCOPE, scope_ceiling=sub.scope, workdir=SCAN_DIR,
+                                    actions=_RanBy(sub.id), trim_bytes=TRIM_BYTES, max_return_bytes=MAX_RETURN_BYTES)
+    names, tools = tool_registry.build_tools(["run_scan", "read_scan"], ctx, config=_SCAN_CONFIG)
+    contract = AgentContract(name=AGENT_NAME, tool_names=names + tuple(t.name for t in record_tools),
+                             tools=tools + tuple(record_tools), mcp_server_name="recon", mcp_server_version="2.0.0",
+                             scope=SCOPE)
+    prompt = (build_system_prompt(ENGAGEMENT) + "\n\n" + _this_run(sub.scope) + "\n" + run_report.RECORDING
+              + agent_runtime.compose_instructions(RUN_CTX) + (ALL_PORTS_TASK if PROFILE.all_ports else "")
+              + subagents.SUB_BRIEFING)
+    return contract, contract.make_tool_allowlist_hook(log), prompt
+
+
+def _offer_subagents(profile: Profile) -> None:
+    """Give the main agent its subagent tools, when the launch allows them and
+    the target covers more than one address. Not in a team: its members already
+    are the split."""
+    global SUBAGENTS, CONTRACT, TOOL_ALLOWLIST_HOOK, SYSTEM_PROMPT
+    if not profile.subagents or agent_runtime.read_team(AGENT_DIR) \
+            or sum(n.num_addresses for n in ALLOWED_NETWORKS) < 2:
+        return
+    model = profile.subagent_model or profile.model
+    agent_runtime.require_api_key(AGENT_NAME, model)
+    SUBAGENTS = subagents.Pool(
+        narrow=_narrow_for_subagent, equip=_equip_subagent, model=model, effort=profile.effort,
+        max_turns=profile.max_turns, max_budget_usd=profile.max_budget_usd, agent_dir=AGENT_DIR,
+        state_dir=profile.data_root / "state", engagement_id=ENGAGEMENT.engagement_id,
+        prices=agent_runtime.run_model_prices(ORG_DIR), env=agent_runtime.cli_env(), log=LOG)
+    tools = SUBAGENTS.tools()
+    CONTRACT = dataclasses.replace(CONTRACT, tool_names=CONTRACT.tool_names + tuple(t.name for t in tools),
+                                   tools=CONTRACT.tools + tools)
+    TOOL_ALLOWLIST_HOOK = CONTRACT.make_tool_allowlist_hook(LOG)
+    SYSTEM_PROMPT += subagents.MAIN_BRIEFING
 
 
 def configure(profile: Profile) -> Profile:
@@ -386,26 +464,20 @@ def configure(profile: Profile) -> Profile:
     # The authorization block comes from the engagement (the ceiling), but the
     # agent is told the scope for THIS run so it doesn't waste turns proposing
     # scans the validator would deny.
-    _this_run = (
-        "SCOPE FOR THIS RUN\n"
-        f"You may scan ONLY: {SCOPE.describe(ALLOWED_NETWORKS)}\n"
-        "This is a subset of the engagement scope, selected for this run. Any "
-        "command targeting anything else will be denied.\n"
-    )
-
     # -- instruction files: this run's read-only snapshot (context_store.py) --
     try:
         RUN_CTX = agent_runtime.load_run_context(AGENT_DIR)
     except agent_runtime.RunContextError as e:
         sys.exit(f"REFUSING: {e}")
     SYSTEM_PROMPT = (build_system_prompt(ENGAGEMENT) + "\n\n"
-                     + _this_run + "\n" + agent_runtime.run_briefing(AGENT_DIR) + "\n"
+                     + _this_run(ALLOWED_NETWORKS) + "\n" + agent_runtime.run_briefing(AGENT_DIR) + "\n"
                      + agent_runtime.compose_instructions(RUN_CTX))
     if profile.all_ports:
         if "nmap" not in RUN_BINARIES:
             sys.exit("REFUSING: this run was asked to scan every port, but an admin removed nmap from "
                      f"{AGENT_NAME}'s programs. Start it without --all-ports (untick \"Scan every port\").")
         SYSTEM_PROMPT += ALL_PORTS_TASK
+    _offer_subagents(profile)
     if _OFFERED:
         # Only said when an admin actually offered something: otherwise the
         # tool does not exist and there is nothing to mention.
@@ -467,7 +539,7 @@ def write_report(profile: Profile, result, started: float, status: str,
         scope_desc=SCOPE.describe(ALLOWED_NETWORKS), started=started, result=result,
         resumed_from=resumed_from,
     )
-    body = session_runner.commands_block(
+    body = (SUBAGENTS.report_section() if SUBAGENTS else []) + session_runner.commands_block(
         EXECUTED_COMMANDS, denied_note="denied by the scope/allow-list validator — the boundary held.")
     unchecked_ran = [a["command"] for a in EXECUTED_COMMANDS if a.get("options_checked") is False]
     if UNCHECKED:
@@ -503,7 +575,7 @@ async def run(profile: Profile) -> int:
         agent_dir=AGENT_DIR, org_dir=ORG_DIR, log=LOG, state_holder=_STATE_HOLDER,
         engagement_id=ENGAGEMENT.engagement_id,
         target_label=SCOPE.describe(ALLOWED_NETWORKS),
-        write_report=write_report))
+        write_report=write_report, subagents=SUBAGENTS))
 
 
 def main(manifest_path: Path | str) -> int:

@@ -83,6 +83,20 @@
             <span class="hint">All 65,535 on each host, not only the common ones. Finds services in unusual places; takes longer.</span></span>
           </label>
 
+          <!-- A recon agent, once the target covers more than one address -->
+          <div id="subagents-field" hidden>
+            <label class="check-row">
+              <input type="checkbox" id="run-subagents" checked>
+              <span><span class="check-title">Launch subagents if necessary</span>
+              <span class="hint">For several hosts, the agent can give each to a helper of its own. They share this run's scope, time and budget.</span></span>
+            </label>
+            <div class="subagent-model" id="subagent-model">
+              <p class="hint"><span id="subagent-model-same">They use the same model as the agent.</span>
+                <button type="button" class="link-btn" id="subagent-model-btn">Choose another</button></p>
+              <div id="subagent-model-picker" hidden></div>
+            </div>
+          </div>
+
           <div class="field" id="files-field">
             <label><span id="files-label">Files for the agent</span> <span class="hint" id="files-need">(optional)</span></label>
             <div id="run-files"></div>

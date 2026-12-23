@@ -121,7 +121,7 @@
       "purpose": "list SMB shares and their permissions",
       "extra_denied": [
         "(^|\\s)(-x|--execute|--upload|--download|--delete|--skip)(\\s|=|$)",
-        "(^|\\s)-(u|p|H)(\\s|$)"
+        "(^|\\s)-(u|p)\\s+(?!(''|\"\")(\\s|$))"
       ]
     },
     {

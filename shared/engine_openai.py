@@ -259,6 +259,7 @@ class OpenAISession:
         self._interrupted = False
         self._announced = False
         self._session_cost = 0.0
+        self.spent_usd: float | None = None      # so far, the query in flight too (subagents.Meter)
         self._session_turns = 0      # caps are per RUN, across follow-ups (audit run 3, F12)
 
     # -- the conversation on disk (resume) ---------------------------------
@@ -362,6 +363,7 @@ class OpenAISession:
             usage["output_tokens"] += reply.pout
             if self.price is not None:
                 cost += model_registry.cost_usd(self.price, reply.pin, reply.pout, reply.pcached)
+                self.spent_usd = self._session_cost + cost
             blocks: list = [TextBlock(reply.text)] if reply.text else []
             for call_id, name, arguments in reply.calls:
                 try:

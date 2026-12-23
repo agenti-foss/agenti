@@ -26,7 +26,8 @@ catalog entry removed later cannot keep granting what it used to.
 
 extra_denied patterns (one program, or 'rules_for_built_in_programs' for a
 baseline program like netexec/smbclient) are ADDED to the agent's own
-DENIED_PATTERNS for the run — narrowing only, never replacing anything.
+DENIED_PATTERNS for the run — narrowing only, never replacing anything. Each
+is a ProgramRule: it judges only its own program's commands.
 """
 from __future__ import annotations
 
@@ -344,6 +345,21 @@ def effective_purposes(baseline_purposes: dict, settings: dict, catalog: dict) -
     return out
 
 
+class ProgramRule(str):
+    """A refused-argument pattern that belongs to ONE program. It is its own
+    text wherever it is shown or stored; the validator reads `program` and
+    applies it to that program's commands only: smbmap's "no -p <password>"
+    once refused every `nmap -p <ports>` of an agent an admin had given smbmap
+    (live, 2026-12-22). One that loses its program (turned into plain text)
+    applies to every command, which can only refuse more."""
+    program: str
+
+    def __new__(cls, pattern: str, program: str) -> "ProgramRule":
+        rule = super().__new__(cls, pattern)
+        rule.program = program
+        return rule
+
+
 def extra_denied_patterns(settings: dict, catalog: dict) -> list[str]:
     """Argument patterns to refuse, beyond the agent's own DENIED_PATTERNS,
     for whichever catalog-sourced programs ended up enabled. Built-in
@@ -358,7 +374,7 @@ def builtin_extra_denied(catalog: dict, effective: set[str]) -> list[str]:
     out: list[str] = []
     for name, patterns in rules.items():
         if name in effective:
-            out.extend(patterns)
+            out.extend(ProgramRule(p, name) for p in patterns)
     return out
 
 
@@ -390,5 +406,5 @@ def patterns_for_programs(names: set[str], catalog: dict) -> list[str]:
     for n in sorted(names):
         entry = catalog_entry(catalog, n)
         if entry:
-            out.extend(entry.get("extra_denied", []))
+            out.extend(ProgramRule(p, n) for p in entry.get("extra_denied", []))
     return out

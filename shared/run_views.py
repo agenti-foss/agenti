@@ -190,6 +190,9 @@ def _live_lines(st: dict) -> None:
         by = st.get("launched_by")
         extra = (f" session={_i(sid)}…" if sid else "") + (f" by={_i(by)}" if by else "")
         print(f"  · live     phase={_i(phase)} turn={_i(turn)} findings={_i(findings)}" + extra)
+        for s in (st.get("subagents") or [])[:20]:
+            print(f"  · {_i(s.get('id', '?')):8} {_i(s.get('status', '?'))} on {_i(s.get('target', '?'))}"
+                  f" (step {_i(s.get('turn', 0))}, findings={_i(s.get('findings', 0))})")
         awaiting = st.get("awaiting_operator") or {}
         question = awaiting.get("question", "")
         if question:
@@ -206,11 +209,18 @@ def _newer(rows: list, since: float) -> list:
     return [e for e in rows if isinstance(e, dict) and fsutil.safe_number(e.get("ts")) > since]
 
 
+def _ledger(a) -> list:
+    """The run's ledger, or one subagent's (--subagent), its last -n entries."""
+    import state
+    if a.subagent:
+        return state.read_subagent_findings(Path(a.slot), a.subagent, limit=a.n)
+    return state.read_findings(Path(a.slot) / "state", limit=a.n)
+
+
 def cmd_findings(a) -> int:
     """The per-turn findings ledger: state.read_findings (link-safe, the END of
     an oversized ledger, a torn line skipped), the last -n entries."""
-    import state
-    rows = _newer(state.read_findings(Path(a.slot) / "state", limit=a.n), a.since)
+    rows = _newer(_ledger(a), a.since)
     if a.json:
         print(json.dumps(rows))
         return 0
@@ -722,7 +732,7 @@ def cmd_snapshot(a) -> int:
     import state
     slot = Path(a.slot)
     print(json.dumps({"status": status_obj(slot, a.agent, a.owner, a.copy, a.vault, a.unit),
-                      "findings": _newer(state.read_findings(slot / "state", limit=a.n), a.since)}))
+                      "findings": _newer(_ledger(a), a.since)}))
     return 0
 
 
@@ -776,6 +786,7 @@ def main(argv: list[str] | None = None) -> int:
             s.add_argument("-n", type=int, default=n_default)
         if name == "findings":
             s.add_argument("--since", type=float, default=0.0, help="only entries recorded after this time (epoch seconds)")
+            s.add_argument("--subagent", default="", help="this subagent's ledger instead of the run's")
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["dashboard"]:
         # Positional, as the CLI's heredoc took them: owner, lib dir (unused
@@ -810,6 +821,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--copy", default="")
     s.add_argument("-n", type=int, default=20)
     s.add_argument("--since", type=float, default=0.0, help="only findings recorded after this time (epoch seconds)")
+    s.add_argument("--subagent", default="", help="this subagent's ledger instead of the run's")
     s = sub.add_parser("team-snapshot", allow_abbrev=False, help="the team page's poll: record, status, consensus, channel")
     for f in ("--team", "--team-file", "--channel", "--org", "--slot", "--owner", "--vault"):
         s.add_argument(f, required=True)

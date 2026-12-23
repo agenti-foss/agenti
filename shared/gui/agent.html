@@ -53,6 +53,10 @@
       <div class="banner warn" id="ag-needs-input" hidden></div>
       <div id="ag-exploit-approvals" hidden></div>
       <div id="ag-tool-approvals" hidden></div>
+      <!-- The run's subagents (subagents.py), once it has any: pick one to see its console. -->
+      <div class="subagents" id="ag-subagents" role="tablist" aria-label="Agents of this run" hidden></div>
+      <div class="subagent-bar" id="ag-subagent-bar" hidden></div>
+      <div class="console activity" id="ag-sub-feed" role="log" aria-live="polite" aria-label="Subagent console" hidden></div>
       <div class="console activity" id="ag-feed" role="log" aria-live="polite" aria-label="Agent console"><div class="act-empty">Loading…</div></div>
       <form class="composer" id="ag-chat-form">
         <input type="text" id="ag-chat-input" placeholder="Message the agent, or type / for commands" aria-label="Message the agent" autocomplete="off">
