@@ -1699,8 +1699,9 @@ button.sub-row:focus-visible { outline-offset: -2px; }   /* inside the row: its 
 /* A report's pages (report-pages.js): one at a time on screen, all on paper. The
  * list of them stands beside the page, or folds into one button when the report
  * has little room (its own width counts, not the window's). Side by side, both are
- * windows as tall as the screen that scroll by themselves; the page around them
- * scrolls when the mouse is anywhere else. */
+ * windows that scroll by themselves, as tall as on the full page (what its bar and
+ * toolbar leave of the screen: 256px less); the page around them scrolls when the
+ * mouse is anywhere else. */
 .rp-paged { container: report / inline-size; }
 .report-main:has(.rp-layout) { max-width: 1160px; }
 .rp-layout { display: grid; grid-template-columns: 276px minmax(0, 1fr); gap: 26px; scroll-margin: calc(var(--nav-h, 59px) + 16px) 0 16px; }
@@ -1715,7 +1716,7 @@ button.sub-row:focus-visible { outline-offset: -2px; }   /* inside the row: its 
 /* Focused by the keyboard, the line beside the page says so: a ring would cut through its text. */
 .rp-layout > .rp-body:focus-visible { outline: 0; }
 @container report (min-width: 760.02px) {
-  .rp-layout { grid-template-rows: minmax(0, 1fr); height: calc(100dvh - var(--nav-h, 59px) - 32px); min-height: 320px; }
+  .rp-layout { grid-template-rows: minmax(0, 1fr); height: calc(100dvh - 256px); min-height: 320px; }
   .rp-nav { min-height: 0; }
   .rp-list { height: 100%; padding-right: 12px; border-right: 1px solid var(--border); }
   .rp-body { min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 14px; }

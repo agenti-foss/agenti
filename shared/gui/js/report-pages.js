@@ -6,7 +6,7 @@
 // the devices with the worst weaknesses first; the PDF (the browser's print) has
 // every page, each on a new sheet, and so does the Word file. Used by report.html
 // and by "Show report here" on a run's page. With room for the list beside it, the
-// two are windows of their own, as tall as the screen: each scrolls under the
+// two are windows of their own, a little less tall than the screen: each scrolls under the
 // mouse, and the page around them scrolls everywhere else (theme.css, `.rp-body`).
 //
 //   AgentiReport.paginate(el, { hash: true })   el holds the rendered report
@@ -142,6 +142,8 @@ const AgentiReport = (() => {
     // Whether the report's page scrolls in a window of its own (theme.css decides).
     const windowed = () => body !== null && getComputedStyle(body).overflowY === "auto";
 
+    const navHeight = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--nav-h")) || 0;
+
     // `back`: the browser's Back or Forward, which returns to where the page was left.
     function show(key, { scroll = true, back: returning = false } = {}) {
       const page = pages.find((p) => p.key === key) || pages[0];
@@ -160,7 +162,8 @@ const AgentiReport = (() => {
       }
       if (windowed()) {
         body.scrollTop = returning ? page.top || 0 : 0;
-        if (scroll) layout.scrollIntoView({ block: "nearest" });               // all of the window on screen
+        const at = layout.getBoundingClientRect();                           // all of the window on screen
+        if (scroll && (at.top < navHeight() || at.bottom > innerHeight)) layout.scrollIntoView({ block: "center" });
       } else if (scroll && layout.getBoundingClientRect().top < 0) layout.scrollIntoView({ block: "start" });
     }
     function go(key) {

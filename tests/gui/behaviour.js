@@ -1018,6 +1018,12 @@ async function reportPagesChecks(ctx) {
   await run.p.click("#ag-report-toggle");
   await run.p.waitForSelector("#ag-report-body .rp-list");
   await windowChecks(run.p, true);
+  const tall = (q) => q.evaluate(() => document.querySelector(".rp-body").getBoundingClientRect().height);
+  const full = await openPage(ctx, "subagents", "/report.html?agent=enum&copy=run-0d5e55a2");
+  await full.p.waitForSelector(".rp-list");
+  const heights = [await tall(run.p), await tall(full.p)];
+  await full.p.close();
+  check("report on the run's page: its window is as tall as the full page's", Math.abs(heights[0] - heights[1]) <= 4, heights);
   check("report on the run's page: no script errors", run.errors.length === 0, run.errors);
   await run.p.close();
 }
