@@ -475,7 +475,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     const meta = [
       st.target || l.target || "no target",
       l.turn !== undefined ? `turn ${l.turn}` : null,
-      l.findings_count !== undefined ? `${l.findings_count} findings` : null,
+      l.findings_count !== undefined ? `${l.findings_count} finding${l.findings_count === 1 ? "" : "s"}` : null,
       l.launched_by ? `launched by ${plabel(l.launched_by)}${l.launched_via ? ` (${l.launched_via})` : ""}` : null,
     ].filter(Boolean).join(" · ");
     els.meta.textContent = meta;

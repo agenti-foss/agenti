@@ -262,6 +262,17 @@ async function runEndsChecks(ctx) {
 // stream open and what was typed in them, and take what moved in place.
 async function dashboardCardChecks(ctx) {
   const { p, errors } = await openPage(ctx, "dashboard-cards", "/dashboard.html");
+  // A finished run's buttons, on a card too narrow for one row: still apart, not touching (user, 2026-12-22).
+  await p.waitForSelector(".agent-card [data-ack]");
+  const gap = await p.evaluate(() => {
+    const row = document.querySelector(".agent-card [data-ack]").parentElement;
+    row.style.width = "260px";
+    const boxes = [...row.children].map((el) => el.getBoundingClientRect());
+    row.style.width = "";
+    const tops = [...new Set(boxes.map((b) => Math.round(b.top)))].sort((a, b) => a - b);
+    return { rows: tops.length, between: tops[1] - Math.max(...boxes.filter((b) => Math.round(b.top) === tops[0]).map((b) => b.bottom)) };
+  });
+  check("dashboard: a card's buttons keep a gap between their rows when they wrap", gap.rows > 1 && gap.between >= 6, gap);
   await p.waitForSelector(".team-card [data-members] .team-member");
   await p.evaluate(async () => {
     window.__dash = await (await fetch("dashboard")).json();
