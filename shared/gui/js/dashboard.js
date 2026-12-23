@@ -141,6 +141,11 @@ document.addEventListener("DOMContentLoaded", async function () {
 
   if (dash.vault === "locked") {
     await Agenti.vaultLockedBanner();
+    // Empty because it can't be read, not because there is nothing.
+    for (const el of [activeEmpty, historyEmpty]) {
+      el.querySelector("h3").textContent = "The vault is locked";
+      el.querySelector("p").textContent = "Runs and reports are here again once it is unlocked. Nothing is lost.";
+    }
   } else if (dash.storage && dash.storage.encrypted === false) {
     // Decision 5 (audit run 1): runs work on an unencrypted disk, and every
     // dashboard says so, with the way to fix it.
@@ -596,7 +601,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     }
     orderCards();
     activeEmpty.hidden = activeGrid.children.length > 0;
-    if (!activeEmpty.hidden && !can("chat")) {
+    if (!activeEmpty.hidden && !can("chat") && dash.vault !== "locked") {
       activeEmpty.querySelector("h3").textContent = `Nothing running for ${dash.owner}`;
       activeEmpty.querySelector("p").textContent = "Their runs appear here while they're working, and stay until they've been reviewed.";
     }

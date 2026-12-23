@@ -489,6 +489,10 @@ async function vaultLockedChecks(ctx) {
       await r.fulfill({ response: res, json: { ...me, vault_locked: true,
         permissions: admin ? me.permissions : me.permissions.filter((x) => !x.startsWith("iam:")) } });
     });
+    await p.route("**/dashboard", async (r) => {
+      const res = await r.fetch();
+      await r.fulfill({ response: res, json: { ...(await res.json()), vault: "locked", api_key: "unknown", slots: [], teams: [], keys: { state: "locked", seal: "vault" } } });
+    });
     await p.goto(new URL(page, p.url()).href);
     await p.waitForSelector("#vault-locked-banner.show");
     return { p, errors };
@@ -501,6 +505,8 @@ async function vaultLockedChecks(ctx) {
   }
   const { p, errors } = await open("/dashboard.html", true);
   check("vault locked: one banner, not one per refused call", (await p.$$("#vault-locked-banner")).length === 1);
+  check("vault locked: the empty dashboard says why, not that nothing is running",
+    /The vault is locked/.test(await p.textContent("#active-empty h3")) && await p.isVisible("#active-empty"));
   const sent = [];
   await p.route("**/admin/vault/unlock", async (r) => {
     sent.push(r.request().postDataJSON());

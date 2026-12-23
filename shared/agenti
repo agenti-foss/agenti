@@ -5700,7 +5700,9 @@ cmd_team_report() {
 # list of other people's runs. The API serves it as GET /dashboard.
 cmd_dashboard() {
     [[ $# -eq 0 ]] || die "usage: sudo agenti dashboard [--owner <user>] [--json]"
-    ensure_vault; require_org
+    # A locked vault is an answer here, not a refusal: the page needs to know it
+    # is locked and how the keys unlock. No slot is visible then, so none is listed.
+    [[ "$(vault_state)" == locked ]] || { ensure_vault; require_org; }
     resolve_slot
     local -a slots=() units=()
     local agent d n

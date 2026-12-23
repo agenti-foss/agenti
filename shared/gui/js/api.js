@@ -85,7 +85,10 @@ const Agenti = (() => {
     }
     if (!res.ok) {
       const code = res.headers.get("X-Agenti-Code") || "";
-      if (code === "vault-locked") vaultLockedBanner();      // whatever page this is
+      if (code === "vault-locked") {
+        vaultLockedBanner();              // whatever page this is
+        throw new ApiError(res.status, "The vault is locked, so this can't be read or started until it is unlocked.", code);
+      }
       throw new ApiError(res.status, messageOf(data, res.statusText || `HTTP ${res.status}`), code);
     }
     return data;

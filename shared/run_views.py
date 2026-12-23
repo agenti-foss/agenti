@@ -431,7 +431,9 @@ def cmd_dashboard(owner: str, root: str, as_json: str, vault: str, slot_items: l
             print(f"  {_i(label):<28} {_i(sl['state']):<10} {_i(sl['target'] or '—')}  ({len(sl['history'])} finished)")
         for t in teams:
             print(f"  team {_i(t['name']):<23} {'complete' if t.get('acknowledged') else 'open'}")
-        if not out_slots and not teams:
+        if vault == "locked":
+            print("  the vault is locked, so no run is visible. Unlock it:  sudo agenti vault unlock")
+        elif not out_slots and not teams:
             print("  (no runs yet)")
     return 0
 
