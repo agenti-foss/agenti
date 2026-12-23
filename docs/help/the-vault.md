@@ -77,8 +77,8 @@ then once more to open it).
 The API keys must be unlocked when you turn the vault on. If they are locked,
 Agenti says so and changes nothing.
 
-**From the web interface (admins):** Settings → Platform → Vault → **Turn on the
-vault**. Pick a size, type the passphrase twice (at least 12 characters), tick the
+Admins can also do it in the web interface: Settings → Platform → Vault →
+**Turn on the vault**. Pick a size, type the passphrase twice (at least 12 characters), tick the
 box saying you have stored it, then confirm it's you (password and 2FA code, or a
 passkey). It takes a few minutes; keep the page open. The passphrase goes from
 your browser straight to the server's encryption tool: it is never written on a
