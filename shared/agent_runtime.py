@@ -1342,7 +1342,8 @@ def caps_exhausted(used: dict, profile: Profile, result) -> str | None:
     though today's harness only ever runs one."""
     if result is not None:
         used["turns"] += int(getattr(result, "num_turns", 0) or 0)
-        used["cost"] += float(getattr(result, "total_cost_usd", 0.0) or 0.0)
+        import model_session
+        used["cost"] = max(used["cost"], model_session.session_cost(result) or 0.0)
         cap = resource_cap_reason(result)
         if cap == "max_turns":
             return "the turn cap was reached"

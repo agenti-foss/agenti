@@ -114,11 +114,8 @@ class Meter:
         """Count one message; True when the run's money is used up."""
         kind = type(message).__name__
         if kind == "ResultMessage":
-            cost = getattr(message, "total_cost_usd", None)
-            if isinstance(cost, (int, float)):
-                self._settled[who] = self._settled.get(who, 0.0) + float(cost)
-            else:
-                self._settled[who] = self.of(who)
+            cost = model_session.session_cost(message)
+            self._settled[who] = self.of(who) if cost is None else max(cost, self._settled.get(who, 0.0))
             self._live[who] = 0.0
         elif kind == "AssistantMessage":
             spent = getattr(session, "spent_usd", None)

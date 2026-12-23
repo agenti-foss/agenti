@@ -310,7 +310,7 @@ async def SCRIPT(s):  # noqa: F811
         await s.use("start_subagent", targets=["10.0.0.2"], task="look")
         yield done("Too early a summary.", cost=0.04)
     else:
-        yield done("The whole network is fine except one old login service on the second host. " * 3, cost=0.02)
+        yield done("The whole network is fine except one old login service on the second host. " * 3, cost=0.06)       # the session's running total
 
 pool = pool_for()
 agent_runtime.mark_run_resumed(False)
@@ -318,7 +318,7 @@ rc = asyncio.run(rr.run(rr.PROFILE))
 check("the run completes", (rc, state.read_live_status(root / "slot" / "state")["status"]), (0, "completed"))
 check("a main agent that finishes early is given the report and asked to finish", (len(ASKED), "sub-1 (10.0.0.2) is done" in ASKED[1], "final summary" in ASKED[1]), (2, True, True))
 md = sorted((root / "slot" / "reports").glob("*.md"))[-1].read_text()
-check("the report: the subagent's finding, its table, the whole run's cost", ("1. Telnet" in md, "## Subagents" in md, "**Cost:** ~$0.0500" in md), (True, True, True))
+check("the report: the subagent's finding, its table, the whole run's cost", ("1. Telnet" in md, "## Subagents" in md, "**Cost:** ~$0.0900" in md), (True, True, True))
 
 print()
 if FAILS:

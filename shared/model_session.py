@@ -82,11 +82,23 @@ class ResultMessage:
     usage: dict | None = None
     duration_ms: int = 0
     duration_api_ms: int = 0
-    # The whole session so far (every query), for the report; total_cost_usd
-    # and num_turns are this query's alone, as the Claude SDK counts them.
+    # The whole session so far (every query); this engine's total_cost_usd and
+    # num_turns are this query's alone. Read a session's cost with session_cost().
     session_cost_usd: float | None = None
     # Why the cost is None, in words for the report (an unpriced model).
     cost_note: str | None = None
+
+
+def session_cost(message) -> float | None:
+    """What the session has cost when this ResultMessage arrived. The OpenAI
+    engine says so beside each query's own cost; Claude's total_cost_usd IS the
+    running total of the session (checked against its token usage on a two-query
+    run, 2026-12-22), so queries are never added up."""
+    for name in ("session_cost_usd", "total_cost_usd"):
+        cost = getattr(message, name, None)
+        if isinstance(cost, (int, float)) and not isinstance(cost, bool):
+            return float(cost)
+    return None
 
 
 # ---- what a session needs --------------------------------------------------
