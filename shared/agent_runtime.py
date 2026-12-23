@@ -510,6 +510,7 @@ class StateTracker:
         self.state = state
         self.turn = 0
         self._pending: dict[str, tuple[int, str]] = {}
+        self._last_reply: str | None = None
         self._summarize_result = summarize_result
         self._warn = log_warn
 
@@ -522,7 +523,12 @@ class StateTracker:
         try:
             kind = type(message).__name__
             if kind == "AssistantMessage":
-                self.turn += 1
+                # Claude's SDK hands one reply over as several messages, one per
+                # block, all with its id: one turn, as the turn cap counts it.
+                mid = getattr(message, "message_id", None)
+                if not mid or mid != self._last_reply:
+                    self.turn += 1
+                self._last_reply = mid
                 for block in getattr(message, "content", None) or []:
                     bkind = type(block).__name__
                     if bkind == "ToolUseBlock":
@@ -669,6 +675,46 @@ def launch_instructions(agent_dir: Path, state, logger=None) -> str | None:
     waits for the turn boundary; notes are recorded, never sent."""
     return _take_inbox(agent_dir, state, Path(agent_dir) / "state", turn=0, logger=logger,
                        before_switch=True, at_launch=True)[0]
+
+
+class LimitReminder:
+    """Tells the model when its steps or time run low: it cannot see either,
+    and one that kept exploring to the last step left an empty report (live,
+    2026-12-22). Said twice at most: to record what it has, then to finish."""
+
+    def __init__(self, max_turns: int, timeout_s: float, turn_fn: Callable[[], int]):
+        self.max_turns, self.timeout_s, self.turn_fn, self.said = max_turns, timeout_s, turn_fn, 0
+
+    def text(self) -> str:
+        steps = max(self.max_turns - self.turn_fn(), 0) if self.max_turns else None
+        seconds = run_seconds_left()
+        tight = (steps is not None and steps <= max(3, self.max_turns * 0.1)) or (
+            seconds is not None and seconds < min(180, self.timeout_s * 0.1))
+        low = tight or (steps is not None and steps <= self.max_turns * 0.35) or (
+            seconds is not None and seconds < self.timeout_s * 0.3)
+        level = 2 if tight else 1 if low else 0
+        if level <= self.said:
+            return ""
+        self.said = level
+        left = " and ".join(x for x in (f"{steps} of {self.max_turns} steps" if steps is not None else "",
+                                        f"{int(seconds // 60)} minutes" if seconds is not None else "") if x)
+        return (f"[Agenti] You have {left} left. " + (
+            "Record anything you have not recorded yet, then give your final summary now." if level == 2 else
+            "Record every finding and device you already have evidence for NOW, before looking further; "
+            "then use what is left for what matters most, and keep the last step for your summary."))
+
+
+def with_reminder(hook, reminder: LimitReminder):
+    """A PostToolUse hook that also delivers `reminder`'s text, if it is due."""
+    async def after_tool(input_data, tool_use_id, context):
+        out = await hook(input_data, tool_use_id, context) or {}
+        due = reminder.text()
+        if due:
+            extra = (out.get("hookSpecificOutput") or {}).get("additionalContext")
+            out = {**out, "hookSpecificOutput": {"hookEventName": "PostToolUse",
+                                                 "additionalContext": f"{extra}\n\n{due}" if extra else due}}
+        return out
+    return after_tool
 
 
 def make_inbox_hook(agent_dir: Path, state, turn_fn, logger=None):

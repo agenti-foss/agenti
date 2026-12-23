@@ -259,9 +259,12 @@ class Records:
         return self.devices[address]
 
     def add_finding(self, f: Finding) -> int:
-        """Its number. The same title on the same devices replaces the earlier one."""
+        """Its number. The same title on the same devices replaces the earlier
+        one, however the ports were worded the second time."""
+        def where(x: Finding) -> set[str]:
+            return set(re.findall(r"\d{1,3}(?:\.\d{1,3}){3}", " ".join(x.affected))) or set(x.affected)
         for i, old in enumerate(self.findings):
-            if old.title.lower() == f.title.lower() and sorted(old.affected) == sorted(f.affected):
+            if old.title.lower() == f.title.lower() and where(old) == where(f):
                 self.findings[i] = f
                 return i + 1
         self.findings.append(f)

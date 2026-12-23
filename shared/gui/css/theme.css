@@ -1595,6 +1595,7 @@ code.value {
 .subagent-bar { display: flex; gap: var(--space-3); align-items: flex-start; justify-content: space-between; font-size: 0.84rem; color: var(--text-dim); }
 .subagent-task { min-width: 0; overflow-wrap: anywhere; max-height: 6.5em; overflow-y: auto; }
 .subagent-model { margin: -4px 0 10px 26px; }
+#all-ports-field:not([hidden]) + #subagents-field { margin-top: calc(-1 * var(--space-4)); }
 /* Every console is also .console.activity, which sets its type and padding. */
 .console {
   background: var(--bg-inset); border: 1px solid var(--border); border-radius: var(--radius-sm);

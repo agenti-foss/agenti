@@ -377,7 +377,9 @@ async def run_session(s: Session) -> int:
         contract=s.contract,
         mcp_server=s.mcp_server,
         pre_tool_hook=s.allowlist_hook,
-        post_tool_hook=agent_runtime.make_inbox_hook(agent_dir, STATE, lambda: tracker.turn, log),
+        post_tool_hook=agent_runtime.with_reminder(
+            agent_runtime.make_inbox_hook(agent_dir, STATE, lambda: tracker.turn, log),
+            agent_runtime.LimitReminder(profile.max_turns, profile.timeout_s, lambda: tracker.turn)),
         max_turns=profile.max_turns,            # stop after N agentic turns
         max_budget_usd=profile.max_budget_usd,  # hard stop on spend
         # Attach to the previous conversation when resuming. Per-run caps are

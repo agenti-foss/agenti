@@ -377,7 +377,7 @@ def _offer_subagents(profile: Profile) -> None:
     agent_runtime.require_api_key(AGENT_NAME, model)
     SUBAGENTS = subagents.Pool(
         narrow=_narrow_for_subagent, equip=_equip_subagent, model=model, effort=profile.effort,
-        max_turns=profile.max_turns, max_budget_usd=profile.max_budget_usd, agent_dir=AGENT_DIR,
+        max_turns=profile.max_turns, timeout_s=profile.timeout_s, max_budget_usd=profile.max_budget_usd, agent_dir=AGENT_DIR,
         state_dir=profile.data_root / "state", engagement_id=ENGAGEMENT.engagement_id,
         prices=agent_runtime.run_model_prices(ORG_DIR), env=agent_runtime.cli_env(), log=LOG)
     tools = SUBAGENTS.tools()

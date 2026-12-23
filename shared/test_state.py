@@ -332,6 +332,24 @@ check("a narration over the limit is clipped with an ellipsis", (lambda: (
     tr.track(AssistantMessage([TextBlock("y" * (agent_runtime.NARRATION_MAX_CHARS + 50))])),
     (lambda r: (r["summary"].endswith("…"), len(r["summary"])))(state.read_findings(tmp / "tracker")[-1]))[1])(),
       (True, agent_runtime.NARRATION_MAX_CHARS + 1))
+_split = agent_runtime.StateTracker(state.StateStore(tmp / "split"), summarize)
+for _mid in ("m1", "m1", "m2", None, None):
+    _m = AssistantMessage([]); _m.message_id = _mid
+    _split.track(_m)
+check("one reply split over several messages is one turn", _split.turn, 4)
+_turn = [1]
+_seconds_left = agent_runtime.run_seconds_left
+agent_runtime.run_seconds_left = lambda: None
+_rem = agent_runtime.LimitReminder(40, 3600, lambda: _turn[0])
+_said = []
+for _t in range(1, 41):
+    _turn[0] = _t
+    if _rem.text():
+        _said.append(_t)
+check("the model is told twice that its steps run low, and when", _said, [26, 36])
+agent_runtime.run_seconds_left = lambda: 100
+check("...and that its time does", "1 minutes left" in agent_runtime.LimitReminder(40, 3600, lambda: 1).text(), True)
+agent_runtime.run_seconds_left = _seconds_left
 check("tidy_narration drops runs of blank lines and trailing spaces",
       agent_runtime.tidy_narration("a  \n\n\n\nb   c\n"), "a\n\nb c")
 check("an unmatched result falls back to '?' at the current turn", (lambda: (

@@ -163,10 +163,10 @@ class Pool:
     `tools`: both are the runner's (recon_runner.py), which owns scope and tools."""
 
     def __init__(self, *, narrow: Callable[[str], tuple[Any, str]], equip: Callable, model: str, effort: str | None,
-                 max_turns: int, max_budget_usd: float, agent_dir: Path, state_dir: Path, engagement_id: str,
+                 max_turns: int, timeout_s: float, max_budget_usd: float, agent_dir: Path, state_dir: Path, engagement_id: str,
                  prices: dict, env: dict, log):
         self.narrow, self.equip = narrow, equip
-        self.model, self.effort, self.max_turns = model, effort, max_turns
+        self.model, self.effort, self.max_turns, self.timeout_s = model, effort, max_turns, timeout_s
         self.meter = Meter(max_budget_usd)
         self.agent_dir, self.dir = Path(agent_dir), Path(state_dir) / "subagents"
         self.engagement_id, self.prices, self.env, self.log = engagement_id, prices, env, log
@@ -324,7 +324,8 @@ class Pool:
 
         spec = model_session.SessionSpec(
             model=s.model, system_prompt=prompt, contract=contract, pre_tool_hook=guard,
-            post_tool_hook=nothing_to_deliver, max_turns=self.max_turns,
+            post_tool_hook=agent_runtime.with_reminder(nothing_to_deliver, agent_runtime.LimitReminder(
+                self.max_turns, self.timeout_s, lambda: tracker.turn)), max_turns=self.max_turns,
             max_budget_usd=max(self.meter.left(), 0.01), state_dir=self.dir / s.id, env=self.env,
             model_prices=self.prices, effort=self.effort, logger=self.log)
         result = None
