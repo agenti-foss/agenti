@@ -382,5 +382,5 @@ window.AgentiModels = (() => {
     };
   }
 
-  return { PROVIDERS, EFFORT, status, mount, remember, rememberEffort, providerOf, describe, displayName, bareName, matchesAlias };
+  return { PROVIDERS, status, mount, remember, rememberEffort, providerOf, describe, displayName, bareName, matchesAlias };
 })();

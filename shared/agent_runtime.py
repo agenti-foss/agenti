@@ -627,21 +627,30 @@ def drain_operator_inbox(*, agent_dir: Path, state, state_dir: Path, turn: int,
     Every entry taken is recorded in the ledger and the audit log, and the
     consumed marker advances, so the two points never deliver one twice.
     Notes are recorded but never sent (format_messages)."""
+    if mid_run and state.read_awaiting_operator() is not None:
+        return None, []
+    return _take_inbox(agent_dir, state, state_dir, turn=turn, logger=logger, before_switch=mid_run)
+
+
+def _take_inbox(agent_dir: Path, state, state_dir: Path, *, turn: int, logger, before_switch: bool,
+                at_launch: bool = False) -> tuple[str | None, list[dict]]:
+    """drain_operator_inbox's work, also done once at launch: take what waits
+    (`before_switch`: only up to the first set-model request), record it, and
+    advance the consumed marker."""
     log = (logger or logging.getLogger(__name__)).info
     pending = pending_inbox(agent_dir, state_dir)
-    if mid_run:
-        if state.read_awaiting_operator() is not None:
-            return None, []
+    if before_switch:
         cut = next((i for i, e in enumerate(pending) if e.get("kind") == "set_model"), len(pending))
         pending = pending[:cut]
     if not pending:
         return None, []
     for e in pending:
         _tracked(state, "record_inbox", turn=turn, entry=e)
-        log("OPERATOR_%s | from=%s via=%s | %s", str(e.get("kind", "?")).upper(),
-            e.get("author", "?"), e.get("via", "?"), e.get("body", ""))
+        log("OPERATOR_%s | from=%s via=%s | %s" + (" (at launch)" if at_launch else ""),
+            str(e.get("kind", "?")).upper(), e.get("author", "?"), e.get("via", "?"), e.get("body", ""))
     write_consumed_id(state_dir, max(int(e["id"]) for e in pending))
-    return format_messages(pending), [e for e in pending if e.get("kind") == "set_model"]
+    return (format_messages(pending, at_launch=at_launch),
+            [e for e in pending if e.get("kind") == "set_model"])
 
 
 def launch_instructions(agent_dir: Path, state, logger=None) -> str | None:
@@ -651,20 +660,8 @@ def launch_instructions(agent_dir: Path, state, logger=None) -> str | None:
     call, when a long first scan had already been chosen without it. Like the
     hook it stops at a set-model request, which needs the live client and
     waits for the turn boundary; notes are recorded, never sent."""
-    log = (logger or logging.getLogger(__name__)).info
-    state_dir = Path(agent_dir) / "state"
-    pending = pending_inbox(agent_dir, state_dir)
-    cut = next((i for i, e in enumerate(pending) if e.get("kind") == "set_model"), len(pending))
-    pending = pending[:cut]
-    if not pending:
-        return None
-    for e in pending:
-        _tracked(state, "record_inbox", turn=0, entry=e)
-        log("OPERATOR_%s | from=%s via=%s | %s (at launch)", str(e.get("kind", "?")).upper(),
-            e.get("author", "?"), e.get("via", "?"), e.get("body", ""))
-    write_consumed_id(state_dir, max(int(e["id"]) for e in pending))
-    return format_messages(pending, at_launch=True)
-
+    return _take_inbox(agent_dir, state, Path(agent_dir) / "state", turn=0, logger=logger,
+                       before_switch=True, at_launch=True)[0]
 
 
 def make_inbox_hook(agent_dir: Path, state, turn_fn, logger=None):
@@ -1069,11 +1066,9 @@ def load_run_config(profile: Profile, agent_dir: Path, *,
         # provider would refuse the run's first request.
         import model_registry
         effort = str(cfg["effort"])
-        provider, bare = model_registry.split(overrides.get("model") or str(cfg.get("model") or ""))
-        levels = model_registry.effort_levels(provider, bare)
-        if effort not in levels:
-            sys.exit(f"REFUSING: effort '{effort}' is not one this model takes. "
-                     + (f"It takes: {', '.join(levels)}." if levels else "It has no effort setting; leave it out."))
+        why = model_registry.effort_problem(overrides.get("model") or str(cfg.get("model") or ""), effort)
+        if why:
+            sys.exit(f"REFUSING: {why}.")
         overrides["effort"] = effort
 
     for field, ceiling_key, caster in _CEILING_FIELDS:
@@ -1143,7 +1138,7 @@ def report_header(*, title: str, engagement, status: str, agent_name: str,
     engagement can fill in, are then left out rather than printed empty.
     """
     turns = getattr(result, "num_turns", None) if result else None
-    cost = getattr(result, "total_cost_usd", None) if result else None
+    effort = getattr(profile, "effort", None)
     dur = time.time() - started
     waited = operator_wait_used()
     engagement_lines = [] if engagement is None else [
@@ -1173,20 +1168,19 @@ def report_header(*, title: str, engagement, status: str, agent_name: str,
         f"**Duration:** {int(dur // 60)}m {int(dur % 60)}s",
         *([f"**Waited for the operator:** {int(waited // 60)}m {int(waited % 60)}s "
            f"(not counted against the run's time limit)"] if waited >= 1 else []),
-        f"**Model:** {profile.model}" + (f" (effort: {getattr(profile, 'effort', None)})"
-                                          if getattr(profile, "effort", None) else ""),
+        f"**Model:** {profile.model}" + (f" (effort: {effort})" if effort else ""),
         f"**Turns:** {turns if turns is not None else 'n/a'} (cap {profile.max_turns})",
-        f"**Cost:** {_cost_text(result, cost, profile)}",
+        f"**Cost:** {_cost_text(result, profile)}",
     ]
 
 
-def _cost_text(result, cost, profile) -> str:
+def _cost_text(result, profile) -> str:
     """The run's cost as its report says it: always an estimate ("~"), since
     no provider's API says what a request cost."""
     import model_registry
-    note = getattr(result, "cost_note", None)
+    cost = getattr(result, "total_cost_usd", None)
     if cost is None:
-        return note or f"n/a (budget ${profile.max_budget_usd})"
+        return getattr(result, "cost_note", None) or f"n/a (budget ${profile.max_budget_usd})"
     try:
         if model_registry.PROVIDERS[model_registry.split(profile.model or "")[0]].free:
             return "$0 (self-hosted model)"

@@ -555,7 +555,7 @@ ensure_slot_private_net() {    # <agent> <scope kind>
     fi
     if [[ $DRY_RUN -eq 1 ]]; then
         note '  %s$ make a private network for %s (reaches only: %s) and write %s.d/pnet.conf%s\n' \
-            "$c_d" "$(echo "$unchecked" | paste -sd, | sed 's/,/, /g')" "${RUN_FENCE_NETS[*]}" "$u" "$c_0"
+            "$c_d" "${unchecked//$'\n'/, }" "${RUN_FENCE_NETS[*]}" "$u" "$c_0"
         return 0
     fi
     local out rc=0
@@ -564,10 +564,7 @@ ensure_slot_private_net() {    # <agent> <scope kind>
     [[ $rc -eq 0 ]] || die "could not make the private network this agent's programs with option checks off run on, so the run was not started:
 $out"
     local -a made; mapfile -t made <<<"$out"     # its folder, then its inside address
-    [[ -n "${made[1]:-}" ]] || { python3 -I "$LIBDIR/private_net.py" teardown --unit "$u" >/dev/null 2>&1 || true
-        die "the private network for $u was made without an inside address, so the run was not started:
-$out"; }
-    _unit_lib write_dropin "$u" pnet "$(_unit_lib pnet_dropin "${made[0]}" "$LIBDIR" "${made[1]:-}")" \
+    _unit_lib write_dropin "$u" pnet "$(_unit_lib pnet_dropin "${made[0]}" "$LIBDIR" "${made[1]}")" \
         || { python3 -I "$LIBDIR/private_net.py" teardown --unit "$u" >/dev/null 2>&1 || true
              die "could not write the private network drop-in for $u — the run was not started."; }
 }
@@ -3411,20 +3408,28 @@ else:
 '
 }
 
+# _only_grant <what> <args...>: a web action that takes nothing but its approval
+# grant (the passphrase is on stdin). Sets WEB_GRANT.
+_only_grant() {
+    local what="$1"; shift
+    WEB_GRANT=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --grant=*) WEB_GRANT="${1#*=}"; shift ;;
+            *) die "REFUSING: '$what' from the web takes only --grant=<id>, with the passphrase on stdin." ;;
+        esac
+    done
+    [[ -n "$WEB_GRANT" ]] || die "REFUSING: '$what' from the web needs a fresh re-authentication (an approval grant)."
+}
+
 # From the web (Settings → Platform): unlock, or set the first passphrase, each
 # behind a fresh admin re-authentication. The passphrase arrives on stdin and
 # goes straight to keystore.py's stdin: never an argument, never stored.
 cmd_keys_web() {
-    local verb="${1:-}" grant=""; [[ $# -gt 0 ]] && shift
+    local verb="${1:-}"; [[ $# -gt 0 ]] && shift
     case "$verb" in unlock|seal) ;; *) die "REFUSING: from the web, keys takes only unlock or seal." ;; esac
-    while [[ $# -gt 0 ]]; do
-        case "$1" in
-            --grant=*) grant="${1#*=}"; shift ;;
-            *) die "REFUSING: 'keys $verb' from the web takes only --grant=<id>, with the passphrase on stdin." ;;
-        esac
-    done
-    [[ -n "$grant" ]] || die "REFUSING: this needs a fresh re-authentication (an approval grant)."
-    _consume_grant approve-keys "--op=keys-$verb" "--grant=$grant"
+    _only_grant "keys $verb" "$@"
+    _consume_grant approve-keys "--op=keys-$verb" "--grant=$WEB_GRANT"
     local by="$GRANT_BY" out rc=0
     out=$(_keystore_job "$verb" --passphrase-stdin 2>/dev/null) || rc=$?
     logger -t agenti "KEYS_${verb^^} | by=$by | via=api | rc=$rc" 2>/dev/null || true
@@ -3502,12 +3507,11 @@ cmd_keys() {
     esac
 }
 
-# The vault from the web (decision 6, audit run 1): turn
-# it on, after an admin re-authenticated for exactly this size. The passphrase
+# The vault from the web: turn it on (decision 6, audit run 1), after an admin
+# re-authenticated for exactly this size, or unlock it (cmd_vault_unlock_web);
+# lock, disable and passphrase changes stay at the terminal. The passphrase
 # arrives on stdin (the bridge passes the request body through) and goes
-# straight to vault.sh's stdin: never an argument, never stored. The web may
-# also unlock it (cmd_vault_unlock_web); lock, disable and passphrase changes
-# stay at the terminal.
+# straight to vault.sh's stdin: never an argument, never stored.
 cmd_vault_enable_web() {
     local size="" grant=""
     while [[ $# -gt 0 ]]; do
@@ -3536,21 +3540,12 @@ Nothing was changed. Details on the server: sudo journalctl -t agenti -n 20"
     fi
 }
 
-# Unlock it from the browser after a restart (user's decision, 2026-12-22: any
-# admin can get Agenti going again without terminal access). A fresh admin
-# re-authentication every time; the passphrase arrives on stdin and goes
-# straight to vault.sh's. Every attempt is logged, and vault.sh stops this path
-# after too many wrong ones.
+# After a restart (user's decision, 2026-12-22: any admin can get Agenti going
+# again without terminal access). A fresh admin re-authentication every time,
+# every attempt logged; vault.sh stops this path after too many wrong ones.
 cmd_vault_unlock_web() {
-    local grant=""
-    while [[ $# -gt 0 ]]; do
-        case "$1" in
-            --grant=*) grant="${1#*=}"; shift ;;
-            *) die "REFUSING: 'vault unlock' from the web takes only --grant=<id>, with the passphrase on stdin." ;;
-        esac
-    done
-    [[ -n "$grant" ]] || die "REFUSING: unlocking the vault from the web needs a fresh re-authentication (an approval grant)."
-    _consume_grant approve-vault-unlock "--grant=$grant"
+    _only_grant "vault unlock" "$@"
+    _consume_grant approve-vault-unlock "--grant=$WEB_GRANT"
     local by="$GRANT_BY" out rc=0
     out=$(_own_job "agenti-vault-unlock-$$" "$VAULT_SH" unlock --passphrase-stdin 2>&1) || rc=$?
     logger -t agenti "VAULT_UNLOCK | by=$by | via=api | rc=$rc" 2>/dev/null || true

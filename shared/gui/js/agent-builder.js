@@ -258,6 +258,8 @@
     if (p.purpose.toLowerCase().includes(q) || (p.group || "").toLowerCase().includes(q)) return 2;
     return -1;
   }
+  const kinds = () => (state.cat && state.cat.kinds) || [];
+  const kindInfo = (id) => kinds().find((k) => k.id === id) || {};
   function kindPrograms(cat, kind) {
     const k = ((cat && cat.kinds) || []).find((x) => x.id === kind);
     return k ? k.programs : ((cat && cat.programs) || []);
@@ -268,8 +270,7 @@
       : "Pick the programs it may run. Reviewed programs check every option; search by name to add any other installed program. A program whose options aren't checked runs in a sandbox, only while the engagement allows intrusive testing.";
   }
   function paintKinds() {
-    const kinds = (state.cat && state.cat.kinds) || [];
-    $("#wiz-kinds").innerHTML = kinds.map((k) => `
+    $("#wiz-kinds").innerHTML = kinds().map((k) => `
       <label class="wiz-kit${state.edit && k.id !== state.kind ? " disabled" : ""}">
         <input type="radio" name="wiz-kind" data-kind="${esc(k.id)}" ${k.id === state.kind ? "checked" : ""} ${state.edit ? "disabled" : ""}>
         <span class="wiz-kit-body"><span class="wiz-kit-name">${esc(k.title)}</span>
@@ -282,12 +283,12 @@
     const q = ($("#wiz-prog-search").value || "").trim().toLowerCase();
     // A recon agent may also be given any other installed program, found by
     // name (user's decision, 2026-12-17): it has no reviewed option rules.
-    const kindInfo = ((state.cat && state.cat.kinds) || []).find((k) => k.id === state.kind) || {};
-    const known = new Set(programs.map((p) => p.name));
-    const others = (kindInfo.installed || []).map((name) => ({ name, group: "", purpose: "", source: "installed", installed: true, reviewed_rules: false }));
     // Picked ones always show (an edit of an agent that has some), the rest only when searched for.
-    const pickedOther = others.filter((p) => state.programs.includes(p.name) && !known.has(p.name));
-    const pool = q ? [...programs, ...others.filter((p) => !known.has(p.name))] : [...programs, ...pickedOther];
+    const known = new Set(programs.map((p) => p.name));
+    const others = (kindInfo(state.kind).installed || [])
+      .filter((name) => !known.has(name) && (q || state.programs.includes(name)))
+      .map((name) => ({ name, group: "", purpose: "", source: "installed", installed: true, reviewed_rules: false }));
+    const pool = [...programs, ...others];
     // Reviewed programs first ("nm" finds nmap before nm, nm-applet, …); any other
     // installed program matches by the start of its name until the search is
     // long enough to mean a name inside one (a2enmod, pnmcat).
@@ -301,7 +302,7 @@
     if (q) groups[""] = shown;
     else for (const p of shown) (groups[p.group || ""] = groups[p.group || ""] || []).push(p);
     // The same search over the other kind(s): an agent's programs all come from its kind.
-    const elsewhere = !q ? [] : ((state.cat && state.cat.kinds) || []).filter((k) => k.id !== state.kind)
+    const elsewhere = !q ? [] : kinds().filter((k) => k.id !== state.kind)
       .map((k) => ({ kind: k, hits: k.programs.filter((p) => rank(p, q) >= 0) })).filter((x) => x.hits.length);
     const other = elsewhere.map(({ kind, hits }) => `
       <div class="wiz-callout wiz-elsewhere">
@@ -315,7 +316,7 @@
         ${list.map((p) => {
           const off = !p.installed;
           const src = p.source === "admin" ? `<span class="wiz-tag" title="Added by an admin to the program catalog">Added by an admin</span>`
-            : p.source === "installed" ? `<span class="wiz-tag">Installed program</span>` : "";
+            : loose(p) ? `<span class="wiz-tag">Installed program</span>` : "";
           const picked = state.programs.includes(p.name);
           const recon = state.kind === "recon";
           const noRules = recon && p.reviewed_rules === false;
@@ -323,13 +324,13 @@
           // The switch is offered only where there is something to switch: a ticked reviewed program.
           const opts = recon && picked && !noRules
             ? `<label class="wiz-opt-check"><input type="checkbox" data-check-options="${esc(p.name)}" ${open ? "" : "checked"}> Check options</label>` : "";
-          const loose = recon && (noRules || (picked && open)) ? `<span class="wiz-tag warn">Options not checked</span>${A.uncheckedTip()}` : "";
+          const flag = recon && (noRules || (picked && open)) ? `<span class="wiz-tag warn">Options not checked</span>${A.uncheckedTip()}` : "";
           return `<label class="wiz-tool${off ? " disabled" : ""}">
             <input type="checkbox" data-program="${esc(p.name)}" ${picked ? "checked" : ""} ${off ? "disabled" : ""}>
             <span class="wiz-tool-body">
-              <span class="wiz-tool-name"><code>${esc(p.name)}</code>${src}${loose}</span>
+              <span class="wiz-tool-name"><code>${esc(p.name)}</code>${src}${flag}</span>
               <span class="wiz-tool-desc">${off ? `Not installed on this server — <code>sudo apt install ${esc(p.package || p.name)}</code>`
-                : p.source === "installed" ? "No reviewed option rules: it runs with any options, in a sandbox." : esc(p.purpose)}</span>
+                : loose(p) ? "No reviewed option rules: it runs with any options, in a sandbox." : esc(p.purpose)}</span>
             </span>${opts}</label>`;
         }).join("")}
       </fieldset>`).join("") || (other ? "" : `<p class="hint">No programs match.</p>`)) + other;
@@ -340,8 +341,7 @@
   // program with no reviewed rules (the server adds those too).
   function uncheckedNow() {
     if (state.kind !== "recon") return [];
-    const kindInfo = ((state.cat && state.cat.kinds) || []).find((k) => k.id === "recon") || {};
-    const reviewed = new Set((kindInfo.programs || []).filter((p) => p.reviewed_rules !== false).map((p) => p.name));
+    const reviewed = new Set((kindInfo("recon").programs || []).filter((p) => p.reviewed_rules !== false).map((p) => p.name));
     return state.programs.filter((n) => state.unchecked.includes(n) || (reviewed.size > 0 && !reviewed.has(n)));
   }
 
@@ -354,15 +354,16 @@
   function paintReview(checked) {
     const s = checked ? checked.spec : specFromState();
     const firstLine = (s.system_prompt || "").split("\n").find((l) => l.trim()) || "";
-    const kindTitle = (((state.cat && state.cat.kinds) || []).find((k) => k.id === (s.kind || state.kind)) || {}).title || s.kind;
+    const kindTitle = kindInfo(s.kind || state.kind).title || s.kind;
+    const loose = s.unchecked || [];         // the server leaves an empty list out
     $("#wiz-review").innerHTML = `
       <dt>Kind</dt><dd>${esc(kindTitle)}</dd>
       <dt>Name</dt><dd>${esc(s.title)} <span class="muted">(${esc(s.name)})</span></dd>
       <dt>What it does</dt><dd>${esc(s.description)}</dd>
-      <dt>Programs</dt><dd>${s.programs.map((t) => `<span class="chip${(s.unchecked || []).includes(t) ? " warn" : ""}">${esc(t)}${(s.unchecked || []).includes(t) ? " · options not checked" : ""}</span>`).join(" ")}${(s.unchecked || []).length ? A.uncheckedTip() : ""}</dd>
+      <dt>Programs</dt><dd>${s.programs.map((t) => (loose.includes(t) ? `<span class="chip warn">${esc(t)} · options not checked</span>`
+        : `<span class="chip">${esc(t)}</span>`)).join(" ")}${loose.length ? A.uncheckedTip() : ""}</dd>
       ${state.edit ? "" : `<dt>Instructions</dt><dd>${esc(firstLine.slice(0, 140))}${(s.system_prompt || "").length > firstLine.length ? " …" : ""}
         <span class="muted">(${A.byteLen(s.system_prompt).toLocaleString()} bytes)</span></dd>`}`;
-    const loose = s.unchecked || [];
     $("#wiz-access").classList.toggle("danger", loose.length > 0);
     if (loose.length) {
       $("#wiz-access").innerHTML = `${A.icon("warning")}<div>

@@ -208,16 +208,16 @@ def catalog(root: Path) -> dict:
     """What the form may offer. `programs` is the recon list (kept as it was,
     for older callers); `kinds` carries each kind's own list and wording."""
     lists = {kid: programs_for(root, kid) for kid in KINDS}
+    kinds = {kid: {"id": kid, "title": k["title"], "blurb": k["blurb"], "programs": lists[kid]}
+             for kid, k in KINDS.items()}
     rules = _lib_module("recon_programs")
     for r in lists["recon"]:
         r["reviewed_rules"] = rules.program_for(r["name"]) is not None
+    # Any other installed program a recon agent may be given, unchecked.
     tc, cat = _load_catalog(root)
     offered = {r["name"] for r in lists["recon"]}
-    kinds = [{"id": kid, "title": k["title"], "blurb": k["blurb"], "programs": lists[kid],
-              # Any other installed program a recon agent may be given, unchecked.
-              **({"installed": [n for n in tc.installed_programs(cat) if n not in offered]} if kid == "recon" else {})}
-             for kid, k in KINDS.items()]
-    return {"ok": True, "programs": lists["recon"], "kinds": kinds,
+    kinds["recon"]["installed"] = [n for n in tc.installed_programs(cat) if n not in offered]
+    return {"ok": True, "programs": lists["recon"], "kinds": list(kinds.values()),
             "limits": {"title": MAX_TITLE, "description": MAX_DESCRIPTION,
                        "prompt_bytes": MAX_PROMPT_BYTES, "name": 32}}
 
@@ -275,46 +275,40 @@ def normalize(raw, root: Path, *, for_create: bool = True) -> dict:
     if set(unchecked) - set(programs):
         raise BuildError(f"'{sorted(set(unchecked) - set(programs))[0]}' has its option checks switched off "
                          f"but is not one of the agent's programs.", code="builder-programs")
-    extra = []
-    if kind == "recon":
+
+    def not_installed(program: str, package: str) -> BuildError:
+        return BuildError(f"'{program}' is not installed on this server (sudo apt install {package}), "
+                          f"so an agent built with it could not run it.", code="builder-programs")
+
+    tc, cat = _load_catalog(root)
+    unlisted = set()
+    for t in programs:
+        if t in offered:
+            if not offered[t]["installed"]:
+                raise not_installed(t, offered[t].get("package") or t)     # capinfos ships in the tshark package
+            continue
+        if kind == "analysis":
+            # (john and hashcat are not even in the core's table: offline hash
+            # cracking stays with the cracker agent's own package, Carve-out A.)
+            raise BuildError(f"'{t}' is not a program a file-analysis agent may run. The reviewed "
+                             f"ones are: {', '.join(sorted(offered))}. A developer adds a program "
+                             f"with its option rules to shared/analysis_programs.py.", code="builder-programs")
         # Any installed program but the block-list and the never-list may be
         # given to a BUILT recon agent (user's decision, 2026-12-17). One with
         # no reviewed option rules runs with its options unchecked, sandboxed,
         # and only while the engagement allows intrusive testing.
-        tc, cat = _load_catalog(root)
-        for t in programs:
-            if t in offered:
-                continue
-            why = tc.refused_program(t, cat) if tc.NAME_RE.match(t) else f"'{t}' is not a program name."
-            if why:
-                raise BuildError(why, code="builder-programs")
-            if not tc.which_program(t):
-                raise BuildError(f"'{t}' is not installed on this server (sudo apt install {t}), "
-                                 f"so an agent built with it could not run it.", code="builder-programs")
-            extra.append(t)
-    for t in programs:
-        if t in extra:
-            continue
-        if t not in offered:
-            # (john and hashcat are not even in the core's table: offline hash
-            # cracking stays with the cracker agent's own package, Carve-out A.)
-            if kind == "analysis":
-                raise BuildError(f"'{t}' is not a program a file-analysis agent may run. The reviewed "
-                                 f"ones are: {', '.join(sorted(offered))}. A developer adds a program "
-                                 f"with its option rules to shared/analysis_programs.py.", code="builder-programs")
-            raise BuildError(f"'{t}' is not a program a built agent may run. Only the baseline recon "
-                             f"programs and the reviewed catalog are offered (an admin can add one in "
-                             f"Settings -> Agents -> Program catalog).", code="builder-programs")
-        if not offered[t]["installed"]:
-            pkg = offered[t].get("package") or t              # capinfos ships in the tshark package
-            raise BuildError(f"'{t}' is not installed on this server (sudo apt install {pkg}), "
-                             f"so an agent built with it could not run it.", code="builder-programs")
+        why = tc.refused_program(t, cat) if tc.NAME_RE.match(t) else f"'{t}' is not a program name."
+        if why:
+            raise BuildError(why, code="builder-programs")
+        if not tc.which_program(t):
+            raise not_installed(t, t)
+        unlisted.add(t)
     # Offered order, then any other installed program by name, no duplicates:
     # the same choice always hashes the same.
-    order = [n for n in offered if n in set(programs)] + sorted(set(extra))
-    # A program with no reviewed rules can only run unchecked.
-    rules = _lib_module("recon_programs") if kind == "recon" else None
-    unchecked = sorted(set(unchecked) | {n for n in order if rules and rules.program_for(n) is None}) if kind == "recon" else []
+    order = [n for n in offered if n in set(programs)] + sorted(unlisted)
+    if kind == "recon":         # a program with no reviewed rules can only run unchecked
+        rules = _lib_module("recon_programs")
+        unchecked = sorted(set(unchecked) | {n for n in order if rules.program_for(n) is None})
 
     prompt = raw.get("system_prompt")
     if not isinstance(prompt, str):
@@ -410,19 +404,18 @@ def _write_capabilities_file(tmp: Path, spec: dict) -> None:
     if caps is None:
         path.unlink(missing_ok=True)
         return
-    if caps and spec["kind"] == "recon":
-        text = ("# Written by agent_builder.py for a recon agent with programs whose options are\n"
-                "# not checked: they run in bubblewrap's sandbox, which needs CAP_SYS_ADMIN in the\n"
-                "# bounding set (never ambient). No raw sockets (audit run 3, F56).\n"
-                f"{caps}\n")
-    elif caps:
-        text = ("# Written by agent_builder.py for a file-analysis agent. CAP_SYS_ADMIN is for\n"
-                "# bubblewrap's sandbox (bounding set only, never ambient); naming nothing else\n"
-                "# drops the raw-socket capabilities this agent has no use for.\n"
-                f"{caps}\n")
+    if not caps:
+        why = ["Written by agent_builder.py for a recon agent: deliberately empty, so its",
+               "runs get no Linux capabilities at all (no raw sockets; audit run 3, F56)."]
+    elif spec["kind"] == "recon":
+        why = ["Written by agent_builder.py for a recon agent with programs whose options are",
+               "not checked: they run in bubblewrap's sandbox, which needs CAP_SYS_ADMIN in the",
+               "bounding set (never ambient). No raw sockets (audit run 3, F56)."]
     else:
-        text = ("# Written by agent_builder.py for a recon agent: deliberately empty, so its\n"
-                "# runs get no Linux capabilities at all (no raw sockets; audit run 3, F56).\n")
+        why = ["Written by agent_builder.py for a file-analysis agent. CAP_SYS_ADMIN is for",
+               "bubblewrap's sandbox (bounding set only, never ambient); naming nothing else",
+               "drops the raw-socket capabilities this agent has no use for."]
+    text = "".join(f"# {line}\n" for line in why) + (f"{caps}\n" if caps else "")
     path.write_text(text)
     os.chown(path, 0, 0)
     os.chmod(path, 0o644)

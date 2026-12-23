@@ -279,11 +279,8 @@ def set_api_key(body: ApiKeyRequest, request: Request,
                  stdin_text=body.key + "\n" + (body.passphrase + "\n" if body.passphrase else ""))
 
 
-class KeysPassphraseRequest(BaseModel):
+class KeysPassphraseRequest(ReauthRequest):
     passphrase: Passphrase
-    password: Optional[ArgValue] = None
-    totp: Optional[ArgValue] = None
-    reauth: Optional[ReauthToken] = None
 
 
 def _with_passphrase(argv: list[str], body, request: Request, caller: Caller, what: str, cli: str,
@@ -314,12 +311,9 @@ def keys_seal(body: KeysPassphraseRequest, request: Request,
     return _keys_action("seal", body, request, caller, "Encrypting the API keys")
 
 
-class VaultEnableRequest(BaseModel):
+class VaultEnableRequest(ReauthRequest):
     size: Annotated[str, Field(pattern=r"^[1-9][0-9]{0,3}G$")] = "8G"
     passphrase: Passphrase
-    password: Optional[ArgValue] = None
-    totp: Optional[ArgValue] = None
-    reauth: Optional[ReauthToken] = None
 
 
 @router.post("/admin/vault/enable")
@@ -333,11 +327,8 @@ def vault_enable(body: VaultEnableRequest, request: Request,
                             {"op": "vault-enable", "size": body.size}, timeout=1800)
 
 
-class VaultUnlockRequest(BaseModel):
+class VaultUnlockRequest(ReauthRequest):
     passphrase: ExistingPassphrase
-    password: Optional[ArgValue] = None
-    totp: Optional[ArgValue] = None
-    reauth: Optional[ReauthToken] = None
 
 
 @router.post("/admin/vault/unlock")

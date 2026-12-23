@@ -253,11 +253,10 @@
 [data-skin="arcade"] .model-button { border-width: 2px; border-color: var(--border-strong); border-radius: var(--radius-sm); }
 [data-skin="arcade"] .model-button:focus-visible { outline-color: var(--hi); }
 [data-skin="arcade"] .mm-effort-levels { border-width: 2px; border-color: var(--border-strong); border-radius: var(--radius-sm); }
-[data-skin="arcade"] .mm-level { border-radius: 3px; }
+[data-skin="arcade"] .mm-level { border-radius: 3px; font-size: 0.8rem; }
 [data-skin="arcade"] .mm-level.active { background: var(--accent); color: var(--accent-text); box-shadow: none; }
 [data-skin="arcade"] .mm-tag { border-radius: 3px; }
 [data-skin="arcade"] .menu-item.active .mm-tag { background: var(--accent-text); color: var(--accent); }
-[data-skin="arcade"] .mm-level { font-size: 0.8rem; }
 @media (max-width: 600px) { [data-skin="arcade"] .mm-level { font-size: 0.72rem; letter-spacing: -0.02em; } }
 
 /* ---------- panels and cards ---------- */

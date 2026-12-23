@@ -302,7 +302,7 @@ try:
     agent_runtime.load_run_config(_wp, _wd, org_dir=_wd, strict=True)
     check("a model with no effort setting refuses one", "accepted", "refused")
 except SystemExit as e:
-    check("a model with no effort setting refuses one, saying to leave it out", "leave it out" in str(e.code), True)
+    check("a model with no effort setting refuses one, saying to leave it out", "leave --effort out" in str(e.code), True)
 
 section("audit run 2: the journal gets one line per step, never the content")
 _secret = "r2test:password Administrator:500:aad3b435"
@@ -528,16 +528,16 @@ def _am(mid, tin=0, tout=0):
 
 _prof = agent_runtime.Profile(name="run", model="claude-test", max_turns=4, max_budget_usd=1.0,
                               timeout_s=100, data_root=Path("/tmp"))
-_g = session_runner._FollowupGuard(_prof, {"turns": 3, "cost": 0.0}, (3.0, 15.0))
+_g = session_runner._FollowupGuard(_prof, {"turns": 3, "cost": 0.0}, session_runner.model_registry.Price(3.0, 15.0))
 check("the first query is left to the engine's own limits", _g.over(_am("m0")), None)
 _g.start()
 check("a reply split over two messages counts once", (_g.over(_am("m1")), _g.over(_am("m1"))),
       ("the run's turn cap (4)", None))
-_g = session_runner._FollowupGuard(_prof, {"turns": 0, "cost": 0.9}, (3.0, 15.0))
+_g = session_runner._FollowupGuard(_prof, {"turns": 0, "cost": 0.9}, session_runner.model_registry.Price(3.0, 15.0))
 _g.start()
 check("spend is estimated from token usage: $0.90 used + $0.105 reaches the $1.00 cap",
       _g.over(_am("m2", tin=10_000, tout=5_000)), "the run's budget cap ($1.0)")
-_g = session_runner._FollowupGuard(_prof, {"turns": 1, "cost": 0.1}, (3.0, 15.0))
+_g = session_runner._FollowupGuard(_prof, {"turns": 1, "cost": 0.1}, session_runner.model_registry.Price(3.0, 15.0))
 _g.start()
 check("well inside both caps: carries on", _g.over(_am("m3", tin=1_000, tout=100)), None)
 

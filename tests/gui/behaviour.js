@@ -720,6 +720,17 @@ async function builderUnlockChecks(ctx) {
   check("builder unlock: the review says it is not recon-only and needs intrusive testing",
     /Not recon-only/.test(access) && /Intrusive testing allowed/.test(access), access);
   check("builder unlock: the review marks nmap", /nmap · options not checked/.test(await p.textContent("#wiz-review")));
+  // Building repaints the review from the server's own reading of the spec, which leaves an empty list out.
+  await p.route("**/agent-builder/check", (r) => {
+    const { unchecked, ...spec } = r.request().postDataJSON();
+    return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, sha256: "0".repeat(64), spec }) });
+  });
+  await p.evaluate(() => { Agenti.approvePost = async () => { window.__asked = true; return null; }; });
+  await p.click("[data-wiz-next]");
+  await p.waitForFunction(() => window.__asked);
+  check("builder unlock: a spec without an unchecked list is reviewed as fully checked",
+    /nmap/.test(await p.textContent("#wiz-review")) && !/not checked/.test(await p.textContent("#wiz-review"))
+    && !/Not recon-only/.test(await p.textContent("#wiz-access")), await p.textContent("#wiz-review"));
   check("builder unlock: no script errors", errors.length === 0, errors);
   await p.close();
 }

@@ -120,8 +120,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
       needsPass = !!(d.keys && d.keys.needs_passphrase && d.keys.state === "none");
       // Nothing to suggest when the data is already encrypted at rest.
-      if (d.vault && d.vault !== "off") $("finish-vault").hidden = true;
-      if (d.storage && d.storage.encrypted) $("finish-vault").hidden = true;
+      if ((d.vault && d.vault !== "off") || (d.storage && d.storage.encrypted)) $("finish-vault").hidden = true;
       paintPass();
       paintGo();
     };

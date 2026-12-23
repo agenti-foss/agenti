@@ -66,30 +66,36 @@ CAPABILITY_GATED = {"exploit": "exploit"}
 
 def required_capability(agent: str, org_dir: Path | None = None) -> str:
     """The capability `agent` needs: its entry above, or, for an agent built in
-    Settings -> Agents with programs whose options are not checked, "exploit"
-    (shown as "Intrusive testing allowed"; user's decision, 2026-12-17). Read
+    Settings -> Agents with programs whose options are not checked, "Intrusive
+    testing allowed" (user's decision, 2026-12-17). Read
     from the built agent's root-owned manifest; unreadable = not gated here
     (the run's own start refuses it)."""
     if agent in CAPABILITY_GATED:
         return CAPABILITY_GATED[agent]
-    return "exploit" if unchecked_programs(agent, org_dir) else ""
+    return ec.INTRUSIVE_CAPABILITY if unchecked_programs(agent, org_dir) else ""
+
+
+def manifest_unchecked(manifest: Path) -> list[str]:
+    """The programs a manifest lists as run without option checks; [] when it
+    cannot be read. Whether the agent MAY have any is the caller's question."""
+    import json
+    try:
+        man = json.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    names = man.get("unchecked") if isinstance(man, dict) else None
+    return [n for n in names if isinstance(n, str)] if isinstance(names, list) else []
 
 
 def unchecked_programs(agent: str, org_dir: Path | None = None) -> list[str]:
     """A BUILT agent's programs whose options are not checked, from its
     root-owned manifest; [] for a shipped agent (it keeps its checks:
     recon_runner refuses otherwise) or an unreadable manifest."""
-    import json
     import paths
     root = Path(org_dir).parent if org_dir is not None else paths.data_root()
     if (paths.shipped_agents() / agent).exists():
         return []
-    try:
-        man = json.loads((paths.built_agents(root) / agent / "manifest.json").read_text())
-    except (OSError, ValueError):
-        return []
-    names = man.get("unchecked") if isinstance(man, dict) else None
-    return [n for n in names if isinstance(n, str)] if isinstance(names, list) else []
+    return manifest_unchecked(paths.built_agents(root) / agent / "manifest.json")
 
 
 def why_uncovered(org_dir: Path, agent: str, kind: str, target_text: str,
@@ -211,9 +217,7 @@ def key_models(provider, values: dict) -> list[str]:
     (the `models` verb's own call). Raises RuntimeError when it cannot tell."""
     import model_registry as mr
     import paths
-    return mr.list_models(provider.name, api_key=values.get(provider.key_env, ""),
-                          base_url=values.get(provider.base_url_env, "") if provider.base_url_env else "",
-                          relay="http://" + paths.relay_addr())
+    return mr.key_models(provider, values, relay="http://" + paths.relay_addr())
 
 
 def unknown_model(model: str, values: dict, model_prices: dict | None) -> list[str]:
@@ -259,13 +263,8 @@ def why_refused(org_dir: Path, agent: str, kind: str, target_text: str, model: s
         provider = mr.provider_of(model)
         # A model with no known price runs too (user's decision, 2026-12-17):
         # its turn and time caps bound it and its cost reads "not tracked".
-        if effort:
-            p_name, bare = mr.split(model)
-            levels = mr.effort_levels(p_name, bare)
-            if effort not in levels:
-                reasons.append(f"effort '{effort}' is not one {model} takes"
-                               + (f" (it takes: {', '.join(levels)})" if levels
-                                  else "; it has no effort setting, so leave --effort out"))
+        if effort and (why := mr.effort_problem(model, effort)):
+            reasons.append(why)
         if owner is not None:
             if owner in (".", "..") or not owner or Path(owner).name != owner:
                 reasons.append("invalid run owner; use an existing Agenti username with --owner")

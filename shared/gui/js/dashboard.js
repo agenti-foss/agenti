@@ -112,8 +112,6 @@ document.addEventListener("DOMContentLoaded", async function () {
   // No model provider at any level: say so until one is saved, unless this
   // person chose "Don't show again" (Agenti.dismissibleBanner).
   if (dash.api_key === "missing" && !viewUser) await Agenti.noProviderBanner(document.getElementById("key-banner"));
-  // Asked only when a banner needs it (an embedded view may never ask).
-  const isAdmin = async () => ((await Agenti.me().catch(() => ({}))).permissions || []).includes("iam:manage");
 
   // The API keys (encrypted at all times): locked after a restart, or, on a
   // box upgraded from before 0.1.4 with no TPM and no vault, not encrypted
@@ -121,7 +119,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   // needs someone to act, and the fix is one step.
   const keys = dash.keys || {};
   if (!viewUser && dash.vault !== "locked" && (keys.state === "locked" || keys.state === "plain")) {
-    const admin = await isAdmin();
+    const admin = await Agenti.isAdmin();
     const kb = document.getElementById("keys-banner");
     if (keys.state === "locked") {
       kb.className = "banner err";
@@ -140,8 +138,8 @@ document.addEventListener("DOMContentLoaded", async function () {
   }
 
   if (dash.vault === "locked") {
-    await Agenti.vaultLockedBanner();
-    // Empty because it can't be read, not because there is nothing.
+    // The top bar shows the banner (nav.js); here: empty because it can't be
+    // read, not because there is nothing.
     for (const el of [activeEmpty, historyEmpty]) {
       el.querySelector("h3").textContent = "The vault is locked";
       el.querySelector("p").textContent = "Runs and reports are here again once it is unlocked. Nothing is lost.";
@@ -152,7 +150,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     // Its own slot, so a later message never hides it (or is hidden by it);
     // full-disk encryption is the recommended alternative, so it may be
     // dismissed for good.
-    const admin = await isAdmin();
+    const admin = await Agenti.isAdmin();
     const storageBanner = document.getElementById("storage-banner");
     storageBanner.innerHTML = `<strong>Data from agents is currently not encrypted.</strong> Reports, scans and attached files are stored as plain files on this server's disk. `
       + (admin ? `<a href="settings.html#platform">Turn on the vault</a> in Settings → Platform.`

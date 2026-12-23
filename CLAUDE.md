@@ -14,8 +14,7 @@ OpenAI and compatible self-hosted models through one run loop. CLI binary `agent
   grants (all of that is history).
 - **Agents today:** `enum` (network enumeration, CIDR scope), `research` (OSINT,
   domain scope), `trafficmon` (passive capture, CIDR scope), `pcap-analyser`
-  (file-analysis: tshark/capinfos/suricata on attached captures, shipped since the
-  2026-12-17 UX pass; it was only ever GUI-built before), `cracker`
+  (file-analysis: tshark/capinfos/suricata on attached captures), `cracker`
   (hash cracking with john/hashcat, file-analysis agent, no network), `exploit`
   (Metasploit exploitation with per-action operator approval, CIDR scope, requires
   `exploitation_enabled` in the engagement), plus whatever admins
@@ -217,13 +216,9 @@ from `/proc/<pid>/mountinfo`.
   hook), never mid-tool; `note` never reaches it; `set-model` switches a live
   run via `client.set_model()`; `ask_operator` pauses only that agent. Private text
   (say/note bodies, engagement fields) goes to root on stdin, never argv (run 3, F24).
-- **Teams:** `team create/start/...`; members run in `<owner>.team-<name>`
-  slots (`set_copy team-<name>`); channel = `teams/<team>.d/`: root-only
-  `channel.jsonl` + one `member-<agent>.jsonl` per member (+a), a run sees the folder ro
-  and its own file rw; readers merge them, author from the FILE (N02); kickoff on every start with each member's job and
-  target; `team_message(to=)`, `propose_complete`; consensus = every live member
-  voted and nothing new since; a member that ended is excused. Team document is
-  deterministic (`team_report.py`). SSE stream for the team page.
+- **Teams:** `team create/start/...`; members run in `<owner>.team-<name>` slots; consensus = every
+  live member voted and nothing new since (`team_channel.py`; `docs/hardening.md`, "Team channel"). Team
+  document: deterministic (`team_report.py`).
 - **Dashboards are private.** `GET /dashboard` returns the caller's own; an admin
   may open another user's as a pop-up (stop / mark complete / outputs only) on
   the ladder admin → any operator, everyone → self. Owner-scoped routes take
@@ -236,11 +231,8 @@ from `/proc/<pid>/mountinfo`.
   action's SHA-256, consumed by the root CLI; every action asks again (no grace).
   2FA or passkey reset leaving no factor → `mfa_reenrol` + set-up link (password + new TOTP); disable, enable and
   a new factor end sessions; demoting takes a grant (run 3).
-  **First run:** `setup.html`, direct browsers only (`_setup_reachable`: no proxy
-  headers or cross-site requests) + the setup code (`agenti setup-code`; hash in
-  runtime.db, 20 tries, 24 h, one use; never printed by postinst) → authd `setup_begin` grant → `admin setup-first-admin` →
-  enrollment link; `setup-done` latches once an admin can sign in (setup never reopens).
-  Link tokens travel after `#` (`Agenti.linkUrl`/`linkToken`). Org API key: `admin/api-key`.
+  **First run:** `setup.html` + the setup code, direct browsers only; latches once an admin can sign in
+  (`docs/hardening.md`, "First-run setup"). Link tokens travel after `#` (`Agenti.linkUrl`/`linkToken`).
 - **Agent controls (Settings → Agents):** system prompt / skills / org
   instructions / per-user memory with history and revert; per-agent scope that
   can only narrow; a reviewed **program catalog** (`tool-catalog.json` +
@@ -248,18 +240,15 @@ from `/proc/<pid>/mountinfo`.
   interpreters, package managers, compilers…); per-agent allow-list overrides
   (any that cannot be read or applied stop the run, preflight and harness both:
   operator decision 2026-10-21, `tss.settings_for_run`);
-  "operators may approve for one run" offers (`request_tool` → owner approves
-  on the agent page); a live-vs-declared drift check.
+  "operators may approve for one run" offers (`request_tool`); a live-vs-declared drift check.
 - **Recon commands (run_scan):** `recon_programs.check` parses argv against the program's
   reviewed option list (anything else refused by name); every host argument must be a
   literal IP/CIDR or a URL whose host is one, checked against the ceiling = in_scope MINUS
   out_of_scope. The checked argv runs as typed; each option once; no `,`/`;` in URLs; IPv6 in
   brackets; credential values literal; cwd and HOME = a fresh empty temp dir; stderr kept.
   `scope_cidr.network()` is the one IP parser (IPv4-mapped → IPv4). No table, no run.
-  Recon-only switches are added, never chosen: netexec `--no-write-check`; nikto (`nikto_recon.py`, run 3
-  F02) a fixed plugin list and classes, plus a config written into the scan's folder (`Program.prepare`)
-  skipping every installed test that sends a body, non-GET, payload or macro; unreadable db = no nikto.
-- **Sandbox (file analysis; a built recon agent's unchecked programs use the `recon` profile on the run's private network, `private_net.py`):** bubblewrap tmpfs root, files read-only at
+  Recon-only switches are added, never chosen (netexec, nmap, nikto: `docs/hardening.md`, "Recon-only switches").
+- **Sandbox (file analysis; unchecked programs: the `recon` profile on `private_net.py`'s network):** bubblewrap tmpfs root, files read-only at
   `/in`, no network, empty env (bwrap itself too: it is pid 1 inside, F09), no caps,
   PID namespace, rlimits, wall clock,
   **seccomp deny-list on by default** (no libseccomp → refuses to run);
@@ -338,22 +327,17 @@ needs the real origin.
   fast-forwards `agenti-foss/agenti`. `agenti-runtime` fetches Claude Code at install (SHA-256 pinned).
 - **Security audits:** three runs, all fixed and released; summary in `docs/help/security-testing.md`
   (a finding is listed only once its fix is released). CodeQL gate: `.github/codeql-reviewed.json`.
-- **Docs search** (`js/docs.js`): "This page | All docs", results in a panel, the docked bar field searches
-  in place (`tests/gui/behaviour.js`). The website's `static/docs.js` is a port: change both.
-- **Network by default:** a fresh install listens on 0.0.0.0, HTTPS, self-signed
-  (`write_first_api_conf`); the setup page answers direct browsers only.
+- **Docs search** (`js/docs.js`): the website's `static/docs.js` is a port: change both.
 - `deploy.sh` installs the WORKING TREE: check `git status` for another session's edits first.
 - **Plugins:** `agenti-exploit` / `agenti-cracker` (`packaging/plugins/<agent>.conf`); plugin API 2
   (manifest `programs_module`, `slot_dirs`, `module_catalog`, `enabled_capabilities`: `docs/open-core-split.md`);
   `test_plugin_isolation.py` proves the core alone.
-- **Every start is its own run:** slot `<owner>.run-<8 hex>` (`--copy` pins it; the GUI always sends
-  `?copy=`); no `--copy` = the run going, else the latest; `attach` without `--copy` stages in `<owner>`.
+- **Slots:** `<owner>.run-<8 hex>` (`--copy` pins it; the GUI always sends `?copy=`); no `--copy` = the
+  run going, else the latest; `attach` without `--copy` stages in `<owner>`.
 
 ### Open questions / next work
-1. **Model providers:** `docs/model-providers.md` (phases B and C, their proof).
-   Paid-agent apt hosting is on hold. **Licensing:** core AGPL-3.0; advanced agents
-   proprietary, each in a private repo. Publish only on request (`docs/release-signing.md`);
-   the website is a separate repo and syncs `docs/help/`.
+1. Paid-agent apt hosting is on hold. **Licensing:** core AGPL-3.0; advanced agents
+   proprietary, each in a private repo. Publish only on request (`docs/release-signing.md`).
 2. Not built: notifications/escalation, request rate limiting beyond the login
    throttle, aggregate spend caps, MCP access over the API. On purpose never:
    `--export-objects` or any writing program in the sandbox.

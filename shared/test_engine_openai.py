@@ -122,7 +122,7 @@ import agent_runtime as _ar  # noqa: E402
 
 
 def _cost(model, cost, note=None):
-    return _ar._cost_text(types.SimpleNamespace(cost_note=note), cost, types.SimpleNamespace(model=model, max_budget_usd=1.0))
+    return _ar._cost_text(types.SimpleNamespace(cost_note=note, total_cost_usd=cost), types.SimpleNamespace(model=model, max_budget_usd=1.0))
 
 
 check("a report's cost is an estimate, and says the bill is exact", _cost("openai:gpt-5.1", 0.00821),
@@ -170,7 +170,7 @@ check("effort: OpenAI reasoning models low-high (+ xhigh from GPT-5.2), older ch
        mr.effort_levels("local", "qwen3:32b")),
       (["low", "medium", "high", "xhigh"], ["low", "medium", "high"], [], []))
 check("a stated price is found by any spelling", mr.price_for("openai:gpt-5.1", {"openai:gpt-5.1": [1.25, 10]})[:2], (1.25, 10.0))
-check("cost is tokens x price per million", round(mr.cost_usd((2.0, 8.0), 1_000_000, 500_000), 6), 6.0)
+check("cost is tokens x price per million", round(mr.cost_usd(mr.Price(2.0, 8.0), 1_000_000, 500_000), 6), 6.0)
 
 
 def fake_opener(payload, status=200):

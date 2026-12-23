@@ -663,8 +663,7 @@ const Agenti = (() => {
     if (!main) return;
     const el = _vaultBanner = document.createElement("div");
     el.id = "vault-locked-banner"; el.className = "banner err no-print"; el.setAttribute("role", "status");
-    const me = await memoGet("auth/me").catch(() => ({}));
-    const admin = (me.permissions || []).includes("iam:manage");
+    const admin = await isAdmin();
     el.innerHTML = `<strong>The vault is locked.</strong> No agent can run and reports can't be read until it is unlocked. `
       + (admin ? "" : "Ask an admin to unlock it.");
     const text = cardBanner(el, "lock");
@@ -808,6 +807,10 @@ const Agenti = (() => {
     }
     return _memo[path];
   }
+
+  // May this person change the platform? For wording and which buttons to
+  // offer; the server decides for itself.
+  const isAdmin = async () => ((await memoGet("auth/me").catch(() => ({}))).permissions || []).includes("iam:manage");
 
   // ---- the (deleted)/(now <new>) annotation ------------------------------
   // A name recorded on a past run, output, report or team message can
@@ -1019,8 +1022,7 @@ const Agenti = (() => {
   // No model provider at any level (dashboard, launch page): every start
   // would be refused, so say so, with the fix for whoever may make it.
   async function noProviderBanner(el) {
-    const me = await memoGet("auth/me").catch(() => ({}));
-    const admin = (me.permissions || []).includes("iam:manage");
+    const admin = await isAdmin();
     el.innerHTML = `<strong>No model provider is configured yet.</strong> `
       + (admin ? `Connect one in <a href="settings.html#providers">Settings → AI providers</a>.`
                : `Ask an admin to connect one (Settings → AI providers).`);
@@ -1688,7 +1690,7 @@ const Agenti = (() => {
     copyButton, copyButtonHtml, showCopyable, qrCode, linkUrl, linkToken,
     webauthnCreate, webauthnGet, webauthnOriginHint, webauthnConfig, passkeysUsable, passkeyCanceled,
     requireApproval, approvePost, selfCreds, ask,
-    vaultLockedBanner, unlockVault, cardBanner, dismissibleBanner, noProviderBanner, hiddenBannerCount, showHiddenBanners, forgetClosedBanners, tip, uncheckedTip, codeWait,
+    isAdmin, vaultLockedBanner, unlockVault, cardBanner, dismissibleBanner, noProviderBanner, hiddenBannerCount, showHiddenBanners, forgetClosedBanners, tip, uncheckedTip, codeWait,
     icon, ti, avatarInner, roleAtLeast, roleLabel,
     userHistory, userLabel,
   };

@@ -130,3 +130,16 @@ of these mechanisms, update its entry here.
   `VAULT_UNLOCK | by=… | via=api | rc=…`. What remains: whoever controls the web tier can capture a
   passphrase typed there (already true of enable). `/auth/me` says `vault_locked`, so every page
   shows the banner to everyone signed in; only an admin gets the button, and root re-checks.
+- **Recon-only switches** (added by `recon_programs`, never chosen by the model): netexec
+  `--no-write-check`; nmap `-n --unprivileged`; nikto (`nikto_recon.py`, run 3 F02) a fixed plugin list
+  and classes, plus a config written into the scan's folder (`Program.prepare`) skipping every installed
+  test that sends a body, non-GET, payload or macro; unreadable db = no nikto.
+- **First-run setup:** `setup.html` answers direct browsers only (`_setup_reachable`: no proxy headers
+  or cross-site requests) and asks for the setup code (`agenti setup-code`; hash in runtime.db, 20
+  tries, 24 h, one use; never printed by postinst) → authd `setup_begin` grant → `admin
+  setup-first-admin` → enrollment link; `setup-done` latches once an admin can sign in (setup never
+  reopens). Org API key: `admin/api-key`.
+- **Team channel:** `teams/<team>.d/`: root-only `channel.jsonl` + one `member-<agent>.jsonl` per member
+  (+a). A run sees the folder ro and its own file rw; readers merge them, the author comes from the FILE
+  (N02). Kickoff on every start with each member's job and target; `team_message(to=)`,
+  `propose_complete`; a member that ended is excused from the vote. SSE stream for the team page.

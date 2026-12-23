@@ -300,6 +300,10 @@ RETIRED_POLICY_KEYS: tuple[str, ...] = ("require_approval",)
 # Platform-wide fallback, used whenever an organization's own record leaves a
 # policy field null/empty — the same "platform default, per-agent
 # override, narrowing only" shape require-2fa already uses.
+# The engagement capability the GUI calls "Intrusive testing allowed": the exploit
+# agent's, and that of a built agent with programs whose options are not checked.
+INTRUSIVE_CAPABILITY = "exploit"
+
 PLATFORM_DEFAULT_POLICY: dict[str, Any] = {
     "max_turns_ceiling": 40,
     "max_budget_usd_ceiling": 10.00,

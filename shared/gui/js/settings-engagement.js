@@ -134,27 +134,26 @@ AgentiSettings.engagement = function (ctx) {
     async function paintProviderModels(p, el, info) {
       el.hidden = false;
       const mine = modelEntries.filter((e) => entryProvider(e) === p.id);
-      let menu = [];
+      // What the list says when it has nothing to show; null: it loaded.
+      let menu = [], why = null;
       if (info && info.ready === false) {
-        el.innerHTML = `<p class="hint">Set this provider up in Settings → AI providers to choose its models.</p>`;
+        why = "Set this provider up in Settings → AI providers to choose its models.";
       } else {
         el.innerHTML = `<p class="hint">Loading ${esc(p.name)} models…</p>`;
-        try { menu = await listFor(p.id); } catch (err) {
-          el.innerHTML = `<p class="hint">${esc(Agenti.errorText(err))}</p>`;
-        }
+        try { menu = await listFor(p.id); } catch (err) { why = Agenti.errorText(err); }
       }
       // Entries the key does not list right now stay visible, so nothing is dropped unseen.
       const unlisted = mine.filter((e) => !menu.some((m) => entryCovers(e, m, p.id)));
       const rows = menu.map((m) => ({ id: m.id, name: m.name, more: m.group !== "main", on: mine.some((e) => entryCovers(e, m, p.id)) }))
         .concat(unlisted.map((e) => ({ id: e, name: AgentiModels.bareName(e, p.id), note: "not offered by the key right now", on: true })));
-      if (!rows.length) { if (menu.length === 0 && !(info && info.ready === false) && !el.querySelector(".hint")) el.innerHTML = `<p class="hint">No model listed.</p>`; return; }
-      const cb = (r, i) => `<label class="check-row eng-model">
-          <input type="checkbox" id="eng2-m-${p.id}-${i}" data-model="${esc(r.id)}" ${r.on ? "checked" : ""}>
-          <span>${esc(r.name)}${r.note ? ` <span class="hint">· ${esc(r.note)}</span>` : ""}</span></label>`;
-      const main = rows.filter((r) => !r.more), more = rows.filter((r) => r.more);
-      el.innerHTML = `<div class="eng-model-grid">${main.map((r) => cb(r, rows.indexOf(r))).join("")}</div>`
+      if (!rows.length) { el.innerHTML = `<p class="hint">${esc(why || "No model listed.")}</p>`; return; }
+      const grid = (part) => `<div class="eng-model-grid">${part.map((r) => `<label class="check-row eng-model">
+          <input type="checkbox" id="eng2-m-${p.id}-${rows.indexOf(r)}" data-model="${esc(r.id)}" ${r.on ? "checked" : ""}>
+          <span>${esc(r.name)}${r.note ? ` <span class="hint">· ${esc(r.note)}</span>` : ""}</span></label>`).join("")}</div>`;
+      const more = rows.filter((r) => r.more);
+      el.innerHTML = grid(rows.filter((r) => !r.more))
         + (more.length ? `<details class="eng-more"${more.some((r) => r.on) ? " open" : ""}><summary>More ${esc(p.name)} models (${more.length})</summary>
-            <div class="eng-model-grid">${more.map((r) => cb(r, rows.indexOf(r))).join("")}</div></details>` : "");
+            ${grid(more)}</details>` : "");
       // A change rewrites this provider's part of the list from its boxes, so
       // what is ticked is exactly what is saved (an old alias such as "opus"
       // becomes the models it covered, and unticking one leaves the rest).

@@ -374,8 +374,9 @@ def _wait_for_namespaces(pid: int) -> None:
                     "(are unprivileged user namespaces allowed? sudo agenti verify)")
 
 
-def setup(unit: str, networks: list[str], svc_user: str) -> Path:
-    """Makes (or remakes) the private network of `unit`; returns its folder.
+def setup(unit: str, networks: list[str], svc_user: str) -> tuple[Path, str]:
+    """Makes (or remakes) the private network of `unit`; returns its folder
+    and its inside address.
     On any failure what was made is removed and PnetError says why."""
     import grp
     import pwd
@@ -450,7 +451,7 @@ def setup(unit: str, networks: list[str], svc_user: str) -> Path:
             if holder is not None:
                 holder.kill()
                 holder.wait()
-    return d
+    return d, inner_ip
 
 
 def selftest(svc_user: str) -> str:
@@ -459,7 +460,7 @@ def selftest(svc_user: str) -> str:
     and check that nothing is left. Returns a one-line summary; raises PnetError."""
     unit = "agenti-verify-pnet.service"
     was_on = _forwarding()
-    d = setup(unit, ["192.0.2.0/24"], svc_user)
+    d, _ = setup(unit, ["192.0.2.0/24"], svc_user)
     try:
         info = _read_info(d)
         ifn = info.get("iface", "")
@@ -504,9 +505,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     try:
         if a.cmd == "setup":
-            d = setup(a.unit, a.networks, a.svc_user)
-            print(d)
-            print(_read_info(d).get("inner", ""))
+            print(*setup(a.unit, a.networks, a.svc_user), sep="\n")
         elif a.cmd == "teardown":
             teardown(a.unit)
         elif a.cmd == "sweep":

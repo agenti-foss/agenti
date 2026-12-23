@@ -23,9 +23,9 @@ engine's own: what the model can do is exactly the tool list.
 Caps, per query() as the Claude SDK applies them (session_runner and
 pump_channels add them up across the run): turns = model calls; budget = tokens
 x the model's price (model_registry.price_for: the admin's, else Agenti's
-list), cached input at its cached rate. A model with no known price still runs (user's decision, 2026-12-17):
-its turn cap and session_runner's wall clock bound it, and its cost is
-reported as not tracked (None) rather than as $0.
+list), cached input at its cached rate. A model with no known price still runs
+(user's decision, 2026-12-17): its turn cap and session_runner's wall clock
+bound it, and its cost is reported as not tracked (None) rather than as $0.
 
 The model is reached through agenti-relay (AGENTI_RELAY, an HTTP CONNECT
 tunnel) when the run has one — the run's kernel fence allows nothing else —

@@ -461,31 +461,40 @@ def _build_run_scan(ctx: ToolContext, *, allowed_binaries: set, denied_patterns:
             return reply(f"Command timed out: {why}.", error=True)
         except FileNotFoundError:
             # An admin may allow a program this host does not have installed.
-            binary = argv[0]
-            return _refuse(ctx, ran, f"not installed: {binary}",
-                           f"'{binary}' is allowed but is not installed on this host, so it cannot run. "
-                           f"Use another tool, or ask the operator to have it installed.")
+            return _not_installed(ctx, ran, argv[0])
         finally:
             shutil.rmtree(run_cwd, ignore_errors=True)
 
         full = proc.stdout or ""
         if proc.stderr.strip():
             full += f"{chr(10) if full else ''}--- error output (exit {proc.returncode}) ---\n{proc.stderr}"
-        # Redacted once, before it is saved, counted, trimmed or indexed: a term
-        # cut at the trim boundary survived in part when only the reply was.
-        full = redaction.redact(full or "(no output)")
-        filename = _scan_filename(command)
-        (ctx.workdir / filename).write_text(full)
-        ctx.actions.append({"command": ran, "verdict": "ok", "output": filename})
-        n_lines = len(full.splitlines())
-        body = summarize_text(full, ctx.trim_bytes)
-        index = "\n".join(_build_scan_index(full))
-        return reply(f"{body}\n\n--- saved: {filename} | {n_lines} lines | {len(full)} bytes ---\n"
-                     f"Index (jump points):\n{index}\n"
-                     f"Use read_scan(file='{filename}', pattern='...') to grep, "
-                     f"or read_scan(file='{filename}', start_line=N, end_line=M) for a range.")
+        return _save_scan(ctx, command, ran, full)
 
     return run_scan
+
+
+def _not_installed(ctx: ToolContext, ran: str, program: str) -> dict:
+    return _refuse(ctx, ran, f"not installed: {program}",
+                   f"'{program}' is allowed but is not installed on this host, so it cannot run. "
+                   f"Use another tool, or ask the operator to have it installed.")
+
+
+def _save_scan(ctx: ToolContext, command: str, ran: str, full: str, **record) -> dict:
+    """A finished scan: its output saved in scans/, the command recorded (with
+    `record`'s extra fields), and the reply the model gets."""
+    # Redacted once, before it is saved, counted, trimmed or indexed: a term
+    # cut at the trim boundary survived in part when only the reply was.
+    full = redaction.redact(full or "(no output)")
+    filename = _scan_filename(command)
+    (ctx.workdir / filename).write_text(full)
+    ctx.actions.append({"command": ran, "verdict": "ok", "output": filename, **record})
+    n_lines = len(full.splitlines())
+    body = summarize_text(full, ctx.trim_bytes)
+    index = "\n".join(_build_scan_index(full))
+    return reply(f"{body}\n\n--- saved: {filename} | {n_lines} lines | {len(full)} bytes ---\n"
+                 f"Index (jump points):\n{index}\n"
+                 f"Use read_scan(file='{filename}', pattern='...') to grep, "
+                 f"or read_scan(file='{filename}', start_line=N, end_line=M) for a range.")
 
 
 def _pnet_inner(pnet: str) -> str:
@@ -532,9 +541,7 @@ async def _run_unchecked(ctx: ToolContext, command: str, argv: list[str], timeou
     ran = shlex.join(argv)
     path = tc.which_program(argv[0])
     if not path:
-        return _refuse(ctx, ran, f"not installed: {argv[0]}",
-                       f"'{argv[0]}' is allowed but is not installed on this host, so it cannot run. "
-                       f"Use another tool, or ask the operator to have it installed.")
+        return _not_installed(ctx, ran, argv[0])
     real = tc.resolved_name(path)
     if real and tc.is_blocked(real):          # a link swapped in after the agent was built
         return _refuse(ctx, ran, f"blocked: {argv[0]} is {real}",
@@ -547,7 +554,8 @@ async def _run_unchecked(ctx: ToolContext, command: str, argv: list[str], timeou
                        f"makes the network).")
     ctx.log.info("EXECUTING (options not checked, sandboxed, private network) | %s", ran)
     run_cwd = tempfile.mkdtemp(prefix="run_scan-")
-    profile = _bounded(replace(sandbox.PROFILES["recon"], wall_clock_s=min(timeout_s, sandbox.PROFILES["recon"].wall_clock_s)))
+    recon = sandbox.PROFILES["recon"]
+    profile = _bounded(replace(recon, wall_clock_s=min(timeout_s, recon.wall_clock_s)))
     inner = _pnet_inner(pnet)
     waker = asyncio.create_task(_keep_awake(inner)) if inner else None
     try:
@@ -563,18 +571,8 @@ async def _run_unchecked(ctx: ToolContext, command: str, argv: list[str], timeou
         shutil.rmtree(run_cwd, ignore_errors=True)
     full = res.stdout or ""
     if res.stderr.strip() or res.limit_hit:
-        full += (f"{chr(10) if full else ''}--- error output ({res.summary()}) ---\n{res.stderr}")
-    full = redaction.redact(full or "(no output)")
-    filename = _scan_filename(command)
-    (ctx.workdir / filename).write_text(full)
-    ctx.actions.append({"command": ran, "verdict": "ok", "output": filename, "options_checked": False})
-    n_lines = len(full.splitlines())
-    body = summarize_text(full, ctx.trim_bytes)
-    index = "\n".join(_build_scan_index(full))
-    return reply(f"{body}\n\n--- saved: {filename} | {n_lines} lines | {len(full)} bytes ---\n"
-                 f"Index (jump points):\n{index}\n"
-                 f"Use read_scan(file='{filename}', pattern='...') to grep, "
-                 f"or read_scan(file='{filename}', start_line=N, end_line=M) for a range.")
+        full += f"{chr(10) if full else ''}--- error output ({res.summary()}) ---\n{res.stderr}"
+    return _save_scan(ctx, command, ran, full, options_checked=False)
 
 
 def _build_read_tool(ctx: ToolContext, *, name: str, not_found_text: str,

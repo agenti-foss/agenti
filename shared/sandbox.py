@@ -206,20 +206,19 @@ PROFILES: dict[str, SandboxProfile] = {
     # hashcat crack on every core: at 1800 a 4-thread john was killed after
     # ~8 of its 30 wall-clock minutes (run 78473136, 2026-10-18). One wall
     # clock's worth per core; the wall clock is the real ceiling.
-    # A built recon agent's program whose options are NOT checked (user's
-    # decision, 2026-12-17: "unlock nmap"). It needs the network, so the run's
-    # network is shared (the unit's kernel scope fence still applies: same
-    # cgroup), and /etc read-only for resolvers, certificates and the
-    # programs' own settings. What the sandbox adds over running it in the
-    # unit: its own PID namespace and /proc (the run's processes, which hold
-    # the provider key, are invisible), a throwaway root, no /run, no Agenti
-    # data, no capabilities, the syscall filter and the limits below.
-    "recon": SandboxProfile("recon", wall_clock_s=900, cpu_seconds=900,
-                            memory_bytes=2048 * MB, output_bytes=256 * MB, network=True,
-                            extra_ro=("/etc",), hide=("/etc/agenti",)),
     "cracker": SandboxProfile("cracker", wall_clock_s=1800, cpu_seconds=1800 * (os.cpu_count() or 1),
                               memory_bytes=3072 * MB, output_bytes=16 * MB,
                               extra_ro=("/etc/john", "/etc/OpenCL", "/sys/devices/system/cpu")),
+    # A built recon agent's program whose options are NOT checked (user's
+    # decision, 2026-12-17: "unlock nmap"), run on the run's private network
+    # (run(private_net=)). /etc read-only for certificates and the programs'
+    # own settings, Agenti's hidden. What the sandbox adds over running it in
+    # the unit: its own PID namespace and /proc (the run's processes, which
+    # hold the provider key, are invisible), a throwaway root, no /run, no
+    # Agenti data, the syscall filter and the limits below.
+    "recon": SandboxProfile("recon", wall_clock_s=900, cpu_seconds=900,
+                            memory_bytes=2048 * MB, output_bytes=256 * MB, network=True,
+                            extra_ro=("/etc",), hide=("/etc/agenti",)),
 }
 
 
@@ -326,6 +325,19 @@ def build_argv(command: list[str], profile: SandboxProfile, *,
         raise ValueError("sandbox.run needs a command to run")
     command = list(command)
 
+    # Every namespace. --share-net is the ONLY way this machine's network comes
+    # back, and only when the profile asks for it.
+    isolation = ["--unshare-all"]
+    if private_net:
+        # The run's private network (private_net.py): run() has already put
+        # bubblewrap into the run's own user and network namespaces, so no new
+        # user or network namespace here (in a new one the program would hold
+        # nothing over the private network). Every capability goes but
+        # CAP_NET_RAW, which counts only in that network: raw packets, whose
+        # one way out is root's filtered cable.
+        isolation = ["--unshare-ipc", "--unshare-pid", "--unshare-uts", "--unshare-cgroup-try",
+                     "--cap-drop", "ALL", "--cap-add", "CAP_NET_RAW"]
+
     uid, gid = os.getuid(), os.getgid()
     name = "agent"
     argv: list[str] = [
@@ -337,9 +349,7 @@ def build_argv(command: list[str], profile: SandboxProfile, *,
         "--proc", "/proc",
         "--dev", "/dev",
         "--tmpfs", "/tmp",
-        # Every namespace. --share-net is the ONLY way network comes back,
-        # and only when the profile asks for it.
-        "--unshare-all",
+        *isolation,
         # Die with the parent, and detach from the controlling terminal so
         # the program cannot reach the operator's tty.
         "--die-with-parent",
@@ -352,18 +362,7 @@ def build_argv(command: list[str], profile: SandboxProfile, *,
         "--setenv", "LC_ALL", "C.UTF-8",
         "--hostname", "sandbox",
     ]
-    if private_net:
-        # The run's private network (private_net.py): run() has already put
-        # bubblewrap into the run's own user and network namespaces, so no new
-        # user or network namespace here (in a new one the program would hold
-        # nothing over the private network). Every capability goes but
-        # CAP_NET_RAW, which counts only in that network: raw packets, whose
-        # one way out is root's filtered cable.
-        argv[argv.index("--unshare-all")] = "--unshare-ipc"
-        argv[argv.index("--die-with-parent"):argv.index("--die-with-parent")] = [
-            "--unshare-pid", "--unshare-uts", "--unshare-cgroup-try",
-            "--cap-drop", "ALL", "--cap-add", "CAP_NET_RAW"]
-    elif profile.network:
+    if profile.network and not private_net:
         argv.append("--share-net")
 
     files: list[tuple[int, bytes]] = [

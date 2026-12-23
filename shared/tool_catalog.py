@@ -123,25 +123,28 @@ def resolved_name(path: str | None) -> str | None:
     return os.path.basename(os.path.realpath(path)) if path else None
 
 
+def _refusal(name: str, path: str | None, refused: set[str]) -> str:
+    if is_blocked(name, refused):
+        return (f"'{name}' can never be given to an agent: it is a shell, interpreter, privilege or "
+                f"system tool, or on the never-allowed list.")
+    real = resolved_name(path)
+    if real and is_blocked(real, refused):
+        return f"'{name}' is the same program as '{real}', which can never be given to an agent."
+    return ""
+
+
 def refused_program(name: str, base: dict) -> str:
     """Why `name` can never be given to an agent, or '' when it may be: a
     shell, interpreter, privilege or system tool, or on the never-list, by the
     typed name AND by what it resolves to (a symlink or alternatives entry)."""
-    refused = _refused_names(base)
-    if is_blocked(name, refused):
-        return (f"'{name}' can never be given to an agent: it is a shell, interpreter, privilege or "
-                f"system tool, or on the never-allowed list.")
-    real = resolved_name(which_program(name))
-    if real and is_blocked(real, refused):
-        return f"'{name}' is the same program as '{real}', which can never be given to an agent."
-    return ""
+    return _refusal(name, which_program(name), _refused_names(base))
 
 
 def installed_programs(base: dict) -> list[str]:
     """Every installed program an admin may give a built agent (user's
     decision, 2026-12-17: any installed program but the block-list and the
     never-list), by name, sorted. Only the standard system folders are read."""
-    names: set[str] = set()
+    found: dict[str, str] = {}          # name -> path, the first folder's as in a PATH lookup
     for d in SEARCH_PATH.split(":"):
         try:
             entries = os.scandir(d)
@@ -149,22 +152,14 @@ def installed_programs(base: dict) -> list[str]:
             continue
         with entries:
             for e in entries:
-                if NAME_RE.match(e.name) and e.name not in names:
+                if NAME_RE.match(e.name) and e.name not in found:
                     try:
                         if e.is_file() and os.access(e.path, os.X_OK):
-                            names.add(e.name)
+                            found[e.name] = e.path
                     except OSError:
                         continue
     refused = _refused_names(base)
-    out = []
-    for n in sorted(names):
-        if is_blocked(n, refused):
-            continue
-        real = resolved_name(shutil.which(n, path=SEARCH_PATH))
-        if real and is_blocked(real, refused):
-            continue
-        out.append(n)
-    return out
+    return [n for n in sorted(found) if not _refusal(n, found[n], refused)]
 
 
 def validate_entry(entry, base: dict, *, existing: set[str] | None = None) -> dict:

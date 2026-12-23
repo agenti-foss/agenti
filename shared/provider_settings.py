@@ -54,9 +54,7 @@ def main(argv=None):
             record_path = root / "org" / ec.ORG_ENGAGEMENT_FILENAME
             policy = ec.resolve_policy(ec.read_record(record_path) if record_path.exists() else None)
             names: dict = {}
-            models = mr.list_models(p.name, api_key=values.get(p.key_env, ""),
-                                    base_url=values.get(p.base_url_env, "") if p.base_url_env else "",
-                                    relay="http://" + paths.relay_addr(), names=names)
+            models = mr.key_models(p, values, relay="http://" + paths.relay_addr(), names=names)
             offered = models if args.all else [m for m in models if mr.allowed(m, policy["allowed_models"])]
             menu = mr.menu(p.name, offered, names, policy.get("model_prices"), dated_twins=args.all)
             # "models": the plain names, as before; "menu": what a person picks

@@ -348,12 +348,8 @@ def _unchecked_programs() -> list[str]:
     (recon_runner refuses the field on one)."""
     if MASTER_DIR.parent != paths.built_agents(AGENTI_ROOT):
         return []
-    try:
-        data = json.loads((MASTER_DIR / "manifest.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
-    names = data.get("unchecked") if isinstance(data, dict) else None
-    return sorted(n for n in names if isinstance(n, str)) if isinstance(names, list) else []
+    import run_coverage
+    return sorted(run_coverage.manifest_unchecked(MASTER_DIR / "manifest.json"))
 
 
 def _manifest_tools() -> tuple[str | None, list[str]] | None:
@@ -371,45 +367,48 @@ def _manifest_tools() -> tuple[str | None, list[str]] | None:
 
 def check_sandbox() -> None:
     """A file-analysis agent runs every program inside bubblewrap, with a
-    syscall filter. If the sandbox cannot start here, the agent would be
-    refused at its first analysis; say so before the run spends anything.
-    Nothing else needs it.
+    syscall filter; so does a built agent with programs whose options are not
+    checked, on the run's private network. If the sandbox cannot start here,
+    the agent would be refused at its first program; say so before the run
+    spends anything. Nothing else needs it.
 
     This runs the REAL sandbox (shared/sandbox.py), not a hand-built bubblewrap
     command: a probe that differs from what a run does can pass while a run
     fails, and the filter is part of what must start."""
-    unchecked = _unchecked_programs()
-    if agent_scope_kind() != "files" and not unchecked:
-        return
-    import sandbox
+    unchecked = ", ".join(_unchecked_programs())
     if unchecked:
-        # They run on the run's private network (private_net.py, made by the
-        # start): probe through it, and see its route.
         pnet = os.environ.get("AGENTI_PRIVATE_NET", "")
         if not pnet:
-            add(False, "sandbox", f"{', '.join(unchecked)} (options not checked) run only on the run's private "
+            add(False, "sandbox", f"{unchecked} (options not checked) run only on the run's private "
                 "network, and this run has none (no pnet.conf): start it with sudo agenti <agent> start, which "
                 "makes it")
             return
         ip = next((p for p in ("/usr/sbin/ip", "/usr/bin/ip", "/sbin/ip") if os.path.exists(p)), "/usr/sbin/ip")
-        command, profile = [ip, "-4", "route", "show", "default"], "recon"
-    else:
-        pnet, command, profile = "", ["/usr/bin/true"], "light"
+        probe = _sandbox_probe([ip, "-4", "route", "show", "default"], "recon", Path(pnet))
+        if probe and "default via" not in probe.stdout:
+            add(False, "sandbox", f"the run's private network has no route out ({probe.stdout.strip()[:120] or 'empty'}): "
+                "start the run again; sudo agenti verify checks that this machine can make one")
+        elif probe:
+            add(True, "sandbox", f"bubblewrap can create the sandbox for {unchecked} (options not checked) "
+                "on the run's private network, with its syscall filter")
+    elif agent_scope_kind() == "files" and _sandbox_probe(["/usr/bin/true"], "light"):
+        add(True, "sandbox", "bubblewrap can create the analysis sandbox, with its syscall filter")
+
+
+def _sandbox_probe(command: list[str], profile: str, private_net: Path | None = None):
+    """The result of `command` in the sandbox, or None once a sandbox that
+    cannot start has been reported."""
+    import sandbox
     try:
-        probe = sandbox.run(command, profile, private_net=Path(pnet) if pnet else None)
+        probe = sandbox.run(command, profile, private_net=private_net)
     except sandbox.SandboxUnavailable as e:
         add(False, "sandbox", f"{e}")
-        return
-    if probe.ok and unchecked and "default via" not in probe.stdout:
-        add(False, "sandbox", f"the run's private network has no route out ({probe.stdout.strip()[:120] or 'empty'}): "
-            "start the run again; sudo agenti verify checks that this machine can make one")
-    elif probe.ok:
-        add(True, "sandbox", (f"bubblewrap can create the sandbox for {', '.join(unchecked)} (options not checked) "
-                              "on the run's private network, with its syscall filter") if unchecked
-            else "bubblewrap can create the analysis sandbox, with its syscall filter")
-    else:
-        add(False, "sandbox", f"bubblewrap cannot start under this unit ({probe.stderr.strip()[:200] or probe.exit_code}) — "
-            f"the unit needs CAP_SYS_ADMIN in its bounding set; re-render it: sudo dpkg-reconfigure agenti")
+        return None
+    if probe.ok:
+        return probe
+    add(False, "sandbox", f"bubblewrap cannot start under this unit ({probe.stderr.strip()[:200] or probe.exit_code}) — "
+        f"the unit needs CAP_SYS_ADMIN in its bounding set; re-render it: sudo dpkg-reconfigure agenti")
+    return None
 
 
 def check_tools() -> None:

@@ -46,7 +46,7 @@ from pathlib import Path
 
 # The engagement module itself is chosen by the run profile and imported in
 # configure(); only the helpers that consume it are imported statically here.
-from engagement_context import (build_system_prompt, outside_window,
+from engagement_context import (INTRUSIVE_CAPABILITY, build_system_prompt, outside_window,
                                 load_engagement, EngagementError)
 import agent_runtime
 import paths
@@ -80,8 +80,6 @@ TOOL_PURPOSES: dict = {}
 # Programs whose options this agent runs unchecked (a BUILT agent's, admin's
 # choice; never a shipped agent's: enum stays recon-only, user 2026-12-17).
 UNCHECKED: frozenset = frozenset()
-# The engagement capability such an agent needs ("Intrusive testing allowed").
-INTRUSIVE_CAPABILITY = "exploit"
 
 
 SCAN_DIR: Path | None = None                 # set by configure(); full raw outputs

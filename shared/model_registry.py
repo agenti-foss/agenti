@@ -225,12 +225,11 @@ def price_for(name: str, model_prices: dict | None) -> Price | None:
     return table.get(model) or table.get(_DATED.sub("", model))
 
 
-def cost_usd(price, prompt_tokens: int, completion_tokens: int, cached_tokens: int = 0) -> float:
+def cost_usd(price: Price, prompt_tokens: int, completion_tokens: int, cached_tokens: int = 0) -> float:
     """What one request cost. `prompt_tokens` counts all input, `cached_tokens`
     the part of it the provider served from its cache (at the cached rate). A
     long request (input above the price's threshold) is charged at the long
     rates for all of it, as providers do."""
-    price = price if isinstance(price, Price) else Price(*price)
     if price.above and prompt_tokens > price.above:
         pin, pout, pc = price.long_input, price.long_output, price.long_cached
     else:
@@ -252,7 +251,16 @@ _NOT_AGENTS = re.compile(r"(^|-)(tts|transcribe|diarize|audio|realtime|embedding
                          re.IGNORECASE)
 _LOWER_WORDS = {"mini", "nano", "preview", "latest"}
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
-EFFORT_LABELS = {"low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra", "max": "Max"}
+# Claude's families: the levels from a version on, newest first (none before the
+# last). A family's plain entry, (), covers every version.
+_ALL, _NO_XHIGH, _TO_HIGH = EFFORT_LEVELS, ("low", "medium", "high", "max"), ("low", "medium", "high")
+_CLAUDE_EFFORT = {
+    "fable": (((), _ALL),),
+    "mythos": (((), _ALL),),
+    "opus": (((4, 7), _ALL), ((4, 6), _NO_XHIGH), ((4, 5), _TO_HIGH)),
+    "sonnet": (((5,), _ALL), ((4, 6), _NO_XHIGH)),
+    "haiku": (((5,), _ALL),),
+}
 # The everyday model of each provider, chosen first in a fresh browser (not
 # the dearest of the list): the family the providers' own apps start on.
 RECOMMENDED_FAMILY = {"anthropic": "opus", "openai": "sol"}
@@ -311,97 +319,95 @@ def display_name(provider: str, model: str, api_name: str = "") -> str:
 
 def effort_levels(provider: str, model: str) -> list[str]:
     """The effort settings a model accepts ([] = none: the menu hides the
-    chooser and a start refuses --effort). Claude: the effort parameter
-    (Opus 4.5: low-high; Opus/Sonnet 4.6: + max; 4.7 and later, Sonnet 5,
-    Haiku 5.5, Fable, Mythos: all five; Sonnet/Haiku 4.5: none). OpenAI:
+    chooser and a start refuses --effort). Claude: _CLAUDE_EFFORT. OpenAI:
     reasoning.effort on its reasoning models (GPT-5 and later, the o-series),
     xhigh from GPT-5.2."""
     family, ver = _version(model)
     if provider == "anthropic":
-        if family in ("fable", "mythos"):
-            return list(EFFORT_LEVELS)
-        if not ver:
-            return []
-        if family == "opus":
-            if ver >= (4, 7):
-                return list(EFFORT_LEVELS)
-            if ver >= (4, 6):
-                return ["low", "medium", "high", "max"]
-            return ["low", "medium", "high"] if ver >= (4, 5) else []
-        if family == "sonnet":
-            if ver >= (5,):
-                return list(EFFORT_LEVELS)
-            return ["low", "medium", "high", "max"] if ver >= (4, 6) else []
-        if family == "haiku":
-            return list(EFFORT_LEVELS) if ver >= (5,) else []
-        return []
-    if provider == "openai":
-        if not ver or not (family.startswith("gpt") or family.startswith("o")):
-            return []
-        if family.startswith("gpt") and ver < (5,):
-            return []
-        levels = ["low", "medium", "high"]
-        return levels + ["xhigh"] if family.startswith("gpt") and ver >= (5, 2) else levels
+        return next((list(levels) for since, levels in _CLAUDE_EFFORT.get(family, ()) if ver >= since), [])
+    if provider == "openai" and ver:
+        if family.startswith("gpt") and ver >= (5,):
+            return [*_TO_HIGH, "xhigh"] if ver >= (5, 2) else list(_TO_HIGH)
+        if family.startswith("o"):
+            return list(_TO_HIGH)
     return []
+
+
+def effort_problem(model: str, effort: str) -> str:
+    """Why `model` cannot run at `effort`, with what it takes; '' = it can."""
+    levels = effort_levels(*split(model))
+    if effort in levels:
+        return ""
+    return (f"effort '{effort}' is not one {model} takes"
+            + (f" (it takes: {', '.join(levels)})" if levels else "; it has no effort setting, so leave --effort out"))
+
+
+@dataclass(eq=False)
+class _Row:
+    """One model on its way into the menu."""
+    id: str
+    name: str
+    effort: list
+    price: Price | None
+    family: str
+    ver: tuple
+    dated: bool
+
+    def newest_first(self) -> tuple:
+        return (not self.ver, tuple(-x for x in self.ver), self.dated, self.name)
+
+
+def _main_rows(rows: list[_Row]) -> list[_Row]:
+    """The newest model of each family of the newest generation; every row
+    when there are no generations to sort by (a model server's own names)."""
+    major = max((r.ver[0] for r in rows if r.ver and not r.dated), default=None)
+    if major is None:
+        return rows
+    newest = [r for r in rows if r.ver and r.ver[0] == major]
+    # A family that only extends another of the same generation is a variant of it
+    # (gpt-luna-healthcare of gpt-luna, gpt-pro of gpt): it waits under More, as in
+    # the providers' own apps.
+    families = {r.family for r in newest}
+    best: dict[str, _Row] = {}
+    for r in newest:
+        if r.dated or any(r.family.startswith(f + "-") for f in families):
+            continue
+        if r.family not in best or r.ver > best[r.family].ver:
+            best[r.family] = r
+    return list(best.values())
 
 
 def menu(provider: str, models: list[str], names: dict | None = None,
          model_prices: dict | None = None, *, dated_twins: bool = False) -> list[dict]:
     """The models a person can pick, in menu order: each {id, name, group
-    ("main" | "more"), effort, priced}. Main = the newest model of each family
-    from the newest generation (the way the Claude and ChatGPT apps list
-    them), most capable (dearest) first; More = everything else, newest first.
+    ("main" | "more"), effort, priced, recommended}. Main = the newest model of
+    each family from the newest generation (the way the Claude and ChatGPT apps
+    list them), most capable (dearest) first; More = everything else, newest
+    first. Recommended: chosen first when a browser has no remembered model.
     A dated snapshot whose undated name is listed too ("gpt-5.5-2026-04-23"
     beside "gpt-5.5") is left out unless dated_twins: the launch menu read as
     every model twice; Settings' checkbox list keeps them, and "Other model…"
     still takes one."""
     names = names or {}
+    listed = {full.removeprefix(provider + ":") for full in models}
     rows = []
-    listed = {(m.split(":", 1)[1] if m.startswith(provider + ":") else m) for m in models}
     for full in models:
-        bare = full.split(":", 1)[1] if full.startswith(provider + ":") else full
-        if not agent_capable(provider, bare):
-            continue
-        if not dated_twins and _DATED.search(bare) and _DATED.sub("", bare) in listed:
+        bare = full.removeprefix(provider + ":")
+        dated = bool(_DATED.search(bare))
+        if not agent_capable(provider, bare) or (dated and not dated_twins and _DATED.sub("", bare) in listed):
             continue
         family, ver = _version(bare)
-        price = price_for(full if ":" in full or provider == "anthropic" else f"{provider}:{full}", model_prices) \
-            if provider != "local" else (0.0, 0.0)
-        rows.append({"id": full, "bare": bare, "family": family, "ver": ver, "dated": bool(_DATED.search(bare)),
-                     "name": display_name(provider, bare, names.get(full, "") or names.get(bare, "")),
-                     "effort": effort_levels(provider, bare), "price": price})
-    newest_major = max((r["ver"][0] for r in rows if r["ver"] and not r["dated"]), default=None)
-    # A family that only extends another of the same generation is a variant of it
-    # (gpt-luna-healthcare of gpt-luna, gpt-pro of gpt): it waits under More, as in
-    # the providers' own apps.
-    families = {r["family"] for r in rows if r["ver"] and r["ver"][0] == newest_major}
-    variant = {f for f in families if any(f != g and f.startswith(g + "-") for g in families)}
-    best: dict = {}
-    for r in rows:
-        if r["dated"] or not r["ver"] or r["ver"][0] != newest_major or r["family"] in variant:
-            continue
-        if r["family"] not in best or r["ver"] > best[r["family"]]["ver"]:
-            best[r["family"]] = r
-    main = {id(r) for r in best.values()}
-    if provider == "local" or newest_major is None:
-        main = {id(r) for r in rows}          # a model server's own names: no generations to sort by
-    out = []
-    for r in rows:
-        out.append({"id": r["id"], "name": r["name"], "group": "main" if id(r) in main else "more",
-                    "effort": r["effort"], "priced": r["price"] is not None,
-                    "recommended": False,
-                    "_family": r["family"],
-                    "_key": (0 if id(r) in main else 1, -(r["price"][0] if r["price"] else 0) if id(r) in main else 0,
-                             0 if r["ver"] else 1, tuple(-x for x in r["ver"]), r["dated"], r["name"])})
-    out.sort(key=lambda d: d["_key"])
-    mains = [d for d in out if d["group"] == "main"]
-    pick = next((d for d in mains if d["_family"].rsplit("-", 1)[-1] == RECOMMENDED_FAMILY.get(provider)), mains[0] if mains else None)
-    if pick:
-        pick["recommended"] = True           # chosen first when this browser has no remembered model
-    for d in out:
-        d.pop("_key")
-        d.pop("_family")
-    return out
+        rows.append(_Row(full, display_name(provider, bare, names.get(full, "") or names.get(bare, "")),
+                         effort_levels(provider, bare), price_for(f"{provider}:{bare}", model_prices),
+                         family, ver, dated))
+    main = sorted(rows if provider == "local" else _main_rows(rows),
+                  key=lambda r: (-(r.price.input if r.price else 0), *r.newest_first()))
+    more = sorted((r for r in rows if r not in main), key=_Row.newest_first)
+    pick = next((r for r in main if r.family.rsplit("-", 1)[-1] == RECOMMENDED_FAMILY.get(provider)),
+                main[0] if main else None)
+    return [{"id": r.id, "name": r.name, "group": group, "effort": r.effort, "priced": r.price is not None,
+             "recommended": r is pick}
+            for group, part in (("main", main), ("more", more)) for r in part]
 
 
 # ---------------------------------------------------------------------------
@@ -511,6 +517,13 @@ def _read_by(response, deadline: float) -> bytes:
         chunks.append(chunk)
         total += len(chunk)
     return b"".join(chunks)[:MODELS_MAX_BYTES]
+
+
+def key_models(p: Provider, values: dict, *, relay: str, names: dict | None = None) -> list[str]:
+    """list_models for one resolved set of provider settings (key, address)."""
+    return list_models(p.name, api_key=values.get(p.key_env, ""),
+                       base_url=values.get(p.base_url_env, "") if p.base_url_env else "",
+                       relay=relay, names=names)
 
 
 def list_models(provider: str, *, api_key: str = "", base_url: str = "",
