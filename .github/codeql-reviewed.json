@@ -294,6 +294,30 @@
    "path": "shared/private_net.py",
    "line": "os.chmod(d / \"info.json\", 0o640)",
    "reason": "The private network's info (interface, its 198.18.x addresses, the run's scope networks): root-written, readable by agenti-run, which reads the inside address from it to keep the network awake. Nothing secret; the scope is already in the run's own root-owned markers."
+  },
+  {
+   "rule": "py/overly-permissive-file",
+   "path": "shared/price_list.py",
+   "line": "os.chmod(tmp, 0o644)",
+   "reason": "The verified price list, its signed original and the last check's outcome: public prices, model names and error text, nothing secret. Root-written; runs (agenti-run) and the API (agenti-api) read them, and nobody else can write them (readers refuse a list others could write)."
+  },
+  {
+   "rule": "py/overly-permissive-file",
+   "path": "shared/price_list.py",
+   "line": "os.chmod(d, 0o755)",
+   "reason": "/var/lib/agenti/prices, root-owned: runs and the API open the price list in it. Only root can add or replace files."
+  },
+  {
+   "rule": "py/overly-permissive-file",
+   "path": "shared/test_price_list.py",
+   "line": "os.chmod(mr.signed_price_list_path(), 0o666)",
+   "reason": "A test, on a file in its own temporary folder: proves a price list that others could write is ignored."
+  },
+  {
+   "rule": "py/overly-permissive-file",
+   "path": "shared/test_price_list.py",
+   "line": "os.chmod(mr.signed_price_list_path(), 0o644)",
+   "reason": "A test, on a file in its own temporary folder: the same list is used again once only its owner can write it."
   }
  ]
 }

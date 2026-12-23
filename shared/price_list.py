@@ -141,7 +141,7 @@ def installed() -> dict | None:
 
 def _write(path: Path, data: bytes) -> None:
     tmp = path.with_name(path.name + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o644)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
     with os.fdopen(fd, "wb") as f:
         f.write(data)
         f.flush()
@@ -254,7 +254,9 @@ def update(root: Path, enabled: bool, *, fetcher=fetch, models=check_models, now
         check["result"] = install(doc, payload, blob)
         check["ok"] = True
         check["list"] = {"as_of": doc["as_of"], "signed_at": doc["signed_at"], "serial": doc["serial"]}
-    except (OSError, ValueError, urllib.error.URLError) as e:
+    except urllib.error.HTTPError as e:
+        check["error"] = f"GitHub answered {e.code} ({e.reason}) for the price list"[:300]
+    except (OSError, ValueError) as e:
         check["error"] = str(getattr(e, "reason", None) or e)[:300]
     found = models(root)
     st = {"last_check": check, "unpriced": found["unpriced"], "models_note": found["note"],

@@ -15,6 +15,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import urllib.error
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -144,6 +145,13 @@ r = pl.update(work, True, fetcher=offline, models=no_models)
 check("a failed download is reported and keeps the prices",
       (r["outcome"], "unreachable" in r["last_check"]["error"], mr.price_for("openai:gpt-6.2-sol", None)[:2]),
       ("failed", True, (3.0, 12.0)))
+def missing(url):
+    raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+
+
+check("an HTTP refusal says who answered what",
+      pl.update(work, True, fetcher=missing, models=no_models)["last_check"]["error"],
+      "GitHub answered 404 (Not Found) for the price list")
 if os.geteuid() != 0:
     check("--update needs root", pl.main(["--root", str(work), "--enabled", "--update"]), 1)
 check("showing the state needs nothing", pl.main(["--root", str(work), "--json"]), 0)
