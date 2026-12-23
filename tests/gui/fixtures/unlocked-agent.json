@@ -50,7 +50,7 @@
       "programs": [
        "HTTP/HTTPS GET (target)",
        "HTTP/HTTPS GET (outside sites)",
-       "Brave Search API"
+       "The AI provider's web search"
       ],
       "unchecked": []
      },

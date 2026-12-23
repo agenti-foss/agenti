@@ -27,6 +27,7 @@ from typing import Any, Callable
 import agent_runtime
 import model_registry
 import model_session
+import run_meter
 import run_report
 import state
 from agent_runtime import Profile
@@ -309,6 +310,8 @@ async def run_session(s: Session) -> int:
     _used = {"turns": 0, "cost": 0.0}   # pump_channels' own cap accounting for this run
     _guard = _FollowupGuard(profile, _used, model_registry.price_for(
         profile.model, agent_runtime.run_model_prices(s.org_dir)) if profile.model else None)
+    meter = s.subagents.meter if s.subagents else run_meter.Meter(profile.max_budget_usd)
+    agent_runtime.bind_run_meter(meter)
     launched_by = agent_runtime.read_launched_by(agent_dir)
     launched_via = agent_runtime.read_launched_via(agent_dir)
     # A resume continues the PREVIOUS conversation: the CLI
@@ -471,12 +474,15 @@ async def run_session(s: Session) -> int:
                                 except Exception as e:
                                     print(f"[warn] state tracking: {e}")
                             tracker.track(message)
-                            if s.subagents and s.subagents.meter.note("main", message, client, _guard.price) \
+                            # The engine holds its own conversation to the cap; this
+                            # adds what subagents and web searches spent.
+                            if meter.note("main", message, client, _guard.price) and meter.others() > 0 \
                                     and type(message).__name__ == "AssistantMessage":
                                 reason = "max_budget"
-                                note = ("Run ended: the budget cap for this run, which its subagents share, was "
-                                        "reached before the task finished. The report has what was recorded until then.")
-                                print("\n[CAPS] the run and its subagents reached the budget cap; stopping.")
+                                note = ("Run ended: the budget cap for this run, which its subagents and web searches "
+                                        "share, was reached before the task finished. The report has what was "
+                                        "recorded until then.")
+                                print("\n[CAPS] the run as a whole reached its budget cap; stopping.")
                                 await client.interrupt()
                             capped = _guard.over(message)
                             if capped:
@@ -513,7 +519,7 @@ async def run_session(s: Session) -> int:
                                 and not agent_runtime.operator_wait_expired()):
                             news = await s.subagents.collect()
                             if (agent_runtime.resource_cap_reason(result) or _used["turns"] >= profile.max_turns
-                                    or s.subagents.meter.left() <= 0):
+                                    or meter.left() <= 0):
                                 continue
                             followup = (f"{news}\n\nCarry on with what is left to do (wait_for_subagents while any is "
                                         f"at work), then give your final summary for the whole run.")
@@ -586,8 +592,8 @@ async def run_session(s: Session) -> int:
         # so (engine_openai); the report shows that, not the last query's.
         if getattr(result, "session_cost_usd", None) is not None:
             result.total_cost_usd = result.session_cost_usd
-        if s.subagents and result.total_cost_usd is not None:
-            result.total_cost_usd += s.subagents.cost()
+        if result.total_cost_usd is not None:
+            result.total_cost_usd += meter.others()
         cost = ("~$%.4f" % result.total_cost_usd
                 if result.total_cost_usd is not None else "unknown")
         print(f"  stop reason : subtype={_j(result.subtype)} "

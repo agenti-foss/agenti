@@ -37,14 +37,12 @@ Standard library only.
 from __future__ import annotations
 
 import asyncio
-import http.client
 import json
 import re
 import os
 import secrets
 import time
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import agent_tools
 import model_registry
@@ -52,70 +50,11 @@ import redaction
 from model_session import (AssistantMessage, EngineError, ResultMessage, SessionSpec,
                            SystemMessage, TextBlock, ToolResultBlock, ToolUseBlock,
                            UserMessage, require_same_provider)
+from provider_http import ProviderRefused
+from provider_http import post_json as _post_json
 
 TIMEOUT_S = 600              # one model call; the run's wall clock bounds the whole
-MAX_REPLY_BYTES = 8_000_000
 CONVERSATION = "conversation.json"
-
-
-_TLS = None
-
-
-def _tls():
-    """One verifying TLS context per process (loading the CA bundle is the
-    costly part); each turn still opens its own connection, so the relay
-    checks the destination every time."""
-    global _TLS
-    if _TLS is None:
-        import ssl
-        _TLS = ssl.create_default_context()
-    return _TLS
-
-
-def _post_json(url: str, body: dict, headers: dict, relay: str, timeout: float) -> dict:
-    """POST JSON, through the relay's CONNECT tunnel when there is one (http
-    and https alike: the relay only tunnels, it never reads the traffic)."""
-    u = urlsplit(url)
-    https = u.scheme == "https"
-    host, port = u.hostname or "", u.port or (443 if https else 80)
-    tls = {"context": _tls()} if https else {}
-    cls = http.client.HTTPSConnection if https else http.client.HTTPConnection
-    if relay:
-        r = urlsplit(relay if "://" in relay else f"http://{relay}")
-        conn = cls(r.hostname, r.port or 80, timeout=timeout, **tls)
-        conn.set_tunnel(host, port)
-    else:
-        conn = cls(host, port, timeout=timeout, **tls)
-    path = (u.path or "/") + (f"?{u.query}" if u.query else "")
-    try:
-        conn.request("POST", path, body=json.dumps(body).encode(),
-                     headers={"Content-Type": "application/json", "User-Agent": "agenti", **headers})
-        resp = conn.getresponse()
-        raw = resp.read(MAX_REPLY_BYTES + 1)
-    finally:
-        conn.close()
-    if len(raw) > MAX_REPLY_BYTES:
-        raise EngineError("the model's reply was unexpectedly large; refused")
-    try:
-        data = json.loads(raw or b"{}")
-    except ValueError:
-        data = {}
-    if resp.status >= 400:
-        err = data.get("error")
-        msg = (err.get("message") if isinstance(err, dict) else err) or raw[:300].decode("utf-8", "replace")
-        code = (err.get("code") or err.get("type")) if isinstance(err, dict) else ""
-        raise ProviderRefused(resp.status, str(code or ""), str(msg))
-    return data
-
-
-class ProviderRefused(EngineError):
-    """The provider answered with an error. OpenAISession turns it into
-    model_registry.provider_problem's plain sentence, which knows the
-    provider and the model; this class only carries what came back."""
-
-    def __init__(self, status: int, code: str, message: str):
-        super().__init__(model_registry.provider_problem("", status, code, message))
-        self.status, self.code, self.message = status, code, message
 
 
 # ---------------------------------------------------------------------------

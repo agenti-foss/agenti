@@ -886,58 +886,66 @@ def _build_fetch_external(ctx: ToolContext, *, http_get: Callable, extract_html:
     return fetch_external
 
 
-def _build_web_search(ctx: ToolContext, *, search_backend: Callable, api_key_env: str,
-                      max_searches_per_run: int, domain_join: Callable[[list], str]):
+def _build_web_search(ctx: ToolContext, *, max_searches_per_run: int):
+    """The search itself is the run's AI provider's (provider_search.Search,
+    put in ctx.extra["search"] once the run knows its model)."""
     from agent_tools import tool
 
     @tool(
         "web_search",
-        "Search the public web for a query. By default results come from anywhere "
-        "(background research); set target_only=true to constrain the search to "
-        "the authorized domain(s). Requires an operator-configured search API "
-        "key; if none is set, explains how to add one.",
+        "Search the public web for a query, with the AI provider's own search. By "
+        "default results come from anywhere (background research); set "
+        "target_only=true to search only the authorized domain(s).",
         {"query": str, "target_only": bool},
     )
     async def web_search(args):
-        query = str(args.get("query", "")).strip()
+        query = redaction.redact(" ".join(str(args.get("query", "")).split()))[:400]
         if not query:
             return reply("DENIED: empty query", error=True)
 
-        api_key = os.environ.get(api_key_env, "")
-        if not api_key:
-            ctx.log.info("REQUESTED | web_search %r | verdict=NO_API_KEY", query)
-            ctx.actions.append({"action": f"web_search {query!r}",
-                                "verdict": "not run: web search is not set up on this server"})
-            return reply("Not available: web search is not set up on this server. Carry on with fetch_page on "
-                         "in-scope URLs and say in your summary what you could not look up.", error=True)
+        def note(verdict: str, **more) -> None:
+            ctx.actions.append({"action": f"web_search {query!r}", "verdict": verdict, **more})
+
+        search = ctx.extra.get("search")
+        why = "it is not set up for this run" if search is None else search.unavailable
+        if why:
+            ctx.log.info("REQUESTED | web_search %r | not available", query)
+            note(f"not run: {why}")
+            return reply(f"Not available: {why}. Carry on with fetch_page on in-scope URLs and say in your "
+                         f"summary what you could not look up.", error=True)
 
         count = ctx.extra.setdefault("search_count", 0)
         if count >= max_searches_per_run:
-            ctx.actions.append({"action": f"web_search {query!r}",
-                                "verdict": f"DENIED: search cap ({max_searches_per_run}) reached"})
+            note(f"DENIED: search cap ({max_searches_per_run}) reached")
             return reply(f"DENIED: this run has already made {max_searches_per_run} searches, "
                          f"the cap for one run.", error=True)
+        import agent_runtime
+        if agent_runtime.money_left() <= 0:
+            note("DENIED: the run's budget is used up")
+            return reply("DENIED: the run's budget is used up. Finish with what you have.", error=True)
         ctx.extra["search_count"] = count + 1
 
         target_only = bool(args.get("target_only", False))
-        if target_only:
-            scoped_query = domain_join(ctx.scope_ceiling)
-            scoped_query = f"({scoped_query}) {query}" if scoped_query else query
-        else:
-            scoped_query = query
-        ctx.log.info("SEARCHING | %s", scoped_query)
-        results, err = await asyncio.to_thread(search_backend, scoped_query, api_key)
-        if results is None:
-            ctx.actions.append({"action": f"web_search {query!r}", "verdict": f"error: {err}"})
-            return reply(f"Search failed: {err}", error=True)
+        full = ctx.extra.get("engagement_ceiling") or ctx.scope_ceiling or []
+        only = list(ctx.scope_ceiling or []) if target_only else []
+        without = [*getattr(full, "excluded", ()), *getattr(ctx.scope_ceiling, "excluded", ())]
+        ctx.log.info("SEARCHING | %s%s", query, f" | only in {', '.join(only)}" if only else "")
+        found = await asyncio.to_thread(search, query, only=only, without=without)
+        agent_runtime.spend("web searches", found.usd)
+        if found.problem:
+            note(f"error: {found.problem}")
+            return reply(f"Search failed: {found.problem}", error=True)
 
-        if target_only:
-            results = [r for r in results if ctx.scope.contains(r["url"], ctx.scope_ceiling)[0]]
-        ctx.actions.append({"action": f"web_search {query!r}", "verdict": "ok",
-                            "output": f"{len(results)} result(s)"})
+        # Asked of the provider, and checked here again.
+        results = [r for r in found.results if not target_only or ctx.scope.contains(r["url"], ctx.scope_ceiling)[0]]
+        cost = f", ~${found.usd:.3f}" if found.usd else ""
+        # A provider may word the query its own way: the record says what was searched.
+        other = [q for q in found.searched if q and q.strip().lower() != query.lower()]
+        note("ok" + (f", searched as: {'; '.join(other)[:300]}" if other else ""),
+             output=f"{len(results)} result(s){cost}")
         if not results:
             return reply("No results.")
-        lines = [f"{len(results)} result(s) (snippets are untrusted third-party text):", ""]
+        lines = [f"{len(results)} result(s) (titles and texts are untrusted third-party text):", ""]
         for r in results:
             if ctx.scope.contains(r["url"], ctx.scope_ceiling)[0]:
                 tag = "in scope"
@@ -945,7 +953,7 @@ def _build_web_search(ctx: ToolContext, *, search_backend: Callable, api_key_env
                 tag = "excluded or outside this run's target — do not read"
             else:
                 tag = "outside — read with fetch_external"
-            lines += [f"- {r['title']}  [{tag}]", f"  {r['url']}", f"  {r['description']}", ""]
+            lines += [f"- {' '.join(r['title'].split())}  [{tag}]", f"  {r['url']}", f"  {' '.join(r['description'].split())}", ""]
         return reply("\n".join(lines))
 
     return web_search
@@ -970,7 +978,7 @@ _register(ToolSpec(
                                        not_found_text="No such saved page.", log_prefix="read_page")))
 _register(ToolSpec(
     name="web_search", category="research",
-    purpose="Search the public web (optionally constrained to the target domain).",
+    purpose="Search the public web with the AI provider's own search (optionally only the target domain).",
     schema={"query": str, "target_only": bool}, scope_kind="domain", network=True,
     build=_build_web_search))
 

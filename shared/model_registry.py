@@ -158,6 +158,7 @@ def allowed(name: str, entries: list[str]) -> bool:
 # ---------------------------------------------------------------------------
 _DATED = re.compile(r"-(\d{4}-\d{2}-\d{2}|\d{8})$")
 _BUILTIN: dict | None = None
+_SEARCH: dict[str, float] = {}
 COST_NOTE = "an estimate: your provider's bill is the exact amount"
 UNPRICED_NOTE = ("not tracked: Agenti knows no price for this model, so the run was bounded by its turn "
                  "and time caps instead of the dollar budget")
@@ -203,9 +204,17 @@ def builtin_prices() -> dict:
             data = json.loads((Path(__file__).resolve().parent / "model-prices.json").read_text())
             _BUILTIN = {p: {m: price for m, v in (data.get(p) or {}).items() if (price := _to_price(v))}
                         for p in PROVIDERS}
+            _SEARCH.update({p: float(v) for p, v in (data.get("search") or {}).items()})
         except (OSError, ValueError, AttributeError):
             _BUILTIN = {p: {} for p in PROVIDERS}
     return _BUILTIN
+
+
+def search_price(provider: str) -> float:
+    """What the provider charges for one built-in web search (USD), beside the
+    tokens the search reads (model-prices.json "search")."""
+    builtin_prices()
+    return _SEARCH.get(provider, 0.0)
 
 
 def price_for(name: str, model_prices: dict | None) -> Price | None:

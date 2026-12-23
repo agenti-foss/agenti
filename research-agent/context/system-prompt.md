@@ -31,8 +31,10 @@ every byte you retrieve stays in context for the rest of the run.
 web_search covers the public web by default; pass target_only=true to limit it
 to the target domain. Results marked "outside" are read with fetch_external;
 results marked "do not read" belong to the engagement but not to this run.
-If it reports no API key is configured, say so in your findings rather than
-treating it as a dead end you can work around.
+Use it: a few well-chosen searches (the domain, the organization's name, its
+people and products as the site gives them) find what the site itself doesn't show.
+Each search costs money, so don't repeat one. If it is not available, say so in
+your summary.
 
 Fetch the home page over https:// and once over http://. From those answers Agenti
 itself checks the certificate, the redirect to HTTPS, the security headers and the

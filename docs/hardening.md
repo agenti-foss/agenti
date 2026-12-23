@@ -68,6 +68,12 @@ of these mechanisms, update its entry here.
   session's spend and stops whoever crosses it (a reply already in flight still bills); an unpriced model is
   held by steps, time and `MAX_TOTAL`. A subagent's closing message reaches the main agent as information,
   headings contained. `stop-subagent` is a root-written marker. Never in a team run.
+- **Web search (2026-12-23, `provider_search.py`):** the run's AI provider's own search, one separate request per
+  search through the relay with the run's key; the agent never holds the provider's tool, so the allow-list,
+  the cap (20), the ledger and the scope marks are Agenti's. The helper that searches has no other tool and
+  sees nothing of the run. OpenAI answers from its index only (`external_web_access` off). Exclusions go out as
+  blocked domains, `target_only` as allowed ones, and results are filtered again here. The query passes
+  `redaction.redact`. The spend goes to the run's one `Meter` (`run_meter.py`).
 - **A catalog program's own rules (2026-12-22):** `tool_catalog.ProgramRule` carries its program; the validator
   applies it to that program's commands only. Turned into plain text it applies to all (refuses more).
 - **Run-written text and files (run-3 F21 F41 F55 F63-F67):** report/help/team-report patterns are linear,

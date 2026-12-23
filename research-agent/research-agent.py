@@ -26,13 +26,11 @@ TOOLS
                      pattern or line range — same shape as enum's read_scan.
   web_search(query, target_only)  Search the public web. By default
                      unconstrained (background research); with
-                     target_only=true the query gets `site:` filters for every
-                     authorized domain AND the results are filtered again in
-                     Python before being returned. Requires an operator-supplied
-                     BRAVE_SEARCH_API_KEY (loaded the same way
-                     ANTHROPIC_API_KEY is — see agent_runtime.load_secrets);
-                     without one it explains that plainly and stops, rather
-                     than silently no-op'ing or crashing.
+                     target_only=true the provider searches only the authorized
+                     domains AND the results are filtered again in Python
+                     before being returned. The search is the one built into the
+                     run's own AI provider (shared/provider_search.py): no other
+                     key or company. A self-hosted model has none, and says so.
 
 RESOLVED-IP CHECK: a domain textually in scope that resolves (via DNS rebinding, or
 infrastructure quietly moved behind a name) to loopback, a private range, or
@@ -47,14 +45,12 @@ real, intended infrastructure — this closes the DNS-rebind/TOCTOU class of
 gap, not the trust model itself.
 
 Auth:     ANTHROPIC_API_KEY, or secrets.env (agent's own key wins over shared).
-          BRAVE_SEARCH_API_KEY (optional — only web_search needs it).
 Run:      sudo agenti research start -t <domain> --model <model>
 """
 
 import argparse
 import hashlib
 import http.client
-import json
 import logging
 import os
 import re
@@ -63,13 +59,14 @@ import time
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urlencode, urljoin, urlsplit
+from urllib.parse import urljoin, urlsplit
 
 from engagement_context import (build_system_prompt, engagement_entries, excluded_networks,
                                 outside_window, load_engagement, EngagementError)
 import agent_runtime
 import paths
 import network_policy
+import provider_search
 import run_report
 import scope_domain
 import session_runner
@@ -97,7 +94,7 @@ SCOPE = DomainScope(agent_name="research")
 EXTERNAL_TOOLS = [
     ("HTTP/HTTPS GET (target)", "fetches in-scope pages directly; redirects are reported, not followed"),
     ("HTTP/HTTPS GET (outside sites)", "read-only background reading of other PUBLIC sites; capped per run, every site listed in the report, private/local addresses refused"),
-    ("Brave Search API", "public web search (optionally limited to the target domain); only if an API key is configured"),
+    ("The AI provider's web search", "public web search, built into Claude and ChatGPT (optionally only the target domain); counted in the run's cost"),
 ]
 
 # Profile has no extra fields for this agent (like enum, unlike trafficmon's
@@ -309,46 +306,11 @@ def _page_filename(url: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# 3. SEARCH  (Brave Search API — a plain REST GET, no SDK, gated behind a key)
-# ---------------------------------------------------------------------------
-_BRAVE_ENDPOINT = "api.search.brave.com"
-
-
-def _brave_search(query: str, api_key: str,
-                  count: int = 10) -> tuple[list[dict] | None, str | None]:
-    conn = http.client.HTTPSConnection(_BRAVE_ENDPOINT, timeout=15)
-    try:
-        path = "/res/v1/web/search?" + urlencode({"q": query, "count": count})
-        conn.request("GET", path, headers={
-            "Accept": "application/json",
-            "X-Subscription-Token": api_key,
-            "User-Agent": USER_AGENT,
-        })
-        resp = conn.getresponse()
-        body = resp.read(500_000)
-        if resp.status != 200:
-            return None, f"search API returned HTTP {resp.status}: {body[:300]!r}"
-        data = json.loads(body)
-        results = []
-        for item in data.get("web", {}).get("results", []):
-            results.append({
-                "title": item.get("title", ""),
-                "url": item.get("url", ""),
-                "description": item.get("description", ""),
-            })
-        return results, None
-    except (OSError, http.client.HTTPException, json.JSONDecodeError) as e:
-        return None, f"{type(e).__name__}: {e}"
-    finally:
-        conn.close()
-
-
-# ---------------------------------------------------------------------------
 # 4. TOOLS — fetch_page / read_page / web_search now live in
 # shared/tool_registry.py. Built below
 # from TOOL_CTX plus the research-specific backends this file still owns:
 # _http_get (redirect-refusing HTTP fetch), _extract (stdlib HTML parsing),
-# _page_filename, and _brave_search — none of that is generic across agents,
+# and _page_filename — none of that is generic across agents,
 # so none of it moved. See shared/test_tool_registry.py for the behavior
 # parity proof against the original inline logic.
 # ---------------------------------------------------------------------------
@@ -356,12 +318,6 @@ import tool_registry
 
 TOOL_CTX = tool_registry.ToolContext(
     log=LOG, actions=EXECUTED_ACTIONS, trim_bytes=TRIM_BYTES, max_return_bytes=MAX_RETURN_BYTES)
-
-
-def _domain_join(domains: list) -> str:
-    """The site: filter construction from the original web_search, factored
-    out only so it can be passed to the registry's build() unchanged."""
-    return " OR ".join(f"site:{d}" for d in domains)
 
 
 # ---------------------------------------------------------------------------
@@ -465,12 +421,11 @@ def configure(profile: Profile) -> Profile:
     PROFILE = profile
 
     # -- credentials ----------------------------------------------------------
-    # ANTHROPIC_API_KEY and (optionally) BRAVE_SEARCH_API_KEY both load from
-    # the same secrets.env file — one mechanism, two keys, no new plumbing.
     agent_runtime.load_secrets(
         agent_runtime.secrets_path_list(profile.data_root, AGENT_NAME, ORG_DIR, SHARED_DIR)
     )
     agent_runtime.require_api_key(AGENT_NAME, profile.model)
+    TOOL_CTX.extra["search"] = provider_search.Search(profile.model, prices=agent_runtime.run_model_prices(ORG_DIR))
 
     # -- the prompt the agent actually sees -----------------------------------
     _this_run = (
@@ -516,10 +471,7 @@ _TOOL_NAMES, _TOOLS = tool_registry.build_tools(
                               "page_filename": _page_filename,
                               "max_external_per_run": MAX_EXTERNAL_FETCHES_PER_RUN,
                               "max_links_shown": MAX_LINKS_SHOWN},
-           "web_search": {"search_backend": _brave_search,
-                          "api_key_env": "BRAVE_SEARCH_API_KEY",
-                          "max_searches_per_run": MAX_SEARCHES_PER_RUN,
-                          "domain_join": _domain_join}})
+           "web_search": {"max_searches_per_run": MAX_SEARCHES_PER_RUN}})
 # The tools every agent shares (agent_runtime.run_tools). ask_operator needs
 # a live StateStore, which does not exist until run(); the holder lets it be
 # built now and read the real one later.

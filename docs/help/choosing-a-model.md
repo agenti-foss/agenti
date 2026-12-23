@@ -135,6 +135,23 @@ run can switch to another Claude model, but not to a ChatGPT one. The new model
 must be allowed at the moment of the switch, and must take the run's effort
 level, if it has one.
 
+## Web search
+
+The research agent searches the web with the search built into Claude and ChatGPT. There is
+nothing to set up: it uses the AI key the run already has, and the searches go to that provider
+and nobody else.
+
+- **What it costs:** the provider charges for each search ($0.01 when this was written) and for
+  the text it reads. A search usually comes to a few cents. It counts in the run's cost and
+  against its budget, and a run makes at most 20.
+- **What it may look at:** any public site, or only your authorized domains when the agent asks
+  for that. Domains the engagement excludes are left out of every search.
+- **What you see:** every search is in the report, with how many results it gave and what it cost.
+- **Self-hosted models** have no built-in search. The run carries on without it and says so.
+
+If a report says web search is **switched off in this account**, whoever manages your Claude
+account can switch it on in the Claude Console, under Settings → Capabilities.
+
 ## When the provider refuses a run
 
 A run that the provider refuses stops in its first seconds, and Launch says

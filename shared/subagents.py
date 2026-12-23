@@ -43,6 +43,7 @@ import model_registry
 import model_session
 import run_report
 import state
+from run_meter import Meter
 from agent_tools import reply, tool
 
 MAX_AT_ONCE = 3
@@ -86,53 +87,6 @@ built from those records, not from your closing message.
 Your FINAL message goes to the main agent, not to a person: at most ten lines. What the host is,
 what matters most, anything that might connect it to other hosts, and what you could not check.
 """
-
-
-class Meter:
-    """What the whole run has spent, against its one budget. A session that
-    knows its own cost says so (`spent_usd`, engine_openai); for the others it
-    is estimated from each reply's token usage at the model's price (cache reads
-    at the cached rate). An unpriced model counts as 0: its engine's own
-    limits, the step limits and the clock still hold it."""
-
-    def __init__(self, cap_usd: float):
-        self.cap = cap_usd
-        self._settled: dict[str, float] = {}      # finished queries, as the engine billed them
-        self._live: dict[str, float] = {}         # the query in flight
-        self._seen: set[str] = set()
-
-    def total(self) -> float:
-        return sum(self._settled.values()) + sum(self._live.values())
-
-    def of(self, who: str) -> float:
-        return self._settled.get(who, 0.0) + self._live.get(who, 0.0)
-
-    def left(self) -> float:
-        return max(self.cap - self.total(), 0.0) if self.cap else float("inf")
-
-    def note(self, who: str, message, session, price) -> bool:
-        """Count one message; True when the run's money is used up."""
-        kind = type(message).__name__
-        if kind == "ResultMessage":
-            cost = model_session.session_cost(message)
-            self._settled[who] = self.of(who) if cost is None else max(cost, self._settled.get(who, 0.0))
-            self._live[who] = 0.0
-        elif kind == "AssistantMessage":
-            spent = getattr(session, "spent_usd", None)
-            if isinstance(spent, (int, float)):
-                self._live[who] = max(float(spent) - self._settled.get(who, 0.0), 0.0)
-            elif price is not None:
-                mid = getattr(message, "message_id", None)
-                usage = getattr(message, "usage", None)
-                if isinstance(usage, dict) and not (mid and mid in self._seen):   # one reply can be several messages
-                    if mid:
-                        self._seen.add(mid)
-                    n = {k: int(usage.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens",
-                                                             "cache_read_input_tokens", "output_tokens")}
-                    cached = n["cache_read_input_tokens"]
-                    self._live[who] = self._live.get(who, 0.0) + model_registry.cost_usd(
-                        price, n["input_tokens"] + n["cache_creation_input_tokens"] + cached, n["output_tokens"], cached)
-        return bool(self.cap) and self.total() >= self.cap
 
 
 @dataclass
@@ -424,9 +378,6 @@ class Pool:
             self.main.set_subagents(self._earlier + [s.row() for s in self.subs])
         except Exception as e:  # noqa: BLE001 - observability, never a reason to fail
             print(f"[warn] state tracking: {e}")
-
-    def cost(self) -> float:
-        return sum(self.meter.of(s.id) for s in self.subs)
 
     def report_section(self) -> list[str]:
         if not self.subs:

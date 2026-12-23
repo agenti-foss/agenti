@@ -1332,6 +1332,24 @@ def findings_text(result) -> str | None:
     return FINDINGS.text() or (getattr(result, "result", None) if result else None)
 
 
+# The run's one budget (run_meter.Meter), bound by session_runner: a tool that
+# spends money of its own (provider_search.py) counts it here.
+_RUN_METER: dict = {"meter": None}
+
+
+def bind_run_meter(meter) -> None:
+    _RUN_METER["meter"] = meter
+
+
+def spend(what: str, usd: float) -> None:
+    if _RUN_METER["meter"] is not None:
+        _RUN_METER["meter"].add(what, usd)
+
+
+def money_left() -> float:
+    return _RUN_METER["meter"].left() if _RUN_METER["meter"] is not None else float("inf")
+
+
 def caps_exhausted(used: dict, profile: Profile, result) -> str | None:
     """A human-readable reason the run must stop, or None to continue.
     `used` is a small mutable dict ({"turns": int, "cost": float}) the
@@ -1351,7 +1369,8 @@ def caps_exhausted(used: dict, profile: Profile, result) -> str | None:
             return "the budget cap was reached"
     if profile.max_turns and used["turns"] >= profile.max_turns:
         return f"the turn cap ({profile.max_turns}) was reached"
-    if profile.max_budget_usd and used["cost"] >= profile.max_budget_usd:
+    others = _RUN_METER["meter"].others() if _RUN_METER["meter"] is not None else 0.0
+    if profile.max_budget_usd and used["cost"] + others >= profile.max_budget_usd:
         return f"the budget cap (${profile.max_budget_usd}) was reached"
     return None
 

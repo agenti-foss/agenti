@@ -38,7 +38,7 @@ doesn't have one"):
   - EXTERNAL_TOOLS = [..]    -> for agents that invoke a FIXED set of external
                                 programs/services rather than an allow-list
                                 (trafficmon's tshark/suricata, research's HTTP
-                                + Brave Search) — declared as strings or
+                                + web search) — declared as strings or
                                 (name, purpose) pairs, since there is no set to
                                 derive them from
   - SCOPE = CIDRScope(..) / DomainScope(..)  -> the scope-boundary kind
