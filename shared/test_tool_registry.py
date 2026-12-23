@@ -438,7 +438,7 @@ web_search_nokey = tr.REGISTRY["web_search"].build(
     max_searches_per_run=2, domain_join=domain_join)
 r = run(web_search_nokey({"query": "x"}))
 check("no API key configured: denied with the setup instructions", r["is_error"], True)
-check("...names the env var", "AGENTI_TEST_NO_SUCH_KEY_XYZ" in r["content"][0]["text"], True)
+check("...says so, and what to do instead", ("not set up" in r["content"][0]["text"], "fetch_page" in r["content"][0]["text"]), (True, True))
 
 os.environ["AGENTI_TEST_SEARCH_KEY"] = "fake-key"
 ctx4 = fresh_ctx(scope=FakeDomainScope(), scope_ceiling=["example.com"])
