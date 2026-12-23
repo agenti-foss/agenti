@@ -9,7 +9,7 @@ The page, the PDF and the Word file are the same report.
 | Section | What it tells you |
 |---|---|
 | **Summary** | How many problems of each severity, a few sentences in plain English, and **What to fix first**. |
-| **Devices** | One entry per device: its address, name, operating system, what it seems to be for, which ports were checked, and every open port with what it is. |
+| **Devices** | One entry per device: its address, name, operating system, what it seems to be for, which ports were checked, and every open port with what it is. For a research run: the **Websites** it read. |
 | **Findings** | A table of everything found, worst first, then one card for each. |
 | **Possible attack paths** | How an attacker might combine the findings, step by step. |
 | **Run details** and the rest | Who authorized the run, the model, every command it ran or was refused, the raw output files and the instructions it had. |

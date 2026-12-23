@@ -904,11 +904,9 @@ def _build_web_search(ctx: ToolContext, *, search_backend: Callable, api_key_env
         if not api_key:
             ctx.log.info("REQUESTED | web_search %r | verdict=NO_API_KEY", query)
             ctx.actions.append({"action": f"web_search {query!r}",
-                                "verdict": "DENIED: no search API key configured"})
-            return reply(f"DENIED: web_search is not configured for this deployment: no {api_key_env} is "
-                         f"set. The operator can add one via the same mechanism as "
-                         f"ANTHROPIC_API_KEY (a line in secrets.env, or an exported env var for a "
-                         f"hand-run). Until then, use fetch_page directly on known in-scope URLs.", error=True)
+                                "verdict": "not run: web search is not set up on this server"})
+            return reply("Not available: web search is not set up on this server. Carry on with fetch_page on "
+                         "in-scope URLs and say in your summary what you could not look up.", error=True)
 
         count = ctx.extra.setdefault("search_count", 0)
         if count >= max_searches_per_run:

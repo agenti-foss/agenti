@@ -194,6 +194,14 @@ check("...in the severities' colours, and labels too", (xml.count('w:fill="B3123
 check("the Word export's severities are the report's", [s.lower() for s in docx.SEVERITY_FILL], list(rr.SEVERITIES))
 css = (Path(__file__).resolve().parent / "gui/css/theme.css").read_text()
 check("...and its colours the page's", all(f"--sev-{n.lower()}: #{c.lower()};" in css for n, c in docx.SEVERITY_FILL.items()))
+r = fresh()
+site = rr.make_record_tools(StateHolder())[0]
+call(site, address="example.com", name="Example.com", role="A website")
+text = "\n".join(rr._devices(r))
+check("a website is not called a device", ("## Websites (1)" in text, "**Website:** example.com" in text, "IP address" in text, "Operating system" in text, "### example.com\n" in text),
+      (True, True, False, False, True))
+call(site, address="10.0.0.5")
+check("...nor a mix only devices", "## Devices and websites (2)" in "\n".join(rr._devices(r)))
 fresh()
 md = rr.compose(HEADER, "## Findings\n\nText only.", body=BODY, footer="x")
 check("nothing recorded: the agent's words are the findings, under one heading", (md.count("## Findings"), "Text only." in md, "## Summary" in md), (1, True, False))

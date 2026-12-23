@@ -49,7 +49,7 @@ from cli_text import inert
 RECORDS_FILE = "records.json"            # in the run's state/ folder
 MAX_DEVICES, MAX_FINDINGS, MAX_PATHS = 1024, 300, 20
 SEVERITIES = ("critical", "high", "medium", "low", "info")
-CONFIDENCE = {"confirmed": "Confirmed: the scan output shows it directly",
+CONFIDENCE = {"confirmed": "Confirmed: the output shows it directly",
               "likely": "Likely: the version or behaviour matches a known problem",
               "possible": "Needs checking: a sign of a problem, not proof"}
 STAGES = ("Reconnaissance", "Initial access", "Execution", "Persistence", "Privilege escalation",
@@ -194,6 +194,10 @@ class AttackPath:
     title: str
     plain: str
     steps: list[tuple[str, str]]         # (stage, what the attacker would do)
+
+
+def _is_ip(address: str) -> bool:
+    return _address_key(address)[0] == 0
 
 
 def _address_key(address: str):
@@ -542,7 +546,8 @@ RECORDING = """\
 ===== HOW THE REPORT IS MADE =====
 Agenti builds the report from what you RECORD, so record as you go, not at the end:
 - record_finding for every weakness you see, however small, the moment you see it. One call per
-  weakness: different services are different findings. An open port by itself is not one. If something is critical, record it at once and KEEP GOING: finish the assessment, so
+  weakness: different services are different findings. An open port by itself is not one, nor is
+  something that is as it should be, nor a check you could not make (say that in your summary). If something is critical, record it at once and KEEP GOING: finish the assessment, so
   every critical problem ends up in the report, not only the first.
 - record_device when you learn a device's name, operating system or role.
 Say what the evidence supports: a version number alone is "likely", not "confirmed". Choose the CVSS
@@ -618,16 +623,20 @@ def _summary(r: Records, words: str, note) -> list[str]:
 def _devices(r: Records) -> list[str]:
     devices = sorted(r.devices.values(), key=lambda d: _address_key(d.address))
     seen, silent = [d for d in devices if not d.silent], [d.address for d in devices if d.silent]
-    L = ["", "---", "", f"## Devices ({len(seen)})"]
+    sites = sum(not _is_ip(d.address) for d in seen)
+    kind = "Devices" if not sites else "Websites" if sites == len(seen) else "Devices and websites"
+    L = ["", "---", "", f"## {kind} ({len(seen)})"]
     if silent:
         L += ["", f"**No answer:** {', '.join(silent[:20])}{f' and {len(silent) - 20} more' if len(silent) > 20 else ''}. "
                   "Nothing came back from there: switched off, not in use, or a firewall drops everything."]
     for d in seen:
-        L += ["", f"### {d.address}{f' · {_line(d.name.split(' (')[0], 40)}' if d.name else ''}", "",
-              f"**IP address:** {d.address}"]
+        ip = _is_ip(d.address)
+        name = "" if d.name.lower() == d.address.lower() else d.name
+        L += ["", f"### {d.address}{f' · {_line(name.split(' (')[0], 40)}' if name else ''}", "",
+              f"**{'IP address' if ip else 'Website'}:** {d.address}"]
         L += [f"**{label}:** {value}" for label, value in (
-            ("Device name", d.name),
-            ("Operating system", f"{d.os}{f' (from {d.os_basis})' if d.os_basis else ''}" if d.os else "Not identified"),
+            ("Device name" if ip else "Name", name),
+            ("Operating system", f"{d.os}{f' (from {d.os_basis})' if d.os_basis else ''}" if d.os else "Not identified" if ip else ""),
             ("What it is for", d.role), ("Hardware address", d.mac),
             ("Ports checked", d.ports_checked), ("Notes", d.notes)) if value]
         services = sorted(d.services.values(), key=lambda s: (s.proto, s.port))
