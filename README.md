@@ -73,6 +73,10 @@ checked against its pinned SHA-256. You need an Anthropic API key. Full guide:
 Please report vulnerabilities privately through this repository's
 **Security → Report a vulnerability**, never in a public issue.
 
+## Credits
+
+Icons by **amorhardcore** ([@amorhardccre on Instagram](https://www.instagram.com/amorhardccre)).
+
 ## License
 
 The open core (web interface, command line, safety harness and the agents

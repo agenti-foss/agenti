@@ -294,7 +294,15 @@ p { margin: 0 0 var(--space-2); line-height: 1.55; }
   .topnav.has-back .brand { display: none; }
 }
 
+/* The mark beside the name: the skin's own favicon file (arcade.css names its own). */
+.topnav .brand::before {
+  content: ""; flex: 0 0 auto; width: 26px; height: 26px;
+  background: url("../favicon.png") center / contain no-repeat;
+  transition: width 200ms var(--ease), height 200ms var(--ease);
+}
+.topnav.compact .brand::before { width: 22px; height: 22px; }
 .topnav .brand {
+  display: inline-flex; align-items: center; gap: 9px;
   color: inherit;
   text-decoration: none;
   font-family: var(--font-display);

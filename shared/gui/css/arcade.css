@@ -219,6 +219,7 @@
   background: linear-gradient(90deg, var(--accent), var(--hi));
   opacity: 0.9;
 }
+[data-skin="arcade"] .topnav .brand::before { background-image: url("../favicon-arcade.png"); }
 [data-skin="arcade"] .topnav .brand {
   font-weight: 400;
   font-size: 0.8rem;

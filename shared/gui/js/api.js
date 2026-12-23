@@ -920,7 +920,7 @@ const Agenti = (() => {
     // The mark: the page's own favicon file, exactly as it is (operator
     // decision 2026-11-08), so a new logo shows up here by itself.
     const fav = document.querySelector('link[rel~="icon"]');
-    add("image", { href: (fav && fav.getAttribute("href")) || "favicon.svg", class: "qr-mark",
+    add("image", { href: (fav && fav.getAttribute("href")) || "favicon.png", class: "qr-mark",
                    x: quiet + h0 + 0.6, y: quiet + h0 + 0.6, width: hole - 1.2, height: hole - 1.2 });
     const card = document.createElement("div");
     card.className = "qr-card";

@@ -32,12 +32,13 @@
   // title is set in, so the preview shows the real thing. Adding a skin is:
   // an entry here, a stylesheet scoped under [data-skin="<id>"], a
   // favicon if it wants one.
+  // (shoutout to @amorhardccre on IG for the favicons)
   const SKINS = {
     original: {
       label: "Original",
       blurb: "Clean and quiet. Content first, color only for status and action.",
       display: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif",
-      favicon: "favicon.svg",
+      favicon: "favicon.png",
       swatch: {
         light: { bg: "#f6f7f9", panel: "#ffffff", text: "#16181d", dim: "#8b93a1", accent: "#2563eb", border: "#e3e6ec" },
         dark: { bg: "#0f1114", panel: "#191c21", text: "#eceef2", dim: "#6e7683", accent: "#5b8dff", border: "#282d35" },
@@ -47,7 +48,7 @@
       label: "Arcade",
       blurb: "An eighties arcade, kept easy on the eyes: pixel headings, neon status, sprite avatars.",
       display: "'Press Start 2P', monospace",
-      favicon: "favicon-arcade.svg",
+      favicon: "favicon-arcade.png",
       swatch: {
         light: { bg: "#f7f1e1", panel: "#fffaee", text: "#23201b", dim: "#9a917f", accent: "#e8542a", border: "#23201b" },
         dark: { bg: "#0b0a1f", panel: "#141235", text: "#eef0ff", dim: "#6f6da3", accent: "#ff3fb0", border: "#4b47a0" },
