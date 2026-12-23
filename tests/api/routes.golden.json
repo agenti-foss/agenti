@@ -694,6 +694,13 @@
    "stop"
   ],
   [
+   "/agents/{agent}/subagents/{subagent}/stop",
+   [
+    "POST"
+   ],
+   "stop_subagent"
+  ],
+  [
    "/agents/{agent}/pause",
    [
     "POST"
@@ -6332,6 +6339,63 @@
      [
       "enum",
       "stop",
+      "--owner",
+      "alice"
+     ],
+     null
+    ]
+   ],
+   "status": 200
+  },
+  "POST /agents/{agent}/subagents/{subagent}/stop": {
+   "answer": {
+    "agents": [],
+    "csrf": "csrf-route-test",
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "entry": {
+     "name": "nmap"
+    },
+    "history": [],
+    "live": {},
+    "models": [],
+    "ok": true,
+    "outputs": [],
+    "principal": "alice",
+    "report_markdown": "# r",
+    "results": [],
+    "rows": [],
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "slots": [],
+    "spec": {
+     "name": "webcheck"
+    },
+    "state": "inactive",
+    "teams": [],
+    "text": "",
+    "user": "alice"
+   },
+   "calls": [
+    [
+     "authd",
+     "authenticate",
+     {
+      "session_id": "<secret>"
+     }
+    ],
+    [
+     "authd",
+     "authorize",
+     {
+      "assertion": "assert:alice",
+      "permission": "agent:stop"
+     }
+    ],
+    [
+     "agenti",
+     [
+      "enum",
+      "stop-subagent",
+      "sub-1",
       "--owner",
       "alice"
      ],

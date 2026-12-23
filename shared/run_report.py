@@ -276,6 +276,14 @@ class Records:
         output. The target writes the banners: every value goes through _line.
         Returns the addresses nothing came back from."""
         silent = []
+        if "(0 hosts up)" in output:              # nmap names no host then: the ones it was asked about
+            for a in argv[1:]:
+                try:
+                    dev = self.device(str(ipaddress.ip_address(a)))
+                except ValueError:
+                    continue
+                if dev and dev.answered is None:
+                    dev.answered = False
         for block in re.split(r"(?m)^(?=Nmap scan report for )", output)[1:]:
             dev = self._absorb_host(block.splitlines(), _coverage(argv), assumed_up="-Pn" in argv)
             if dev and dev.silent:
@@ -534,7 +542,10 @@ Agenti builds the report from what you RECORD, so record as you go, not at the e
   weakness: different services are different findings. An open port by itself is not one. If something is critical, record it at once and KEEP GOING: finish the assessment, so
   every critical problem ends up in the report, not only the first.
 - record_device when you learn a device's name, operating system or role.
-Say what the evidence supports: a version number alone is "likely", not "confirmed". A password,
+Say what the evidence supports: a version number alone is "likely", not "confirmed". Choose the CVSS
+vector for what the evidence shows, not for the worst you can imagine: a service that is merely
+reachable, old or unencrypted is rarely High or Critical. Keep those for a weakness that gives an
+attacker real control or data. A password,
 token or key you come across: record where it is, and its value only if your agent instructions
 ask for the value.
 """
@@ -572,7 +583,8 @@ SERVICES = {
     "ntp": "Clock synchronization", "ipp": "Printing", "printer": "Printing", "jetdirect": "Network printer",
     "distccd": "Shared program building", "docker": "Container control", "sip": "Internet phone calls", "rtsp": "Video streaming",
     "mqtt": "Messages between smart devices", "status": "Unix service helper", "mountd": "Unix file sharing helper",
-    "nlockmgr": "Unix file sharing helper", "winrm": "Windows remote management", "unknown": "Not recognized",
+    "nlockmgr": "Unix file sharing helper", "drb": "Ruby remote programs", "ircs-u": "Chat server, encrypted",
+    "ingreslock": "An old database port; an open one is often a backdoor", "ccproxy-ftp": "Often a second file transfer server", "winrm": "Windows remote management", "unknown": "Not recognized",
 }
 
 
@@ -608,7 +620,7 @@ def _devices(r: Records) -> list[str]:
         L += ["", f"**No answer:** {', '.join(silent[:20])}{f' and {len(silent) - 20} more' if len(silent) > 20 else ''}. "
                   "Nothing came back from there: switched off, not in use, or a firewall drops everything."]
     for d in seen:
-        L += ["", f"### {d.address}{f' · {d.name}' if d.name else ''}", "",
+        L += ["", f"### {d.address}{f' · {_line(d.name.split(' (')[0], 40)}' if d.name else ''}", "",
               f"**IP address:** {d.address}"]
         L += [f"**{label}:** {value}" for label, value in (
             ("Device name", d.name),

@@ -341,7 +341,7 @@ def _narrow_for_subagent(text: str) -> tuple[list, str]:
     except SystemExit:
         raise ValueError(f"'{text[:200]}' is not inside this run's scope ({SCOPE.describe(ALLOWED_NETWORKS)}). "
                          f"Give addresses or networks from it.") from None
-    return nets, SCOPE.describe(nets)
+    return nets, ", ".join(str(n.network_address) if n.num_addresses == 1 else str(n) for n in nets)
 
 
 def _this_run(nets: list) -> str:

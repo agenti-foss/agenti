@@ -5,7 +5,7 @@
       "icon": "key"
     },
     "agent-page": {
-      "summary": "Following a run: status, messages, notes and controls.",
+      "summary": "Following a run: status, messages, notes, controls and subagents.",
       "icon": "activity"
     },
     "analysing-files": {

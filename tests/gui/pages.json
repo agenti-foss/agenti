@@ -40,6 +40,10 @@
     {"name": "settings-engagement-pending-review", "as": "signed-in-pending", "path": "/settings.html#engagement", "click": "#eng-edit-btn", "ready": "#engagement-approve-pending:not([hidden])"},
     {"name": "settings-engagement-pending-mine", "as": "signed-in-pending-mine", "path": "/settings.html#engagement", "click": "#eng-edit-btn", "ready": "#engagement-withdraw-pending:not([hidden])"},
     {"name": "settings-users", "as": "signed-in", "path": "/settings.html#users", "ready": "#pane-users:not([hidden])"},
-    {"name": "settings-platform", "as": "signed-in", "path": "/settings.html#platform", "ready": "#pane-platform:not([hidden])"}
+    {"name": "settings-platform", "as": "signed-in", "path": "/settings.html#platform", "ready": "#pane-platform:not([hidden])"},
+    {"name": "launch-options", "as": "signed-in", "path": "/launch.html", "click": ["[data-agent=enum]", "#target-bank .target-chip"], "ready": "#all-ports-field:not([hidden])"},
+    {"name": "agent-subagents", "as": "subagents", "path": "/agent.html?agent=enum&copy=run-5c1a7e20", "ready": "#ag-subagents [data-sub=sub-3]"},
+    {"name": "agent-subagent", "as": "subagents", "path": "/agent.html?agent=enum&copy=run-5c1a7e20", "click": "[data-sub=sub-1]", "ready": "#ag-sub-feed .act-finding"},
+    {"name": "report-findings", "as": "subagents", "path": "/report.html?agent=enum&copy=run-0d5e55a1", "ready": "#report-body .finding"}
   ]
 }

@@ -59,6 +59,17 @@ of these mechanisms, update its entry here.
   spend) and engine_openai `_session_*` hold follow-ups to what is left; an early SIGUSR1 handler makes an
   interrupt before the model a stop recorded "interrupted"; the OpenAI tool batch yields per call;
   root's `run-programs` marker + `_stop_tightened_runs` stop runs a program-list/catalog change tightens.
+- **Subagents (2026-12-22, `subagents.py`):** more model sessions inside the run's own process, so the unit,
+  the kernel fence, the account and the engagement are the run's. `recon_runner._equip_subagent` builds each
+  one's tools with `scope_ceiling` = the targets the main agent named, after `CIDRScope.narrow` against the
+  run's own (never wider); its contract has run_scan, read_scan, record_device and record_finding, nothing
+  else. The kernel fence stays the run's: a subagent's narrower scope is held by the command check (a host
+  NAME an unchecked program resolves is bounded by the fence alone). One budget for all: `Meter` counts every
+  session's spend and stops whoever crosses it (a reply already in flight still bills); an unpriced model is
+  held by steps, time and `MAX_TOTAL`. A subagent's closing message reaches the main agent as information,
+  headings contained. `stop-subagent` is a root-written marker. Never in a team run.
+- **A catalog program's own rules (2026-12-22):** `tool_catalog.ProgramRule` carries its program; the validator
+  applies it to that program's commands only. Turned into plain text it applies to all (refuses more).
 - **Run-written text and files (run-3 F21 F41 F55 F63-F67):** report/help/team-report patterns are linear,
   report lines cut at 8,000 before the URL pattern; reports/audit lines never fail on a lone surrogate
   (`write_report_text`, `_fallback_report`); ledgers, channel lines and history rows are untrusted

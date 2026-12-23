@@ -158,7 +158,7 @@ cli_bridge._read_cache.clear()
 
 # ---- sample requests --------------------------------------------------------------
 PATH_VALUES = {
-    "agent": "enum", "team": "alpha", "name": "bob", "principal": "bob", "fname": "notes.txt",
+    "agent": "enum", "subagent": "sub-1", "team": "alpha", "name": "bob", "principal": "bob", "fname": "notes.txt",
     "page": "installing", "built_name": "webcheck", "scope_agent": "enum", "program": "nmap",
     "ctx_kind": "system-prompt", "request_id": "0123456789abcdef", "proposal_id": "0123456789ab",
     "approval_id": "0123456789ab", "credential_id": "Y3JlZGVudGlhbC0x", "token": "t" * 32,

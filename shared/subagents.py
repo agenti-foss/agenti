@@ -59,7 +59,7 @@ fresh memory that enumerate what you give them while yours stays free. How to us
 1. Find the live hosts yourself first (nmap -sn, or a quick port scan where pings are ignored).
 2. With two or more live hosts worth a close look, start one subagent per host with
    start_subagent (a group of near-identical hosts can share one). With a single live host, do
-   the work yourself. At most {MAX_AT_ONCE} work at once, the rest wait their turn; {MAX_TOTAL} per run.
+   the work yourself, unless the operator asks for a subagent. At most {MAX_AT_ONCE} work at once, the rest wait their turn; {MAX_TOTAL} per run.
 3. Give each a clear task: its host(s), what you already know, and any wish of the operator that
    applies. It sees nothing of your conversation.
 4. Don't scan a host a subagent has. Call wait_for_subagents until every one has reported back.
@@ -151,7 +151,7 @@ class Subagent:
 
     def row(self) -> dict:
         """As state.json lists it (the run page, status --json)."""
-        return {"id": self.id, "target": self.targets, "task": self.task[:300], "model": self.model,
+        return {"id": self.id, "target": self.targets, "task": run_report._line(self.task, 1200), "model": self.model,
                 "status": self.status, "why": self.why, "turn": self.turn, "findings": len(self.findings),
                 "started": self.started, "ended": self.ended}
 
@@ -225,7 +225,7 @@ class Pool:
             sub = Subagent(f"sub-{self._first + len(self.subs)}", shown, scope, task, self.model)
             self.subs.append(sub)
             self.log.info("SUBAGENT_START | %s | %s | %s", sub.id, shown, sub.model)
-            self._event(sub, "started", f"{sub.id} · {shown} · {agent_runtime.one_line(task)[:300]}")
+            self._event(sub, "started", f"{sub.id} · {shown} · {run_report._line(task, 160)}")
             sub.job = asyncio.create_task(self._work(sub), name=sub.id)
             if self._watcher is None:
                 self._watcher = asyncio.create_task(self._watch_stops())

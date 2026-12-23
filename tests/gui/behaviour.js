@@ -18,7 +18,10 @@
 //     (fixtures/team-chat.json);
 //   - Settings reading each admin tab's data when the tab first opens;
 //   - the Docs search: in place from the bar, This page / All docs, the panel;
-//   - the launch page's model menu: newest models first, More models, effort.
+//   - the launch page's model menu: newest models first, More models, effort;
+//   - the launch options for a network (every port, subagents), a run's
+//     subagents with their own consoles, and a report's severities
+//     (fixtures/subagents.json).
 // Each check prints ok/FAIL; any FAIL exits 1.
 const { chromium } = require("playwright-core");
 const { spawn } = require("child_process");
@@ -858,6 +861,79 @@ async function docsSearchChecks(ctx) {
   await list.p.close();
 }
 
+async function launchOptionChecks(ctx) {
+  const { p, errors } = await openPage(ctx, "signed-in", "/launch.html");
+  let sent = null;
+  await p.route("**/agents/enum/start", (r) => { sent = r.request().postDataJSON(); r.fulfill({ status: 200, contentType: "application/json", body: '{"name":"x"}' }); });
+  await p.route("**/agent.html*", (r) => r.abort());
+  await p.route("**/agents/research/files*", (r) => r.fulfill({ status: 200, contentType: "application/json", body: '{"run":[],"pending":[]}' }));
+  const hidden = (sel) => p.evaluate((q) => document.querySelector(q).closest("[hidden]") !== null, sel);
+  await p.click("[data-agent=enum]");
+  await p.waitForSelector("#run-model-picker .model-button:not(:disabled)");
+  check("launch options: every port is offered, unticked", !(await hidden("#run-all-ports")) && !(await p.isChecked("#run-all-ports")));
+  await p.fill("#run-target", "192.0.2.50");
+  check("launch options: no subagents for one address", await hidden("#run-subagents"));
+  for (const many of ["192.0.2.50, 192.0.2.51", "192.0.2.48/29"]) {
+    await p.fill("#run-target", many);
+    check(`launch options: subagents offered, ticked, for ${many}`, !(await hidden("#run-subagents")) && await p.isChecked("#run-subagents"));
+  }
+  await p.fill("#run-target", "192.0.2.50/32");
+  check("launch options: a /32 is one address", await hidden("#run-subagents"));
+  await p.fill("#run-target", "192.0.2.48/29");
+  await p.click("#subagent-model-btn");
+  await p.waitForSelector("#subagent-model-picker .model-button:not(:disabled)");
+  await p.click("#subagent-model-btn");
+  check("launch options: back to the same model", await hidden("#subagent-model-picker") && /same model/.test(await p.textContent("#subagent-model-same")));
+  await p.check("#run-all-ports");
+  await p.uncheck("#run-subagents");
+  await p.click("#run-btn");
+  await p.waitForTimeout(300);
+  check("launch options: the start carries both choices", sent && sent.all_ports === true && sent.subagents === false && !("subagent_model" in sent), sent);
+  await p.click("[data-agent=research]");
+  check("launch options: neither for an agent that doesn't scan", await hidden("#run-all-ports") && await hidden("#run-subagents"));
+  check("launch options: no script errors", errors.length === 0, errors);
+  await p.close();
+}
+
+async function subagentChecks(ctx) {
+  const { p, errors } = await openPage(ctx, "subagents", "/agent.html?agent=enum&copy=run-5c1a7e20");
+  await p.waitForSelector("#ag-subagents [data-sub=sub-3]");
+  const tabs = await p.evaluate(() => [...document.querySelectorAll("#ag-subagents .subagent")].map((b) => b.textContent.replace(/\s+/g, " ").trim()));
+  check("subagents: the main agent first, then each with where it stands", tabs.length === 4 && /^Main agent/.test(tabs[0]) && /sub-1 · 192\.0\.2\.50working · 4 steps · 2 findings/.test(tabs[1])
+    && /waiting its turn/.test(tabs[2]) && /done · 9 steps · 1 finding$/.test(tabs[3]), tabs);
+  const mainFeed = await p.textContent("#ag-feed");
+  check("subagents: the main console says who started, and what was found, once", /Subagent started: sub-1/.test(mainFeed) && !/Start subagent/.test(mainFeed)
+    && (await p.$$("#ag-feed .act-finding .sev-critical")).length === 1, mainFeed);
+  await p.click("[data-sub=sub-1]");
+  await p.waitForSelector("#ag-sub-feed .act-finding");
+  await p.waitForFunction(() => document.querySelectorAll("#ag-sub-feed .act-finding").length === 2);
+  check("subagents: its own console takes the main one's place", await p.evaluate(() => document.getElementById("ag-feed").hidden && !document.getElementById("ag-sub-feed").hidden
+    && !/Record finding/.test(document.getElementById("ag-sub-feed").textContent) && /Its task/.test(document.getElementById("ag-subagent-bar").textContent)));
+  await p.click("[data-stop-sub=sub-1]");
+  await p.waitForSelector(`${DLG}[open]`);
+  await p.click(`${DLG} .ask-go`);
+  await p.waitForFunction(() => /Stopping sub-1/.test(document.getElementById("ag-msg").textContent));
+  check("subagents: stopping one asks first, then stops that one", true);
+  await p.click("[data-sub='']");
+  check("subagents: back to the main console", await p.evaluate(() => !document.getElementById("ag-feed").hidden && document.getElementById("ag-sub-feed").hidden && document.getElementById("ag-subagent-bar").hidden));
+  check("subagents: no script errors", errors.length === 0, errors);
+  await p.close();
+
+  const r = await openPage(ctx, "subagents", "/report.html?agent=enum&copy=run-0d5e55a1");
+  await r.p.waitForSelector("#report-body .finding");
+  const seen = await r.p.evaluate(() => ({
+    counts: [...document.querySelectorAll(".sev-counts > div")].map((d) => d.querySelector("dt").textContent + d.querySelector("dd").textContent).join(" "),
+    cards: [...document.querySelectorAll(".finding")].map((c) => [...c.classList].find((x) => x.startsWith("sev-"))).join(" "),
+    nested: !!document.querySelector(".finding .finding, .finding h2"),
+    words: AgentiMarkdown.render("**High** and **Highly** and **Critical 9.8 now**"),
+    docs: AgentiMarkdown.render("**High**", { docLink: () => "" }),
+  }));
+  check("report: the row of counts", seen.counts === "Critical2 High0 Medium1 Low1 Info0", seen.counts);
+  check("report: a coloured card per finding, none inside another", seen.cards === "sev-critical sev-critical sev-medium sev-low" && !seen.nested, seen);
+  check("report: only a severity by itself is a label, and never in the help pages", (seen.words.match(/class="sev /g) || []).length === 1 && !/class="sev/.test(seen.docs), seen);
+  await r.p.close();
+}
+
 (async () => {
   if (!CHROME) { console.error("no Chrome or Chromium found: set CHROME=<path>"); process.exit(2); }
   const srv = await startServer();
@@ -886,6 +962,8 @@ async function docsSearchChecks(ctx) {
     await builderSearchChecks(ctx);
     await builderUnlockChecks(ctx);
     await launchUnlockedChecks(ctx);
+    await launchOptionChecks(ctx);
+    await subagentChecks(ctx);
     const missed = await (await fetch(`${BASE}/__misses`)).json();
     check("every API call was recorded", missed.length === 0, missed);
     await ctx.close();

@@ -85,6 +85,31 @@ run only. Scope and safety checks still apply to every command. Allowing it asks
 for your password and a fresh 2FA code (or a passkey), because it widens what
 the run may do; **Decline** is one click.
 
+## Subagents
+
+For a target of several addresses, the agent may hand hosts to **subagents**: helpers with their
+own fresh memory, so one long run doesn't have to remember everything about every host. You
+allow it on Launch with **Launch subagents if necessary** (ticked by default, shown once the
+target covers more than one address); whether it is worth it is the agent's call. They use the
+same model as the agent unless you choose another there.
+
+Once a run has any, a row of tabs sits above the console: the **main agent**, then each
+subagent with its target and how far it is. Click one to see its own console and the task it
+was given. **Stop sub-1** ends that one only; the run goes on. Your messages always go to the
+main agent, which passes on what matters.
+
+- Each subagent can reach **only the targets it was given**, never more than the run may.
+- Money and time are **shared by the whole run**. The turn limit counts for each agent by itself.
+- Three work at a time and the rest wait; a run has at most twelve.
+- Everything they find is in the run's one report, which also lists them and says who ran
+  each command.
+- Pause, Stop and Interrupt act on the whole run, subagents included.
+
+At a terminal: `--no-subagents` or `--subagent-model <model>` when you start,
+`sudo agenti enum findings --subagent sub-1` to read one's steps, and
+`sudo agenti enum stop-subagent sub-1` to end it. A team's members don't start subagents: the
+team already splits the work.
+
 ## Report and marking a run complete
 
 **Report** shows this run's report ([Reading a report](reading-reports.md) explains it), and lets you open it full-page, save it as PDF or
