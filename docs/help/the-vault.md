@@ -12,6 +12,8 @@
   `sudo agenti vault unlock` and type the passphrase before anyone can start an
   agent or open a report. Signing in still works while it is locked.
 - **There is no recovery if the passphrase is lost.**
+- If you already have an API key passphrase, **the vault's passphrase replaces
+  it**. You never have two to remember.
 - If the machine already has full-disk encryption (Kali's installer offers it),
   you don't need the vault. That is the better choice where you can have it.
 - **With neither, agents still run**, but every dashboard, `sudo agenti verify`
@@ -27,6 +29,42 @@ It does **not** protect a machine that is running and unlocked (root can read
 the data until it is locked or switched off). It doesn't protect Agenti's code
 or the operating system either; full-disk encryption does.
 
+## The two passphrases
+
+Agenti can ask for two different passphrases. They protect different things,
+and **only one of them is ever in use at a time**.
+
+| | API key passphrase | Vault passphrase |
+|---|---|---|
+| Protects | your AI provider keys only | reports, scan data and attached files, **and** the AI provider keys (unless a TPM chip holds them) |
+| You have one if | the server has no TPM security chip and the vault is off | you turned the vault on |
+| You choose it when | you save the first AI provider key | you turn the vault on |
+| You type it | after every restart, in Settings → Platform or with `sudo agenti keys unlock` | after every restart, only at the server's terminal: `sudo agenti vault unlock` |
+| If you lose it | you enter your AI provider keys again; no reports are lost | **everything in the vault is gone for good** |
+| Change it with | `sudo agenti keys passphrase` | `sudo agenti vault passphrase` |
+
+Neither is your sign-in password, and Agenti stores neither of them.
+
+### What happens to them when you turn the vault on
+
+**If you have an API key passphrase:**
+
+1. You choose the vault's passphrase. It can be the same one or a new one, but
+   you have to type it: Agenti can't fill it in, because it never stored it.
+2. Your AI provider keys stay saved. What unlocks them moves into the vault.
+3. **The API key passphrase stops being used.** From then on,
+   `sudo agenti vault unlock` unlocks the data and the API keys together.
+4. Keep the vault passphrase somewhere safe, such as a password manager. You
+   can forget the old one, unless you chose the same one again.
+
+**If the server has a TPM security chip,** you never had an API key passphrase,
+and that doesn't change: the API keys still unlock by themselves. The vault
+passphrase unlocks the data.
+
+**If you turn the vault off later,** the data is no longer encrypted by Agenti.
+Without a TPM chip, Agenti asks you to choose a new API key passphrase; the one
+from before the vault doesn't come back.
+
 ## Turning it on
 
 ```
@@ -35,6 +73,9 @@ sudo agenti vault enable            # an 8 GB vault; --size 16G for more
 
 Or say yes during `sudo agenti setup`. You choose a passphrase (typed twice,
 then once more to open it).
+
+The API keys must be unlocked when you turn the vault on. If they are locked,
+Agenti says so and changes nothing.
 
 **From the web interface (admins):** Settings → Platform → Vault → **Turn on the
 vault**. Pick a size, type the passphrase twice (at least 12 characters), tick the
@@ -57,9 +98,6 @@ was.
 If an API key was saved unencrypted before (an install older than 0.1.4),
 Agenti encrypts it and tells you to replace it at the provider, because deleted
 files can linger on the disk until overwritten.
-
-Turning the vault **off** on a machine without a TPM chip asks for a key
-passphrase: the API keys used to unlock with the vault and now need their own.
 
 While the data moves (turning the vault on or off), nothing else may start or
 write: runs and changes wait, and a second vault command is refused until the
@@ -91,6 +129,9 @@ the disk Agenti's data sits on is not encrypted (no full-disk encryption). Agent
 checks the disk itself, so this is accurate. Turn the vault on (above), or move to
 a machine with full-disk encryption; the message goes away on its own.
 
+**What happened to my API key passphrase?** The vault's passphrase replaced it
+when the vault was turned on. `sudo agenti vault unlock` now unlocks both.
+
 **Turning it on from the web failed. Did I lose anything?** No. If anything goes
 wrong before the copy is checked, the data stays exactly where it was. The message
 says what failed (most often: a run is still going, or there is not enough free
@@ -121,6 +162,7 @@ up → Removing Agenti**.
 | Message | What to do |
 |---|---|
 | *the vault is locked* | `sudo agenti vault unlock` |
+| *the API keys are locked; unlock them first …* (when turning the vault on) | `sudo agenti keys unlock` with the key passphrase, then turn the vault on again. |
 | *No key available with this passphrase* | The passphrase was mistyped. Try again; there is no other way in. |
 | *an UNENCRYPTED copy of the data from before the vault is still at …* (from `agenti verify`) | Delete it with the command shown, then replace the API key. |
 | *cannot unmount — something is using …* | Stop the running agents first, then lock again. |

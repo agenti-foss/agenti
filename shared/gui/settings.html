@@ -508,6 +508,7 @@
       <p>Everything in Agenti's data folder is copied into a new encrypted container, checked, and the unencrypted original is deleted.</p>
       <ul class="hint" style="margin:0; padding-left:1.2em;">
         <li><strong>There is no recovery if the passphrase is lost.</strong> Not even an admin can get the data back.</li>
+        <li id="vault-replaces-key" hidden><strong>It replaces your API key passphrase.</strong> Unlocking the vault unlocks the API keys too, so this is the only one you need to keep from now on. You can use the same passphrase again or choose a new one.</li>
         <li>After <strong>every restart</strong> of the server, someone must unlock it at the server's terminal: <code>sudo agenti vault unlock</code>. Until then nobody can start an agent or read a report (signing in still works).</li>
         <li>No run may be going while it is turned on. It takes a few minutes.</li>
       </ul>

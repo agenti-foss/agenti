@@ -172,8 +172,12 @@ AgentiSettings.platform = function (ctx) {
       }
     }
     onPane("platform", () => paintVault());
-    vBtn.addEventListener("click", () => {
+    vBtn.addEventListener("click", async () => {
       vForm.reset(); vFormBanner.className = "banner err";
+      // Only someone with a key passphrase has one for the vault's to replace
+      // (keystore.vault_enabled_hook moves that seal into the vault).
+      const keys = await dashboard().then((d) => d.keys, () => null);
+      document.getElementById("vault-replaces-key").hidden = !(keys && keys.seal === "passphrase");
       vDlg.showModal();
     });
     vForm.addEventListener("submit", async (e) => {

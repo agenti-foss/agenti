@@ -222,6 +222,14 @@ This turns the vault on:
 
 You will choose a passphrase. THERE IS NO RECOVERY IF YOU FORGET IT.
 EOF
+    # A key passphrase's seal moves into the vault (keystore.vault_enabled_hook).
+    if [[ "$(agenti_keystore status 2>/dev/null | agenti_json_field seal)" == passphrase ]]; then
+        cat <<EOF
+It replaces your API key passphrase: unlocking the vault unlocks the API keys
+too, so it is the only one you need to keep from now on. You can use the same
+passphrase again or choose a new one.
+EOF
+    fi
     if [[ $assume_yes -ne 1 ]]; then
         local reply; read -r -p "continue? [y/N] " reply
         [[ "$reply" =~ ^[Yy]$ ]] || { echo "nothing changed."; exit 0; }

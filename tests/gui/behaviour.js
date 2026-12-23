@@ -459,6 +459,27 @@ async function settingsPaneChecks(ctx) {
   await p.close();
 }
 
+// Settings → Platform → Turn on the vault: someone with an API key passphrase is told the
+// vault's replaces it (user, 2026-12-22); nobody else reads about a passphrase they never set.
+async function vaultWindowChecks(ctx) {
+  for (const seal of ["passphrase", "tpm2"]) {
+    const { p, errors } = await openPage(ctx, "signed-in", "/settings.html");
+    await p.route("**/dashboard", async (r) => {
+      const res = await r.fetch();
+      await r.fulfill({ response: res, json: { ...(await res.json()), vault: "off", keys: { state: "unlocked", seal } } });
+    });
+    await p.click('#settings-tabs [data-pane="platform"]');
+    await p.click("#vault-on-btn");
+    await p.waitForSelector("#vault-dialog[open]");
+    const told = await p.isVisible("#vault-replaces-key");
+    check(`vault window: keys sealed by ${seal}: ${seal === "passphrase" ? "says the vault's passphrase replaces the key passphrase" : "says nothing about a key passphrase"}`,
+      told === (seal === "passphrase"));
+    if (process.env.SHOT && told) await p.screenshot({ path: process.env.SHOT });
+    check(`vault window (${seal}): no script errors`, errors.length === 0, errors);
+    await p.close();
+  }
+}
+
 // The launch page's model menu (models.js): reads like the Claude and ChatGPT
 // apps' model chip, chooses the recommended model first, keeps older ones
 // under More models, offers the effort levels the chosen model takes, and
@@ -770,6 +791,7 @@ async function docsSearchChecks(ctx) {
     await runEndsChecks(ctx);
     await dashboardCardChecks(ctx);
     await settingsPaneChecks(ctx);
+    await vaultWindowChecks(ctx);
     await teamChatChecks(ctx, false);
     await teamChatChecks(ctx, true);
     await docsSearchChecks(ctx);

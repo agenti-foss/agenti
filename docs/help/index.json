@@ -57,7 +57,7 @@
       "icon": "team"
     },
     "the-vault": {
-      "summary": "The optional encrypted data folder: turning it on, unlocking after a reboot, uninstalling.",
+      "summary": "The optional encrypted data folder: its passphrase and the API key passphrase, turning it on, unlocking after a reboot, uninstalling.",
       "icon": "lock"
     },
     "updates": {

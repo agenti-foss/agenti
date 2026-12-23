@@ -30,7 +30,9 @@ On a server with a TPM or the vault, saving a key in Settings → AI providers
 
 On a server with neither, the first key also asks for a **key passphrase**.
 Store it somewhere safe, such as your password manager: an admin types it after
-every restart. It is not your sign-in password and not the vault's passphrase.
+every restart. It is not your sign-in password. If you turn on the vault later,
+the vault's passphrase replaces it, so you never have two to remember (see
+[The vault](the-vault.md)).
 
 ## After a restart (key passphrase only)
 
@@ -70,6 +72,10 @@ Settings → AI providers (you will choose a new passphrase).
 
 **We replaced the motherboard (TPM) and the keys won't unlock.** The keys were
 sealed to the old chip. Run `sudo agenti keys reset`, then save the keys again.
+
+**What happens to the key passphrase if I turn on the vault?** It is no longer
+used: unlocking the vault unlocks the API keys too, so keep only the vault's
+passphrase. It may be the same one or a new one.
 
 **How do I change the key passphrase?** At the server, with the keys unlocked:
 `sudo agenti keys passphrase`.
