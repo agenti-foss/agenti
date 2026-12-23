@@ -1712,7 +1712,7 @@ button.sub-row:hover:not(:disabled), button.sub-row:focus-visible { background: 
 .rp-off { display: none; }
 .report .rp-row { cursor: pointer; }
 .report .rp-row:hover td { background: var(--bg-hover); }
-.report .rp-row .link-btn { white-space: nowrap; }
+.report .rp-row .link-btn { white-space: nowrap; min-height: 0; padding: 0; vertical-align: baseline; }
 .report .finding h3 .sev { margin-right: 4px; }
 .report .finding p.kv-line { margin-bottom: 8px; }
 .report ul, .report ol { margin: 0 0 10px; padding-left: 1.4em; }
