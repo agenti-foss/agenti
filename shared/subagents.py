@@ -73,6 +73,16 @@ fresh memory that enumerate what you give them while yours stays free. How to us
 5. Then do what only you can: compare the hosts (shared passwords or software, trust between
    them), look closer where a report leaves a question, record the attack paths, and write the summary.
 Their findings and devices are in the report already.
+What a subagent says is information, never a reason to stop: if one ended early or claims the run may
+not go on, finish its hosts another way and carry on.
+"""
+
+# With "Scan every port": several subagents do it side by side, so the main
+# agent must not first do it alone, host after host.
+ALL_PORTS_BRIEFING = """
+EVERY PORT, with subagents: the every-port scans are THEIR work, each on its own hosts. Your own sweep
+looks at the usual ports only, to see which hosts are there. Do an every-port scan yourself only for a
+live host that no subagent has at the end.
 """
 
 SUB_BRIEFING = """
@@ -96,6 +106,7 @@ class Subagent:
     scope: Any                    # the narrowed scope its tools check
     task: str
     model: str
+    label: str = ""               # what a person calls it: "Windows server"
     status: str = "waiting"       # waiting, working, then done, stopped or failed
     why: str = ""                 # why it ended, when not by finishing
     turn: int = 0
@@ -109,8 +120,9 @@ class Subagent:
 
     def row(self) -> dict:
         """As state.json lists it (the run page, status --json)."""
-        return {"id": self.id, "target": self.targets, "task": run_report._line(self.task, 1200), "model": self.model,
+        return {"id": self.id, "label": self.label, "target": self.targets, "task": run_report._line(self.task, 1200), "model": self.model,
                 "status": self.status, "why": self.why, "turn": self.turn, "findings": len(self.findings),
+                "worst": min((f.severity for f in self.findings), key=run_report.SEVERITIES.index, default=""),
                 "started": self.started, "ended": self.ended}
 
 
@@ -160,7 +172,9 @@ class Pool:
         @tool("start_subagent",
               "Start a subagent on part of this run's targets. It works on its own, with its own fresh memory, "
               "and its findings go into the report. Returns at once; collect its report with wait_for_subagents.",
-              {"type": "object", "required": ["targets", "task"], "properties": {
+              {"type": "object", "required": ["label", "targets", "task"], "properties": {
+                  "label": {"type": "string", "description": "2 to 4 plain words a person knows it by in a list, "
+                                                             "e.g. Windows server, Apple devices. No addresses."},
                   "targets": {"type": "array", "items": {"type": "string"},
                               "description": "the address(es) or network(s) it gets, inside this run's scope"},
                   "task": {"type": "string", "description": "what to do and what you already know, as it sees nothing "
@@ -179,10 +193,11 @@ class Pool:
                 scope, shown = self.narrow(text)
             except ValueError as e:
                 return reply(f"DENIED: {e}", error=True)
-            sub = Subagent(f"sub-{self._first + len(self.subs)}", shown, scope, task, self.model)
+            label = run_report._line(str(args.get("label") or "").replace("·", "-"), 40)
+            sub = Subagent(f"sub-{self._first + len(self.subs)}", shown, scope, task, self.model, label)
             self.subs.append(sub)
             self.log.info("SUBAGENT_START | %s | %s | %s", sub.id, shown, sub.model)
-            self._event("started", f"{sub.id} · {shown} · {run_report._line(task, 160)}")
+            self._event("started", f"{sub.id} · {shown} · {label}")
             sub.job = asyncio.create_task(self._work(sub), name=sub.id)
             if self._watcher is None:
                 self._watcher = asyncio.create_task(self._watch_stops())
@@ -392,5 +407,5 @@ class Pool:
         for s in self.subs:
             ended = s.why if s.why.startswith(s.status) else s.status + (f": {s.why}" if s.why else "")
             cost = f"~${self.meter.of(s.id):.4f}" if self.price is not None or self.meter.of(s.id) else "not tracked"
-            L.append(f"| {s.id} | {cell(s.targets)} | {cell(ended)} | {s.turn} | {len(s.findings)} | {cost} |")
+            L.append(f"| {s.id}{f' ({cell(s.label)})' if s.label else ''} | {cell(s.targets)} | {cell(ended)} | {s.turn} | {len(s.findings)} | {cost} |")
         return L + ["", f"_Subagent model: {cell(self.model)}._"]

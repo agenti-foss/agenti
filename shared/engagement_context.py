@@ -153,9 +153,11 @@ ENGAGEMENT
   ID:            {eng.engagement_id}
   Client:        {eng.client}
   Authorized by: {eng.authorizing_party} ({eng.authorizing_title})
-  Valid window:  {eng.valid_from} to {eng.valid_until} (UTC). Agenti
-                 checked the date, the approval and the scope before this run
-                 started and keeps checking them: never ask anyone to confirm them.
+  Window:        open now. Agenti checked the date, the approval and the scope
+                 against this server's clock before the run started, keeps
+                 checking them, and ends the run itself if one stops holding.
+                 They are not yours to check: never stop, escalate or ask
+                 anyone because of them.
   Escalation:    {eng.emergency_contact or "the operator, through your report"}
 
 IN SCOPE — you may assess ONLY these assets:

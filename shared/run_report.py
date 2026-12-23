@@ -185,6 +185,10 @@ class Finding:
     cves: list[str] = field(default_factory=list)
 
     @property
+    def serious(self) -> bool:
+        return self.severity in ("critical", "high")
+
+    @property
     def label(self) -> str:
         """"Critical 9.8", or "Info" alone."""
         return self.severity.capitalize() + (f" {self.score:.1f}" if self.score else "")
@@ -201,6 +205,10 @@ class AttackPath:
     title: str
     plain: str
     steps: list[tuple[str, str]]         # (stage, what the attacker would do)
+    hosts: list[str] = field(default_factory=list)       # the devices it goes through, in order
+
+    def touches(self, address: str) -> bool:
+        return any(_mentions(t, address) for t in (*self.hosts, self.title, self.plain, *(a for _, a in self.steps)))
 
 
 def _is_ip(address: str) -> bool:
@@ -241,7 +249,7 @@ class Records:
             self.devices = {a: Device(**{**v, "services": {k: Service(**s) for k, s in v["services"].items()}})
                             for a, v in d["devices"].items()}
             self.findings = [Finding(**f) for f in d["findings"]]
-            self.paths = [AttackPath(p["title"], p["plain"], [tuple(s) for s in p["steps"]]) for p in d["paths"]]
+            self.paths = [AttackPath(**{**p, "steps": [tuple(s) for s in p["steps"]]}) for p in d["paths"]]
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             pass                 # what cannot be read is found again, never a reason to stop
 
@@ -547,8 +555,9 @@ def make_record_tools(holder, *, announce=None) -> tuple:
           "Record one way an attacker MIGHT chain what you found, step by step, for the report's Possible "
           "attack paths section. Reasoning only: never try any of it. Near the end of the run, for the "
           "findings that matter.",
-          {"type": "object", "required": ["title", "plain_english", "steps"], "properties": {
+          {"type": "object", "required": ["title", "hosts", "plain_english", "steps"], "properties": {
               "title": {**_S, "description": "e.g. From the open root shell to the whole network"},
+              "hosts": {"type": "array", "items": _S, "description": "the addresses it goes through, the first one first"},
               "plain_english": {**_S, "description": "the story in 1-3 sentences for someone who is not technical"},
               "steps": {"type": "array", "description": "in order, 2 to 8 of them", "items": {
                   "type": "object", "required": ["stage", "action"], "properties": {
@@ -563,10 +572,11 @@ def make_record_tools(holder, *, announce=None) -> tuple:
             if action := _line(action, 400):
                 steps.append((next((x for x in STAGES if x.lower() == str(stage).lower()), "Next"), action))
         title, plain = _line(args.get("title"), 140), _line(args.get("plain_english"), 900)
+        hosts = [h for h in (_line(x, 80) for x in _as_list(args.get("hosts"))) if h][:10]
         if not (title and plain and len(steps) >= 2):
             return reply("Not recorded: give a title, the story in plain English and at least two steps.", error=True)
         RECORDS.paths = [p for p in RECORDS.paths if p.title.lower() != title.lower()]
-        RECORDS.paths.append(AttackPath(title, plain, steps))
+        RECORDS.paths.append(AttackPath(title, plain, steps, hosts))
         RECORDS.save()
         return reply("Recorded.")
 
@@ -583,20 +593,22 @@ RECORDING = """\
 Agenti builds the report from what you RECORD, so record as you go, not at the end:
 - record_finding for every weakness you see, however small, the moment you see it. One call per
   weakness: different services are different findings. An open port by itself is not one, nor is
-  something that is as it should be, nor a check you could not make (say that in your summary). If something is critical, record it at once and KEEP GOING: finish the assessment, so
+  something that is as it should be, nor a check you could not make or chose not to make (say that in your summary).
+  If something is critical, record it at once and KEEP GOING: finish the assessment, so
   every critical problem ends up in the report, not only the first.
 - record_device when you learn a device's name, operating system or role.
 Say what the evidence supports: a version number alone is "likely", not "confirmed". Choose the CVSS
 vector for what the evidence shows, not for the worst you can imagine: a service that is merely
 reachable, old or unencrypted is rarely High or Critical. Keep those for a weakness that gives an
-attacker real control or data. A password,
+attacker real control or data. A version with a published weakness that gives such control over the
+network (its CVE says so) gets THAT weakness's vector, with confidence "likely". A password,
 token or key you come across: record where it is, and its value only if your agent instructions
 ask for the value.
 """
 
 BRIEFING = RECORDING + """\
-- record_attack_path near the end: how an attacker might chain the serious findings. Reasoning
-  only. Never try any of it.
+- record_attack_path near the end, for every device with a critical or high finding: how an attacker
+  might chain what you found there. Reasoning only. Never try any of it.
 Your FINAL message becomes the report's Summary. Write it for someone who is not technical: three to
 six sentences on what you looked at, how worried they should be and what to do first. No headings, no
 tables, no list of findings (the report has them already). Where your agent instructions describe
@@ -649,88 +661,191 @@ def _summary(r: Records, words: str, note) -> list[str]:
               "| " + " | ".join(str(counts[s]) for s in SEVERITIES) + " |", ""]
     L.append(words or "_The agent did not write a summary: the run ended before it could. "
                       "What it recorded until then is below._")
-    urgent = [f for f in _worst_first(r.findings) if f.severity in ("critical", "high")][:5]
+    urgent = [f for f in _worst_first(r.findings) if f.serious][:5]
     if urgent:
         L += ["", "### What to fix first", ""]
         L += [f"{i}. {f.badge} {f.title} ({f.affected[0]}): {_line(f.fix, 300)}" for i, f in enumerate(urgent, 1)]
     return L
 
 
-def _devices(r: Records) -> list[str]:
+# -- devices ------------------------------------------------------------------
+def _seen(r: Records) -> tuple[list[Device], list[str]]:
+    """The devices that answered, by address, and the addresses that did not."""
     devices = sorted(r.devices.values(), key=lambda d: _address_key(d.address))
-    seen, silent = [d for d in devices if not d.silent], [d.address for d in devices if d.silent]
+    return [d for d in devices if not d.silent], [d.address for d in devices if d.silent]
+
+
+def _kind(seen: list[Device]) -> str:
     sites = sum(not _is_ip(d.address) for d in seen)
-    kind = "Devices" if not sites else "Websites" if sites == len(seen) else "Devices and websites"
-    L = ["", "---", "", f"## {kind} ({len(seen)})"]
-    if silent:
-        L += ["", f"**No answer:** {_first(silent)}. "
-                  "Nothing came back from there: switched off, not in use, or a firewall drops everything."]
-    for d in seen:
-        ip = _is_ip(d.address)
-        name = "" if d.name.lower() == d.address.lower() else d.name
-        L += ["", f"### {d.address}{f' · {_line(name.split(' (')[0], 40)}' if name else ''}", "",
-              f"**{'IP address' if ip else 'Website'}:** {d.address}"]
-        L += [f"**{label}:** {value}" for label, value in (
-            ("Device name" if ip else "Name", name),
-            ("Operating system", f"{d.os}{f' (from {d.os_basis})' if d.os_basis else ''}" if d.os else "Not identified" if ip else ""),
-            ("What it is for", d.role), ("Hardware address", d.mac),
-            ("Ports checked", d.ports_checked), ("Notes", d.notes)) if value]
-        services = sorted(d.services.values(), key=lambda s: (s.proto, s.port))
-        if not services and d.ports_checked:
-            L.append("**Open ports:** none found")
-        if services:
-            L += [f"**Open ports:** {len(services)}", "", "| Port | Service | Version | What it is |", "|---|---|---|---|"]
-            L += [f"| {s.port}/{s.proto} | {_cell(s.name)} | {_cell(s.version)} | "
-                  f"{SERVICES.get(s.name.lower(), '') or '—'} |" for s in services]
-        if d.checks:
-            import site_security
-            L += ["", "**Security checks:** read by Agenti from the site's own answers", "",
-                  "| Check | Result | What the site sent | Why it matters |", "|---|---|---|---|"]
-            L += [f"| {name} | {site_security.WORDS.get(verdict, verdict)} | {_cell(detail)} | {_cell(meaning)} |"
-                  for name, (verdict, detail, meaning) in d.checks.items()]
+    return "Devices" if not sites else "Websites" if sites == len(seen) else "Devices and websites"
+
+
+def _no_answer(silent: list[str]) -> list[str]:
+    return ["", f"**No answer:** {_first(silent)}. "
+                "Nothing came back from there: switched off, not in use, or a firewall drops everything."] if silent else []
+
+
+def _device_name(d: Device) -> str:
+    return "" if d.name.lower() == d.address.lower() else d.name
+
+
+def _device_title(d: Device) -> str:
+    name = _line(_device_name(d).split(" (")[0], 40)
+    return d.address + (f" · {name}" if name else "")
+
+
+def _device_facts(d: Device) -> list[str]:
+    """What a device is, in a few lines."""
+    ip = _is_ip(d.address)
+    L = [f"**{'IP address' if ip else 'Website'}:** {d.address}"]
+    L += [f"**{label}:** {value}" for label, value in (
+        ("Device name" if ip else "Name", _device_name(d)),
+        ("Operating system", f"{d.os}{f' (from {d.os_basis})' if d.os_basis else ''}" if d.os else "Not identified" if ip else ""),
+        ("What it is for", d.role), ("Hardware address", d.mac),
+        ("Ports checked", d.ports_checked), ("Notes", d.notes)) if value]
+    if d.services or d.ports_checked:
+        L.append(f"**Open ports:** {len(d.services) or 'none found'}")
     return L
 
 
-def _findings(r: Records) -> list[str]:
-    L = ["", "---", "", "## Findings", ""]
-    if not r.findings:
-        return L + ["_No weaknesses were recorded._"]
-    ordered = _worst_first(r.findings)
-    L += ["| # | Severity | Finding | Where |", "|---|---|---|---|"]
-    L += [f"| {i} | {f.badge} | {_cell(f.title)} | {_cell(f.affected[0])}"
-          f"{f' +{len(f.affected) - 1}' if len(f.affected) > 1 else ''} |" for i, f in enumerate(ordered, 1)]
-    if any(f.vector for f in ordered):
-        L += ["", "_CVSS scores are calculated by Agenti from the agent's own reading of each weakness. They are "
-                  "estimates: for a published CVE, the official score is at nvd.nist.gov._"]
-    for i, f in enumerate(ordered, 1):
-        L += ["", f"### {f.badge} {i}. {f.title}", "", f"**Where:** {', '.join(f.affected)}"]
-        if f.cves:
-            L.append(f"**Known as:** {', '.join(f.cves)}")
-        L += [f"**How sure:** {CONFIDENCE[f.confidence]}", "",
-              f"**In plain English:** {f.plain}", "", f"**Technical detail:** {f.technical}", ""]
+def _port_table(d: Device) -> list[str]:
+    services = sorted(d.services.values(), key=lambda s: (s.proto, s.port))
+    return ["", "| Port | Service | Version | What it is |", "|---|---|---|---|",
+            *(f"| {s.port}/{s.proto} | {_cell(s.name)} | {_cell(s.version)} | "
+              f"{SERVICES.get(s.name.lower(), '') or '—'} |" for s in services)] if services else []
+
+
+def _site_checks(d: Device) -> list[str]:
+    L = []
+    if d.checks:
+        import site_security
+        L += ["", "**Security checks:** read by Agenti from the site's own answers", "",
+              "| Check | Result | What the site sent | Why it matters |", "|---|---|---|---|"]
+        L += [f"| {name} | {site_security.WORDS.get(verdict, verdict)} | {_cell(detail)} | {_cell(meaning)} |"
+              for name, (verdict, detail, meaning) in d.checks.items()]
+    return L
+
+
+def _devices(r: Records) -> list[str]:
+    """Every device in full, for a report small enough to be one page."""
+    seen, silent = _seen(r)
+    L = ["", "---", "", f"## {_kind(seen)} ({len(seen)})", *_no_answer(silent)]
+    for d in seen:
+        L += ["", f"### {_device_title(d)}", "", *_device_facts(d), *_port_table(d), *_site_checks(d)]
+    return L
+
+
+def _device_table(seen: list[Device], silent: list[str], found: dict[str, list]) -> list[str]:
+    """One row per device: the way into its page."""
+    L = ["", "---", "", f"## {_kind(seen)} ({len(seen)})", *_no_answer(silent), "",
+         "| Address | What it is | Open ports | Findings | Worst |", "|---|---|---|---|---|"]
+    for d in seen:
+        mine = [f for _, f in found[d.address]]
+        what = _device_name(d).split(" (")[0] or d.role or d.os
+        L.append(f"| {d.address} | {_cell(_line(what, 60))} | {len(d.services) or '—'} | {len(mine) or '—'} | "
+                 f"{mine[0].badge if mine else '—'} |")
+    return L
+
+
+# -- findings -------------------------------------------------------------------
+_CVSS_NOTE = ("_CVSS scores are calculated by Agenti from the agent's own reading of each weakness. They are "
+              "estimates: for a published CVE, the official score is at nvd.nist.gov._")
+
+
+def _finding_index(numbered: list[tuple[int, Finding]]) -> list[str]:
+    return ["| # | Severity | Finding | Where |", "|---|---|---|---|"] + [
+        f"| {i} | {f.badge} | {_cell(f.title)} | {_cell(f.affected[0])}"
+        f"{f' +{len(f.affected) - 1}' if len(f.affected) > 1 else ''} |" for i, f in numbered]
+
+
+def _finding_card(i: int, f: Finding, *, full: bool = True) -> list[str]:
+    """One finding: in full, or (`full` False) what the main report says of it."""
+    L = ["", f"### {f.badge} {i}. {f.title}", "", f"**Where:** {', '.join(f.affected)}"]
+    if full and f.cves:
+        L.append(f"**Known as:** {', '.join(f.cves)}")
+    L += [f"**How sure:** {CONFIDENCE[f.confidence]}", "", f"**In plain English:** {f.plain}", ""]
+    if full:
+        L += [f"**Technical detail:** {f.technical}", ""]
         if f.evidence:
             L += [f"**Evidence:** {_code(f.evidence)}", ""]
-        L += [f"**How to fix it:** {f.fix}", ""]
-        if f.vector:
-            L.append(f"**CVSS 3.1:** {f.score:.1f} {f.severity.capitalize()} {_code(f.vector)}")
+    L += [f"**How to fix it:** {f.fix}", ""]
+    if full and f.vector:
+        L.append(f"**CVSS 3.1:** {f.score:.1f} {f.severity.capitalize()} {_code(f.vector)}")
     return L
 
 
-def _paths(r: Records) -> list[str]:
-    if not r.paths:
+def _finding_cards(numbered: list[tuple[int, Finding]], *, full: bool = True) -> list[str]:
+    return [ln for i, f in numbered for ln in _finding_card(i, f, full=full)]
+
+
+def _findings(numbered: list[tuple[int, Finding]]) -> list[str]:
+    """Every finding in full, for a report small enough to be one page."""
+    L = ["", "---", "", "## Findings", ""]
+    if not numbered:
+        return L + ["_No weaknesses were recorded._"]
+    return (L + _finding_index(numbered) + (["", _CVSS_NOTE] if any(f.vector for _, f in numbered) else [])
+            + _finding_cards(numbered))
+
+
+def _serious_findings(numbered: list[tuple[int, Finding]]) -> list[str]:
+    """The main report's: the critical and high ones, short."""
+    serious = [(i, f) for i, f in numbered if f.serious]
+    rest = len(numbered) - len(serious)
+    L = ["", "---", "", "## Findings", ""]
+    if not numbered:
+        return L + ["_No weaknesses were recorded._"]
+    L += (["Only the critical and high ones are here, in short. The technical detail of each is on its device's page."]
+          if serious else ["_No critical or high weakness was recorded._"])
+    if rest:
+        L += ["", f"{rest} less serious finding{'s are' if rest != 1 else ' is'} on the devices' pages."]
+    return L + (["", *_finding_index(serious), "", _CVSS_NOTE] if serious else []) + _finding_cards(serious, full=False)
+
+
+def _paths(paths: list[AttackPath], *, expected: bool = False) -> list[str]:
+    """`expected`: there are serious findings, so having none is said."""
+    if not paths and not expected:
         return []
-    L = ["", "---", "", "## Possible attack paths", "",
-         "> How an attacker might combine these weaknesses. This is reasoning, not a test: none of it was tried."]
-    for p in r.paths:
-        L += ["", f"### {p.title}", "", f"**In plain English:** {p.plain}", ""]
+    L = ["", "---", "", "## Possible attack paths", ""]
+    if not paths:
+        return L + ["_The agent did not work any out in this run._"]
+    L.append("> How an attacker might combine these weaknesses. This is reasoning, not a test: none of it was tried.")
+    for p in paths:
+        L += ["", f"### {p.title}", "", f"**In plain English:** {p.plain}"]
+        if p.hosts:
+            L.append(f"**Through:** {', '.join(p.hosts)}")
+        L.append("")
         L += [f"{i}. **{stage}:** {action}" for i, (stage, action) in enumerate(p.steps, 1)]
     return L
 
 
-def sections(findings_text: str | None, *, note=None) -> list[str]:
-    """Summary, devices, findings and attack paths of this run's records; the
-    model's own text as the Findings section when it recorded nothing. `note`:
-    what Agenti has to say about the run (one text or several)."""
+# -- the pages -------------------------------------------------------------------
+# A report on several devices is a main report and a page for each device; the
+# record of the run (what it was given, ran and saved) is the last page. One
+# file: a page starts at its level-1 heading, which the page shows one at a time
+# (report-pages.js) and the PDF and the Word file start on a new sheet.
+DEVICE_PAGE, OTHER_PAGE, RECORD_PAGE = "# Device ", "# Other findings", "# Run record"
+
+
+def _mentions(text: str, address: str) -> bool:
+    return re.search(rf"(?<![\w.]){re.escape(address)}(?!\w|\.\w)", text, re.I) is not None
+
+
+def _device_page(d: Device, mine: list[tuple[int, Finding]], paths: list[AttackPath]) -> list[str]:
+    L = ["", DEVICE_PAGE + _device_title(d), "", *_device_facts(d), "", "## Weaknesses on this device", ""]
+    L += ([*(_finding_index(mine) if len(mine) > 1 else []), *_finding_cards(mine)] if mine
+          else ["_None was recorded._"])
+    if paths:
+        L += ["", "## Attack paths through this device", "", "Described in the main report:", "",
+              *(f"- **{p.title}:** {p.plain}" for p in paths)]
+    if d.services:                          # last: it can be long
+        L += ["", "## Open ports", *_port_table(d)]
+    return L + _site_checks(d)
+
+
+def sections(findings_text: str | None, *, note=None) -> tuple[list[str], list[str]]:
+    """(the main report, the devices' pages) of this run's records; the model's
+    own text as the Findings section when it recorded nothing. `note`: what
+    Agenti has to say about the run (one text or several)."""
     import agent_runtime
     words = findings_text.strip() if findings_text else ""
     r = RECORDS
@@ -739,12 +854,40 @@ def sections(findings_text: str | None, *, note=None) -> list[str]:
         # drop a leading duplicate so the section isn't titled twice.
         words = re.sub(r"^#{1,3}\s*(findings|assessment|research)[^\n]*\n+", "", words, count=1, flags=re.IGNORECASE)
         return ["", *_notes(note), "---", "", "## Findings", "", agent_runtime.contain_findings(words) if words
-                else "_No findings were produced — the run did not reach a summary._"]
+                else "_No findings were produced — the run did not reach a summary._"], []
     # No code fences in a summary: a heading inside one would pass for a
     # section to the readers that look a report's sections up by line.
     words = agent_runtime.contain_findings(
         "\n".join(ln for ln in words.split("\n") if not ln.lstrip().startswith(("```", "~~~"))))
-    return _summary(r, words, note) + (_devices(r) if r.devices else []) + _findings(r) + _paths(r)
+    numbered = list(enumerate(_worst_first(r.findings), 1))
+    seen, silent = _seen(r)
+    expected = any(f.serious for f in r.findings)
+    if len(seen) < 2:
+        return (_summary(r, words, note) + (_devices(r) if r.devices else []) + _findings(numbered)
+                + _paths(r.paths, expected=expected)), []
+
+    found = {d.address: [(i, f) for i, f in numbered if any(_mentions(a, d.address) for a in f.affected)] for d in seen}
+    placed = {i for mine in found.values() for i, _ in mine}
+    other = [(i, f) for i, f in numbered if i not in placed]
+    main = (_summary(r, words, note) + _serious_findings(numbered) + _paths(r.paths, expected=expected)
+            + _device_table(seen, silent, found))
+    pages = [ln for d in seen for ln in _device_page(d, found[d.address], [p for p in r.paths if p.touches(d.address)])]
+    if other:                    # about no device in the table: never dropped
+        pages += ["", OTHER_PAGE, "", "Recorded for something that is not in the list of devices.", *_finding_cards(other)]
+    return main, pages
+
+
+def missing_paths() -> str:
+    """What to ask an agent that ends with serious findings and no attack path;
+    "" when there is nothing to ask."""
+    serious = [f for f in _worst_first(RECORDS.findings) if f.serious]
+    if not serious or RECORDS.paths:
+        return ""
+    return ("Before you finish: the report's Possible attack paths section is still empty. For the critical and high "
+            f"findings ({_first([f'{f.title} on {f.affected[0]}' for f in serious], 12)}), record how an attacker might "
+            "chain them with record_attack_path: one path for each vulnerable device, plus one across devices if they "
+            "connect. Reasoning only, from what you have: scan nothing more and try none of it. Then give your final "
+            "summary again.")
 
 
 # The run's facts that wait in "Run details"; a reader gets the others at once.
@@ -759,8 +902,9 @@ def compose(header: list[str], findings_text: str | None, *, note=None,
     files). The result comes first, the record of how it was made after it."""
     facts = [ln for ln in header[1:] if ln]
     top = [ln for ln in facts if not ln[2:].startswith(_DETAILS)]
-    return "\n".join([header[0], "", *top, *sections(findings_text, note=note),
-                      "", "---", "", "## Run details", "", *(ln for ln in facts if ln not in top),
+    main, pages = sections(findings_text, note=note)
+    return "\n".join([header[0], "", *top, *main, *pages, "", RECORD_PAGE,
+                      "", "## Run details", "", *(ln for ln in facts if ln not in top),
                       *inputs, *body, "", "---", "", f"_{footer}_", ""])
 
 

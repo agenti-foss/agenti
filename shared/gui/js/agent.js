@@ -192,6 +192,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   const feed = new AgentiActivity.Feed(els.feed, {
     you: viewUser || "You", session: true,
     onModel: (m) => { currentModel = m; paintModel(); },
+    onSubagent: (id) => openSubagent(id),
   });
   // ---------- a console's rows ----------
   // Followed live, or read once; `query` picks a subagent's ("?subagent=sub-1").
@@ -210,34 +211,52 @@ document.addEventListener("DOMContentLoaded", async function () {
   const recorded = (query = "") => Agenti.get(u(`${base}/findings?n=500${query}`));
 
   // ---------- subagents ----------
-  // Helpers the agent started (subagents.py). Each is a tab above the
-  // console; its own console takes the main one's place while it is picked.
+  // Helpers the agent started (subagents.py): a list behind one button. The
+  // one picked shows its console in the main one's place, with a way back.
   // Messages always go to the main agent.
-  const subs = { tabs: document.getElementById("ag-subagents"), bar: document.getElementById("ag-subagent-bar"),
-                 el: document.getElementById("ag-sub-feed"), open: "", stream: null, ending: null, rows: [] };
+  const subs = { nav: document.getElementById("ag-subagents"), btn: document.getElementById("ag-sub-btn"),
+                 menu: document.getElementById("ag-sub-menu"), back: document.getElementById("ag-sub-back"),
+                 bar: document.getElementById("ag-subagent-bar"), el: document.getElementById("ag-sub-feed"),
+                 open: "", stream: null, ending: null, rows: [] };
   const subFeed = new AgentiActivity.Feed(subs.el, { you: viewUser || "You", session: true });
-  const SUB_WORDS = { waiting: "waiting its turn", working: "working", done: "done", stopped: "stopped", failed: "failed" };
+  wireDropdown(subs.btn, subs.menu);
+  const SUB_WORDS = { waiting: "Waiting its turn", working: "Working", done: "Done", stopped: "Stopped", failed: "Failed" };
   const subBusy = (r) => r.status === "working" || r.status === "waiting";
   const count = Agenti.count;
+  // What it has found, in the colour of the worst of it.
+  const subFound = (r) => {
+    const sev = r.findings && AgentiMarkdown.SEVERITIES.includes(r.worst) ? r.worst : "";
+    return sev ? `<span class="sev sev-${sev}" title="${esc(`Worst: ${sev}`)}">${esc(count(r.findings, "finding"))}</span>`
+      : `<span class="sub-none">${subBusy(r) ? "" : "No findings"}</span>`;
+  };
+  // Sets el's HTML when it changed, keeping the keyboard's place in it.
+  function setHtml(el, html) {
+    if (el.dataset.shown === html) return;
+    const at = el.contains(document.activeElement) ? document.activeElement.dataset.sub : null;
+    el.innerHTML = html;
+    el.dataset.shown = html;
+    if (at) el.querySelector(`[data-sub="${CSS.escape(at)}"]`)?.focus({ preventScroll: true });
+  }
   function paintSubagents(live, runGoing) {
     subs.rows = Array.isArray(live.subagents) ? live.subagents : [];
-    subs.tabs.hidden = !subs.rows.length;
+    subs.nav.hidden = !subs.rows.length;
     const working = subs.rows.filter((r) => r.status === "working").length;
-    const tab = (id, cls, name, about) => `<button type="button" role="tab" class="subagent ${cls}" data-sub="${esc(id)}"
-      aria-selected="${subs.open === id}"><span class="dot" aria-hidden="true"></span><span class="subagent-name">${esc(name)}</span><span class="subagent-about">${esc(about)}</span></button>`;
-    const html = tab("", runGoing ? "working" : "done", "Main agent", working ? `${count(working, "subagent")} working` : count(subs.rows.length, "subagent"))
-      + subs.rows.map((r) => tab(r.id, SUB_WORDS[r.status] ? r.status : "stopped", `${r.id} · ${r.target}`,
-          `${SUB_WORDS[r.status] || r.status} · ${count(r.turn || 0, "step")} · ${count(r.findings || 0, "finding")}`)).join("");
-    if (subs.html !== html) {                      // keep the keyboard's place across a repaint
-      const focused = subs.tabs.contains(document.activeElement) ? document.activeElement.dataset.sub : null;
-      subs.tabs.innerHTML = subs.html = html;
-      if (focused !== null) subs.tabs.querySelector(`[data-sub="${CSS.escape(focused)}"]`)?.focus();
-    }
+    setHtml(subs.btn, `${Agenti.icon("team", 15)}<span>Subagents</span><span class="sub-count">${subs.rows.length}</span>`
+      + `${working && runGoing ? `<span class="sub-busy"><span class="sub-dot" aria-hidden="true"></span>${working} working</span>` : ""}${Agenti.icon("chevron-down", 13)}`);
+    const groups = [["Working now", (r) => r.status === "working"], ["Waiting", (r) => r.status === "waiting"], ["Finished", (r) => !subBusy(r)]];
+    setHtml(subs.menu, groups.map(([title, pick]) => [title, subs.rows.filter(pick)]).filter(([, rows]) => rows.length)
+      .map(([title, rows]) => `<div class="sub-group">${esc(title)}</div>${rows.map((r) => AgentiActivity.subagentRow(r,
+        `${r.status === "stopped" || r.status === "failed" ? `<span class="sub-none">${esc(SUB_WORDS[r.status])}</span>` : ""}${subFound(r)}`,
+        { button: true, current: r.id === subs.open })).join("")}`).join(""));
     const row = subs.rows.find((r) => r.id === subs.open);
     if (!row) return;
-    const bar = `<div class="subagent-task"><strong>Its task:</strong> ${esc(row.task || "")}${row.why ? `<br><strong>Why it ended:</strong> ${esc(row.why)}` : ""}</div>`
-      + (subBusy(row) && runGoing && may("agent:stop") ? `<button type="button" class="btn btn-sm danger" data-stop-sub="${esc(row.id)}">Stop ${esc(row.id)}</button>` : "");
-    if (subs.barHtml !== bar) subs.bar.innerHTML = subs.barHtml = bar;
+    const state = SUB_WORDS[row.status] ? row.status : "stopped";
+    setHtml(subs.bar, `<div class="sub-open-head"><div class="sub-text"><span class="sub-name">${esc(row.label || row.id)}</span>
+        <span class="sub-where">${esc([row.label ? row.id : "", AgentiActivity.shortTargets(row.target, 12)].filter(Boolean).join(" · "))}</span></div>
+        ${subBusy(row) && runGoing && may("agent:stop") ? `<button type="button" class="btn btn-sm danger" data-stop-sub="${esc(row.id)}">Stop</button>` : ""}</div>
+      <div class="sub-facts"><span class="sub-state ${state}"><span class="sub-dot" aria-hidden="true"></span>${esc(SUB_WORDS[state])}</span><span>${esc(count(row.turn || 0, "step"))}</span>${subFound(row)}</div>
+      ${row.why ? `<p class="sub-why">${esc(row.why.charAt(0).toUpperCase() + row.why.slice(1))}</p>` : ""}
+      <details class="sub-task"${subs.taskOpen ? " open" : ""}><summary>What it was asked to do</summary><p>${esc(row.task || "")}</p></details>`);
     subFeed.working(row.status === "working" && runGoing);
     // Done: its feed has nothing more to bring, but lets its last rows arrive.
     if (subs.stream && !subs.ending && !subBusy(row)) subs.ending = setTimeout(closeSubagentFeed, 5000);
@@ -250,9 +269,9 @@ document.addEventListener("DOMContentLoaded", async function () {
   async function openSubagent(id) {
     closeSubagentFeed();
     subs.open = id;
-    subs.bar.hidden = subs.el.hidden = !id;
+    subs.bar.hidden = subs.el.hidden = subs.back.hidden = !id;
     els.feed.hidden = !!id;
-    subs.barHtml = "";
+    subs.taskOpen = false;
     paintSubagents(status.live || {}, isActive);
     if (!id) { els.feed.scrollTop = els.feed.scrollHeight; return; }
     subFeed.clear();
@@ -270,10 +289,14 @@ document.addEventListener("DOMContentLoaded", async function () {
       else subFeed.empty("It had not started when it ended.");
     } catch (e) { subFeed.empty(Agenti.errorText(e)); }
   }
-  subs.tabs.addEventListener("click", (e) => {
+  subs.menu.addEventListener("click", (e) => {
     const b = e.target.closest("[data-sub]");
-    if (b && b.dataset.sub !== subs.open) openSubagent(b.dataset.sub);
+    if (!b) return;
+    subs.btn.click();                                    // closes the list
+    if (b.dataset.sub !== subs.open) openSubagent(b.dataset.sub);
   });
+  subs.back.addEventListener("click", () => openSubagent(""));
+  subs.bar.addEventListener("toggle", (e) => { subs.taskOpen = e.target.open; }, true);     // stays as left on a repaint
   subs.bar.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-stop-sub]");
     if (!b) return;
@@ -930,6 +953,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     try {
       const r = await Agenti.get(u(`${base}/report${fileQuery}`));
       els.report.innerHTML = r.report_markdown ? AgentiMarkdown.render(r.report_markdown) : `<p class="muted">(empty report)</p>`;
+      AgentiReport.paginate(els.report);
     } catch (err) {
       els.report.innerHTML = `<p class="hint warn">${esc(Agenti.errorText(err))}</p>`;
     }

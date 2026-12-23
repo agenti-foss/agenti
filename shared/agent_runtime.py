@@ -699,7 +699,8 @@ class LimitReminder:
         left = " and ".join(x for x in (f"{steps} of {self.max_turns} steps" if steps is not None else "",
                                         f"{int(seconds // 60)} minutes" if seconds is not None else "") if x)
         return (f"[Agenti] You have {left} left. " + (
-            "Record anything you have not recorded yet, then give your final summary now." if level == 2 else
+            "Record anything you have not recorded yet, with an attack path for each serious finding, then give your "
+            "final summary now." if level == 2 else
             "Record every finding and device you already have evidence for NOW, before looking further; "
             "then use what is left for what matters most, and keep the last step for your summary."))
 
@@ -1299,18 +1300,26 @@ class FindingsKeeper:
 
     def __init__(self):
         self._texts: list[str] = []
+        self._early: list[str] = []
 
     def offer(self, result) -> None:
         text = str(getattr(result, "result", "") or "").strip()
         if text and not getattr(result, "is_error", False):
             self._texts.append(text)
 
+    def superseded(self) -> None:
+        """What was concluded so far was too early: the agent is being asked to
+        conclude again. Kept in case it does not."""
+        self._early, self._texts = self._early + self._texts, []
+
     def text(self) -> str | None:
-        if not self._texts:
+        # A mere "done" after the early conclusion does not replace it.
+        texts = self._texts if any(len(t) >= self.FOLLOWUP_MIN_CHARS for t in self._texts) else self._early + self._texts
+        if not texts:
             return None
-        main_i = max(range(len(self._texts)), key=lambda i: len(self._texts[i]))
-        out = self._texts[main_i]
-        later = [t for t in self._texts[main_i + 1:] if len(t) >= self.FOLLOWUP_MIN_CHARS]
+        main_i = max(range(len(texts)), key=lambda i: len(texts[i]))
+        out = texts[main_i]
+        later = [t for t in texts[main_i + 1:] if len(t) >= self.FOLLOWUP_MIN_CHARS]
         if later:
             out += "\n\n### Later follow-up\n\n" + "\n\n".join(later)
         return out
@@ -1687,10 +1696,19 @@ def run_tools(agent_dir: Path, holder: "StateHolder", offered: set | None = None
     return tuple(n for n, _ in pairs), tuple(t for _, t in pairs)
 
 
+def today_note() -> str:
+    """The date, for every agent and subagent. A model does not know it and
+    takes a guess for the truth: one once declared a run unauthorized because
+    "today is November 17" (user, 2026-12-23)."""
+    return (f"===== TODAY =====\nToday is {datetime.now(timezone.utc):%A, %d %B %Y} (UTC), from this server's clock. "
+            f"Any other date you believe it to be is wrong. Judge ages, support periods and certificates by "
+            f"this one.\n\n")
+
+
 def run_briefing(agent_dir: Path) -> str:
-    """The harness's part of an agent's instructions: how its report is made,
-    its team (if any) and the files attached to it (if any)."""
-    return run_report.BRIEFING + team_briefing(agent_dir) + run_files.briefing(agent_dir)
+    """The harness's part of an agent's instructions: today's date, how its
+    report is made, its team (if any) and the files attached to it (if any)."""
+    return today_note() + run_report.BRIEFING + team_briefing(agent_dir) + run_files.briefing(agent_dir)
 
 
 def report_inputs(agent_dir: Path, since: float | None = None) -> list[str]:

@@ -897,18 +897,27 @@ async function launchOptionChecks(ctx) {
 
 async function subagentChecks(ctx) {
   const { p, errors } = await openPage(ctx, "subagents", "/agent.html?agent=enum&copy=run-5c1a7e20");
-  await p.waitForSelector("#ag-subagents [data-sub=sub-3]");
-  const tabs = await p.evaluate(() => [...document.querySelectorAll("#ag-subagents .subagent")].map((b) => b.textContent.replace(/\s+/g, " ").trim()));
-  check("subagents: the main agent first, then each with where it stands", tabs.length === 4 && /^Main agent/.test(tabs[0]) && /sub-1 · 192\.0\.2\.50working · 4 steps · 2 findings/.test(tabs[1])
-    && /waiting its turn/.test(tabs[2]) && /done · 9 steps · 1 finding$/.test(tabs[3]), tabs);
-  const mainFeed = await p.textContent("#ag-feed");
-  check("subagents: the main console says who started, and what was found, once", /Subagent started: sub-1/.test(mainFeed) && !/Start subagent/.test(mainFeed)
-    && (await p.$$("#ag-feed .act-finding .sev-critical")).length === 1, mainFeed);
-  await p.click("[data-sub=sub-1]");
+  await p.waitForSelector("#ag-sub-btn .sub-count");
+  const words = (sel) => p.evaluate((q) => [...document.querySelectorAll(q)].map((b) => b.innerText.replace(/\s+/g, " ").trim()), sel);
+  check("subagents: one button says how many, and how many are at work", (await words("#ag-sub-btn")).join() === "Subagents 3 1 working" && await p.evaluate(() => document.getElementById("ag-sub-menu").hidden), await words("#ag-sub-btn"));
+  await p.click("#ag-sub-btn");
+  const list = await words("#ag-sub-menu > *");
+  check("subagents: the list, by what they are, working first", JSON.stringify(list) === JSON.stringify(["Working now", "Linux server sub-1 · 192.0.2.50 2 findings",
+    "Waiting", "Apple devices sub-2 · 192.0.2.51, .53, .54", "Finished", "Printer sub-3 · 192.0.2.52 1 finding"]), list);
+  await p.waitForFunction(() => document.querySelectorAll("#ag-feed .sub-card").length === 2);
+  const cards = await words("#ag-feed .sub-card");
+  check("subagents: the main console says who started and who finished, in rows", /^3 subagents started Linux server sub-1/.test(cards[0]) && /^Subagent finished Printer sub-3 · 192\.0\.2\.52 1 finding$/.test(cards[1])
+    && !/Start subagent/.test(await p.textContent("#ag-feed")) && (await p.$$("#ag-feed .act-finding .sev-critical")).length === 1, cards);
+  await p.setViewportSize({ width: 390, height: 844 });
+  const wide = await p.evaluate(() => { const f = document.getElementById("ag-feed"); f.scrollLeft = 200; return [f.scrollLeft, f.scrollWidth - f.clientWidth, document.documentElement.scrollWidth - innerWidth]; });
+  check("console: nothing in it is wider than a phone, and it can't scroll sideways", wide.every((n) => n <= 0), wide);
+  await p.setViewportSize({ width: 1440, height: 900 });
+  await p.click("#ag-sub-menu [data-sub=sub-1]");
   await p.waitForSelector("#ag-sub-feed .act-finding");
   await p.waitForFunction(() => document.querySelectorAll("#ag-sub-feed .act-finding").length === 2);
-  check("subagents: its own console takes the main one's place", await p.evaluate(() => document.getElementById("ag-feed").hidden && !document.getElementById("ag-sub-feed").hidden
-    && !/Record finding/.test(document.getElementById("ag-sub-feed").textContent) && /Its task/.test(document.getElementById("ag-subagent-bar").textContent)));
+  check("subagents: its own console takes the main one's place", await p.evaluate(() => document.getElementById("ag-feed").hidden && !document.getElementById("ag-sub-feed").hidden && document.getElementById("ag-sub-menu").hidden
+    && !/Record finding/.test(document.getElementById("ag-sub-feed").textContent) && /Linux server/.test(document.getElementById("ag-subagent-bar").textContent)
+    && /What it was asked to do/.test(document.getElementById("ag-subagent-bar").textContent)));
   await p.click("[data-stop-sub=sub-1]");
   await p.waitForSelector(`${DLG}[open]`);
   await p.click(`${DLG} .ask-go`);
@@ -916,11 +925,15 @@ async function subagentChecks(ctx) {
   check("subagents: stopping one asks first, then stops that one", true);
   const streams = [];
   p.on("request", (r) => { if (r.url().includes("/stream")) streams.push(r.url()); });
-  await p.click("[data-sub=sub-3]");
+  await p.click("#ag-sub-btn");
+  await p.click("#ag-sub-menu [data-sub=sub-3]");
   await p.waitForFunction(() => /Old web server/.test(document.getElementById("ag-sub-feed").textContent));
   check("subagents: a finished one is read once, with no live feed", streams.length === 0, streams);
-  await p.click("[data-sub='']");
-  check("subagents: back to the main console", await p.evaluate(() => !document.getElementById("ag-feed").hidden && document.getElementById("ag-sub-feed").hidden && document.getElementById("ag-subagent-bar").hidden));
+  await p.click("#ag-sub-back");
+  check("subagents: back to the main console", await p.evaluate(() => !document.getElementById("ag-feed").hidden && document.getElementById("ag-sub-feed").hidden && document.getElementById("ag-subagent-bar").hidden && document.getElementById("ag-sub-back").hidden));
+  await p.click("#ag-feed .sub-card [data-sub=sub-3]");
+  await p.waitForFunction(() => /Old web server/.test(document.getElementById("ag-sub-feed").textContent));
+  check("subagents: a row in the console opens it too", true);
   check("subagents: no script errors", errors.length === 0, errors);
   await p.close();
 
@@ -937,6 +950,56 @@ async function subagentChecks(ctx) {
   check("report: a coloured card per finding, none inside another", seen.cards === "sev-critical sev-critical sev-medium sev-low" && !seen.nested, seen);
   check("report: only a severity by itself is a label, and never in the help pages", (seen.words.match(/class="sev /g) || []).length === 1 && !/class="sev/.test(seen.docs), seen);
   await r.p.close();
+}
+
+// A report on several devices: a list of its pages beside the page (report-pages.js).
+async function reportPagesChecks(ctx) {
+  const { p, errors } = await openPage(ctx, "subagents", "/report.html?agent=enum&copy=run-0d5e55a2");
+  await p.waitForSelector(".rp-list");
+  const now = () => p.evaluate(() => ({
+    shown: [...document.querySelectorAll(".rp-page:not(.rp-off)")].map((x) => x.querySelector("h1").textContent.split(" · ")[0]).join("|"),
+    marked: [...document.querySelectorAll(".rp-list [aria-current]")].map((x) => x.querySelector(".sub-name").textContent).join("|"),
+    button: document.querySelector(".rp-now").textContent, hash: location.hash }));
+  const list = await p.$$eval(".rp-list > *", (els) => els.map((e) => (e.classList.contains("sub-group") ? e.textContent : e.dataset.page || "main")).join(" "));
+  check("report pages: the list, the worst devices first, the run's record last",
+    list === "main Needs attention 192.0.2.50 Other devices 192.0.2.1 192.0.2.52 192.0.2.10 192.0.2.51 192.0.2.60 More Run record", list);
+  let s = await now();
+  check("report pages: the main report first, alone", s.shown === "Assessment Report — Example" && s.marked === "Main report" && s.hash === "", s);
+  await p.click(".rp-list [data-page='192.0.2.50']");
+  await p.waitForFunction(() => location.hash === "#page=192.0.2.50" && document.querySelector(".rp-list [aria-current]").dataset.page === "192.0.2.50");
+  s = await now();
+  const heads = await p.$$eval(".rp-page:not(.rp-off) h2", (h) => h.map((x) => x.textContent).join("|"));
+  check("report pages: a device's page, its weaknesses before its ports", s.shown === "Device 192.0.2.50" && s.button === "192.0.2.50"
+    && heads === "Weaknesses on this device|Attack paths through this device|Open ports", [s, heads]);
+  await p.goBack();
+  await p.waitForFunction(() => document.querySelector(".rp-list [aria-current]").dataset.page === "");
+  check("report pages: the browser's Back returns to the main report", (await now()).shown === "Assessment Report — Example");
+  await p.click(".rp-row:nth-child(2) td:nth-child(2)");
+  await p.waitForFunction(() => location.hash !== "");
+  check("report pages: a row of the table of devices opens its page", (await now()).shown === "Device 192.0.2.10", await now());
+  await p.reload();
+  await p.waitForSelector(".rp-list");
+  check("report pages: a link to a page opens that page", (await now()).shown === "Device 192.0.2.10", await now());
+  await p.emulateMedia({ media: "print" });
+  const print = await p.evaluate(() => ({ pages: [...document.querySelectorAll(".rp-page")].filter((x) => x.offsetHeight > 0).length, list: document.querySelector(".rp-nav").offsetHeight }));
+  check("report pages: on paper every page, and no list", print.pages === 8 && print.list === 0, print);
+  await p.emulateMedia({ media: "screen" });
+
+  await p.setViewportSize({ width: 390, height: 844 });
+  const open = () => p.evaluate(() => [document.querySelector(".rp-list").offsetHeight > 0, document.querySelector(".rp-pick").getAttribute("aria-expanded")].join());
+  const before = await open();
+  await p.click(".rp-pick");
+  const after = await open();
+  const wide = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  await p.keyboard.press("Escape");
+  check("report pages: on a phone the list is one button that opens it", before === "false,false" && after === "true,true" && (await open()) === "false,false" && wide <= 0, [before, after, wide]);
+  await p.click(".rp-pick");
+  await p.click(".rp-list [data-page='Run record']");
+  await p.waitForFunction(() => document.querySelector(".rp-now").textContent === "Run record");
+  check("report pages: choosing a page closes the list", (await open()) === "false,false" && (await now()).shown === "Run record", await now());
+  check("report pages: no script errors", errors.length === 0, errors);
+  await p.setViewportSize({ width: 1440, height: 900 });
+  await p.close();
 }
 
 (async () => {
@@ -969,6 +1032,7 @@ async function subagentChecks(ctx) {
     await launchUnlockedChecks(ctx);
     await launchOptionChecks(ctx);
     await subagentChecks(ctx);
+    await reportPagesChecks(ctx);
     const missed = await (await fetch(`${BASE}/__misses`)).json();
     check("every API call was recorded", missed.length === 0, missed);
     await ctx.close();

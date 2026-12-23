@@ -193,6 +193,7 @@ def _live_lines(st: dict) -> None:
         import state
         for s in state.subagent_rows(st)[:20]:
             print(f"  · {_i(s.get('id', '?')):8} {_i(s.get('status', '?'))} on {_i(s.get('target', '?'))}"
+                  f"{', ' + _i(s['label']) if s.get('label') else ''}"
                   f" (step {_i(s.get('turn', 0))}, findings={_i(s.get('findings', 0))})")
         awaiting = st.get("awaiting_operator") or {}
         question = awaiting.get("question", "")

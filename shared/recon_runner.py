@@ -355,7 +355,8 @@ def _equip_subagent(sub, record_tools: tuple) -> tuple:
     names, tools = tool_registry.build_tools(["run_scan", "read_scan"], ctx, config=_SCAN_CONFIG)
     contract = dataclasses.replace(CONTRACT, tool_names=names + tuple(t.name for t in record_tools),
                                    tools=tools + tuple(record_tools))
-    prompt = (build_system_prompt(ENGAGEMENT) + "\n\n" + _this_run(sub.scope) + "\n" + run_report.RECORDING
+    prompt = (build_system_prompt(ENGAGEMENT) + "\n\n" + _this_run(sub.scope) + "\n"
+              + agent_runtime.today_note() + run_report.RECORDING
               + agent_runtime.compose_instructions(RUN_CTX) + (ALL_PORTS_TASK if PROFILE.all_ports else "")
               + subagents.SUB_BRIEFING)
     return contract, contract.make_tool_allowlist_hook(log), prompt
@@ -379,7 +380,7 @@ def _offer_subagents(profile: Profile) -> None:
     CONTRACT = dataclasses.replace(CONTRACT, tool_names=CONTRACT.tool_names + tuple(t.name for t in tools),
                                    tools=CONTRACT.tools + tools)
     TOOL_ALLOWLIST_HOOK = CONTRACT.make_tool_allowlist_hook(LOG)
-    SYSTEM_PROMPT += subagents.MAIN_BRIEFING
+    SYSTEM_PROMPT += subagents.MAIN_BRIEFING + (subagents.ALL_PORTS_BRIEFING if profile.all_ports else "")
     TOOL_CTX.extra["after_scan"] = SUBAGENTS.next_hosts
 
 

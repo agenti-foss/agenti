@@ -30,13 +30,15 @@ import help_docs
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # agent_runtime, run_files: beside this file
 
 # Sections of an agent report that follow its Findings.
-_AFTER_FINDINGS = ("Possible attack paths", "Run details", "Commands executed", "Actions taken", "Raw scan files",
+_AFTER_FINDINGS = ("Possible attack paths", "Devices", "Websites", "Run details", "Commands executed", "Actions taken", "Raw scan files",
                    "Outside sites read", "Pages saved", "Evidence", "Capture",
                    "Instructions used", "Operator input")
 # Linear patterns only: this runs as root over model-written text, and the old
 # heading, field and title rules backtracked on long runs of blanks (audit run 3,
 # F65). Blanks and closing #s are trimmed in code.
-_END_OF_FINDINGS = re.compile(r"\n-{3,}[ \t]*\n(?:[ \t]*\n)*## (?:%s)\b" % "|".join(map(re.escape, _AFTER_FINDINGS)))
+# ...or the next page of a report on several devices (run_report.py).
+_END_OF_FINDINGS = re.compile(r"\n(?:-{3,}[ \t]*\n(?:[ \t]*\n)*## (?:%s)\b|# (?:Device |Other findings|Run record))"
+                              % "|".join(map(re.escape, _AFTER_FINDINGS)))
 _FIELD = r"^\*\*%s:\*\*[ \t]*(.*)$"
 # What team_report reads of one member's report (a run writes it).
 MAX_MEMBER_REPORT_BYTES = 512 * 1024

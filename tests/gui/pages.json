@@ -42,8 +42,11 @@
     {"name": "settings-users", "as": "signed-in", "path": "/settings.html#users", "ready": "#pane-users:not([hidden])"},
     {"name": "settings-platform", "as": "signed-in", "path": "/settings.html#platform", "ready": "#pane-platform:not([hidden])"},
     {"name": "launch-options", "as": "signed-in", "path": "/launch.html", "click": ["[data-agent=enum]", "#target-bank .target-chip"], "ready": "#all-ports-field:not([hidden])"},
-    {"name": "agent-subagents", "as": "subagents", "path": "/agent.html?agent=enum&copy=run-5c1a7e20", "ready": "#ag-subagents [data-sub=sub-3]"},
-    {"name": "agent-subagent", "as": "subagents", "path": "/agent.html?agent=enum&copy=run-5c1a7e20", "click": "[data-sub=sub-1]", "ready": "#ag-sub-feed .act-finding"},
-    {"name": "report-findings", "as": "subagents", "path": "/report.html?agent=enum&copy=run-0d5e55a1", "ready": "#report-body .finding"}
+    {"name": "agent-subagents", "as": "subagents", "path": "/agent.html?agent=enum&copy=run-5c1a7e20", "ready": "#ag-sub-btn .sub-count"},
+    {"name": "agent-subagent", "as": "subagents", "path": "/agent.html?agent=enum&copy=run-5c1a7e20", "click": ["#ag-sub-btn", "#ag-sub-menu [data-sub=sub-1]"], "ready": "#ag-sub-feed .act-finding"},
+    {"name": "agent-subagent-list", "as": "subagents", "path": "/agent.html?agent=enum&copy=run-5c1a7e20", "click": "#ag-sub-btn", "ready": "#ag-sub-menu [data-sub=sub-3]"},
+    {"name": "report-findings", "as": "subagents", "path": "/report.html?agent=enum&copy=run-0d5e55a1", "ready": "#report-body .finding"},
+    {"name": "report-pages", "as": "subagents", "path": "/report.html?agent=enum&copy=run-0d5e55a2", "ready": ".rp-list [aria-current]"},
+    {"name": "report-device", "as": "subagents", "path": "/report.html?agent=enum&copy=run-0d5e55a2#page=192.0.2.50", "ready": ".rp-list [data-page='192.0.2.50'][aria-current]"}
   ]
 }

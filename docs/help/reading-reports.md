@@ -6,13 +6,19 @@ The page, the PDF and the Word file are the same report.
 
 ## What is in it
 
-| Section | What it tells you |
+A report on several devices has a page for each, so the main report stays short:
+
+| Page | What it tells you |
 |---|---|
-| **Summary** | How many problems of each severity, a few sentences in plain English, and **What to fix first**. |
-| **Devices** | One entry per device: its address, name, operating system, what it seems to be for, which ports were checked, and every open port with what it is. For a research run: the **Websites** it read. |
-| **Findings** | A table of everything found, worst first, then one card for each. |
-| **Possible attack paths** | How an attacker might combine the findings, step by step. |
-| **Run details** and the rest | Who authorized the run, the model, every command it ran or was refused, the raw output files and the instructions it had. |
+| **Main report** | How many problems of each severity, a few sentences in plain English and **What to fix first**. Then the critical and high findings in short, the possible attack paths, and a table of every device. |
+| **A page for each device** | Its address, name, operating system, what it seems to be for and which ports were checked. Then every weakness on it with the technical detail, the attack paths that go through it, and every open port. For a research run: a page for each website it read. |
+| **Run record** | Who authorized the run, the model, every command it ran or was refused, the raw output files and the instructions it had. |
+
+The list beside the report opens any page, with the devices that need attention first. On a phone
+it is one button at the top. A row in the table of devices opens that device too. The PDF and the
+Word file have every page, each on a new sheet.
+
+A report on a single device is one page with all of this, and its run record.
 
 A run that recorded nothing shows the agent's own text under **Findings** instead.
 
@@ -48,7 +54,8 @@ could be read or changed) and Agenti calculates the score from that, with CVSS 3
 ## Possible attack paths
 
 These are reasoning, not a test. The network enumeration agent never tries any of it: it looks,
-and never exploits. Use them to see which single fix breaks the most paths.
+and never exploits. Use them to see which single fix breaks the most paths. If a run found
+something critical or high and the agent worked no path out, the report says so.
 
 ## Which ports were checked
 

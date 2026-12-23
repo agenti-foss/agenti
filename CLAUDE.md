@@ -163,7 +163,7 @@ from `/proc/<pid>/mountinfo`.
   re-exports `team_channel` `run_signals` `run_secrets` `run_tool_kit`), `agent_contract.py`
   (no tools + scope, no agent), `session_runner.py` (the one run loop, one end path `_finish`;
   recon, analysis, research and trafficmon run on it), `recon_programs.py` (run_scan option
-  allow-lists), `run_report.py` (what a run records (`record_*` tools), CVSS, nmap parsing, the report's layout;
+  allow-lists), `run_report.py` (what a run records (`record_*` tools), CVSS, nmap parsing, the report's layout: a main report, a page per device, the run record (`js/report-pages.js` shows one at a time);
   severities look the same in `markdown.js`, `api/docx.py` and theme.css), `subagents.py` (model sessions the main
   agent of a multi-address recon run may start: same unit and fence, a scope narrowed by code, one budget), `site_security.py` (a site's headers, cookies and certificate, judged from the research agent's own
   fetches), `provider_search.py` (web search through the run's own AI provider), `run_meter.py` (one budget), `state.py`, `run_files.py` + `slot_read.py` (root's link-safe slot reading),

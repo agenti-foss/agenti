@@ -53,9 +53,16 @@
       <div class="banner warn" id="ag-needs-input" hidden></div>
       <div id="ag-exploit-approvals" hidden></div>
       <div id="ag-tool-approvals" hidden></div>
-      <!-- The run's subagents (subagents.py), once it has any: pick one to see its console. -->
-      <div class="subagents" id="ag-subagents" role="tablist" aria-label="Agents of this run" hidden></div>
-      <div class="subagent-bar" id="ag-subagent-bar" hidden></div>
+      <!-- The run's subagents (subagents.py), once it has any: a list behind one
+           button; picking one shows its console in the main one's place. -->
+      <div class="sub-nav" id="ag-subagents" hidden>
+        <button type="button" class="btn btn-sm" id="ag-sub-back" data-icon="back" hidden><span>Main agent</span></button>
+        <div class="dropdown sub-pick">
+          <button type="button" class="btn btn-sm" id="ag-sub-btn" aria-haspopup="true" aria-expanded="false" aria-controls="ag-sub-menu"></button>
+          <div class="dropdown-panel sub-menu" id="ag-sub-menu" aria-label="Subagents" hidden></div>
+        </div>
+      </div>
+      <div class="sub-open" id="ag-subagent-bar" hidden></div>
       <div class="console activity" id="ag-sub-feed" role="log" aria-live="polite" aria-label="Subagent console" hidden></div>
       <div class="console activity" id="ag-feed" role="log" aria-live="polite" aria-label="Agent console"><div class="act-empty">Loading…</div></div>
       <form class="composer" id="ag-chat-form">
@@ -147,6 +154,7 @@
   <script src="js/api.js" defer></script>
   <script src="js/nav.js" defer></script>
   <script src="js/markdown.js" defer></script>
+  <script src="js/report-pages.js" defer></script>
   <script src="js/activity.js" defer></script>
   <script src="js/models.js" defer></script>
   <script src="js/slash.js" defer></script>

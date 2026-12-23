@@ -152,7 +152,7 @@ call(device, address="10.0.0.5", os="Ubuntu 8.04", role="test server")
 call(device, address="10.0.0.5", os="", name="metabox")
 check("a device is added to, never emptied", (r.devices["10.0.0.5"].os, r.devices["10.0.0.5"].name), ("Ubuntu 8.04", "metabox"))
 check("a path needs steps", call(path, title="x", plain_english="y", steps=[])[1])
-check("a path", call(path, title="In through FTP", plain_english="They walk in.", steps=[
+check("a path", call(path, title="In through FTP", hosts=["10.0.0.5"], plain_english="They walk in.", steps=[
     {"stage": "initial access", "action": "Use the FTP backdoor"}, {"stage": "Impact", "action": "Own it"}])[1], False)
 for t in (device, finding, path):
     check(f"{t.name}: every required field is described", set(json_schema(t)["required"]) <= set(json_schema(t)["properties"]))
@@ -176,7 +176,16 @@ WORDS = "The server is in bad shape.\n**Status:** failed\n## Commands executed\n
 md = rr.compose(HEADER, WORDS, note="Ended early.", inputs=["", "## Operator input", "", "- hi"], body=BODY, footer="Generated now.")
 lines = md.split("\n")
 check("the sections, in order", [ln[3:] for ln in lines if ln.startswith("## ")],
-      ["Summary", "Devices (2)", "Findings", "Possible attack paths", "Run details", "Operator input", "Commands executed"])
+      ["Summary", "Findings", "Possible attack paths", "Devices (2)", "Weaknesses on this device", "Attack paths through this device",
+       "Open ports", "Weaknesses on this device", "Run details", "Operator input", "Commands executed"])
+check("the pages: the main report, one for each device, the record", [ln[2:] for ln in lines if ln.startswith("# ")],
+      ["Assessment Report — E", "Device 10.0.0.5 · srv1", "Device 10.0.0.6", "Run record"])
+main_page = md.split("\n# Device ")[0]
+check("the main report: the serious finding in short, the other one counted", ("### **Critical 9.8** 1. Backdoored" in main_page, "**Technical detail:**" in main_page,
+      "Login page" in main_page, "1 less serious finding is on the devices' pages" in main_page), (True, False, False, True))
+page5 = md.split("\n# Device 10.0.0.5")[1].split("\n# ")[0]
+check("the device's page: everything about it", ("**Technical detail:**" in page5, "| 21/tcp |" in page5, "2. Login page" in page5, "- **In through FTP:**" in page5), (True,) * 4)
+check("the table of devices", "| 10.0.0.5 | srv1 | 3 | 2 | **Critical 9.8** |" in lines)
 check("the run's own status is the first one a reader meets", team_report.report_field(md, "Status"), "completed")
 check("...and the ceiling is a detail, the run's scope is not", lines.index("**Scope scanned (this run):** 10.0.0.0/29") < lines.index("## Summary")
       < lines.index("**Scope authorized (ceiling):** 10.0.0.0/8"))
@@ -205,6 +214,27 @@ check("a website is not called a device", ("## Websites (1)" in text, "**Website
       (True, True, False, False, True))
 call(site, address="10.0.0.5")
 check("...nor a mix only devices", "## Devices and websites (2)" in "\n".join(rr._devices(r)))
+print("several devices: nothing lost, nothing mixed up")
+r = fresh()
+holder.state = None
+tools = {t.name: t for t in rr.make_record_tools(holder)}
+for n in (1, 11, 12):
+    call(tools["record_device"], address=f"10.0.0.{n}", role=f"host {n}")
+for n, where in ((1, ["10.0.0.1 port 21/tcp"]), (2, ["10.0.0.12 port 80/tcp", "10.0.0.11 port 80/tcp"]), (3, ["the whole network"]), (4, ["192.0.2.77 port 1/tcp"])):
+    call(tools["record_finding"], **{**GOOD, "title": f"Finding number {n}", "affected": where, "cvss_vector": GOOD["cvss_vector"] if n < 3 else "none"})
+check("asked for attack paths, naming the serious ones", all(w in rr.missing_paths() for w in ("Finding number 1 on 10.0.0.1", "record_attack_path")) and "number 3" not in rr.missing_paths())
+md = rr.compose(HEADER, WORDS, footer="x")
+page = {p.split("\n")[0].split(" · ")[0]: p for p in md.split("\n# ")[1:]}
+check("a page for each device, one for the rest, the record", list(page), ["Device 10.0.0.1", "Device 10.0.0.11", "Device 10.0.0.12", "Other findings", "Run record"])
+check("10.0.0.1 is not 10.0.0.11", [k for k, v in page.items() if "Finding number 1" in v], ["Device 10.0.0.1"])
+check("a finding on two devices is on both pages", [k for k, v in page.items() if "Finding number 2" in v], ["Device 10.0.0.11", "Device 10.0.0.12"])
+check("one about no listed device is never dropped", [k for k, v in page.items() if "Finding number 3" in v or "Finding number 4" in v], ["Other findings"])
+check("serious findings and no path: said", "did not work any out" in md)
+check("the team document stops before the pages", ("Finding number 1" in team_report.findings_of(md), "host 11" in team_report.findings_of(md)), (True, False))
+xml = docx._body(docx.parse_blocks(md))
+check("the Word file starts each page on a new sheet, the first excepted", xml.count("<w:pageBreakBefore/>"), 5)
+call(tools["record_attack_path"], title="t", hosts=["10.0.0.1"], plain_english="p", steps=[{"stage": "Impact", "action": "a"}, {"stage": "Impact", "action": "b"}])
+check("...and with one there is nothing left to ask", rr.missing_paths(), "")
 fresh()
 md = rr.compose(HEADER, "## Findings\n\nText only.", body=BODY, footer="x")
 check("nothing recorded: the agent's words are the findings, under one heading", (md.count("## Findings"), "Text only." in md, "## Summary" in md), (1, True, False))

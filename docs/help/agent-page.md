@@ -93,10 +93,11 @@ allow it on Launch with **Launch subagents if necessary** (ticked by default, sh
 target covers more than one address); whether it is worth it is the agent's call. They use the
 same model as the agent unless you choose another there.
 
-Once a run has any, a row of tabs sits above the console: the **main agent**, then each
-subagent with its target and how far it is. Click one to see its own console and the task it
-was given. **Stop sub-1** ends that one only; the run goes on. Your messages always go to the
-main agent, which passes on what matters.
+Once a run has any, a **Subagents** button sits above the console and says how many are working.
+Click it for the list: each one's name, its addresses and what it has found, the working ones
+first. Click a subagent, there or where the console says it started, to see its own console and
+the task it was given. **Main agent** takes you back. **Stop sub-1** ends that one only; the run
+goes on. Your messages always go to the main agent, which passes on what matters.
 
 - Each subagent can reach **only the targets it was given**, never more than the run may.
 - Money and time are **shared by the whole run**. The turn limit counts for each agent by itself.

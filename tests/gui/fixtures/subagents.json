@@ -35,11 +35,13 @@
        "turn": 4,
        "findings": 2,
        "started": 1793004000.0,
-       "ended": null
+       "ended": null,
+       "label": "Linux server",
+       "worst": "critical"
       },
       {
        "id": "sub-2",
-       "target": "192.0.2.51",
+       "target": "192.0.2.51, 192.0.2.53, 192.0.2.54",
        "task": "Enumerate 192.0.2.51.",
        "model": "anthropic:claude-haiku-5-5",
        "status": "waiting",
@@ -47,7 +49,9 @@
        "turn": 0,
        "findings": 0,
        "started": null,
-       "ended": null
+       "ended": null,
+       "label": "Apple devices",
+       "worst": ""
       },
       {
        "id": "sub-3",
@@ -59,7 +63,9 @@
        "turn": 9,
        "findings": 1,
        "started": 1793004000.0,
-       "ended": 1793004090.0
+       "ended": 1793004090.0,
+       "label": "Printer",
+       "worst": "low"
       }
      ]
     }
@@ -99,11 +105,13 @@
          "turn": 4,
          "findings": 2,
          "started": 1793004000.0,
-         "ended": null
+         "ended": null,
+         "label": "Linux server",
+         "worst": "critical"
         },
         {
          "id": "sub-2",
-         "target": "192.0.2.51",
+         "target": "192.0.2.51, 192.0.2.53, 192.0.2.54",
          "task": "Enumerate 192.0.2.51.",
          "model": "anthropic:claude-haiku-5-5",
          "status": "waiting",
@@ -111,7 +119,9 @@
          "turn": 0,
          "findings": 0,
          "started": null,
-         "ended": null
+         "ended": null,
+         "label": "Apple devices",
+         "worst": ""
         },
         {
          "id": "sub-3",
@@ -123,7 +133,9 @@
          "turn": 9,
          "findings": 1,
          "started": 1793004000.0,
-         "ended": 1793004090.0
+         "ended": 1793004090.0,
+         "label": "Printer",
+         "worst": "low"
         }
        ]
       }
@@ -165,8 +177,28 @@
       "turn": 2,
       "tool": "agent:subagent",
       "verdict": "started",
-      "summary": "sub-1 · 192.0.2.50 · Enumerate 192.0.2.50: every open port, versions, what it is for.",
+      "summary": "sub-1 · 192.0.2.50 · Linux server",
       "ts": 1793004003.0
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 2,
+      "tool": "agent:subagent",
+      "verdict": "started",
+      "summary": "sub-2 · 192.0.2.51, 192.0.2.53, 192.0.2.54 · Apple devices",
+      "ts": 1793004003.2
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 2,
+      "tool": "agent:subagent",
+      "verdict": "started",
+      "summary": "sub-3 · 192.0.2.52 · Printer",
+      "ts": 1793004003.4
      }
     ],
     [
@@ -187,6 +219,36 @@
       "verdict": "critical",
       "summary": "Critical 9.8 · Open root shell on the network · 192.0.2.50 port 1524/tcp",
       "ts": 1793004005.0
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 4,
+      "tool": "agent:subagent",
+      "verdict": "done",
+      "summary": "sub-3 · 192.0.2.52 · 1 finding",
+      "ts": 1793004005.5
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 4,
+      "tool": "mcp__recon__run_scan",
+      "verdict": "call",
+      "summary": "nmap -sT -p 1024,1025,1026,1027,1028,1029,1030,1031,1032,1033,1034,1035,1036,1037,1038,1039,1040,1041,1042,1043,1044,1045,1046,1047,1048,1049,1050,1051,1052,1053,1054,1055,1056,1057,1058,1059,1060,1061,1062,1063,1064,1065,1066,1067,1068,1069,1070,1071,1072,1073,1074,1075,1076,1077,1078,1079,1080,1081,1082,1083,1084,1085,1086,1087,1088,1089,1090,1091,1092,1093,1094,1095,1096,1097,1098,1099 192.0.2.50",
+      "ts": 1793004005.6
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 4,
+      "tool": "mcp__recon__run_scan",
+      "verdict": "ok",
+      "summary": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "ts": 1793004005.7
      }
     ],
     [
@@ -235,11 +297,13 @@
          "turn": 4,
          "findings": 2,
          "started": 1793004000.0,
-         "ended": null
+         "ended": null,
+         "label": "Linux server",
+         "worst": "critical"
         },
         {
          "id": "sub-2",
-         "target": "192.0.2.51",
+         "target": "192.0.2.51, 192.0.2.53, 192.0.2.54",
          "task": "Enumerate 192.0.2.51.",
          "model": "anthropic:claude-haiku-5-5",
          "status": "waiting",
@@ -247,7 +311,9 @@
          "turn": 0,
          "findings": 0,
          "started": null,
-         "ended": null
+         "ended": null,
+         "label": "Apple devices",
+         "worst": ""
         },
         {
          "id": "sub-3",
@@ -259,7 +325,9 @@
          "turn": 9,
          "findings": 1,
          "started": 1793004000.0,
-         "ended": 1793004090.0
+         "ended": 1793004090.0,
+         "label": "Printer",
+         "worst": "low"
         }
        ]
       }
@@ -364,6 +432,24 @@
      "ts": 1793004090.0
     }
    ]
+  },
+  "GET /agents/enum/reports?copy=run-0d5e55a2": {
+   "status": 200,
+   "body": {
+    "reports": [
+     {
+      "name": "NET-20261222-141000.md",
+      "bytes": 6000,
+      "status": "Status: completed"
+     }
+    ]
+   }
+  },
+  "GET /agents/enum/report?copy=run-0d5e55a2&file=NET-20261222-141000.md": {
+   "status": 200,
+   "body": {
+    "report_markdown": "# Assessment Report — Example\n\n**Status:** completed\n**Client:** Example\n**Scope scanned (this run):** 192.0.2.0/24\n**Started:** 2026-12-22 14:00:01 UTC\n**Duration:** 9m 12s\n**Cost:** ~$0.31, an estimate: your provider's bill is the exact amount\n\n## Summary\n\n| Critical | High | Medium | Low | Info |\n|---|---|---|---|---|\n| 1 | 0 | 1 | 1 | 1 |\n\nOne old server needs attention now: it could be taken over without a password. The other devices are in fair shape.\n\n### What to fix first\n\n1. **Critical 9.8** The file transfer server has a known backdoor (192.0.2.50 port 21/tcp): Replace the file transfer server with a current version.\n\n---\n\n## Findings\n\nOnly the critical and high ones are here, in short. The technical detail of each is on its device's page.\n\n3 less serious findings are on the devices' pages.\n\n| # | Severity | Finding | Where |\n|---|---|---|---|\n| 1 | **Critical 9.8** | The file transfer server has a known backdoor | 192.0.2.50 port 21/tcp |\n\n_CVSS scores are calculated by Agenti from the agent's own reading of each weakness. They are estimates: for a published CVE, the official score is at nvd.nist.gov._\n\n### **Critical 9.8** 1. The file transfer server has a known backdoor\n\n**Where:** 192.0.2.50 port 21/tcp\n**How sure:** Likely: the version or behaviour matches a known problem\n\n**In plain English:** Anyone on the network could take over this server without a password.\n\n**How to fix it:** Replace the file transfer server with a current version.\n\n\n---\n\n## Possible attack paths\n\n> How an attacker might combine these weaknesses. This is reasoning, not a test: none of it was tried.\n\n### From the file transfer server to the database\n\n**In plain English:** An attacker takes over the old server, then reads the database on it.\n**Through:** 192.0.2.50\n\n1. **Initial access:** Use the backdoor in the file transfer server on 192.0.2.50.\n2. **Collection:** Read the database files on the same machine.\n\n---\n\n## Devices (6)\n\n| Address | What it is | Open ports | Findings | Worst |\n|---|---|---|---|---|\n| 192.0.2.1 | gateway | 2 | 1 | **Low 3.7** |\n| 192.0.2.10 | files | 2 | — | — |\n| 192.0.2.50 | web-old | 4 | 2 | **Critical 9.8** |\n| 192.0.2.51 | Media player in the meeting room | 1 | — | — |\n| 192.0.2.52 | printer | 2 | 1 | **Info** |\n| 192.0.2.60 | — | 1 | — | — |\n\n# Device 192.0.2.1 · gateway\n\n**IP address:** 192.0.2.1\n**Device name:** gateway\n**Operating system:** Not identified\n**What it is for:** Router\n**Ports checked:** every TCP port (65,535)\n**Open ports:** 2\n\n## Weaknesses on this device\n\n\n### **Low 3.7** 3. The router's settings page is open to everyone\n\n**Where:** 192.0.2.1 port 443/tcp\n**How sure:** Confirmed: the output shows it directly\n\n**In plain English:** Visitors can reach the sign-in page of the router.\n\n**Technical detail:** An administration page answers on 443.\n\n**How to fix it:** Allow it only from the administrators' computers.\n\n**CVSS 3.1:** 3.7 Low `CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:N/A:N`\n\n## Open ports\n\n| Port | Service | Version | What it is |\n|---|---|---|---|\n| 53/tcp | domain | dnsmasq 2.90 | Name lookups (DNS) |\n| 443/tcp | https | — | Encrypted website |\n\n# Device 192.0.2.10 · files\n\n**IP address:** 192.0.2.10\n**Device name:** files\n**Operating system:** Debian 12\n**What it is for:** File server for the office\n**Ports checked:** every TCP port (65,535)\n**Open ports:** 2\n\n## Weaknesses on this device\n\n_None was recorded._\n\n## Open ports\n\n| Port | Service | Version | What it is |\n|---|---|---|---|\n| 22/tcp | ssh | OpenSSH 9.6 | Encrypted remote login |\n| 445/tcp | microsoft-ds | — | Windows file sharing |\n\n# Device 192.0.2.50 · web-old\n\n**IP address:** 192.0.2.50\n**Device name:** web-old\n**Operating system:** Ubuntu 8.04\n**What it is for:** An old web and database server\n**Ports checked:** every TCP port (65,535)\n**Open ports:** 4\n\n## Weaknesses on this device\n\n| # | Severity | Finding | Where |\n|---|---|---|---|\n| 1 | **Critical 9.8** | The file transfer server has a known backdoor | 192.0.2.50 port 21/tcp |\n| 2 | **Medium 5.3** | The database accepts connections from the whole network | 192.0.2.50 port 3306/tcp |\n\n### **Critical 9.8** 1. The file transfer server has a known backdoor\n\n**Where:** 192.0.2.50 port 21/tcp\n**Known as:** CVE-2011-2523\n**How sure:** Likely: the version or behaviour matches a known problem\n\n**In plain English:** Anyone on the network could take over this server without a password.\n\n**Technical detail:** vsftpd 2.3.4 was distributed for a short time with a backdoor.\n\n**Evidence:** `21/tcp open ftp vsftpd 2.3.4`\n\n**How to fix it:** Replace the file transfer server with a current version.\n\n**CVSS 3.1:** 9.8 Critical `CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H`\n\n### **Medium 5.3** 2. The database accepts connections from the whole network\n\n**Where:** 192.0.2.50 port 3306/tcp\n**How sure:** Confirmed: the output shows it directly\n\n**In plain English:** The database answers everyone, so passwords can be guessed.\n\n**Technical detail:** MySQL 5.0.51a listens on every interface.\n\n**How to fix it:** Allow only the web server to connect.\n\n**CVSS 3.1:** 5.3 Medium `CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N`\n\n## Attack paths through this device\n\nDescribed in the main report:\n\n- **From the file transfer server to the database:** An attacker takes over the old server, then reads the database on it.\n\n## Open ports\n\n| Port | Service | Version | What it is |\n|---|---|---|---|\n| 21/tcp | ftp | vsftpd 2.3.4 | File transfer, usually unencrypted |\n| 22/tcp | ssh | OpenSSH 4.7p1 | Encrypted remote login |\n| 80/tcp | http | Apache httpd 2.2.8 | Website or web service |\n| 3306/tcp | mysql | MySQL 5.0.51a | Database (MySQL) |\n\n# Device 192.0.2.51\n\n**IP address:** 192.0.2.51\n**Operating system:** Not identified\n**What it is for:** Media player in the meeting room\n**Ports checked:** every TCP port (65,535)\n**Open ports:** 1\n\n## Weaknesses on this device\n\n_None was recorded._\n\n## Open ports\n\n| Port | Service | Version | What it is |\n|---|---|---|---|\n| 7000/tcp | rtsp | AirTunes rtspd | Video streaming |\n\n# Device 192.0.2.52 · printer\n\n**IP address:** 192.0.2.52\n**Device name:** printer\n**Operating system:** Not identified\n**What it is for:** Office printer\n**Ports checked:** every TCP port (65,535)\n**Open ports:** 2\n\n## Weaknesses on this device\n\n\n### **Info** 4. The printer takes jobs from anyone\n\n**Where:** 192.0.2.52 port 9100/tcp\n**How sure:** Confirmed: the output shows it directly\n\n**In plain English:** Anyone on the network can print.\n\n**Technical detail:** Raw printing on 9100.\n\n**How to fix it:** Limit printing to the print server.\n\n\n## Open ports\n\n| Port | Service | Version | What it is |\n|---|---|---|---|\n| 80/tcp | http | HP embedded web server | Website or web service |\n| 9100/tcp | jetdirect | — | Network printer |\n\n# Device 192.0.2.60\n\n**IP address:** 192.0.2.60\n**Operating system:** Not identified\n**Ports checked:** every TCP port (65,535)\n**Open ports:** 1\n\n## Weaknesses on this device\n\n_None was recorded._\n\n## Open ports\n\n| Port | Service | Version | What it is |\n|---|---|---|---|\n| 8009/tcp | ajp13 | — | Link between a web server and a Java application |\n\n# Run record\n\n## Run details\n\n**Agent:** enum\n**Model:** claude-sonnet-5-5\n\n---\n\n## Commands executed\n\n| # | Verdict | Command | Raw output |\n|---|---|---|---|\n| 1 | ok | `nmap -sT -sV -p- 192.0.2.0/24` | nmap_1.txt |\n\n---\n\n_Generated by Agenti_\n"
+   }
   }
  }
 }

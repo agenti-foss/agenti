@@ -10,6 +10,7 @@ import os
 import sys
 import tempfile
 import types
+from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -146,7 +147,7 @@ async def scoped():
     check("outside the run's scope: refused, nothing started", ((await call(pool, "start_subagent", targets=["8.8.8.8"], task="x"))[1], len(pool.subs)), (True, 0))
     check("part in, part out: refused", (await call(pool, "start_subagent", targets=["10.0.0.5", "10.0.1.5"], task="x"))[1])
     check("no task: refused", (await call(pool, "start_subagent", targets=["10.0.0.5"], task=" "))[1])
-    text, err = await call(pool, "start_subagent", targets=["10.0.0.5"], task="Look at it.")
+    text, err = await call(pool, "start_subagent", label="Old · server", targets=["10.0.0.5"], task="Look at it.")
     check("started, at once", (err, "sub-1" in text), (False, True))
     text, _ = await call(pool, "wait_for_subagents")
     check("a host it was not given: refused", "outside the authorized scope" in seen["other"][0])
@@ -158,12 +159,12 @@ async def scoped():
     check("its finding and device are in the run's report", (run_report.RECORDS.findings[0].title, run_report.RECORDS.devices["10.0.0.5"].os), ("Old FTP", "Linux"))
     check("the ledger says who ran the refused commands", [c.get("agent") for c in rr.EXECUTED_COMMANDS], ["sub-1", "sub-1"])
     live = state.read_live_status(root / "slot" / "state")
-    check("the page's list", [(r["id"], r["status"], r["findings"], r["turn"]) for r in live["subagents"]], [("sub-1", "done", 1, 1)])
+    check("the page's list", [(r["id"], r["label"], r["status"], r["findings"], r["worst"], r["turn"]) for r in live["subagents"]], [("sub-1", "Old - server", "done", 1, "critical", 1)])
     check("...and count", live["findings_count"], 1)
     main_rows = [(r["tool"], r["verdict"]) for r in state.read_findings(root / "slot" / "state")]
     check("the main console: started, its finding, done", main_rows, [("agent:subagent", "started"), ("agent:finding", "critical"), ("agent:subagent", "done")])
     check("its own console", [r["tool"] for r in state.read_subagent_findings(root / "slot", "sub-1")], ["agent:finding", "agent:says"])
-    check("the report's table", any(ln.startswith("| sub-1 | 10.0.0.5 | done | 1 | 1 | ~$0.1000 |") for ln in pool.report_section()))
+    check("the report's table", any(ln.startswith("| sub-1 (Old - server) | 10.0.0.5 | done | 1 | 1 | ~$0.1000 |") for ln in pool.report_section()))
 asyncio.run(scoped())
 
 
@@ -316,6 +317,10 @@ pool = pool_for()
 agent_runtime.mark_run_resumed(False)
 rc = asyncio.run(rr.run(rr.PROFILE))
 check("the run completes", (rc, state.read_live_status(root / "slot" / "state")["status"]), (0, "completed"))
+check("...and its early summary is not in the report beside the final one", "Too early" in agent_runtime.findings_text(None), False)
+check("every agent and subagent is told today's date", [f"{datetime.now(timezone.utc):%d %B %Y}" in x for x in (
+    SPECS[-1].system_prompt, agent_runtime.run_briefing(root / "slot"))], [True, True])
+check("...and is given no window to compare it with", any(d in SPECS[-1].system_prompt for d in ("2026-01-01", "2099-01-01")), False)
 check("a main agent that finishes early is given the report and asked to finish", (len(ASKED), "sub-1 (10.0.0.2) is done" in ASKED[1], "final summary" in ASKED[1]), (2, True, True))
 md = sorted((root / "slot" / "reports").glob("*.md"))[-1].read_text()
 check("the report: the subagent's finding, its table, the whole run's cost", ("1. Telnet" in md, "## Subagents" in md, "**Cost:** ~$0.0900" in md), (True, True, True))

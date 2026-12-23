@@ -85,6 +85,30 @@ const AgentiActivity = (() => {
     return `<div class="act-finding"><span class="sev sev-${sev}">${esc(label)}</span><span>${esc(rest.join(" · "))}</span></div>`;
   }
 
+  // "192.0.2.61, 192.0.2.64, 192.0.2.85" -> "192.0.2.61, .64, .85"
+  function shortTargets(text, max = 4) {
+    let net = "";
+    const all = String(text || "").split(/,\s*/).filter(Boolean).map((t) => {
+      const m = /^(\d+\.\d+\.\d+)(\.\d+)$/.exec(t);
+      if (!m) { net = ""; return t; }
+      const short = m[1] === net ? m[2] : t;
+      net = m[1];
+      return short;
+    });
+    return all.slice(0, max).join(", ") + (all.length > max ? ` +${all.length - max} more` : "");
+  }
+  // One subagent as a row: what it is, which one and where, and (right) how it
+  // stands. `s`: {id, label, target, status}; a button when it can be opened.
+  const SUB_STATES = ["waiting", "working", "done", "stopped", "failed"];
+  function subagentRow(s, side, { button = false, current = false, why = "" } = {}) {
+    const state = SUB_STATES.includes(s.status) ? s.status : "stopped";
+    const where = shortTargets(s.target);
+    return `<${button ? 'button type="button"' : "div"} class="sub-row ${state}" data-sub="${esc(s.id)}"${current ? ' aria-current="true"' : ""} title="${esc(s.target || "")}">
+      <span class="sub-dot" aria-hidden="true"></span>
+      <span class="sub-text"><span class="sub-name">${esc(s.label || where)}</span><span class="sub-where">${esc([s.id, s.label ? where : ""].filter(Boolean).join(" · "))}</span></span>
+      <span class="sub-side">${side}</span>${why ? `<span class="sub-reason">${esc(why)}</span>` : ""}</${button ? "button" : "div"}>`;
+  }
+
   function clampify(el) {
     // Called after the node is in the page, when its height can be measured.
     const body = el.querySelector(".say-body");
@@ -108,6 +132,8 @@ const AgentiActivity = (() => {
       if (opts.session) el.classList.add("session");
       el.addEventListener("click", (e) => {
         const b = e.target.closest(".say-more");
+        const sub = e.target.closest("button.sub-row");
+        if (sub && opts.onSubagent) { opts.onSubagent(sub.dataset.sub); return; }
         if (!b) return;
         const body = b.parentElement.querySelector(".say-body");
         const open = body.classList.toggle("clamped") === false;
@@ -148,7 +174,7 @@ const AgentiActivity = (() => {
       if (tool === "model_switch") return this._modelSwitch(f);
       if (tool === "agent:finding") return this._finding(f);
       if (tool === "record_finding") return undefined;      // the line above says it
-      if (tool === "agent:subagent") return this._muted(`Subagent ${f.verdict}: ${f.summary || ""}`);
+      if (tool === "agent:subagent") return this._subagent(f);
       if (tool === "start_subagent" && f.verdict !== "error") return undefined;   // the same
       if (this.opts.session) {
         // The Claude Agent SDK loading its own tool definitions: not a step
@@ -165,6 +191,32 @@ const AgentiActivity = (() => {
       this._closeGroup();
       this.lastSay = null;
       return this._append(this._html(findingHtml(f)));
+    }
+
+    // ---- subagents starting and ending ---------------------------------------
+    // "sub-9 · 192.0.2.7 · Printer" (subagents.py), several in a row as one card.
+    _subagent(f) {
+      const [id, target = "", more = "", ...why] = String(f.summary || "").split(" · ");
+      const started = f.verdict === "started";
+      this.subNames = this.subNames || {};
+      // Runs from before labels put the whole task here: not a name.
+      if (started) this.subNames[id] = more.length <= 40 ? more : "";
+      const row = subagentRow({ id, target, label: this.subNames[id], status: started ? "working" : f.verdict },
+        esc(started ? "" : [f.verdict === "done" ? "" : f.verdict, more].filter(Boolean).join(" · ")),
+        { button: !!this.opts.onSubagent, why: started ? "" : why.join(" · ") });
+      const kind = started ? "started" : "ended";
+      let card = this.subCard;
+      if (!card || !card.isConnected || card.dataset.kind !== kind || (this.workingEl ? this.workingEl.previousElementSibling : this.el.lastElementChild) !== card) {
+        this._closeGroup();
+        this.lastSay = null;
+        card = this.subCard = this._append(this._html(`<div class="sub-card" data-kind="${kind}"><div class="sub-card-head">${Agenti.icon(started ? "team" : "check", 14)}<span></span></div></div>`));
+      }
+      const stick = this._atBottom();
+      card.appendChild(this._html(row));
+      const n = card.querySelectorAll(".sub-row").length;
+      card.querySelector(".sub-card-head span").textContent = `${n === 1 ? "Subagent" : `${n} subagents`} ${started ? "started" : "finished"}`;
+      if (stick) this.el.scrollTop = this.el.scrollHeight;
+      return card;
     }
 
     // ---- a model switch, as the run applied (or refused) it ------------------
@@ -408,5 +460,5 @@ const AgentiActivity = (() => {
   // the operator's own color. Shared by the team page and the dashboard card.
   const MEMBER_HUES = [168, 280, 28, 330, 120, 48, 200, 0];
 
-  return { Feed, bodyHtml, sayHtml, findingHtml, baseTool, stepsMeta, MEMBER_HUES };
+  return { Feed, bodyHtml, sayHtml, findingHtml, subagentRow, shortTargets, baseTool, stepsMeta, MEMBER_HUES };
 })();

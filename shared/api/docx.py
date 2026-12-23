@@ -241,8 +241,8 @@ def _run(text: str, fmt: dict) -> str:
     return f"<w:r>{rpr}{_t(text)}</w:r>"
 
 
-def _para(text: str, style: str | None = None, *, literal: bool = False) -> str:
-    ppr = f'<w:pPr><w:pStyle w:val="{style}"/></w:pPr>' if style else ""
+def _para(text: str, style: str | None = None, *, literal: bool = False, new_page: bool = False) -> str:
+    ppr = f'<w:pPr><w:pStyle w:val="{style}"/>{"<w:pageBreakBefore/>" if new_page else ""}</w:pPr>' if style else ""
     if literal:
         # code: keep line breaks, no inline parsing
         parts = []
@@ -284,9 +284,11 @@ def _table(rows: list[list[str]]) -> str:
 
 def _body(blocks: list[Block]) -> str:
     out = []
-    for b in blocks:
+    for n, b in enumerate(blocks):
         if b.kind == "heading":
-            out.append(_para(b.text, f"Heading{min(b.level, 3)}"))
+            # A level-1 heading after the title starts a page of a report on
+            # several devices (run_report.py), as it does on paper.
+            out.append(_para(b.text, f"Heading{min(b.level, 3)}", new_page=b.level == 1 and n > 0))
         elif b.kind == "para":
             out.append(_para(b.text))
         elif b.kind == "quote":

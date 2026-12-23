@@ -98,7 +98,8 @@ def summarize_tool_content(content) -> str:
 def findings_block(findings: str | None) -> list[str]:
     """What the run found, from its records (run_report.sections). For a report
     writer that lays out its own page; the core's use run_report.compose."""
-    return run_report.sections(findings)
+    main, pages = run_report.sections(findings)
+    return main + pages + (["", run_report.RECORD_PAGE] if pages else [])
 
 
 def _table_cell(text: str, limit: int = 600) -> str:
@@ -393,6 +394,7 @@ async def run_session(s: Session) -> int:
     )
 
     result = None
+    asked_for_paths = False
     status = "failed"
     note = None
     reason = None            # why it ended, for history.jsonl — see state.finished()
@@ -506,9 +508,17 @@ async def run_session(s: Session) -> int:
                             agent_dir=agent_dir, state=STATE, profile=profile,
                             result=result, turn=tracker.turn, used=_used,
                             client=client, org_dir=s.org_dir, logger=log)
+                        said = followup                        # the operator's or a teammate's words
                         if followup is None and s.subagents:
                             followup = await s.subagents.follow_up(out_of_steps=bool(
                                 agent_runtime.resource_cap_reason(result) or _used["turns"] >= profile.max_turns))
+                        if followup is None and not asked_for_paths and not agent_runtime.interrupt_requested() \
+                                and not agent_runtime.operator_wait_expired() and meter.left() > 0 \
+                                and not agent_runtime.resource_cap_reason(result) and _used["turns"] < profile.max_turns:
+                            asked_for_paths = True             # once: it may have nothing to say
+                            followup = run_report.missing_paths() or None
+                        if followup and followup != said:
+                            agent_runtime.FINDINGS.superseded()
                         if followup is None or agent_runtime.interrupt_requested():
                             if followup is None and agent_runtime.operator_wait_expired():
                                 reason = "timeout"

@@ -112,6 +112,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       const r = await Agenti.get(`${base}/report${q()}`);
       markdown = r.report_markdown || "";
       body.innerHTML = markdown.trim() ? AgentiMarkdown.render(markdown) : `<p class="report-empty">This report is empty.</p>`;
+      AgentiReport.paginate(body, { hash: true });
       raw.textContent = markdown;
       banner.className = "banner";
     } catch (err) {
