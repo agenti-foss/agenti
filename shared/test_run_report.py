@@ -3,6 +3,7 @@
 (run_report.py): the CVSS arithmetic, nmap's output, hostile text, the layout
 and what other readers take back out of it. No root, no SDK."""
 import asyncio
+import json
 import sys
 import tempfile
 from pathlib import Path
@@ -192,6 +193,8 @@ check("the Word export reads the counts as a table", blocks[[b.text for b in blo
 xml = docx._body(blocks)
 check("...in the severities' colours, and labels too", (xml.count('w:fill="B3123F"') >= 3, "**" in xml), (True, False))
 check("the Word export's severities are the report's", [s.lower() for s in docx.SEVERITY_FILL], list(rr.SEVERITIES))
+js = (Path(__file__).resolve().parent / "gui/js/markdown.js").read_text()
+check("...and the page's", f"SEV_NAMES = {json.dumps([s.capitalize() for s in rr.SEVERITIES])}" in js)
 css = (Path(__file__).resolve().parent / "gui/css/theme.css").read_text()
 check("...and its colours the page's", all(f"--sev-{n.lower()}: #{c.lower()};" in css for n, c in docx.SEVERITY_FILL.items()))
 r = fresh()

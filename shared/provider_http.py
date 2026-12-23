@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import http.client
 import json
-from http.client import HTTPException as HTTPError  # noqa: F401 - what post_json raises beside OSError
 from urllib.parse import urlsplit
 
 import model_registry

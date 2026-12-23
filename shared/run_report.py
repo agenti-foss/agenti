@@ -41,6 +41,7 @@ import json
 import re
 import shlex
 from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 
 from agent_tools import reply, tool
@@ -105,12 +106,6 @@ def cvss31(vector: str) -> tuple[float, str]:
 def severity_of(score: float) -> str:
     return ("critical" if score >= 9 else "high" if score >= 7 else "medium" if score >= 4
             else "low" if score > 0 else "info")
-
-
-def badge(severity: str, score: float | None = None) -> str:
-    """'**Critical 9.8**': bold text any reader understands, which the page and
-    the Word export (markdown.js, docx.py) show as a coloured label."""
-    return f"**{severity.capitalize()}{f' {score:.1f}' if score else ''}**"
 
 
 # ---------------------------------------------------------------------------
@@ -188,6 +183,17 @@ class Finding:
     confidence: str
     evidence: str = ""
     cves: list[str] = field(default_factory=list)
+
+    @property
+    def label(self) -> str:
+        """"Critical 9.8", or "Info" alone."""
+        return self.severity.capitalize() + (f" {self.score:.1f}" if self.score else "")
+
+    @property
+    def badge(self) -> str:
+        """The label in bold: text any reader understands, which the page and the
+        Word export (markdown.js, docx.py) show coloured."""
+        return f"**{self.label}**"
 
 
 @dataclass
@@ -388,12 +394,15 @@ def _merge(ranges: list[list[int]]) -> list[list[int]]:
 RECORDS = Records()
 
 
+def _first(items: list[str], n: int = 20) -> str:
+    return ", ".join(items[:n]) + (f" and {len(items) - n} more" if len(items) > n else "")
+
+
 def unfinished_ports() -> str | None:
     """For a run asked to check every port: which hosts it did not finish."""
     left = [d.address for d in RECORDS.devices.values() if not d.all_ports]
-    return (f"This run was asked to check every port. That was not finished for {', '.join(left[:20])}"
-            f"{f' and {len(left) - 20} more' if len(left) > 20 else ''}: an open port there may be missing."
-            ) if left else None
+    return (f"This run was asked to check every port. That was not finished for {_first(left)}: an open port there "
+            f"may be missing.") if left else None
 
 
 def absorb_site(host: str, facts: dict) -> str:
@@ -406,11 +415,10 @@ def absorb_site(host: str, facts: dict) -> str:
         dev = RECORDS.device(host) if found else None
         if dev is None:
             return ""
-        rank = (site_security.GOOD, site_security.NOTE, site_security.WEAK, site_security.BAD)
         new = {}
         for name, c in found.items():
             old = dev.checks.get(name)
-            if old is None or rank.index(c.verdict) > rank.index(old[0]):     # pages differ: the worst one counts
+            if old is None or site_security.worse(c.verdict, old[0]):     # pages differ: the worst one counts
                 dev.checks[name] = [c.verdict, _line(c.detail, 300), c.meaning]
                 new[name] = site_security.Check(c.verdict, dev.checks[name][1], c.meaning)
         if new:
@@ -465,6 +473,8 @@ def make_record_tools(holder, *, announce=None) -> tuple:
         except Exception as e:  # noqa: BLE001 - observability, never a reason to fail
             print(f"[warn] could not show a finding live: {e}")
 
+    tell = announce or on_console
+
     @tool("record_device",
           "Record what you know about one device, for the report's Devices section. Call it once you know "
           "something worth saying, and again to add to it: empty fields keep what was there. Open ports, "
@@ -480,7 +490,7 @@ def make_record_tools(holder, *, announce=None) -> tuple:
     async def record_device(args):
         d = RECORDS.device(args.get("address", ""))
         if d is None:
-            return reply("Not recorded: give the device's address (at most 256 devices per run).", error=True)
+            return reply(f"Not recorded: give the device's address (at most {MAX_DEVICES} devices per run).", error=True)
         for name, limit in (("name", 80), ("os", 160), ("os_basis", 160), ("role", 200), ("mac", 100), ("notes", 600)):
             if value := _line(args.get(name), limit):
                 setattr(d, name, value)
@@ -529,8 +539,8 @@ def make_record_tools(holder, *, announce=None) -> tuple:
                     severity_of(score), confidence if confidence in CONFIDENCE else "possible", text["evidence"], cves)
         n = RECORDS.add_finding(f)
         RECORDS.save()
-        (announce or on_console)(f, f"{f.severity.capitalize()}{f' {f.score:.1f}' if f.score else ''} · {f.title} · {affected[0]}"
-                 + (f" and {len(affected) - 1} more" if len(affected) > 1 else ""))
+        where = affected[0] + (f" and {len(affected) - 1} more" if len(affected) > 1 else "")
+        tell(f, f"{f.label} · {f.title} · {where}")
         return reply(f"Recorded as finding {n}: {f.severity}{f', CVSS {f.score:.1f}' if f.score else ''}. Carry on.")
 
     @tool("record_attack_path",
@@ -642,7 +652,7 @@ def _summary(r: Records, words: str, note) -> list[str]:
     urgent = [f for f in _worst_first(r.findings) if f.severity in ("critical", "high")][:5]
     if urgent:
         L += ["", "### What to fix first", ""]
-        L += [f"{i}. {badge(f.severity, f.score)} {f.title} ({f.affected[0]}): {_line(f.fix, 300)}" for i, f in enumerate(urgent, 1)]
+        L += [f"{i}. {f.badge} {f.title} ({f.affected[0]}): {_line(f.fix, 300)}" for i, f in enumerate(urgent, 1)]
     return L
 
 
@@ -653,7 +663,7 @@ def _devices(r: Records) -> list[str]:
     kind = "Devices" if not sites else "Websites" if sites == len(seen) else "Devices and websites"
     L = ["", "---", "", f"## {kind} ({len(seen)})"]
     if silent:
-        L += ["", f"**No answer:** {', '.join(silent[:20])}{f' and {len(silent) - 20} more' if len(silent) > 20 else ''}. "
+        L += ["", f"**No answer:** {_first(silent)}. "
                   "Nothing came back from there: switched off, not in use, or a firewall drops everything."]
     for d in seen:
         ip = _is_ip(d.address)
@@ -687,13 +697,13 @@ def _findings(r: Records) -> list[str]:
         return L + ["_No weaknesses were recorded._"]
     ordered = _worst_first(r.findings)
     L += ["| # | Severity | Finding | Where |", "|---|---|---|---|"]
-    L += [f"| {i} | {badge(f.severity, f.score)} | {_cell(f.title)} | {_cell(f.affected[0])}"
+    L += [f"| {i} | {f.badge} | {_cell(f.title)} | {_cell(f.affected[0])}"
           f"{f' +{len(f.affected) - 1}' if len(f.affected) > 1 else ''} |" for i, f in enumerate(ordered, 1)]
     if any(f.vector for f in ordered):
         L += ["", "_CVSS scores are calculated by Agenti from the agent's own reading of each weakness. They are "
                   "estimates: for a published CVE, the official score is at nvd.nist.gov._"]
     for i, f in enumerate(ordered, 1):
-        L += ["", f"### {badge(f.severity, f.score)} {i}. {f.title}", "", f"**Where:** {', '.join(f.affected)}"]
+        L += ["", f"### {f.badge} {i}. {f.title}", "", f"**Where:** {', '.join(f.affected)}"]
         if f.cves:
             L.append(f"**Known as:** {', '.join(f.cves)}")
         L += [f"**How sure:** {CONFIDENCE[f.confidence]}", "",
@@ -737,9 +747,9 @@ def sections(findings_text: str | None, *, note=None) -> list[str]:
     return _summary(r, words, note) + (_devices(r) if r.devices else []) + _findings(r) + _paths(r)
 
 
-# The run's facts a reader wants at once; the others go to "Run details". The
-# status comes first of all: it is read back from the top of the file.
-_TOP = ("Status", "Resumed", "Client", "Scope ", "Started", "Duration", "Cost")
+# The run's facts that wait in "Run details"; a reader gets the others at once.
+# The status comes first of all: it is read back from the top of the file.
+_DETAILS = ("Agent:", "Authorized by:", "Engagement window:", "Scope authorized", "Waited for the operator:", "Model:", "Turns:")
 
 
 def compose(header: list[str], findings_text: str | None, *, note=None,
@@ -748,7 +758,39 @@ def compose(header: list[str], findings_text: str | None, *, note=None,
     operator gave the run; `body`: the agent kind's own sections (commands,
     files). The result comes first, the record of how it was made after it."""
     facts = [ln for ln in header[1:] if ln]
-    top = [ln for ln in facts if ln[2:].startswith(_TOP) and not ln.startswith("**Scope authorized")]
+    top = [ln for ln in facts if not ln[2:].startswith(_DETAILS)]
     return "\n".join([header[0], "", *top, *sections(findings_text, note=note),
                       "", "---", "", "## Run details", "", *(ln for ln in facts if ln not in top),
                       *inputs, *body, "", "---", "", f"_{footer}_", ""])
+
+
+def write(profile, result, started: float, status: str, *, stem: str, title: str, engagement, agent_name: str,
+          agent_dir: Path, scope_label: str, scope_desc: str, body: list[str], footer: str, run_ctx: dict,
+          findings: str | None = None, note=None, resumed_from: str | None = None, warn=None) -> Path | None:
+    """Write one run's report into its reports/ folder, on EVERY outcome: a run
+    that was stopped still touched a client network, and the record of what it
+    did matters as much. Every agent kind's write_report ends here; what is its
+    own is the file name's `stem`, the `title`, what it did to the scope
+    (`scope_label`), its `body` sections and its `footer` ("{now}" = the time).
+    Returns the file, or None after a `warn`ing."""
+    import agent_runtime
+    warn = warn or (lambda text: print(f"[warn] {text}"))
+    now = datetime.now(timezone.utc)
+    header = agent_runtime.report_header(
+        title=title, engagement=engagement, status=status, agent_name=agent_name, profile=profile,
+        scope_label=scope_label, scope_desc=scope_desc, started=started, result=result, resumed_from=resumed_from)
+    text = compose(
+        header, agent_runtime.findings_text(result) if findings is None else findings, note=note,
+        # Every note and message the run received and every file it was given:
+        # "the operator steered this run" is material context (invariant 6).
+        inputs=agent_runtime.report_inputs(agent_dir, since=started),
+        body=body + agent_runtime.context_versions_markdown(run_ctx),
+        footer=footer.replace("{now}", f"{now:%Y-%m-%d %H:%M:%S} UTC"))
+    path = profile.data_root / "reports" / f"{stem}-{now:%Y%m%d-%H%M%S}.md"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        agent_runtime.write_report_text(path, text)
+    except OSError as e:
+        warn(f"could not write the report: {e}")
+        return None
+    return path

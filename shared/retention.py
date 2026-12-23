@@ -45,7 +45,6 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
-import io
 import json
 import os
 import re
@@ -350,7 +349,6 @@ class ArchiveIncomplete(Exception):
 # Left out of the archive: both engines' session transcripts (every tool
 # result verbatim; not the audit record, audit run 3 F50) and the start lock.
 _NOT_ARCHIVED = (".claude/", "state/conversation.json", ".tmp/")
-_TRANSCRIPT = re.compile(r"state/subagents/[^/]+/conversation\.json")
 
 
 def _archive(slot: Path, dest: Path) -> int:
@@ -370,7 +368,7 @@ def _archive(slot: Path, dest: Path) -> int:
                 dirs.remove(d)
         for f in files:
             rel = str(rel_root / f) if str(rel_root) != "." else f
-            if rel == START_LOCK or rel.startswith(_NOT_ARCHIVED) or _TRANSCRIPT.match(rel):
+            if rel == START_LOCK or rel.startswith(_NOT_ARCHIVED):
                 continue
             names.append(rel)
     if odd:

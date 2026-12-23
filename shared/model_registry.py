@@ -45,6 +45,12 @@ class Provider:
     free: bool = False       # a model costs nothing, so it needs no price
     auth: str = "bearer"     # how the key goes on the wire: "bearer" or "x-api-key"
 
+    def auth_headers(self, key: str) -> dict:
+        """The headers that carry `key`; none for a provider that needs none."""
+        if self.auth == "x-api-key":
+            return {"x-api-key": key, "anthropic-version": "2023-06-01"}
+        return {"Authorization": f"Bearer {key}"} if key else {}
+
 
 PROVIDERS: dict[str, Provider] = {
     "anthropic": Provider("anthropic", "Claude (Anthropic)", "claude", "ANTHROPIC_API_KEY", True,
@@ -549,11 +555,7 @@ def list_models(provider: str, *, api_key: str = "", base_url: str = "",
     if not url:
         raise RuntimeError(f"{p.label}: no address set ({p.base_url_env})")
     validate_base_url(url)
-    headers = {"Accept": "application/json", "User-Agent": "agenti"}
-    if p.auth == "x-api-key":
-        headers.update({"x-api-key": api_key, "anthropic-version": "2023-06-01"})
-    elif api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
+    headers = {"Accept": "application/json", "User-Agent": "agenti", **p.auth_headers(api_key)}
     req = urllib.request.Request(url + "/models", headers=headers)
     deadline = time.monotonic() + 2 * timeout
     try:

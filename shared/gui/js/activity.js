@@ -81,7 +81,7 @@ const AgentiActivity = (() => {
   // A finding the agent recorded: "High 7.5 · title · where" (run_report.py).
   function findingHtml(f) {
     const [label, ...rest] = String(f.summary || "").split(" · ");
-    const sev = ["critical", "high", "medium", "low"].includes(f.verdict) ? f.verdict : "info";
+    const sev = AgentiMarkdown.SEVERITIES.includes(f.verdict) ? f.verdict : "info";
     return `<div class="act-finding"><span class="sev sev-${sev}">${esc(label)}</span><span>${esc(rest.join(" · "))}</span></div>`;
   }
 

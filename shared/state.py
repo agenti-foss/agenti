@@ -225,8 +225,7 @@ class StateStore:
             self._update(subagents=rows)
 
     def subagents(self) -> list[dict]:
-        rows = self._read().get("subagents")
-        return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+        return subagent_rows(self._read())
 
     def turn(self) -> int:
         return int(self._read().get("turn") or 0)
@@ -370,6 +369,12 @@ def read_findings(state_dir: Path, limit: int | None = None) -> list[dict[str, A
     # One corrupt line (a torn write from a crash mid-append) or a bare `1` (valid
     # JSON; a run writes this file) must not lose every entry before it.
     return fsutil.parse_jsonl(_state_text(state_dir, FINDINGS_FILENAME, tail=True) or "", tail=limit)
+
+
+def subagent_rows(live: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """The run's subagents in a live status (subagents.Pool writes them)."""
+    rows = (live or {}).get("subagents")
+    return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
 
 
 def read_subagent_findings(slot: Path, sub_id: str, limit: int | None = None) -> list[dict[str, Any]]:

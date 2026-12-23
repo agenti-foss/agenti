@@ -914,6 +914,11 @@ async function subagentChecks(ctx) {
   await p.click(`${DLG} .ask-go`);
   await p.waitForFunction(() => /Stopping sub-1/.test(document.getElementById("ag-msg").textContent));
   check("subagents: stopping one asks first, then stops that one", true);
+  const streams = [];
+  p.on("request", (r) => { if (r.url().includes("/stream")) streams.push(r.url()); });
+  await p.click("[data-sub=sub-3]");
+  await p.waitForFunction(() => /Old web server/.test(document.getElementById("ag-sub-feed").textContent));
+  check("subagents: a finished one is read once, with no live feed", streams.length === 0, streams);
   await p.click("[data-sub='']");
   check("subagents: back to the main console", await p.evaluate(() => !document.getElementById("ag-feed").hidden && document.getElementById("ag-sub-feed").hidden && document.getElementById("ag-subagent-bar").hidden));
   check("subagents: no script errors", errors.length === 0, errors);

@@ -151,7 +151,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   };
   function paintSubagents() {
     const a = mode === "single" ? selected[0] : null;
-    subField.hidden = !(a && a.scope_kind === "cidr" && (a.tools || []).includes("run_scan") && manyAddresses(runTargetInput.value));
+    subField.hidden = !(a && takes(a, "subagents") && manyAddresses(runTargetInput.value));
     subModelBox.hidden = !subBox.checked;
   }
   function useOwnModel(on) {
@@ -165,7 +165,8 @@ document.addEventListener("DOMContentLoaded", async function () {
   subModelBtn.addEventListener("click", () => useOwnModel(!subModel));
   runTargetInput.addEventListener("input", paintSubagents);
 
-  const scansPorts = (a) => a.scope_kind === "cidr" && (a.programs || []).includes("nmap");
+  // What an agent takes at launch is the server's to say (scope_kinds.launch_options).
+  const takes = (a, option) => (a.launch_options || []).includes(option);
 
   function toggleSelect(agentInfo, card) {
     if (mode === "single") {
@@ -211,7 +212,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     ceilingInfo.innerHTML = ""; ceilingBanner.hidden = true;
     currentCeiling = null;
     runTurnsInput.value = ""; runBudgetInput.value = ""; runTimeoutInput.value = "";
-    allPortsField.hidden = !scansPorts(agentInfo);
+    allPortsField.hidden = !takes(agentInfo, "all_ports");
     allPorts.checked = false;
     subBox.checked = true;
     useOwnModel(false);

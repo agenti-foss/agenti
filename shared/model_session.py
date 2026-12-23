@@ -113,6 +113,7 @@ class SessionSpec:
     max_budget_usd: float
     state_dir: Path                  # the run's state/ (an engine may keep its conversation here)
     resume: str | None = None        # a previous session id
+    keep_conversation: bool = True   # False for a session that is never resumed (a subagent's)
     env: dict = field(default_factory=dict)      # the model client's environment (relay, keys)
     model_prices: dict = field(default_factory=dict)
     effort: str | None = None        # model_registry.EFFORT_LEVELS; None = the provider's default

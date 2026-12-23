@@ -244,21 +244,16 @@ def unknown_model(model: str, values: dict, model_prices: dict | None) -> list[s
             + f". See the models it can use: sudo agenti models --provider {provider.name}"]
 
 
-def why_refused(org_dir: Path, agent: str, kind: str, target_text: str, model: str,
-                owner: str | None = None, effort: str = "") -> list[str]:
-    """Every reason a start of `agent` against `target_text` with `model`
-    would be refused by preflight or the harness, in plain words."""
+def model_refusals(org_dir: Path, agent: str, model: str, owner: str | None, effort: str, policy: dict) -> list[str]:
+    """Why a run of `agent` could not use `model`: not allowed here, its
+    provider not set up, a name the provider does not know, an effort it does
+    not take."""
     reasons: list[str] = []
-    try:
-        record = ec.read_record(org_dir / ec.ORG_ENGAGEMENT_FILENAME)
-    except Exception:
-        record = None
-    policy = ec.resolve_policy(record)
-    if model and not ec.model_allowed(ec.canonical_model(model), policy):
+    if not ec.model_allowed(ec.canonical_model(model), policy):
         reasons.append(f"model '{model}' is not allowed here. Allowed: "
                        f"{', '.join(policy['allowed_models']) or '(none configured)'} "
                        f"(an admin changes this in Settings → Engagement)")
-    elif model:
+    else:
         import model_registry as mr
         provider = mr.provider_of(model)
         # A model with no known price runs too (user's decision, 2026-12-17):
@@ -284,6 +279,21 @@ def why_refused(org_dir: Path, agent: str, kind: str, target_text: str, model: s
                             reasons += unknown_model(model, values, policy.get("model_prices"))
                     except (OSError, SystemExit) as e:
                         reasons.append(f"could not load this run's provider settings: {e}")
+    return reasons
+
+
+def why_refused(org_dir: Path, agent: str, kind: str, target_text: str, model: str,
+                owner: str | None = None, effort: str = "", subagent_model: str = "") -> list[str]:
+    """Every reason a start of `agent` against `target_text` with `model`
+    would be refused by preflight or the harness, in plain words."""
+    reasons: list[str] = []
+    try:
+        record = ec.read_record(org_dir / ec.ORG_ENGAGEMENT_FILENAME)
+    except Exception:
+        record = None
+    policy = ec.resolve_policy(record)
+    if model:
+        reasons += model_refusals(org_dir, agent, model, owner, effort, policy)
     if kind not in ("cidr", "domain"):
         return reasons
     if kind == "cidr" and os.geteuid() == 0 and unchecked_programs(agent, org_dir):
@@ -301,6 +311,10 @@ def why_refused(org_dir: Path, agent: str, kind: str, target_text: str, model: s
             reasons.append(f"the engagement is not approved as it stands ({status['reason']}). "
                            f"An admin approves it in Settings → Engagement (Save and close), or: "
                            f"sudo agenti engagement approve")
+    if subagent_model and not reasons:
+        # Its effort falls back to the model's default, so it is not asked about.
+        reasons += [f"the subagents' model: {r}" for r in
+                    model_refusals(org_dir, agent, subagent_model, owner, "", policy)]
     return reasons
 
 
@@ -337,12 +351,8 @@ def main(argv=None) -> int:
     pc.add_argument("--owner", required=True, help="run owner whose provider keys take priority")
     a = ap.parse_args(argv)
     if a.cmd == "precheck":
-        reasons = why_refused(Path(a.org_dir), a.agent, a.kind, a.target, a.model, a.owner, effort=a.effort)
-        if a.subagent_model and not reasons:
-            # The same questions about the subagents' model (its effort falls
-            # back to the model's default, so it is not one of them).
-            reasons = [f"the subagents' model: {r}" for r in
-                       why_refused(Path(a.org_dir), a.agent, a.kind, a.target, a.subagent_model, a.owner)]
+        reasons = why_refused(Path(a.org_dir), a.agent, a.kind, a.target, a.model, a.owner, effort=a.effort,
+                              subagent_model=a.subagent_model)
         print("\n".join(reasons) if reasons else "ok")
         return 3 if reasons else 0
     if a.cmd == "unchecked":

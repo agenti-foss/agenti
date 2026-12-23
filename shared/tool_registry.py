@@ -31,7 +31,6 @@ import shutil
 import socket
 import stat
 import subprocess
-import sys
 import tempfile
 import time
 from dataclasses import dataclass, field, replace
@@ -284,7 +283,7 @@ def check_shell_command(command: str, *, allowed_binaries: set, denied_patterns:
         return False, f"Binary {binary!r} is not in the allow-list", []
     for pattern in denied_patterns:
         owner = getattr(pattern, "program", None)        # tool_catalog.ProgramRule
-        if owner and owner not in (typed, binary) and not (prog and recon_programs.program_for(owner) is prog):
+        if owner and owner != typed and not (prog and recon_programs.program_for(owner) is prog):
             continue
         if re.search(pattern, command):
             return False, f"Command matches denied pattern: {pattern}", []
@@ -779,9 +778,16 @@ def _engagement_entry(ctx: ToolContext, host: str) -> str | None:
     falls under, else None. "Not in this run's scope" is not "not the
     target": an excluded or narrowed-out host belongs to the client and is
     never background reading (audit run 2)."""
-    full = ctx.extra.get("engagement_ceiling") or ctx.scope_ceiling or []
-    return _host_under(host, [*getattr(full, "excluded", ()),
-                              *getattr(ctx.scope_ceiling, "excluded", ()), *full])
+    return _host_under(host, [*_exclusions(ctx), *_engagement_ceiling(ctx)])
+
+
+def _engagement_ceiling(ctx: ToolContext):
+    return ctx.extra.get("engagement_ceiling") or ctx.scope_ceiling or []
+
+
+def _exclusions(ctx: ToolContext) -> list:
+    """What the engagement (and this run's scope) leaves out."""
+    return [*getattr(_engagement_ceiling(ctx), "excluded", ()), *getattr(ctx.scope_ceiling, "excluded", ())]
 
 
 def _build_fetch_external(ctx: ToolContext, *, http_get: Callable, extract_html: Callable,
@@ -926,11 +932,9 @@ def _build_web_search(ctx: ToolContext, *, max_searches_per_run: int):
         ctx.extra["search_count"] = count + 1
 
         target_only = bool(args.get("target_only", False))
-        full = ctx.extra.get("engagement_ceiling") or ctx.scope_ceiling or []
         only = list(ctx.scope_ceiling or []) if target_only else []
-        without = [*getattr(full, "excluded", ()), *getattr(ctx.scope_ceiling, "excluded", ())]
         ctx.log.info("SEARCHING | %s%s", query, f" | only in {', '.join(only)}" if only else "")
-        found = await asyncio.to_thread(search, query, only=only, without=without)
+        found = await asyncio.to_thread(search, query, only=only, without=_exclusions(ctx))
         agent_runtime.spend("web searches", found.usd)
         if found.problem:
             note(f"error: {found.problem}")

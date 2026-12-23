@@ -198,7 +198,7 @@ class OpenAISession:
         self._interrupted = False
         self._announced = False
         self._session_cost = 0.0
-        self.spent_usd: float | None = None      # so far, the query in flight too (subagents.Meter)
+        self.spent_usd: float | None = None      # so far, the query in flight too (run_meter.Meter)
         self._session_turns = 0      # caps are per RUN, across follow-ups (audit run 3, F12)
 
     # -- the conversation on disk (resume) ---------------------------------
@@ -206,6 +206,8 @@ class OpenAISession:
         return Path(self.spec.state_dir) / CONVERSATION
 
     def _save(self) -> None:
+        if not self.spec.keep_conversation:
+            return
         p = self._path()
         tmp = p.with_name(p.name + ".tmp")
         self._redacted += redaction.redact_obj(self.items[len(self._redacted):])
@@ -286,7 +288,7 @@ class OpenAISession:
             if self._cost_known and self._session_cost + cost >= self.spec.max_budget_usd:
                 yield result("error_max_budget_usd", text=last_text or None, error=True)
                 return
-            headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+            headers = self.provider.auth_headers(self.api_key)
             t0 = time.monotonic()
             try:
                 raw = await asyncio.to_thread(self._post, self.base_url + self.wire.endpoint,

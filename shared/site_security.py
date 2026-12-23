@@ -25,11 +25,17 @@ from dataclasses import dataclass
 
 GOOD, WEAK, BAD, NOTE = "good", "weak", "missing", "note"
 WORDS = {GOOD: "OK", WEAK: "Could be better", BAD: "Missing", NOTE: "Note"}
+_RANK = (GOOD, NOTE, WEAK, BAD)
 HSTS_MIN_S = 180 * 86400            # half a year: what browsers' preload guidance calls short
 CERT_SOON_DAYS = 14                 # automatic renewal is weeks earlier, so this near means it is stuck
 MAX_HEADER_CHARS, MAX_COOKIES = 4000, 30
 KEPT = ("strict-transport-security", "content-security-policy", "x-frame-options", "x-content-type-options",
         "server", "x-powered-by")
+
+
+def worse(a: str, b: str) -> bool:
+    """Is verdict `a` worse than `b`?"""
+    return _RANK.index(a) > _RANK.index(b)
 
 
 @dataclass

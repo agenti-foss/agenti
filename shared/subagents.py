@@ -19,7 +19,7 @@ WHAT COMES BACK. Its findings and devices go straight into the run's records
 (run_report.py), so the report has them whatever it says; its closing message
 goes to the main agent, marked as information, never as instructions.
 
-WHERE IT IS SEEN. state/subagents/<id>/ holds its own ledger and conversation;
+WHERE IT IS SEEN. state/subagents/<id>/ holds its own ledger;
 the run's state.json lists every subagent (the run page's list); each command
 in the report names who ran it. `agenti <agent> stop-subagent <id>` (root
 writes the run-subagent-stop marker) ends one; stop, pause, interrupt and every
@@ -102,7 +102,6 @@ class Subagent:
     findings: list = field(default_factory=list)        # run_report.Finding, as it recorded them
     started: float | None = None
     ended: float | None = None
-    cost: float | None = None
     text: str = ""                # its closing message
     delivered: bool = False       # has the main agent had its report?
     store: Any = None
@@ -121,27 +120,25 @@ class Pool:
     subagent's (contract, guard hook, system prompt), its record tools being
     `tools`: both are the runner's (recon_runner.py), which owns scope and tools."""
 
-    def __init__(self, *, narrow: Callable[[str], tuple[Any, str]], equip: Callable, model: str, effort: str | None,
-                 max_turns: int, timeout_s: float, max_budget_usd: float, agent_dir: Path, state_dir: Path, engagement_id: str,
-                 prices: dict, env: dict, log):
-        self.narrow, self.equip = narrow, equip
-        self.model, self.effort, self.max_turns, self.timeout_s = model, effort, max_turns, timeout_s
-        self.meter = Meter(max_budget_usd)
-        self.agent_dir, self.dir = Path(agent_dir), Path(state_dir) / "subagents"
+    def __init__(self, profile, *, model: str, narrow: Callable[[str], tuple[Any, str]], equip: Callable,
+                 agent_dir: Path, engagement_id: str, prices: dict, env: dict, log):
+        self.profile, self.model, self.narrow, self.equip = profile, model, narrow, equip
+        self.agent_dir, self.dir = Path(agent_dir), profile.data_root / "state" / "subagents"
         self.engagement_id, self.prices, self.env, self.log = engagement_id, prices, env, log
+        self.meter = Meter(profile.max_budget_usd)
         self.price = model_registry.price_for(model, prices)
+        # Another model may not take the run's effort level: its own default then.
+        takes = model_registry.effort_levels(*model_registry.split(model))
+        self.effort = profile.effort if profile.effort in takes else None
         self.subs: list[Subagent] = []
         self.main = None                       # the run's own StateStore (open)
         self._first, self._earlier = 1, []     # a resumed run's subagents keep their ids and rows
+        self._shown: list[dict] = []           # the rows last written to state.json
         self._room = asyncio.Semaphore(MAX_AT_ONCE)
         self._changed = asyncio.Event()
         self._watcher: asyncio.Task | None = None
         self._closing = False
         self._pointed_at: set[str] = set()
-        # Another provider or model may not take the run's effort level: its own default then.
-        provider, bare = model_registry.split(model)
-        if effort and effort not in model_registry.effort_levels(provider, bare):
-            self.effort = None
 
     def open(self, main_store, *, resumed: bool) -> None:
         """Bind to the run's state. Ids go on from a resumed run's; a fresh
@@ -185,7 +182,7 @@ class Pool:
             sub = Subagent(f"sub-{self._first + len(self.subs)}", shown, scope, task, self.model)
             self.subs.append(sub)
             self.log.info("SUBAGENT_START | %s | %s | %s", sub.id, shown, sub.model)
-            self._event(sub, "started", f"{sub.id} · {shown} · {run_report._line(task, 160)}")
+            self._event("started", f"{sub.id} · {shown} · {run_report._line(task, 160)}")
             sub.job = asyncio.create_task(self._work(sub), name=sub.id)
             if self._watcher is None:
                 self._watcher = asyncio.create_task(self._watch_stops())
@@ -249,6 +246,18 @@ class Pool:
                 pass
         return ""
 
+    async def follow_up(self, *, out_of_steps: bool) -> str | None:
+        """The main agent finished while subagents still work, or without having
+        heard from one: what to send it so that it finishes with their reports.
+        Out of steps or money, they finish and it is None."""
+        while (self.outstanding() and not agent_runtime.interrupt_requested()
+                and not agent_runtime.operator_wait_expired()):
+            news = await self.collect()
+            if not out_of_steps and self.meter.left() > 0:
+                return (f"{news}\n\nCarry on with what is left to do (wait_for_subagents while any is at work), "
+                        f"then give your final summary for the whole run.")
+        return None
+
     def _still(self) -> str:
         busy = [f"{s.id} ({s.targets}, {s.status}, step {s.turn})" for s in self.subs if s.status in ACTIVE]
         return f"Still at work: {', '.join(busy)}." if busy else "No subagent is at work now."
@@ -275,7 +284,6 @@ class Pool:
             s.why = agent_runtime.one_line(s.why)[:300]
             self.log.exception("subagent %s failed", s.id)
         s.ended = time.time()
-        s.cost = self.meter.of(s.id)
         if s.store is not None:
             try:
                 s.store.finished(status={"done": "completed", "failed": "failed"}.get(s.status, "incomplete"),
@@ -284,7 +292,7 @@ class Pool:
                 print(f"[warn] state tracking ({s.id}): {e}")
         n = len(s.findings)
         self.log.info("SUBAGENT_END | %s | %s | %d turns | %d findings", s.id, s.status, s.turn, n)
-        self._event(s, s.status, f"{s.id} · {s.targets} · {n} finding{'s' if n != 1 else ''}"
+        self._event(s.status, f"{s.id} · {s.targets} · {n} finding{'s' if n != 1 else ''}"
                                  + (f" · {s.why}" if s.why else ""))
         self._publish()
         self._changed.set()
@@ -299,15 +307,14 @@ class Pool:
             None, announce=lambda f, text: self._found(s, f, text))[:2])
         tracker = agent_runtime.StateTracker(s.store, session_runner.summarize_tool_content)
 
-        async def nothing_to_deliver(_input, _tool_use_id, _context):
-            return {}                    # the operator talks to the main agent
-
         spec = model_session.SessionSpec(
             model=s.model, system_prompt=prompt, contract=contract, pre_tool_hook=guard,
-            post_tool_hook=agent_runtime.with_reminder(nothing_to_deliver, agent_runtime.LimitReminder(
-                self.max_turns, self.timeout_s, lambda: tracker.turn)), max_turns=self.max_turns,
-            max_budget_usd=max(self.meter.left(), 0.01), state_dir=self.dir / s.id, env=self.env,
-            model_prices=self.prices, effort=self.effort, logger=self.log)
+            # Nothing but the reminder: the operator talks to the main agent.
+            post_tool_hook=agent_runtime.with_reminder(None, agent_runtime.LimitReminder(
+                self.profile.max_turns, self.profile.timeout_s, lambda: tracker.turn)),
+            max_turns=self.profile.max_turns, max_budget_usd=max(self.meter.left(), 0.01),
+            state_dir=self.dir / s.id, keep_conversation=False, env=self.env, model_prices=self.prices,
+            effort=self.effort, logger=self.log)
         result = None
         async with model_session.open_session(spec) as session:
             await session.query(f"Your targets: {s.targets}\n\nYour task, from the main agent:\n{s.task}\n\nBegin now.")
@@ -328,8 +335,8 @@ class Pool:
         cap = agent_runtime.resource_cap_reason(result)
         if cap:
             s.why = "it used all its steps" if cap == "max_turns" else "the run's budget is used up"
-        if result is None or (getattr(result, "is_error", False) and not cap and not s.why):
-            s.why = s.why or "it ended before it was done"
+        if not s.why and (result is None or getattr(result, "is_error", False)):
+            s.why = "it ended before it was done"
         s.status = "stopped" if s.why else "done"
 
     def _found(self, s: Subagent, f, text: str) -> None:
@@ -345,10 +352,7 @@ class Pool:
         """Ends the subagents root's marker names (agenti <agent> stop-subagent)."""
         while True:
             await asyncio.sleep(1)
-            try:
-                asked = set((self.agent_dir / STOP_MARKER).read_text().split())
-            except (OSError, ValueError):
-                continue
+            asked = agent_runtime._marker(self.agent_dir, STOP_MARKER).split()
             for s in self.subs:
                 if s.id in asked and s.status in ACTIVE and not s.job.cancelling():
                     s.why = "stopped by the operator"
@@ -367,17 +371,16 @@ class Pool:
             await asyncio.wait(jobs, timeout=15)
 
     # -- what others see ---------------------------------------------------------
-    def _event(self, s: Subagent, verdict: str, text: str) -> None:
-        try:
-            self.main.record_event(turn=self.main.turn(), tool="agent:subagent", verdict=verdict, summary=text)
-        except Exception as e:  # noqa: BLE001
-            print(f"[warn] state tracking: {e}")
+    def _event(self, verdict: str, text: str) -> None:
+        agent_runtime._tracked(self.main, "record_event", turn=self.main.turn(), tool="agent:subagent",
+                               verdict=verdict, summary=text)
 
     def _publish(self) -> None:
-        try:
-            self.main.set_subagents(self._earlier + [s.row() for s in self.subs])
-        except Exception as e:  # noqa: BLE001 - observability, never a reason to fail
-            print(f"[warn] state tracking: {e}")
+        """The list in state.json, when a row changed: asked after every message."""
+        rows = self._earlier + [s.row() for s in self.subs]
+        if rows != self._shown:
+            agent_runtime._tracked(self.main, "set_subagents", rows=rows)
+            self._shown = rows
 
     def report_section(self) -> list[str]:
         if not self.subs:

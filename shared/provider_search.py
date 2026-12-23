@@ -24,13 +24,16 @@ Standard library only.
 """
 from __future__ import annotations
 
+import http.client
 import os
 import re
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
+import fsutil
 import model_registry
 import provider_http
+import run_meter
 
 TIMEOUT_S = 120
 MAX_RESULTS, MAX_DOMAINS = 15, 100
@@ -55,7 +58,6 @@ class Search:
 
     def __init__(self, model: str, *, prices: dict | None = None, env=None, post=provider_http.post_json):
         self.env = os.environ if env is None else env
-        self.model = model
         self.provider, self.bare = model_registry.split(model)
         self.price = model_registry.price_for(model, prices or {})
         self._post = post
@@ -68,19 +70,16 @@ class Search:
         relay = self.env.get("AGENTI_RELAY", "")
         if not relay:                  # audit run 3, F31: a provider is reached only through the relay
             return Found(problem="this run has no model relay (AGENTI_RELAY is not set)")
-        key = self.env.get(p.key_env, "")
-        headers = ({"x-api-key": key, "anthropic-version": "2023-06-01"} if p.auth == "x-api-key"
-                   else {"Authorization": f"Bearer {key}"})
         path, build, read = _WIRES[self.provider]
         low = "low" if "low" in model_registry.effort_levels(self.provider, self.bare) else None
         try:
             answer = self._post(p.base_url + path, build(self.bare, query, _domains(only), _domains(without), low),
-                                headers, relay, TIMEOUT_S)
+                                p.auth_headers(self.env.get(p.key_env, "")), relay, TIMEOUT_S)
         except provider_http.ProviderRefused as e:
             if re.search(r"web.?search", e.message, re.I) and re.search(r"not enabled|disabled|not (?:been )?allowed", e.message, re.I):
                 return Found(problem=f"web search is switched off in this {p.label} account; whoever manages it can switch it on")
             return Found(problem=model_registry.provider_problem(self.provider, e.status, e.code, e.message, model=self.bare))
-        except (OSError, provider_http.HTTPError) as e:
+        except (OSError, http.client.HTTPException) as e:
             return Found(problem=f"{type(e).__name__}: {e}")
         found, searches, tokens = read(answer)
         found.usd = searches * model_registry.search_price(self.provider)
@@ -95,7 +94,7 @@ def _domains(entries) -> list[str]:
 
 
 def _int(value) -> int:
-    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else 0
+    return max(int(fsutil.safe_number(value)), 0)
 
 
 class _Pages:
@@ -162,9 +161,7 @@ def _read_anthropic(answer: dict) -> tuple[Found, int, tuple]:
         found.problem = ("the provider declined this search" if answer.get("stop_reason") == "refusal"
                          else "the provider answered without searching; word the query differently")
     u = answer.get("usage") or {}
-    cached = _int(u.get("cache_read_input_tokens"))
-    tokens = (_int(u.get("input_tokens")) + _int(u.get("cache_creation_input_tokens")) + cached, _int(u.get("output_tokens")), cached)
-    return found, _int((u.get("server_tool_use") or {}).get("web_search_requests")), tokens
+    return found, _int((u.get("server_tool_use") or {}).get("web_search_requests")), run_meter.usage_tokens(u)
 
 
 # ---- OpenAI: Responses API, web_search ----

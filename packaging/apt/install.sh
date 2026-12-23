@@ -98,15 +98,14 @@ die() {
     echo "agenti install: $*" >&2; exit 1
 }
 
-# apt <log> <arguments>: apt-get, asking nothing. In a terminal its own output
-# goes to <log> and its progress (APT::Status-Fd) to the moving line.
-apt() {
-    out=$1; shift
+# apt_get <arguments>: apt-get, asking nothing. In a terminal its own output
+# goes to the log and its progress (APT::Status-Fd) to the moving line.
+apt_get() {
     if [ $fancy != 1 ]; then apt-get "$@"; return; fi
     rm -f "$tmp/progress"; mkfifo "$tmp/progress"
     DEBIAN_FRONTEND=noninteractive apt-get -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 -o DPkg::Lock::Timeout=300 \
         -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
-        "$@" 3>"$tmp/progress" >>"$out" 2>&1 </dev/null &
+        "$@" 3>"$tmp/progress" >>"$LOG" 2>&1 </dev/null &
     apt_pid=$!
     # dlstatus:<n>:<percent>:<text> while downloading, pmstatus:<package>:<percent>:<text> while installing
     while IFS=: read -r kind _ pct text; do
@@ -128,7 +127,7 @@ apt() {
     wait "$apt_pid"
 }
 # The end of apt's output, for a step that failed.
-show_log() { stop_line; [ $fancy != 1 ] || { tail -n 25 "$1" >&2; echo "  (all of it: $LOG)" >&2; }; }
+show_log() { stop_line; [ $fancy != 1 ] || { tail -n 25 "$LOG" >&2; echo "  (all of it: $LOG)" >&2; }; }
 
 banner
 [ "$(id -u)" -eq 0 ] || die "run it as root: curl -fsSL $BASE/install.sh | sudo sh"
@@ -140,7 +139,7 @@ case "$arch" in
 esac
 
 tmp=$(mktemp -d)
-if [ $fancy = 1 ]; then ( umask 077; : >"$LOG" ); else LOG=/dev/null; fi
+[ $fancy != 1 ] || ( umask 077; : >"$LOG" )
 system=$(sed -n 's/^PRETTY_NAME="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' /etc/os-release 2>/dev/null || true)
 [ $fancy = 1 ] && say "This machine is supported" "${system:-Linux}, $arch"
 
@@ -151,7 +150,7 @@ if [ -n "$missing" ]; then
     [ $fancy = 1 ] || echo "Installing what the installer needs:$missing"
     start_line "Preparing"
     # shellcheck disable=SC2086  # a list of names
-    apt "$LOG" update -q && apt "$LOG" install -y -q $missing \
+    apt_get update -q && apt_get install -y -q $missing \
         || die "could not install$missing. Install them yourself (sudo apt install$missing) and run this again."
     stop_line
 fi
@@ -202,8 +201,8 @@ stop_line
 if [ $fancy = 1 ]; then cat "$tmp/update.log" >>"$LOG"; say "Read the package lists"; else cat "$tmp/update.log"; fi
 had=$(dpkg-query -W -f '${Status} ${Version}' agenti 2>/dev/null | sed -n 's/^install ok installed //p' || true)
 start_line "Installing"
-if ! apt "$LOG" install -y agenti; then
-    show_log "$LOG"
+if ! apt_get install -y agenti; then
+    show_log
     die "installing agenti failed; see the messages above. Try again with: sudo apt install agenti"
 fi
 stop_line

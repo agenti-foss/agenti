@@ -178,6 +178,9 @@ const Agenti = (() => {
   }
   // Byte counts as a person reads them; `small` names the unit under 1 KB.
   // The one byte formatter (attachments, Send output, Outputs).
+  // "1 finding", "3 findings"
+  const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
   function size(n) {
     n = Number(n) || 0;
     if (n < 1024) return `${n} B`;
@@ -1681,7 +1684,7 @@ const Agenti = (() => {
     get: (p, opts) => call("GET", p, undefined, opts),
     post: (p, b, opts) => call("POST", p, b === undefined ? {} : b, opts),
     del: (p, opts) => call("DELETE", p, undefined, opts),
-    stream, poll, setCsrf, csrf, withCsrf, clearAuth, toLogin, messageOf, esc, when, ago, banner, okBriefly, keyProblem, hint, selectTab, size, byteLen,
+    stream, poll, setCsrf, csrf, withCsrf, clearAuth, toLogin, messageOf, esc, when, ago, banner, okBriefly, keyProblem, hint, selectTab, size, count, byteLen,
     passphraseProblem, flash, showFlash, errorText, normaliseSecondFactor,
     me: () => memoGet("auth/me"), memo: memoGet,
     // The agent catalog (GET /agents): one request per page; `fresh` asks again.

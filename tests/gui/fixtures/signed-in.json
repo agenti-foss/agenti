@@ -745,7 +745,11 @@
        "GetUserSPNs.py",
        "GetNPUsers.py"
       ],
-      "unchecked": []
+      "unchecked": [],
+      "launch_options": [
+       "all_ports",
+       "subagents"
+      ]
      },
      {
       "agent": "research",
@@ -765,7 +769,8 @@
        "HTTP/HTTPS GET (outside sites)",
        "The AI provider's web search"
       ],
-      "unchecked": []
+      "unchecked": [],
+      "launch_options": []
      },
      {
       "agent": "trafficmon",
@@ -785,7 +790,8 @@
        "suricata",
        "zeek (optional)"
       ],
-      "unchecked": []
+      "unchecked": [],
+      "launch_options": []
      }
     ]
    }

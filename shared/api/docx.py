@@ -184,7 +184,7 @@ _INLINE = re.compile(
 # Severities, as markdown.js shows them: "**Critical 9.8**" is a coloured
 # label, and the row of counts (a table whose header is the five) is coloured.
 SEVERITY_FILL = {"Critical": "B3123F", "High": "C2410C", "Medium": "8F5F00", "Low": "2563AB", "Info": "5C6470"}
-_SEV = re.compile(r"(Critical|High|Medium|Low|Info)( \d{1,2}\.\d)?")
+_SEV = re.compile(r"(%s)( \d{1,2}\.\d)?" % "|".join(SEVERITY_FILL))
 
 
 def inline_runs(text: str) -> list[tuple[str, dict]]:
@@ -266,14 +266,15 @@ def _table(rows: list[list[str]]) -> str:
            '<w:tblGrid>' + "".join('<w:gridCol/>' for _ in range(ncols)) + '</w:tblGrid>']
     counts = bool(rows) and rows[0] == list(SEVERITY_FILL)
     for ri, row in enumerate(rows):
+        severity_head = counts and ri == 0
         out.append("<w:tr>")
         for ci in range(ncols):
             cell = row[ci] if ci < len(row) else ""
             runs = "".join(_run(t, {**f, "bold": f.get("bold") or ri == 0})
                            for t, f in inline_runs(cell)) or _run("", {})
-            if counts and ri == 0:
+            if severity_head:
                 runs = _run(cell, {"bold": True, "sev": cell})
-            fill = SEVERITY_FILL[cell] if counts and ri == 0 else "EEEEEE"
+            fill = SEVERITY_FILL[cell] if severity_head else "EEEEEE"
             shade = f'<w:shd w:val="clear" w:color="auto" w:fill="{fill}"/>' if ri == 0 else ""
             out.append(f"<w:tc><w:tcPr>{shade}</w:tcPr><w:p>{runs}</w:p></w:tc>")
         out.append("</w:tr>")

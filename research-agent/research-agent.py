@@ -56,7 +56,6 @@ import os
 import re
 import sys
 import time
-from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
@@ -306,7 +305,7 @@ def _page_filename(url: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# 4. TOOLS — fetch_page / read_page / web_search now live in
+# 3. TOOLS — fetch_page / read_page / web_search now live in
 # shared/tool_registry.py. Built below
 # from TOOL_CTX plus the research-specific backends this file still owns:
 # _http_get (redirect-refusing HTTP fetch), _extract (stdlib HTML parsing),
@@ -321,7 +320,7 @@ TOOL_CTX = tool_registry.ToolContext(
 
 
 # ---------------------------------------------------------------------------
-# 6. SYSTEM PROMPT
+# 4. SYSTEM PROMPT
 # ---------------------------------------------------------------------------
 
 RUN_CTX: dict = {}       # this run's instruction files, loaded by configure()
@@ -329,7 +328,7 @@ SYSTEM_PROMPT = ""        # composed by configure()
 
 
 # ---------------------------------------------------------------------------
-# 6b. CONFIGURE  (bind a profile -> engagement -> scope, paths, prompt)
+# 4b. CONFIGURE  (bind a profile -> engagement -> scope, paths, prompt)
 #
 # Every gate that can refuse the run lives here, and they ALL run before a
 # single request goes out:
@@ -338,7 +337,7 @@ SYSTEM_PROMPT = ""        # composed by configure()
 #   3. today must fall inside the engagement window
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
-# 6c. PER-RUN INPUTS  (run-target / run-config.json — both ROOT-owned)
+# 4c. PER-RUN INPUTS  (run-target / run-config.json — both ROOT-owned)
 #
 # Parsing and the narrowing rule live in shared/scope_domain.py (used via
 # SCOPE above); run-config overrides and the profile hint live in
@@ -453,7 +452,7 @@ def configure(profile: Profile) -> Profile:
 
 
 # ---------------------------------------------------------------------------
-# 7. THE DECLARATIVE MANIFEST
+# 5. THE DECLARATIVE MANIFEST
 #
 # Built here, not at the top of the file, because it needs every piece — the
 # tool functions, the scope boundary and the prompt notes — to
@@ -491,33 +490,13 @@ TOOL_ALLOWLIST_HOOK = CONTRACT.make_tool_allowlist_hook(LOG)
 
 
 # ---------------------------------------------------------------------------
-# 8. REPORT
+# 6. REPORT
 # ---------------------------------------------------------------------------
 def write_report(profile: Profile, result, started: float, status: str,
                  findings: str | None = None, note: str | None = None,
                  resumed_from: str | None = None) -> Path | None:
-    """Written on EVERY outcome, including failure and early stop — a run
-    that was interrupted still made real requests against a client's public
-    infrastructure, and the record of what it did matters just as much as
-    one that finished."""
     if ENGAGEMENT is None or PROFILE is None:
         return None
-    now = datetime.now(timezone.utc)
-    reports = profile.data_root / "reports"
-    try:
-        reports.mkdir(parents=True, exist_ok=True)
-    except OSError:
-        return None
-    path = reports / f"{ENGAGEMENT.engagement_id}-{now:%Y%m%d-%H%M%S}.md"
-
-    findings = findings or agent_runtime.findings_text(result)
-
-    header = agent_runtime.report_header(
-        title="Research Report", engagement=ENGAGEMENT, status=status,
-        agent_name=AGENT_NAME, profile=profile, scope_label="researched",
-        scope_desc=SCOPE.describe(ALLOWED_DOMAINS), started=started, result=result,
-        resumed_from=resumed_from,
-    )
     L = ["", "---", "", "## Actions taken", ""]
     if EXECUTED_ACTIONS:
         for a in EXECUTED_ACTIONS:
@@ -544,34 +523,18 @@ def write_report(profile: Profile, result, started: float, status: str,
     else:
         L.append("_No outside sites were read._")
 
-    L += ["", "---", "", "## Pages saved", ""]
-    saved = [a["output"] for a in EXECUTED_ACTIONS
-            if a.get("output") and a["action"].startswith(("fetch_page", "fetch_external"))]
-    if saved and PAGES_DIR:
-        for f in saved:
-            fp = PAGES_DIR / f
-            size = fp.stat().st_size if fp.exists() else 0
-            L.append(f"- `scans/{f}` ({size:,} bytes)")
-    else:
-        L.append("_None saved._")
-
-    L += agent_runtime.context_versions_markdown(RUN_CTX)
-
-    try:
-        # report_inputs: every note and steering message this run received, in
-        # EVERY report: "the operator steered this run" is material context.
-        agent_runtime.write_report_text(path, run_report.compose(
-            header, findings, note=note, inputs=agent_runtime.report_inputs(AGENT_DIR, since=started), body=L,
-            footer=f"Generated {now:%Y-%m-%d %H:%M:%S} UTC. Passive OSINT only — "
-                   f"no authentication or interaction was attempted."))
-    except OSError as e:
-        print(f"[warn] could not write report: {e}")
-        return None
-    return path
+    L += session_runner.outputs_block("Pages saved", "scans", PAGES_DIR, [
+        a for a in EXECUTED_ACTIONS if a["action"].startswith(("fetch_page", "fetch_external"))])
+    return run_report.write(
+        profile, result, started, status, stem=ENGAGEMENT.engagement_id, title="Research Report",
+        engagement=ENGAGEMENT, agent_name=AGENT_NAME, agent_dir=AGENT_DIR, scope_label="researched",
+        scope_desc=SCOPE.describe(ALLOWED_DOMAINS), body=L, run_ctx=RUN_CTX, findings=findings, note=note,
+        resumed_from=resumed_from,
+        footer="Generated {now}. Passive OSINT only — no authentication or interaction was attempted.")
 
 
 # ---------------------------------------------------------------------------
-# 9. RUN
+# 7. RUN
 # ---------------------------------------------------------------------------
 async def run(profile: Profile) -> int:
     """The run loop is shared with every other agent (session_runner.py);

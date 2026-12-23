@@ -4,8 +4,18 @@ subagents (subagents.py), its web searches (provider_search.py). One budget.
 """
 from __future__ import annotations
 
+import fsutil
 import model_registry
 import model_session
+
+
+def usage_tokens(usage) -> tuple[int, int, int]:
+    """(all input, output, the cached part of the input) of an Anthropic
+    `usage` object; anything that is no number counts as 0."""
+    n = {k: max(int(fsutil.safe_number((usage or {}).get(k))), 0) for k in
+         ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")}
+    cached = n["cache_read_input_tokens"]
+    return n["input_tokens"] + n["cache_creation_input_tokens"] + cached, n["output_tokens"], cached
 
 
 class Meter:
@@ -55,9 +65,5 @@ class Meter:
                 if isinstance(usage, dict) and not (mid and mid in self._seen):   # one reply can be several messages
                     if mid:
                         self._seen.add(mid)
-                    n = {k: int(usage.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens",
-                                                             "cache_read_input_tokens", "output_tokens")}
-                    cached = n["cache_read_input_tokens"]
-                    self._live[who] = self._live.get(who, 0.0) + model_registry.cost_usd(
-                        price, n["input_tokens"] + n["cache_creation_input_tokens"] + cached, n["output_tokens"], cached)
+                    self._live[who] = self._live.get(who, 0.0) + model_registry.cost_usd(price, *usage_tokens(usage))
         return bool(self.cap) and self.total() >= self.cap

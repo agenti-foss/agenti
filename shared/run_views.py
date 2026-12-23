@@ -190,7 +190,8 @@ def _live_lines(st: dict) -> None:
         by = st.get("launched_by")
         extra = (f" session={_i(sid)}…" if sid else "") + (f" by={_i(by)}" if by else "")
         print(f"  · live     phase={_i(phase)} turn={_i(turn)} findings={_i(findings)}" + extra)
-        for s in (st.get("subagents") or [])[:20]:
+        import state
+        for s in state.subagent_rows(st)[:20]:
             print(f"  · {_i(s.get('id', '?')):8} {_i(s.get('status', '?'))} on {_i(s.get('target', '?'))}"
                   f" (step {_i(s.get('turn', 0))}, findings={_i(s.get('findings', 0))})")
         awaiting = st.get("awaiting_operator") or {}
@@ -655,6 +656,7 @@ def cmd_agents_catalog(a) -> int:
             # Programs run without option checks: not recon-only (a built agent only).
             "unchecked": [n for n in (d.get("unchecked") or []) if isinstance(n, str)] if d.get("built") else [],
             "tools": [t.get("name") for t in (d.get("mcp_tools") or []) if t.get("name")],
+            "launch_options": scope_kinds.launch_options(d),
             "programs": [i.get("name") for i in ((d.get("command_line_tools") or {}).get("items") or [])
                          if i.get("name")],
         })

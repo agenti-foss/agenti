@@ -411,22 +411,6 @@ def write_report(profile: Profile, result, started: float, status: str,
                  resumed_from: str | None = None) -> Path | None:
     if ENGAGEMENT is None or PROFILE is None:
         return None
-    now = datetime.now(timezone.utc)
-    reports = profile.data_root / "reports"
-    try:
-        reports.mkdir(parents=True, exist_ok=True)
-    except OSError:
-        return None
-    path = reports / f"{{ENGAGEMENT.engagement_id}}-{{now:%Y%m%d-%H%M%S}}.md"
-
-    findings = findings or agent_runtime.findings_text(result)
-
-    header = agent_runtime.report_header(
-        title="{name} Report", engagement=ENGAGEMENT, status=status,
-        agent_name=AGENT_NAME, profile=profile, scope_label="acted on",
-        scope_desc=SCOPE.describe(ALLOWED_TARGETS), started=started, result=result,
-        resumed_from=resumed_from,
-    )
     L = ["", "---", "", "## Actions taken", ""]
     if EXECUTED_ACTIONS:
         for a in EXECUTED_ACTIONS:
@@ -434,16 +418,11 @@ def write_report(profile: Profile, result, started: float, status: str,
     else:
         L.append("_No actions were taken._")
 
-    L += agent_runtime.context_versions_markdown(RUN_CTX)
-
-    try:
-        agent_runtime.write_report_text(path, run_report.compose(
-            header, findings, note=note, inputs=agent_runtime.report_inputs(AGENT_DIR, since=started), body=L,
-            footer=f"Generated {{now:%Y-%m-%d %H:%M:%S}} UTC."))
-    except OSError as e:
-        print(f"[warn] could not write report: {{e}}")
-        return None
-    return path
+    return run_report.write(
+        profile, result, started, status, stem=ENGAGEMENT.engagement_id, title="{name} Report",
+        engagement=ENGAGEMENT, agent_name=AGENT_NAME, agent_dir=AGENT_DIR, scope_label="acted on",
+        scope_desc=SCOPE.describe(ALLOWED_TARGETS), body=L, run_ctx=RUN_CTX, findings=findings, note=note,
+        resumed_from=resumed_from, footer="Generated {{now}}.")
 
 
 # ---------------------------------------------------------------------------

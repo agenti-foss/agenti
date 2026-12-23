@@ -489,7 +489,7 @@ meter.add("web searches", 5)
 n = len(fake.asked)
 check("no search once the run's money is gone", ("budget is used up" in run(searcher(fresh_ctx(scope=FakeDomainScope(), scope_ceiling=["example.com"]), fake)(
     {"query": "x"}))["content"][0]["text"], len(fake.asked)), (True, n))
-_ar.bind_run_meter(None)
+_ar.bind_run_meter(_rm.Meter(0))
 
 r = run(web_search({"query": ""}))
 check("empty query denied without spending a call", "empty query" in r["content"][0]["text"], True)

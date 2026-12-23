@@ -234,8 +234,8 @@ document.addEventListener("DOMContentLoaded", async function () {
     return [
       String(sl.target || live.target || "") || "no target",
       live.turn !== undefined && !run ? `turn ${live.turn}` : null,
-      live.findings_count !== undefined ? `${live.findings_count} finding${live.findings_count === 1 ? "" : "s"}` : null,
-      subs ? `${subs} subagent${subs === 1 ? "" : "s"} working` : null,
+      live.findings_count !== undefined ? Agenti.count(live.findings_count, "finding") : null,
+      subs ? `${Agenti.count(subs, "subagent")} working` : null,
       run ? `ended ${Agenti.ago(run.ended)}` : (sl.model ? AgentiModels.displayName(sl.model) : null),
     ].filter(Boolean).join(" · ");
   }

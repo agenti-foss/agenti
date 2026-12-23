@@ -42,7 +42,6 @@ import logging
 import os
 import re
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
 # The engagement module itself is chosen by the run profile and imported in
@@ -79,7 +78,6 @@ ENGAGEMENT = None
 PROFILE: Profile | None = None
 
 ALLOWED_BINARIES: set = set()
-RUN_BINARIES: set = set()       # those, as an admin's settings leave them
 TOOL_PURPOSES: dict = {}
 # Programs whose options this agent runs unchecked (a BUILT agent's, admin's
 # choice; never a shipped agent's: enum stays recon-only, user 2026-12-17).
@@ -220,7 +218,7 @@ def setup(manifest_path: Path) -> None:
     allow-list, and the contract/tools/hook built from them. Called once, by
     main(), before configure()."""
     global SCOPE, AGENT_NAME, AGENT_TITLE, AGENT_DESCRIPTION, AGENT_DIR
-    global ALLOWED_BINARIES, RUN_BINARIES, TOOL_PURPOSES, _OFFERED, UNCHECKED
+    global ALLOWED_BINARIES, TOOL_PURPOSES, _OFFERED, UNCHECKED
     global CONTRACT, MCP_SERVER, TOOL_ALLOWLIST_HOOK, _SCAN_CONFIG
     import tool_catalog as tc
     import tool_settings_store as tss
@@ -261,7 +259,6 @@ def setup(manifest_path: Path) -> None:
             baseline=ALLOWED_BINARIES, denied_patterns=base_denied)
     except agent_runtime.ToolSettingsError as e:
         sys.exit(f"REFUSING: {e}")
-    RUN_BINARIES = set(effective_binaries)
     _SCAN_CONFIG = {"run_scan": {"allowed_binaries": effective_binaries,
                                  "denied_patterns": effective_denied,
                                  "unchecked": UNCHECKED & set(effective_binaries),
@@ -356,9 +353,8 @@ def _equip_subagent(sub, record_tools: tuple) -> tuple:
     ctx = tool_registry.ToolContext(log=log, scope=SCOPE, scope_ceiling=sub.scope, workdir=SCAN_DIR,
                                     actions=_RanBy(sub.id), trim_bytes=TRIM_BYTES, max_return_bytes=MAX_RETURN_BYTES)
     names, tools = tool_registry.build_tools(["run_scan", "read_scan"], ctx, config=_SCAN_CONFIG)
-    contract = AgentContract(name=AGENT_NAME, tool_names=names + tuple(t.name for t in record_tools),
-                             tools=tools + tuple(record_tools), mcp_server_name="recon", mcp_server_version="2.0.0",
-                             scope=SCOPE)
+    contract = dataclasses.replace(CONTRACT, tool_names=names + tuple(t.name for t in record_tools),
+                                   tools=tools + tuple(record_tools))
     prompt = (build_system_prompt(ENGAGEMENT) + "\n\n" + _this_run(sub.scope) + "\n" + run_report.RECORDING
               + agent_runtime.compose_instructions(RUN_CTX) + (ALL_PORTS_TASK if PROFILE.all_ports else "")
               + subagents.SUB_BRIEFING)
@@ -376,10 +372,9 @@ def _offer_subagents(profile: Profile) -> None:
     model = profile.subagent_model or profile.model
     agent_runtime.require_api_key(AGENT_NAME, model)
     SUBAGENTS = subagents.Pool(
-        narrow=_narrow_for_subagent, equip=_equip_subagent, model=model, effort=profile.effort,
-        max_turns=profile.max_turns, timeout_s=profile.timeout_s, max_budget_usd=profile.max_budget_usd, agent_dir=AGENT_DIR,
-        state_dir=profile.data_root / "state", engagement_id=ENGAGEMENT.engagement_id,
-        prices=agent_runtime.run_model_prices(ORG_DIR), env=agent_runtime.cli_env(), log=LOG)
+        profile, model=model, narrow=_narrow_for_subagent, equip=_equip_subagent, agent_dir=AGENT_DIR,
+        engagement_id=ENGAGEMENT.engagement_id, prices=agent_runtime.run_model_prices(ORG_DIR),
+        env=agent_runtime.cli_env(), log=LOG)
     tools = SUBAGENTS.tools()
     CONTRACT = dataclasses.replace(CONTRACT, tool_names=CONTRACT.tool_names + tuple(t.name for t in tools),
                                    tools=CONTRACT.tools + tools)
@@ -474,7 +469,7 @@ def configure(profile: Profile) -> Profile:
                      + _this_run(ALLOWED_NETWORKS) + "\n" + agent_runtime.run_briefing(AGENT_DIR) + "\n"
                      + agent_runtime.compose_instructions(RUN_CTX))
     if profile.all_ports:
-        if "nmap" not in RUN_BINARIES:
+        if "nmap" not in _SCAN_CONFIG["run_scan"]["allowed_binaries"]:
             sys.exit("REFUSING: this run was asked to scan every port, but an admin removed nmap from "
                      f"{AGENT_NAME}'s programs. Start it without --all-ports (untick \"Scan every port\").")
         SYSTEM_PROMPT += ALL_PORTS_TASK
@@ -515,56 +510,26 @@ def configure(profile: Profile) -> Profile:
 def write_report(profile: Profile, result, started: float, status: str,
                  findings: str | None = None, note: str | None = None,
                  resumed_from: str | None = None) -> Path | None:
-    """Write a durable, client-readable report of this run.
-
-    Written on EVERY outcome, including failure and early stop — a run that was
-    interrupted still touched a client network, and the record of what it did
-    matters at least as much as one that finished. The journal rotates; this
-    does not, and it lives inside the encrypted vault.
-    """
     if ENGAGEMENT is None or PROFILE is None:
         return None
-    now = datetime.now(timezone.utc)
-    reports = profile.data_root / "reports"
-    try:
-        reports.mkdir(parents=True, exist_ok=True)
-    except OSError:
-        return None
-    path = reports / f"{ENGAGEMENT.engagement_id}-{now:%Y%m%d-%H%M%S}.md"
-
-    findings = findings or agent_runtime.findings_text(result)
-
-    header = agent_runtime.report_header(
-        title="Assessment Report", engagement=ENGAGEMENT, status=status,
-        agent_name=AGENT_NAME, profile=profile, scope_label="scanned",
-        scope_desc=SCOPE.describe(ALLOWED_NETWORKS), started=started, result=result,
-        resumed_from=resumed_from,
-    )
     body = (SUBAGENTS.report_section() if SUBAGENTS else []) + session_runner.commands_block(
         EXECUTED_COMMANDS, denied_note="denied by the scope/allow-list validator — the boundary held.")
-    unchecked_ran = [a["command"] for a in EXECUTED_COMMANDS if a.get("options_checked") is False]
     if UNCHECKED:
+        unchecked_ran = [a["command"] for a in EXECUTED_COMMANDS if a.get("options_checked") is False]
         body += ["", "## Commands run without option checks", "",
-              f"An admin switched option checks off for: {', '.join(sorted(UNCHECKED))}. These commands ran in "
-              f"the sandbox on the run's private network, whose only way out is held to the scope by this "
-              f"machine's firewall, with any options the agent chose:", ""]
+                 f"An admin switched option checks off for: {', '.join(sorted(UNCHECKED))}. These commands ran in "
+                 f"the sandbox on the run's private network, whose only way out is held to the scope by this "
+                 f"machine's firewall, with any options the agent chose:", ""]
         body += [f"- `{c}`" for c in unchecked_ran] or ["- (none this run)"]
     body += session_runner.outputs_block("Raw scan files", "scans", SCAN_DIR, EXECUTED_COMMANDS)
-    body += agent_runtime.context_versions_markdown(RUN_CTX)
-    footer = (f"Generated {now:%Y-%m-%d %H:%M:%S} UTC. "
-              + ("Not recon-only: some programs ran without option checks (listed above)." if UNCHECKED
-                 else "Enumeration only — no exploitation was attempted."))
-
-    try:
-        # report_inputs: every note and steering message this run received, in
-        # EVERY report: "the operator steered this run" is material context.
-        agent_runtime.write_report_text(path, run_report.compose(
-            header, findings, note=[note, run_report.unfinished_ports() if profile.all_ports else None], inputs=agent_runtime.report_inputs(AGENT_DIR, since=started),
-            body=body, footer=footer))
-    except OSError as e:
-        print(f"[warn] could not write report: {e}")
-        return None
-    return path
+    return run_report.write(
+        profile, result, started, status, stem=ENGAGEMENT.engagement_id, title="Assessment Report",
+        engagement=ENGAGEMENT, agent_name=AGENT_NAME, agent_dir=AGENT_DIR, scope_label="scanned",
+        scope_desc=SCOPE.describe(ALLOWED_NETWORKS), body=body, run_ctx=RUN_CTX, findings=findings,
+        note=[note, run_report.unfinished_ports() if profile.all_ports else None], resumed_from=resumed_from,
+        footer="Generated {now}. " + (
+            "Not recon-only: some programs ran without option checks (listed above)." if UNCHECKED
+            else "Enumeration only — no exploitation was attempted."))
 
 
 async def run(profile: Profile) -> int:

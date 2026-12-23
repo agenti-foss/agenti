@@ -1246,14 +1246,14 @@ A target is always required — the agent never scans a whole engagement scope b
 default, and it may only NARROW what the engagement authorizes."
     fi
 
-    [[ -z "$all_ports" ]] || { [[ "$scope_kind" == cidr ]] && _agent_has_program "$agent" nmap; } \
+    local takes; takes=" $(_launch_options "$agent") "
+    [[ -z "$all_ports" || "$takes" == *" all_ports "* ]] \
         || die "--all-ports is for an agent that scans with nmap, and '$agent' does not. Leave it out."
 
-    # Subagents belong to the recon agents (run_scan against addresses).
-    [[ "$scope_kind" == cidr ]] && _agent_has_tool "$agent" run_scan || {
+    if [[ "$takes" != *" subagents "* ]]; then
         [[ -z "$sub_model" ]] || die "'$agent' never starts subagents, so --subagent-model does nothing. Leave it out."
         subagents=""
-    }
+    fi
     [[ -n "$subagents" || -z "$sub_model" ]] || die "--no-subagents and --subagent-model contradict each other: give one."
 
     # Mandatory. The allowed list is fetched only for the message; the harness
@@ -1391,20 +1391,15 @@ Attach one first (or use the paperclip on Launch):
     local json
     json=$(python3 -c '
 import json, sys
-model, effort, all_ports, subagents, sub_model, *rest = sys.argv[1:]
-out = {"model": model}
-if effort:
-    out["effort"] = effort
-if all_ports:
-    out["all_ports"] = True
-if subagents:
-    out["subagents"] = True
-    if sub_model:
-        out["subagent_model"] = sub_model
-for key, v in zip(("max_turns", "max_budget_usd", "timeout_s", "window_s", "linger_s"), rest):
+FLAGS, NUMBERS = {"all_ports", "subagents"}, {"max_turns", "max_budget_usd", "timeout_s", "window_s", "linger_s"}
+out = {}
+for pair in sys.argv[1:]:
+    key, _, v = pair.partition("=")
     if v:
-        out[key] = float(v) if "." in v else int(v)
-print(json.dumps(out, separators=(",", ":")))' "$model" "$effort" "$all_ports" "$subagents" "$sub_model" "$turns" "$budget" "$timeout" "$window" "$linger") \
+        out[key] = True if key in FLAGS else (float(v) if "." in v else int(v)) if key in NUMBERS else v
+print(json.dumps(out, separators=(",", ":")))' "model=$model" "effort=$effort" "all_ports=$all_ports" \
+        "subagents=$subagents" "subagent_model=$sub_model" "max_turns=$turns" "max_budget_usd=$budget" \
+        "timeout_s=$timeout" "window_s=$window" "linger_s=$linger") \
         || die "could not build run-config.json"
     _write_run_marker "$dir/run-config.json" "$json"
     # After run-config.json: a fresh run takes in only what was sent once it
@@ -2017,19 +2012,9 @@ _agent_scope_kind() {
     python3 "$(lib_dir)/scope_kinds.py" "$capf" 2>/dev/null
 }
 
-# Is <program> one of the agent's own (as built or shipped)? An admin's later
-# change to its list is the harness's to check.
-_agent_has_program() {
-    python3 -c 'import json, sys
-d = json.load(open(sys.argv[1]))
-sys.exit(0 if any(i.get("name") == sys.argv[2] for i in (d.get("command_line_tools") or {}).get("items") or []) else 1)' \
-        "$(master_dir "$1")/capabilities.json" "$2" 2>/dev/null
-}
-_agent_has_tool() {
-    python3 -c 'import json, sys
-d = json.load(open(sys.argv[1]))
-sys.exit(0 if any(t.get("name") == sys.argv[2] for t in d.get("mcp_tools") or []) else 1)' \
-        "$(master_dir "$1")/capabilities.json" "$2" 2>/dev/null
+# The launch options an agent takes (scope_kinds.launch_options), space-separated.
+_launch_options() {
+    python3 "$(lib_dir)/scope_kinds.py" --options "$(master_dir "$1")/capabilities.json" 2>/dev/null
 }
 
 # agenti <agent> agent-scope [show | set --in X ... --out Y ...]
@@ -2402,10 +2387,11 @@ cmd_stop_subagent() {
     run_active "$agent" || die "no run of '$agent' is going, so there is no subagent to stop."
     local dir; dir=$(agent_dir "$agent")
     python3 -c 'import sys
+from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 import state
-rows = (state.read_live_status(__import__("pathlib").Path(sys.argv[2]) / "state") or {}).get("subagents")
-sys.exit(0 if any(isinstance(r, dict) and r.get("id") == sys.argv[3] for r in (rows if isinstance(rows, list) else [])) else 1)' \
+rows = state.subagent_rows(state.read_live_status(Path(sys.argv[2]) / "state"))
+sys.exit(0 if any(r.get("id") == sys.argv[3] for r in rows) else 1)' \
         "$(lib_dir)" "$dir" "$id" || die "this run has no subagent '$id'."
     local before=""; [[ -f "$dir/run-subagent-stop" ]] && before=$(cat "$dir/run-subagent-stop")
     _write_run_marker "$dir/run-subagent-stop" "${before:+$before }$id"

@@ -103,8 +103,9 @@ const AgentiMarkdown = (() => {
   // whose header is the five of them is the row of counts. Reports and chat
   // only: in the help docs "**High**" is a word.
   const SEV_NAMES = ["Critical", "High", "Medium", "Low", "Info"];
-  const SEV = /^(Critical|High|Medium|Low|Info)( \d{1,2}\.\d)?$/;
-  const SEV_HEAD = /^\*\*(Critical|High|Medium|Low|Info)( \d{1,2}\.\d)?\*\* /;
+  const SEV_LABEL = `(${SEV_NAMES.join("|")})( \\d{1,2}\\.\\d)?`;
+  const SEV = new RegExp(`^${SEV_LABEL}$`);
+  const SEV_HEAD = new RegExp(`^\\*\\*${SEV_LABEL}\\*\\* `);
   const isSevTable = (head) => head.length === SEV_NAMES.length && head.every((c, i) => c === SEV_NAMES[i]);
 
   function inline(text, opts) {
@@ -116,13 +117,12 @@ const AgentiMarkdown = (() => {
     for (const m of text.matchAll(rx)) {
       if (m.index > pos) out += esc(text.slice(pos, m.index));
       const [, code, bold, link, italic] = m;
+      const sev = bold && !o.docLink && SEV.exec(bold.slice(2, -2));
       if (code) out += `<code>${esc(code.slice(1, -1))}</code>`;
+      else if (sev) out += `<span class="sev sev-${sev[1].toLowerCase()}">${esc(sev[0])}</span>`;
       // Code inside bold or italic ("**`10.0.0.5` answered**", as models
       // write): the same rules again, on text that holds no * of its own.
-      else if (bold && !o.docLink && SEV.test(bold.slice(2, -2))) {
-        const s = bold.slice(2, -2);
-        out += `<span class="sev sev-${SEV.exec(s)[1].toLowerCase()}">${esc(s)}</span>`;
-      } else if (bold) out += `<strong>${inline(bold.slice(2, -2), o)}</strong>`;
+      else if (bold) out += `<strong>${inline(bold.slice(2, -2), o)}</strong>`;
       else if (link) {
         const lm = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(link);
         if (/^https?:\/\//.test(lm[2])) {
@@ -179,5 +179,5 @@ const AgentiMarkdown = (() => {
     return parts.join("\n");
   }
 
-  return { render };
+  return { render, SEVERITIES: SEV_NAMES.map((n) => n.toLowerCase()) };
 })();

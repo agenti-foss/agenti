@@ -31,7 +31,6 @@ import logging
 import os
 import re
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
 import agent_runtime
@@ -276,40 +275,16 @@ def configure(profile: Profile) -> Profile:
 def write_report(profile: Profile, result, started: float, status: str,
                  findings: str | None = None, note: str | None = None,
                  resumed_from: str | None = None) -> Path | None:
-    """A durable report of this run, written on EVERY outcome (including a
-    failure or an early stop) and kept inside the encrypted vault."""
     if PROFILE is None:
         return None
-    now = datetime.now(timezone.utc)
-    reports = profile.data_root / "reports"
-    try:
-        reports.mkdir(parents=True, exist_ok=True)
-    except OSError:
-        return None
-    path = reports / f"{AGENT_NAME}-{now:%Y%m%d-%H%M%S}.md"
-
-    findings = findings or agent_runtime.findings_text(result)
-    header = agent_runtime.report_header(
-        title=f"{AGENT_TITLE} — Analysis Report", engagement=None, status=status,
-        agent_name=AGENT_NAME, profile=profile, scope_label="analyzed",
-        scope_desc=SCOPE.describe(), started=started, result=result,
-        resumed_from=resumed_from,
-    )
-    body = session_runner.commands_block(
-        EXECUTED_COMMANDS, denied_note="refused by the argument rules — the boundary held.")
-    body += session_runner.outputs_block("Saved outputs", "analysis", ANALYSIS_DIR, EXECUTED_COMMANDS)
-    body += agent_runtime.context_versions_markdown(RUN_CTX)
-    try:
-        # report_inputs: the attached files (with their SHA-256 and who attached
-        # them) and every note and message the run received.
-        agent_runtime.write_report_text(path, run_report.compose(
-            header, findings, note=note, inputs=agent_runtime.report_inputs(AGENT_DIR, since=started), body=body,
-            footer=f"Generated {now:%Y-%m-%d %H:%M:%S} UTC. Analysis only — nothing was run against "
-                   f"any host, and every program ran in a sandbox."))
-    except OSError as e:
-        print(f"[warn] could not write report: {e}")
-        return None
-    return path
+    return run_report.write(
+        profile, result, started, status, stem=AGENT_NAME, title=f"{AGENT_TITLE} — Analysis Report", engagement=None,
+        agent_name=AGENT_NAME, agent_dir=AGENT_DIR, scope_label="analyzed", scope_desc=SCOPE.describe(),
+        body=session_runner.commands_block(
+            EXECUTED_COMMANDS, denied_note="refused by the argument rules — the boundary held.")
+        + session_runner.outputs_block("Saved outputs", "analysis", ANALYSIS_DIR, EXECUTED_COMMANDS),
+        run_ctx=RUN_CTX, findings=findings, note=note, resumed_from=resumed_from,
+        footer="Generated {now}. Analysis only — nothing was run against any host, and every program ran in a sandbox.")
 
 
 async def run(profile: Profile) -> int:

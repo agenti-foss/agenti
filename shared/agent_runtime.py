@@ -31,6 +31,7 @@ from typing import Callable, Sequence
 
 import engagement_context
 import run_files
+import run_meter
 import run_report
 from agent_tools import reply
 
@@ -514,10 +515,9 @@ class StateTracker:
         self._summarize_result = summarize_result
         self._warn = log_warn
 
-    def _record(self, method: str, **fields) -> None:
-        if self.state is None:
-            return
-        getattr(self.state, method)(**fields)
+    def _record(self, **fields) -> None:
+        if self.state is not None:
+            self.state.record_event(**fields)
 
     def track(self, message) -> None:
         try:
@@ -534,7 +534,7 @@ class StateTracker:
                     if bkind == "ToolUseBlock":
                         name = getattr(block, "name", "?")
                         self._pending[getattr(block, "id", "")] = (self.turn, name)
-                        self._record("record_event", turn=self.turn, tool=name,
+                        self._record(turn=self.turn, tool=name,
                                      verdict="call",
                                      summary=summarize_tool_input(
                                          getattr(block, "input", None),
@@ -546,7 +546,7 @@ class StateTracker:
                         if text:
                             clipped = text[:NARRATION_MAX_CHARS] + (
                                 "…" if len(text) > NARRATION_MAX_CHARS else "")
-                            self._record("record_event", turn=self.turn, tool="agent:says",
+                            self._record(turn=self.turn, tool="agent:says",
                                          verdict="text", summary=clipped)
             elif kind == "UserMessage":
                 for block in getattr(message, "content", None) or []:
@@ -561,7 +561,7 @@ class StateTracker:
                         if is_error:
                             verdict = ("denied" if str(summary).lstrip().startswith(("DENIED", "REFUSING"))
                                        else "error")
-                        self._record("record_event", turn=turn, tool=tool_name,
+                        self._record(turn=turn, tool=tool_name,
                                      verdict=verdict, summary=summary)
         except Exception as e:
             self._warn(f"[warn] state tracking: could not process message: {e}")
@@ -705,9 +705,10 @@ class LimitReminder:
 
 
 def with_reminder(hook, reminder: LimitReminder):
-    """A PostToolUse hook that also delivers `reminder`'s text, if it is due."""
+    """A PostToolUse hook that delivers `reminder`'s text when it is due, after
+    whatever `hook` delivers (None: nothing)."""
     async def after_tool(input_data, tool_use_id, context):
-        out = await hook(input_data, tool_use_id, context) or {}
+        out = (await hook(input_data, tool_use_id, context) if hook else None) or {}
         due = reminder.text()
         if due:
             extra = (out.get("hookSpecificOutput") or {}).get("additionalContext")
@@ -1334,20 +1335,19 @@ def findings_text(result) -> str | None:
 
 # The run's one budget (run_meter.Meter), bound by session_runner: a tool that
 # spends money of its own (provider_search.py) counts it here.
-_RUN_METER: dict = {"meter": None}
+_RUN_METER: dict = {"meter": run_meter.Meter(0)}        # 0: no cap, until a run binds its own
 
 
-def bind_run_meter(meter) -> None:
+def bind_run_meter(meter: run_meter.Meter) -> None:
     _RUN_METER["meter"] = meter
 
 
 def spend(what: str, usd: float) -> None:
-    if _RUN_METER["meter"] is not None:
-        _RUN_METER["meter"].add(what, usd)
+    _RUN_METER["meter"].add(what, usd)
 
 
 def money_left() -> float:
-    return _RUN_METER["meter"].left() if _RUN_METER["meter"] is not None else float("inf")
+    return _RUN_METER["meter"].left()
 
 
 def caps_exhausted(used: dict, profile: Profile, result) -> str | None:
@@ -1369,8 +1369,7 @@ def caps_exhausted(used: dict, profile: Profile, result) -> str | None:
             return "the budget cap was reached"
     if profile.max_turns and used["turns"] >= profile.max_turns:
         return f"the turn cap ({profile.max_turns}) was reached"
-    others = _RUN_METER["meter"].others() if _RUN_METER["meter"] is not None else 0.0
-    if profile.max_budget_usd and used["cost"] + others >= profile.max_budget_usd:
+    if profile.max_budget_usd and used["cost"] + _RUN_METER["meter"].others() >= profile.max_budget_usd:
         return f"the budget cap (${profile.max_budget_usd}) was reached"
     return None
 

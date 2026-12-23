@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -138,7 +137,7 @@ def commands_block(actions: list[dict], *, denied_note: str) -> list[str]:
 def outputs_block(title: str, folder: str, base: Path | None, actions: list[dict]) -> list[str]:
     """The saved raw outputs the commands produced, with sizes."""
     L = ["", "---", "", f"## {title}", ""]
-    files = [c["output"] for c in actions if c["output"]]
+    files = [c["output"] for c in actions if c.get("output")]
     if not (files and base):
         return L + ["_None saved._"]
     for f in files:
@@ -232,12 +231,8 @@ class _FollowupGuard:
         self.turns += 1
         usage = getattr(message, "usage", None) or {}
         if self.price and isinstance(usage, dict):
-            try:
-                tin = sum(int(usage.get(k) or 0) for k in
-                          ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
-                self.cost += model_registry.cost_usd(self.price, tin, int(usage.get("output_tokens") or 0))
-            except (TypeError, ValueError):
-                pass
+            tokens_in, tokens_out, _ = run_meter.usage_tokens(usage)
+            self.cost += model_registry.cost_usd(self.price, tokens_in, tokens_out)
         p = self.profile
         if p.max_turns and self.used["turns"] + self.turns >= p.max_turns:
             return f"the run's turn cap ({p.max_turns})"
@@ -511,18 +506,9 @@ async def run_session(s: Session) -> int:
                             agent_dir=agent_dir, state=STATE, profile=profile,
                             result=result, turn=tracker.turn, used=_used,
                             client=client, org_dir=s.org_dir, logger=log)
-                        # The main agent finished while subagents still work, or
-                        # without having heard from one: it gets their reports and
-                        # finishes with them. Out of steps, it lets them finish.
-                        while (followup is None and s.subagents and s.subagents.outstanding()
-                                and not agent_runtime.interrupt_requested()
-                                and not agent_runtime.operator_wait_expired()):
-                            news = await s.subagents.collect()
-                            if (agent_runtime.resource_cap_reason(result) or _used["turns"] >= profile.max_turns
-                                    or meter.left() <= 0):
-                                continue
-                            followup = (f"{news}\n\nCarry on with what is left to do (wait_for_subagents while any is "
-                                        f"at work), then give your final summary for the whole run.")
+                        if followup is None and s.subagents:
+                            followup = await s.subagents.follow_up(out_of_steps=bool(
+                                agent_runtime.resource_cap_reason(result) or _used["turns"] >= profile.max_turns))
                         if followup is None or agent_runtime.interrupt_requested():
                             if followup is None and agent_runtime.operator_wait_expired():
                                 reason = "timeout"
@@ -588,10 +574,9 @@ async def run_session(s: Session) -> int:
             result.num_turns = max(int(result.num_turns or 0), int(_used["turns"]))
         except (AttributeError, TypeError, ValueError):
             pass
-        # Likewise the cost: an engine that knows the whole session's spend says
-        # so (engine_openai); the report shows that, not the last query's.
-        if getattr(result, "session_cost_usd", None) is not None:
-            result.total_cost_usd = result.session_cost_usd
+        # Likewise the cost: the whole session's, plus what subagents and web
+        # searches spent.
+        result.total_cost_usd = model_session.session_cost(result)
         if result.total_cost_usd is not None:
             result.total_cost_usd += meter.others()
         cost = ("~$%.4f" % result.total_cost_usd

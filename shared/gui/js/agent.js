@@ -193,16 +193,32 @@ document.addEventListener("DOMContentLoaded", async function () {
     you: viewUser || "You", session: true,
     onModel: (m) => { currentModel = m; paintModel(); },
   });
+  // ---------- a console's rows ----------
+  // Followed live, or read once; `query` picks a subagent's ("?subagent=sub-1").
+  function follow(into, query, onEnd, more = {}) {
+    const stream = Agenti.stream(u(`${base}/stream${query}`), {
+      // The server ended the feed for good (access removed, or too many feeds
+      // open): stop reconnecting and say why.
+      ended: (d) => { stream.close(); onEnd(); say("err", els.msg, d.reason || "This live feed ended — reload the page."); },
+      reset: () => into.clear(),
+      finding: (f) => into.add(f, { live: true }),
+      error: () => { /* EventSource reconnects on its own */ },
+      ...more,
+    });
+    return stream;
+  }
+  const recorded = (query = "") => Agenti.get(u(`${base}/findings?n=500${query}`));
+
   // ---------- subagents ----------
   // Helpers the agent started (subagents.py). Each is a tab above the
   // console; its own console takes the main one's place while it is picked.
   // Messages always go to the main agent.
   const subs = { tabs: document.getElementById("ag-subagents"), bar: document.getElementById("ag-subagent-bar"),
-                 el: document.getElementById("ag-sub-feed"), open: "", stream: null, rows: [] };
+                 el: document.getElementById("ag-sub-feed"), open: "", stream: null, ending: null, rows: [] };
   const subFeed = new AgentiActivity.Feed(subs.el, { you: viewUser || "You", session: true });
   const SUB_WORDS = { waiting: "waiting its turn", working: "working", done: "done", stopped: "stopped", failed: "failed" };
   const subBusy = (r) => r.status === "working" || r.status === "waiting";
-  const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const count = Agenti.count;
   function paintSubagents(live, runGoing) {
     subs.rows = Array.isArray(live.subagents) ? live.subagents : [];
     subs.tabs.hidden = !subs.rows.length;
@@ -223,9 +239,16 @@ document.addEventListener("DOMContentLoaded", async function () {
       + (subBusy(row) && runGoing && may("agent:stop") ? `<button type="button" class="btn btn-sm danger" data-stop-sub="${esc(row.id)}">Stop ${esc(row.id)}</button>` : "");
     if (subs.barHtml !== bar) subs.bar.innerHTML = subs.barHtml = bar;
     subFeed.working(row.status === "working" && runGoing);
+    // Done: its feed has nothing more to bring, but lets its last rows arrive.
+    if (subs.stream && !subs.ending && !subBusy(row)) subs.ending = setTimeout(closeSubagentFeed, 5000);
+  }
+  function closeSubagentFeed() {
+    clearTimeout(subs.ending);
+    if (subs.stream) subs.stream.close();
+    subs.stream = subs.ending = null;
   }
   async function openSubagent(id) {
-    if (subs.stream) { subs.stream.close(); subs.stream = null; }
+    closeSubagentFeed();
     subs.open = id;
     subs.bar.hidden = subs.el.hidden = !id;
     els.feed.hidden = !!id;
@@ -233,20 +256,18 @@ document.addEventListener("DOMContentLoaded", async function () {
     paintSubagents(status.live || {}, isActive);
     if (!id) { els.feed.scrollTop = els.feed.scrollHeight; return; }
     subFeed.clear();
-    const q = `subagent=${encodeURIComponent(id)}`;
-    if (isActive) {
-      subs.stream = Agenti.stream(u(`${base}/stream?${q}`), {
-        ended: (d) => { if (subs.stream) subs.stream.close(); subs.stream = null; say("err", els.msg, d.reason || "This live feed ended — reload the page."); },
-        reset: () => subFeed.clear(), finding: (f) => subFeed.add(f, { live: true }), error: () => { /* reconnects */ },
-      });
+    const query = `subagent=${encodeURIComponent(id)}`;
+    const row = subs.rows.find((x) => x.id === id);
+    if (isActive && row && subBusy(row)) {
+      subs.stream = follow(subFeed, `?${query}`, () => { subs.stream = null; });
       return;
     }
     try {
-      const fx = await Agenti.get(u(`${base}/findings?n=500&${q}`));
+      const fx = await recorded(`&${query}`);
       if (subs.open !== id) return;
       subFeed.clear();
       if (fx && fx.length) { fx.forEach((f) => subFeed.add(f)); subs.el.scrollTop = 0; }
-      else subFeed.empty("It had not started when the run ended.");
+      else subFeed.empty("It had not started when it ended.");
     } catch (e) { subFeed.empty(Agenti.errorText(e)); }
   }
   subs.tabs.addEventListener("click", (e) => {
@@ -546,7 +567,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     const meta = [
       st.target || l.target || "no target",
       l.turn !== undefined ? `turn ${l.turn}` : null,
-      l.findings_count !== undefined ? `${l.findings_count} finding${l.findings_count === 1 ? "" : "s"}` : null,
+      l.findings_count !== undefined ? Agenti.count(l.findings_count, "finding") : null,
       l.launched_by ? `launched by ${plabel(l.launched_by)}${l.launched_via ? ` (${l.launched_via})` : ""}` : null,
     ].filter(Boolean).join(" · ");
     els.meta.textContent = meta;
@@ -837,22 +858,14 @@ document.addEventListener("DOMContentLoaded", async function () {
   // finished view — report, "Mark complete" — is painted without a reload.
   let liveFeed = null, sawLive = false;
   function openFeed() {
-    liveFeed = Agenti.stream(u(`${base}/stream`), {
-      // The server ended the feed for good (access removed, or too many feeds
-      // open): stop reconnecting and say why.
-      ended: (d) => { if (liveFeed) liveFeed.close(); liveFeed = null; say("err", els.msg, d.reason || "This live feed ended — reload the page."); },
-      reset: () => { feed.clear(); },
-      finding: (f) => feed.add(f, { live: true }),
-      status: applyStatus,
-      error: () => { /* EventSource reconnects on its own */ },
-    });
+    liveFeed = follow(feed, "", () => { liveFeed = null; }, { status: applyStatus });
   }
   if (isActive) {
     sawLive = true;
     openFeed();
   } else {
     try {
-      const fx = await Agenti.get(u(`${base}/findings?n=500`));
+      const fx = await recorded();
       if (fx && fx.length) {
         feed.clear();
         fx.forEach((f) => feed.add(f));
@@ -963,7 +976,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   }
   async function finishRun() {
     liveFeed.close(); liveFeed = null; sawLive = false;
-    if (subs.stream) { subs.stream.close(); subs.stream = null; }
+    closeSubagentFeed();
     await loadHistory();   // its outcome, report and "Mark complete"
     paintReport();
     feed.finish(reportHref(selected));

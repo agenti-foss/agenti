@@ -376,11 +376,11 @@ for _flag, _val in (("--turns", "abc"), ("--turns", "0"), ("--budget", "0"), ("-
     _r = subprocess.run(["bash", "-c", PRELUDE + "DRY_RUN=0\n" + func("cmd_start") + f'\ncmd_start enum -t 10.0.0.5 {_flag} "$1"', "t", _val],
                         capture_output=True, text=True)
     check(f"start {_flag} {_val!r} is refused, naming the flag", (_r.returncode, _flag in _r.stdout), (3, True))
-_rcj = re.search(r"json=\$\(python3 -c '(.*?)' \"\$model\"", func("cmd_start"), re.S).group(1)
-_j = subprocess.run([sys.executable, "-c", _rcj, 'son"net', "", "", "", "", "20", "2.50", "", "", "0"], capture_output=True, text=True).stdout
+_rcj = re.search(r"json=\$\(python3 -c '(.*?)' \"model=", func("cmd_start"), re.S).group(1)
+_j = subprocess.run([sys.executable, "-c", _rcj, 'model=son"net', "effort=", "max_turns=20", "max_budget_usd=2.50", "timeout_s=", "linger_s=0"], capture_output=True, text=True).stdout
 check("run-config.json: the model escaped, numbers as numbers, empty caps left out",
       json.loads(_j), {"model": 'son"net', "max_turns": 20, "max_budget_usd": 2.5, "linger_s": 0})
-_j = subprocess.run([sys.executable, "-c", _rcj, "openai:gpt-6.1-sol", "high", "1", "1", "haiku", "", "", "", "", ""], capture_output=True, text=True).stdout
+_j = subprocess.run([sys.executable, "-c", _rcj, "model=openai:gpt-6.1-sol", "effort=high", "all_ports=1", "subagents=1", "subagent_model=haiku"], capture_output=True, text=True).stdout
 check("...and an effort, every port and subagents, when chosen", json.loads(_j),
       {"model": "openai:gpt-6.1-sol", "effort": "high", "all_ports": True, "subagents": True, "subagent_model": "haiku"})
 _r = subprocess.run(["bash", "-c", PRELUDE + "DRY_RUN=0\n" + func("cmd_start") + '\ncmd_start enum -t 10.0.0.5 --effort "$1"', "t", "extreme"],
