@@ -2391,6 +2391,9 @@ mark.docs-mark.docs-mark-on {
 .docs-article :is(h2, h3, h4) { scroll-margin-top: calc(var(--nav-h, 59px) + 20px); border-radius: 6px; }
 .doc-shot { margin: var(--space-4) 0 var(--space-5); }
 .doc-pic { display: block; max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-sm, none); }
+.doc-shot .only-dark { display: none; }
+:root[data-mode="dark"] .doc-shot .only-light { display: none; }
+:root[data-mode="dark"] .doc-shot .only-dark { display: block; }
 .doc-shot figcaption { margin-top: var(--space-2); font-size: .85rem; color: var(--text-dim); }
 /* The app's own buttons among the help's words: scaled to the text around them. */
 .doc-btn { display: inline-flex; align-items: center; gap: .45em; width: auto; min-height: 0; margin: 1px .12em; vertical-align: middle; font-size: .84em; line-height: 1.35; white-space: nowrap; cursor: default; pointer-events: none; }
@@ -2399,7 +2402,7 @@ mark.docs-mark.docs-mark-on {
 .btn.doc-btn { padding: .28em .75em; border-radius: 7px; }
 .icon-btn.doc-btn { justify-content: center; width: 28px; height: 28px; border-radius: 7px; }
 .segmented.doc-btn { width: max-content; padding: 2px; gap: 1px; }
-.segmented.doc-btn button { padding: .24em .8em; gap: .45em; font-size: inherit; line-height: inherit; }
+.segmented.doc-btn button { flex: 0 0 auto; white-space: nowrap; padding: .24em .8em; gap: .45em; font-size: inherit; line-height: inherit; }
 .model-chip.doc-btn { gap: .45em; padding: .14em .75em .14em .2em; }
 .model-chip.doc-btn .cat-icon { width: 1.7em; height: 1.7em; }
 .doc-btn .sub-busy { padding-left: .55em; }

@@ -86,5 +86,93 @@
  "sign-in.webp": [
   350,
   201
+ ],
+ "launch-agents-dark.webp": [
+  658,
+  378
+ ],
+ "launch-target-dark.webp": [
+  578,
+  145
+ ],
+ "launch-model-dark.webp": [
+  578,
+  236
+ ],
+ "launch-options-dark.webp": [
+  578,
+  199
+ ],
+ "launch-extras-dark.webp": [
+  578,
+  223
+ ],
+ "launch-advanced-dark.webp": [
+  578,
+  148
+ ],
+ "model-menu-dark.webp": [
+  380,
+  394
+ ],
+ "card-running-dark.webp": [
+  476,
+  308
+ ],
+ "card-finished-dark.webp": [
+  476,
+  308
+ ],
+ "run-console-dark.webp": [
+  558,
+  402
+ ],
+ "run-message-dark.webp": [
+  558,
+  103
+ ],
+ "run-subagents-dark.webp": [
+  430,
+  233
+ ],
+ "report-counts-dark.webp": [
+  622,
+  89
+ ],
+ "report-list-dark.webp": [
+  296,
+  400
+ ],
+ "report-finding-dark.webp": [
+  602,
+  404
+ ],
+ "report-path-dark.webp": [
+  602,
+  202
+ ],
+ "team-chat-dark.webp": [
+  558,
+  455
+ ],
+ "setup-provider-dark.webp": [
+  450,
+  187
+ ],
+ "provider-card-dark.webp": [
+  608,
+  241
+ ],
+ "engagement-scope-dark.webp": [
+  588,
+  116
+ ],
+ "builder-kind-dark.webp": [
+  558,
+  182
+ ],
+ "sign-in-dark.webp": [
+  350,
+  201
  ]
 }

@@ -102,7 +102,8 @@ element that shows once it has loaded.
 
 `node tests/gui/doc-shots.js [name ...]` takes them from the same example answers
 (`fixtures/doc-shots.json`), so no picture can hold real data. Each shows one part of a page, drawn at
-three times the pixels, with its natural size in `docs/help/images/sizes.json`. To add one: a line in
+three times the pixels, once in light and once in dark (`name-dark.webp`, shown in dark mode), with its
+natural size in `docs/help/images/sizes.json`. To add one: a line in
 `SHOTS`, then `![what it shows](images/name.webp)` in the page, on a line of its own. Retake them when
 the page they show changes.
 

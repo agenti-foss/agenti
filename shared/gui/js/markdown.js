@@ -13,8 +13,8 @@
 // render(md, opts) — opts is only for trusted pages (the help docs), never
 // reports: opts.docLink(href) turns a relative link into a same-tab URL (or
 // returns "" to leave it as text), opts.headingId(text) names a heading's id,
-// opts.docImage(src) gives the {src, w, h} of a picture on a line of its own (or
-// null), opts.docButton(name, label) gives the
+// opts.docImage(src) gives the {src, dark, w, h} of a picture on a line of its own (or
+// null; dark = the same one for the dark mode), opts.docButton(name, label) gives the
 // markup of one of the app's own buttons for [label](button:name) (or "").
 // A report never shows a picture: its text is the model's, and one would load.
 const AgentiMarkdown = (() => {
@@ -149,7 +149,9 @@ const AgentiMarkdown = (() => {
   function figure(text, o) {                 // "" when it is no picture of ours
     const m = o.docImage && PICTURE.exec(text);
     const p = m && o.docImage(m[2]);
-    return p ? `<figure class="doc-shot"><img class="doc-pic" src="${esc(p.src)}" alt="${esc(m[1])}"${p.w ? ` width="${p.w}" height="${p.h}"` : ""} loading="lazy"><figcaption>${esc(m[1])}</figcaption></figure>` : "";
+    if (!p) return "";
+    const img = (src, cls) => `<img class="doc-pic ${cls}" src="${esc(src)}" alt="${esc(m[1])}"${p.w ? ` width="${p.w}" height="${p.h}"` : ""} loading="lazy">`;
+    return `<figure class="doc-shot">${img(p.src, "only-light")}${img(p.dark, "only-dark")}<figcaption>${esc(m[1])}</figcaption></figure>`;
   }
 
   function render(md, opts) {

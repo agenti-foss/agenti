@@ -80,8 +80,10 @@ check("every link between help pages resolves (page and section)", broken, [])
 shown = [n for p in pages for _, n in hd.PICTURE.findall(p.markdown)]
 check("every picture is written in the one form the pages show", sum(p.markdown.count("](images/") for p in pages), len(shown))
 sizes = json.loads((HELP / "images" / "sizes.json").read_text())
-check("the pictures shown are the pictures there, each with its size",
-      (sorted(set(shown)), sorted(set(shown))), (sorted(f.name for f in (HELP / "images").glob("*.webp")), sorted(sizes)))
+both = sorted({x for n in shown for x in (n, n.replace(".webp", "-dark.webp"))})
+check("the pictures shown are the pictures there, each for light and for dark, with its size",
+      (both, both), (sorted(f.name for f in (HELP / "images").glob("*.webp")), sorted(sizes)))
+check("...the two of the same size, so that neither moves the page", [n for n in shown if sizes[n] != sizes[n.replace(".webp", "-dark.webp")]], [])
 check("...sharp (three pixels for one), and small files",
       [n for n in sizes if not (HELP / "images" / n).read_bytes()[8:12] == b"WEBP" or (HELP / "images" / n).stat().st_size > 150_000], [])
 check("a picture is its description in search, a button its name",

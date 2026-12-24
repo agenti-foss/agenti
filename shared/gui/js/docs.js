@@ -124,7 +124,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const docImage = (src) => {
         const m = /^images\/([a-z0-9-]{1,40}\.webp)$/.exec(src);
         const [w, h] = (m && (d.pictures || {})[m[1]]) || [];
-        return m ? { src: `help-${src}`, w, h } : null;
+        return m ? { src: `help-${src}`, dark: `help-${src.replace(".webp", "-dark.webp")}`, w, h } : null;
       };
       article.innerHTML = AgentiMarkdown.render(d.markdown, { docLink, headingId, docImage, docButton });
       view.hidden = false;

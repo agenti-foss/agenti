@@ -77,7 +77,8 @@ const SITE = [
 (async () => {
   if (!CHROME) { console.error("no Chrome or Chromium found: set CHROME=<path>"); process.exit(2); }
   const only = args;
-  const shots = SITE_DIR ? ["light", "dark"].flatMap((mode) => SITE.map((s) => ({ ...s, mode, file: `${s.name}-${mode}` }))) : SHOTS.map((s) => ({ ...s, file: s.name }));
+  // The help's light one has the plain name: it is the one a page writes, and GitHub shows.
+  const shots = ["light", "dark"].flatMap((mode) => (SITE_DIR ? SITE : SHOTS).map((s) => ({ ...s, mode, file: s.name + (SITE_DIR || mode === "dark" ? `-${mode}` : "") })));
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "doc-shots-"));
   fs.mkdirSync(OUT, { recursive: true });
   const sizesFile = path.join(OUT, "sizes.json");
@@ -92,7 +93,7 @@ const SITE = [
   let failed = 0;
   try {
     for (const s of shots.filter((x) => !only.length || only.includes(x.name))) {
-      const ctx = await browser.newContext({ viewport: { width: s.w || 640, height: 2600 }, deviceScaleFactor: 3, colorScheme: s.mode || "light", reducedMotion: "reduce" });
+      const ctx = await browser.newContext({ viewport: { width: s.w || 640, height: 2600 }, deviceScaleFactor: 3, colorScheme: s.mode, reducedMotion: "reduce" });
       await ctx.addCookies([{ name: "gui-test", value: s.as || "doc-shots", url: BASE }]);
       const page = await ctx.newPage();
       await page.clock.setFixedTime(new Date(1793004120 * 1000));      // the moment the examples are from
