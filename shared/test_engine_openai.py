@@ -535,6 +535,11 @@ check("what passes by itself", [W(429, "rate_limit_exceeded", "Rate limit reache
 check("...and what does not", [W(429, "insufficient_quota", "x"), W(429, "", "You have no credits remaining."), W(401), W(400),
                                W(429, "rate_limit_exceeded", "Request too large for gpt on tokens per min (TPM): Limit 30000")], [False] * 5)
 
+check("...nor a day's allowance", W(429, "rate_limit_exceeded", "Rate limit reached for x on tokens per day (TPD): Limit 1, Used 1"), False)
+check("...which is said as such", "used up what it may use of the model 'gpt-x' in a day" in mr.provider_problem("openai", 429, "", "on requests per day (RPD)", model="gpt-x"), True)
+check("the journal's words hide keys and account ids", mr.refusal_detail(429, "rate", "Rate limit\nin organization org-AbCdEf123456 for sk-abcdef123456"),
+      "HTTP 429 rate: Rate limit in organization [id hidden] for [key hidden]")
+
 
 class Flaky:
     """Fails as told, then answers."""

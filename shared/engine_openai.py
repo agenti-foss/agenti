@@ -216,10 +216,11 @@ class OpenAISession:
                                                self.provider.auth_headers(self.api_key), self.relay, TIMEOUT_S)
             except ProviderRefused as e:
                 wait = max(e.retry_after or 0.0, min(FIRST_WAIT_S * 2 ** tries, 60.0))
+                why = model_registry.refusal_detail(e.status, e.code, e.message)
                 if not model_registry.passes_by_itself(e.status, e.code, e.message) or waited + wait > WAIT_OUT_S:
+                    print(f"[model] refused, {why}")
                     raise EngineError(model_registry.provider_problem(
                         self.provider.name, e.status, e.code, e.message, model=self.model)) from None
-                why = f"HTTP {e.status}"
             except ConnectionError as e:     # refused or cut off, not a timeout: that one may still be billed
                 wait = FIRST_WAIT_S * 2 ** tries
                 if tries >= 2:
@@ -227,8 +228,7 @@ class OpenAISession:
                 why = type(e).__name__
             wait *= 1 + random.random() / 4   # several sessions must not all come back at once
             tries, waited = tries + 1, waited + wait
-            if self.spec.logger:
-                self.spec.logger.info("MODEL_WAIT | %s | %s | trying again in %.0f s", self.provider.name, why, wait)
+            print(f"[model] {why}. Trying again in {wait:.0f} s")
             until = time.monotonic() + wait
             while (left := until - time.monotonic()) > 0:
                 if self._interrupted:

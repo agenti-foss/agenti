@@ -445,11 +445,17 @@ def _no_credit(status: int | None, code: str, message: str) -> bool:
     return code in _BILLING_CODES or (status in (None, 400, 402, 403, 429) and bool(_BILLING_WORDS.search(message)))
 
 
+def refusal_detail(status: int, code: str = "", message: str = "") -> str:
+    """The provider's own words for the run's journal, without keys or account ids."""
+    said = re.sub(r"\b(org|proj|req)[-_]\w{6,}", "[id hidden]", _KEYISH.sub("[key hidden]", " ".join(str(message or "").split())))
+    return f"HTTP {status}{f' {code}' if code else ''}{f': {said[:400]}' if said else ''}"
+
+
 def passes_by_itself(status: int, code: str = "", message: str = "") -> bool:
     """Whether a refusal is worth waiting out: the key's speed limit, or trouble
     on the provider's side. Not an empty account, nor one request larger than
-    the limit allows at all: those stay."""
-    if _no_credit(status, str(code or "").lower(), message) or "request too large" in message.lower():
+    the limit allows at all, nor a day's allowance used up: those stay."""
+    if _no_credit(status, str(code or "").lower(), message) or re.search(r"request too large|per day|\b[TR]PD\b", message, re.IGNORECASE):
         return False
     return status in (429, 500, 502, 503, 504, 529)
 
@@ -475,6 +481,9 @@ def provider_problem(provider: str, status: int | None = None, code: str = "", m
                                         "permission_error"):
         return (f"{who} refused the API key: it is wrong, revoked or expired. An admin enters a new one "
                 f"in Settings → AI providers.")
+    if status == 429 and re.search(r"per day|\b[TR]PD\b", message):
+        return (f"{who} says this API key has used up what it may use of {what} in a day. Wait until it is free "
+                f"again, choose another model, or raise the key's limits in the provider's account.")
     if status == 429 or code in ("rate_limit", "rate_limit_exceeded", "rate_limit_error"):
         return (f"{who} is limiting how fast this API key may be used. Wait a minute and run again, or "
                 f"raise the key's limits in the provider's account.")
