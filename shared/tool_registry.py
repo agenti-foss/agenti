@@ -452,7 +452,8 @@ def _build_run_scan(ctx: ToolContext, *, allowed_binaries: set, denied_patterns:
         # (audit run 2). The scan's own timeout is cut to what the run has left.
         import agent_runtime
         left = agent_runtime.run_seconds_left()
-        limit = min(timeout_s, max(1.0, left - 2)) if left else timeout_s   # done before the run's clock
+        own = min(timeout_s, prog.limit_s) if prog else timeout_s
+        limit = min(own, max(1.0, left - 2)) if left else own   # done before the run's clock
         try:
             # An allow-listed environment: the run's provider keys stay out
             # of a program that parses a target's replies (audit run 3, N09).
@@ -461,8 +462,8 @@ def _build_run_scan(ctx: ToolContext, *, allowed_binaries: set, denied_patterns:
                                       env=run_secrets.child_env(run_cwd))
         except subprocess.TimeoutExpired:
             ctx.actions.append({"command": ran, "verdict": "timed out", "output": None})
-            why = ("the run's own time limit is reached" if left and left < timeout_s
-                   else f"it ran longer than {timeout_s}s")
+            why = ("the run's own time limit is reached" if left and left < own
+                   else f"it ran longer than {own}s")
             return reply(f"Command timed out: {why}.", error=True)
         except FileNotFoundError:
             # An admin may allow a program this host does not have installed.

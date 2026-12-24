@@ -107,6 +107,15 @@ class Program:
     # (nikto: write its recon config there). Raises to refuse the run.
     prepare: Callable[[str], object] | None = None
 
+    @property
+    def limit_s(self) -> int:
+        """Seconds before run_scan stops it. A lookup that hangs must not cost
+        the run what a scan may take (smbmap held one for 15 minutes)."""
+        return SCAN_LIMIT_S if self.name in _LONG_SCANS else LOOKUP_LIMIT_S
+
+
+SCAN_LIMIT_S, LOOKUP_LIMIT_S = 900, 300
+_LONG_SCANS = frozenset({"nmap", "nikto", "gobuster", "enum4linux-ng", "netexec", "snmpwalk", "sslyze", "testssl.sh"})
 
 _HOST_KINDS = ("target", "url", "ldapurl", "target_or_url")
 
