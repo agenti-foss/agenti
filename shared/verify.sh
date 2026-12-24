@@ -965,19 +965,22 @@ verify_agent() {
 
     # Binaries are checked PER AGENT — a fixed recon list would mean a
     # passive agent verifies green while tcpdump is absent.
-    # The checklist is preflight's own (AGENT_TOOLS, or a built agent's manifest):
-    # one table, so this check and the run's ExecStartPre can not drift apart.
+    # The checklist is preflight's own (agent_tools), and so is finding a program
+    # (Kali's impacket-GetUserSPNs is GetUserSPNs.py): this check and the run's
+    # ExecStartPre can not drift apart.
     # `exploit` is the paid plugin's: its tool is in neither table.
-    local binlist core tools
+    local binlist core tools; local -a missing=()
     if [[ "$AGENT" == exploit ]]; then
         binlist="msfrpcd"; core="msfrpcd"
+        command -v msfrpcd &>/dev/null || missing=(msfrpcd)
     else
-        tools=$(AGENT_NAME="$AGENT" python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import preflight as p
-e = p.AGENT_TOOLS.get(p.AGENT_NAME) or p._manifest_tools()
-print("none|" if e == (None, []) else "|" if e is None else (e[0] or "") + "|" + " ".join(([e[0]] if e[0] else []) + e[1]))' \
-            "$AGENTI_LIBDIR" 2>/dev/null) || tools="|"
-        core="${tools%%|*}"; binlist="${tools#*|}"
-        [[ "$tools" != none\|* ]] || { core=""; binlist="none"; }
+        tools=$(AGENT_NAME="$AGENT" python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import preflight as p, tool_catalog as tc
+e = p.agent_tools()
+names = [n for n in (e[0], *e[1]) if n] if e else []
+print(e and e[0] or "", "none" if e == (None, []) else " ".join(names), " ".join(n for n in names if not tc.which_program(n)), sep="|")' \
+            "$AGENTI_LIBDIR" 2>/dev/null) || tools="||"
+        IFS='|' read -r core binlist tools <<<"$tools"
+        read -ra missing <<<"$tools"
     fi
     if [[ "$binlist" == "none" ]]; then
         ok "no external binaries required for '$AGENT' (pure Python)"
@@ -985,8 +988,6 @@ print("none|" if e == (None, []) else "|" if e is None else (e[0] or "") + "|" +
         warn "no binary list defined for agent '$AGENT' — tools unchecked"
         warn "  list its programs in its manifest.json (or preflight.py's AGENT_TOOLS) so this is not a blind spot"
     else
-        local missing=()
-        for b in $binlist; do command -v "$b" &>/dev/null || missing+=("$b"); done
         if [[ ${#missing[@]} -eq 0 ]]; then
             ok "all allow-listed binaries present ($binlist)"
         else

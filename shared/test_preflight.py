@@ -334,13 +334,17 @@ try:
           run_check(preflight.check_tools)[0], True)
     (built_master / "manifest.json").write_text(json.dumps(
         {"name": "web-recon", "programs": [{"name": "definitely-not-installed-xyz", "purpose": "x"}]}))
-    check("the manifest's programs are the checklist", preflight._manifest_tools(),
+    check("the manifest's programs are the checklist", preflight.agent_tools(),
           (None, ["definitely-not-installed-xyz"]))
     ok, _, detail = run_check(preflight.check_tools)
     check("a missing program is reported but is not a failure (run_scan says 'not installed')",
           (ok, "definitely-not-installed-xyz" in detail), (True, True))
+    preflight.AGENT_NAME = "enum"
+    (built_master / "manifest.json").write_text(json.dumps({"programs": [{"name": n} for n in ("dig", "nmap", "showmount")]}))
+    check("enum's come from its manifest too: nmap required, showmount never missed", preflight.agent_tools(), ("nmap", ["dig"]))
+    preflight.AGENT_NAME = "web-recon"
     (built_master / "manifest.json").write_text("{not json")
-    check("an unreadable manifest degrades to unchecked", preflight._manifest_tools(), None)
+    check("an unreadable manifest degrades to unchecked", preflight.agent_tools(), None)
 
     section("a file-analysis agent: no engagement, no approval, but a sandbox")
     fa_master = tmp / "fa-master"; fa_master.mkdir()

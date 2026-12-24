@@ -316,14 +316,9 @@ def check_code_immutable() -> None:
         f"{MASTER_DIR} and {', '.join(p.name for p in to_check)} read-only to uid {os.getuid()}")
 
 
-# Per-agent binary checklist — kept in lockstep with the AGENT case in
-# deploy.sh's verify(). A fixed list applied to every agent would report on
-# tools an agent will never call (e.g. requiring nmap before trafficmon can
-# start, while never checking for tcpdump) — a check like that is worse than
-# no check, because it looks like assurance while missing what matters.
+# (the program an agent cannot do without, the others it uses). An agent with a
+# manifest needs no entry: its programs are read from there (agent_tools).
 AGENT_TOOLS: dict[str, tuple[str | None, list[str]]] = {
-    "enum": ("nmap", ["nikto", "gobuster", "dig", "whatweb", "enum4linux-ng",
-                       "rpcclient", "smbclient", "netexec", "ping"]),
     # zeek is deliberately NOT listed, though trafficmon still calls it when
     # present (run_zeek() checks shutil.which and degrades to tshark-derived
     # records). Kali Rolling lists zeek 5.1.1-0kali3 for arm64, but the package
@@ -335,7 +330,7 @@ AGENT_TOOLS: dict[str, tuple[str | None, list[str]]] = {
     "trafficmon": ("tcpdump", ["tshark", "dumpcap", "suricata"]),
     # None core, empty optional: genuinely zero external binaries (pure
     # Python http.client/html.parser), not "nobody's declared this agent
-    # yet" — see the AGENT_TOOLS.get(...) is None branch below for that case.
+    # yet" (agent_tools answers None for that).
     "research": (None, []),
 }
 
@@ -350,17 +345,23 @@ def _unchecked_programs() -> list[str]:
     return sorted(run_coverage.manifest_unchecked(MASTER_DIR / "manifest.json"))
 
 
-def _manifest_tools() -> tuple[str | None, list[str]] | None:
-    """A recon agent built in Settings -> Agents lists its programs in its
-    manifest.json (beside its code in the master copy). None of them is
-    required — run_scan answers a clean "not installed" for a missing one —
-    so all are reported as optional."""
+# Programs whose absence is on purpose, never reported (enum-agent/enum.deps says why).
+_FINE_WITHOUT = {"showmount"}
+
+
+def agent_tools() -> tuple[str | None, list[str]] | None:
+    """This agent's programs: AGENT_TOOLS, or its manifest.json (beside its code
+    in the master copy). Only enum cannot do without one (nmap): run_scan answers
+    a clean "not installed" for any other. None: nobody declared any."""
+    if AGENT_NAME in AGENT_TOOLS:
+        return AGENT_TOOLS[AGENT_NAME]
     try:
         data = json.loads((MASTER_DIR / "manifest.json").read_text(encoding="utf-8"))
         names = [p["name"] for p in data.get("programs", []) if isinstance(p, dict) and p.get("name")]
     except (OSError, ValueError, KeyError, TypeError):
         return None
-    return (None, names) if names else None
+    core = "nmap" if AGENT_NAME == "enum" else None
+    return (core, [n for n in names if n != core and n not in _FINE_WITHOUT]) if names else None
 
 
 def check_sandbox() -> None:
@@ -412,7 +413,7 @@ def _sandbox_probe(command: list[str], profile: str, private_net: Path | None = 
 def check_tools() -> None:
     """Allow-listed binaries must exist, or the agent burns turns (and tokens)
     rediscovering that they don't."""
-    entry = AGENT_TOOLS.get(AGENT_NAME) or _manifest_tools()
+    entry = agent_tools()
     if entry is None:
         add(True, "tools", f"no binary checklist defined for agent '{AGENT_NAME}' — unchecked")
         return
@@ -426,7 +427,7 @@ def check_tools() -> None:
     if missing_req:
         add(False, "tools", f"missing required: {', '.join(missing_req)}")
     elif missing_opt:
-        add(True, "tools", f"{core} present; optional missing: {', '.join(missing_opt)}")
+        add(True, "tools", f"{f'{core} present; ' if core else ''}optional missing: {', '.join(missing_opt)}")
     else:
         add(True, "tools", "all allow-listed binaries present")
 
