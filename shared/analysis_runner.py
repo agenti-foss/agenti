@@ -51,7 +51,6 @@ SHARED_DIR = AGENTI_ROOT / "shared"
 SCOPE: FilesScope | None = None
 AGENT_NAME = ""
 AGENT_TITLE = ""
-AGENT_DESCRIPTION = ""
 AGENT_DIR: Path = AGENTI_ROOT
 PROGRAMS: set[str] = set()
 
@@ -187,7 +186,7 @@ def _load_programs_module(manifest_path: Path, data: dict) -> tuple[str, ...]:
 def setup(manifest_path: Path) -> None:
     """Bind this process to one manifest: identity, scope object, programs, and
     the contract/tools/hook built from them. Called once, by main()."""
-    global SCOPE, AGENT_NAME, AGENT_TITLE, AGENT_DESCRIPTION, AGENT_DIR, PROGRAMS
+    global SCOPE, AGENT_NAME, AGENT_TITLE, AGENT_DIR, PROGRAMS
     global CONTRACT, MCP_SERVER, TOOL_ALLOWLIST_HOOK
 
     try:
@@ -196,7 +195,6 @@ def setup(manifest_path: Path) -> None:
         sys.exit(f"REFUSING: {e}")
     AGENT_NAME = manifest["name"]
     AGENT_TITLE = str(manifest.get("title") or AGENT_NAME)
-    AGENT_DESCRIPTION = str(manifest.get("description") or "")
     SCOPE = FilesScope(agent_name=AGENT_NAME)
     PROGRAMS = {p["name"] for p in manifest["programs"]}
 

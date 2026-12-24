@@ -16,7 +16,6 @@ would be theater. The store CLI is exercised as a real subprocess, exactly
 as shared/agenti calls it.
 """
 import json
-import os
 import stat
 import subprocess
 import sys

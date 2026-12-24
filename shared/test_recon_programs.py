@@ -82,7 +82,7 @@ for cmd in ("netexec smb 10.0.0.5 -x whoami", "netexec smb 10.0.0.5 '-x' whoami"
             "nmap -sI 10.0.0.9 10.0.0.5", "nmap -oN /tmp/x 10.0.0.5", "nmap --script=vuln 10.0.0.5",
             "nmap -sC 10.0.0.5", "nmap -A 10.0.0.5", "nmap -- 10.0.0.5",
             "masscan -p80 --rate 100000 10.0.0.0/24", "snmpwalk -v3 -u x 10.0.0.5",
-            "ldapsearch -x -D cn=admin -w pw -H ldap://10.0.0.5", "ldapsearch -H ldap://10.0.0.5 -b ''",
+            "ldapsearch -x -D cn=admin -w pw -H ldap://10.0.0.5", "ldapsearch -H ldap://10.0.0.5 -b ''", "ldapsearch -x -b ''",
             "smbmap -H 10.0.0.5 -x whoami", "smbmap -H 10.0.0.5 --upload a b",
             "netexec smb 10.0.0.5 -u /usr/share/wordlists/users.txt -p x",
             "/usr/bin/nmap 10.0.0.5", "python3 -c 'print(1)'", "bash -c id",
@@ -134,6 +134,7 @@ SWEPT = [_dev("10.0.0.1", 445, top=20), _dev("10.0.0.2"), _dev("10.0.0.3", top=1
 only = lambda *cmds, **kw: [a for a, _ in rp.only_seen(SWEPT, list(cmds), **{"all_ports": False, **kw})]  # noqa: E731
 check("open ports or no port scan at all; not one with nothing open, nor one that is silent", only("nmap -sn 10.0.0.0/29"), ["10.0.0.1", "10.0.0.2"])
 check("a port scan and a name lookup are not a look", only("nmap -sT --top-ports 20 10.0.0.1", "dig @10.0.0.1 -x 10.0.0.2"), ["10.0.0.1", "10.0.0.2"])
+check("an SNMP object number is not an address", [rp._nets(t) for t in ("1.3.6.1.2.1.1.10.0.0.1", ".1.3.6.1.2.1", "10.0.0.5.6.7.8")], [[], [], []])
 check("versions or a program made for it are", only("nmap -sT -sV 10.0.0.1", "enum4linux-ng -A 10.0.0.2"), [])
 check("...not over a whole network", only("nmap -sT -sV 10.0.0.0/24"), ["10.0.0.1", "10.0.0.2"])
 check("every port asked for: each that answers, until it was done", only("nmap -sV 10.0.0.1 10.0.0.2", all_ports=True), ["10.0.0.1", "10.0.0.2", "10.0.0.3"])
@@ -266,14 +267,13 @@ check("a name server is asked for the others' names, by an agent with dig", ["di
 check("what Windows does by design is told to an agent with netexec", ["not a weakness" in rp.briefing({n: "x"}) for n in ("netexec", "nmap")], [True, False])
 check("...only to an agent that has nmap with checks", ["-sS, -sU" in rp.briefing({"nmap": "x"}, u) for u in (frozenset(), frozenset({"nmap"}))] + ["-sS, -sU" in rp.briefing({"dig": "x"})], [True, False, False])
 check("only its own programs are suggested", ("(139, 445): smbclient\n" in told, "netexec" in told, "a website" in told), (True, False, False))
-for name in {n for _, names in rp._REACH_FOR for n in names}:
+for name in {n for g in rp._REACH_FOR for n in g.programs}:
     check(f"a suggested program exists: {name}", rp.program_for(name) is not None, True)
 from ipaddress import ip_network as _net  # noqa: E402
-from types import SimpleNamespace as _NS  # noqa: E402
 
 
 def _host(address, *services):
-    return _NS(address=address, services={str(p): _NS(port=p, proto="tcp", name=n) for p, n in services})
+    return run_report.Device(address, services={f"{p}/tcp": run_report.Service(p, "tcp", n) for p, n in services})
 
 
 HOSTS = [_host("10.0.0.5", (445, "microsoft-ds"), (80, "http"), (22, "ssh")), _host("10.0.0.6", (8443, "ssl/https-alt"), (5985, "http")),

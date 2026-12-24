@@ -6,7 +6,6 @@ the actual egress relay (agenti-relay's CONNECT tunnel). Also agent_tools and
 model_registry, which the engine stands on."""
 import asyncio
 import json
-import os
 import socket
 import subprocess
 import sys

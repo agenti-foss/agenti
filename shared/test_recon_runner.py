@@ -128,8 +128,14 @@ check("purposes are kept for the panel", rr.TOOL_PURPOSES["dig"], "DNS lookups")
 section("the catalog's own refusals apply to a catalog program baked into a manifest")
 rr.setup(write_manifest("web-check", [{"name": "curl", "purpose": "fetch headers"}]))
 check("curl is allowed", rr.ALLOWED_BINARIES, {"curl"})
-from tool_registry import validate_shell_command  # noqa: E402
-ok1, why1 = validate_shell_command("curl -I http://10.0.0.5/", allowed_binaries=rr.ALLOWED_BINARIES,
+from tool_registry import check_shell_command  # noqa: E402
+
+
+def judged(command, **kw):
+    return check_shell_command(command, **kw)[:2]
+
+
+ok1, why1 = judged("curl -I http://10.0.0.5/", allowed_binaries=rr.ALLOWED_BINARIES,
                                    denied_patterns=rr.DENIED_PATTERNS + tc.patterns_for_programs({"curl"}, tc.load_catalog(CATALOG)),
                                    scope=rr.SCOPE, scope_ceiling=rr.SCOPE.ceiling_from_engagement(
                                        types.SimpleNamespace(in_scope=["10.0.0.0/24"], out_of_scope=[])))
@@ -142,7 +148,7 @@ _rules = rr.DENIED_PATTERNS + tc.patterns_for_programs(_every, _cat) + tc.builti
 
 
 def _verdict(cmd):
-    return validate_shell_command(cmd, allowed_binaries=_every, denied_patterns=_rules, scope=rr.SCOPE,
+    return judged(cmd, allowed_binaries=_every, denied_patterns=_rules, scope=rr.SCOPE,
                                   scope_ceiling=rr.SCOPE.ceiling_from_engagement(
                                       types.SimpleNamespace(in_scope=["10.0.0.0/24"], out_of_scope=[])))
 
@@ -156,10 +162,10 @@ for _p in sorted(_every):
 check("smbmap's rule still holds for smbmap", "denied pattern" in _verdict("smbmap -H 10.0.0.5 -p secret")[1], True)
 check("...by path and quoted too", ["denied pattern" in _verdict(c)[1] for c in ("/usr/bin/smbmap -p x -H 10.0.0.5", "'smbmap' -p x -H 10.0.0.5")], [True, True])
 check("netexec's by its other name", "denied pattern" in _verdict("nxc smb 10.0.0.5 -x id")[1], True)
-check("a rule that lost its program judges everything", validate_shell_command(
+check("a rule that lost its program judges everything", judged(
     "nmap -p 80 10.0.0.5", allowed_binaries=_every, denied_patterns=[str.__str__(r) + "" for r in _rules], scope=rr.SCOPE,
     scope_ceiling=[])[0], False)
-ok2, why2 = validate_shell_command("curl -X POST http://10.0.0.5/", allowed_binaries=rr.ALLOWED_BINARIES,
+ok2, why2 = judged("curl -X POST http://10.0.0.5/", allowed_binaries=rr.ALLOWED_BINARIES,
                                    denied_patterns=rr.DENIED_PATTERNS + tc.patterns_for_programs({"curl"}, tc.load_catalog(CATALOG)),
                                    scope=rr.SCOPE, scope_ceiling=rr.SCOPE.ceiling_from_engagement(
                                        types.SimpleNamespace(in_scope=["10.0.0.0/24"], out_of_scope=[])))

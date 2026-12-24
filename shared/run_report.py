@@ -161,9 +161,23 @@ class Device:
         return self.port_ranges == [[1, 65_535]]
 
     @property
+    def ip(self):
+        """Its address, or None for a website's name."""
+        return _ip_of(self.address)
+
+    def inside(self, networks: list | None) -> bool:
+        """Is it a machine, in one of these networks (None: any)?"""
+        return self.ip is not None and (networks is None or any(self.ip in n for n in networks))
+
+    @property
+    def ports_count(self) -> int:
+        """How many ports were named one by one or in ranges."""
+        return sum(hi - lo + 1 for lo, hi in self.port_ranges)
+
+    @property
     def ports_checked(self) -> str:
         """Which TCP ports nmap looked at, in words; "" when none."""
-        chosen = sum(hi - lo + 1 for lo, hi in self.port_ranges)
+        chosen = self.ports_count
         if self.all_ports:
             return "every TCP port (65,535)"
         if self.top_ports >= max(chosen, 1):
@@ -218,16 +232,16 @@ class AttackPath:
         return any(_mentions(t, address) for t in (*self.hosts, self.title, self.plain, *(a for _, a in self.steps)))
 
 
-def _is_ip(address: str) -> bool:
-    return _address_key(address)[0] == 0
+def _ip_of(address: str):
+    try:
+        return ipaddress.ip_address(address)
+    except ValueError:
+        return None
 
 
 def _address_key(address: str):
-    try:
-        ip = ipaddress.ip_address(address)
-        return (0, ip.version, int(ip), "")
-    except ValueError:
-        return (1, 0, 0, address)
+    ip = _ip_of(address)
+    return (0, ip.version, int(ip), "") if ip else (1, 0, 0, address)
 
 
 class Records:
@@ -324,7 +338,7 @@ class Records:
         """What a name server calls the devices already seen (dig -x). A name
         the device gave itself stays; one from here never makes a device."""
         for d in self.devices.values():
-            if d.name or not _is_ip(d.address):
+            if d.name or not d.ip:
                 continue
             asked = ipaddress.ip_address(d.address).reverse_pointer
             m = re.search(rf"(?mi)^{re.escape(asked)}\.\s+\d+\s+IN\s+PTR\s+(\S+)$", output)
@@ -747,7 +761,7 @@ def _seen(r: Records) -> tuple[list[Device], list[str]]:
 
 
 def _kind(seen: list[Device]) -> str:
-    sites = sum(not _is_ip(d.address) for d in seen)
+    sites = sum(not d.ip for d in seen)
     return "Devices" if not sites else "Websites" if sites == len(seen) else "Devices and websites"
 
 
@@ -777,7 +791,7 @@ def _device_title(d: Device) -> str:
 
 def _device_facts(d: Device) -> list[str]:
     """What a device is, in a few lines."""
-    ip = _is_ip(d.address)
+    ip = d.ip
     L = [f"**{'IP address' if ip else 'Website'}:** {d.address}"]
     L += [f"**{label}:** {value}" for label, value in (
         ("Device name" if ip else "Name", _device_name(d)),

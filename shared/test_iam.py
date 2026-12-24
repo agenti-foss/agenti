@@ -17,7 +17,7 @@ here is a rule someone could plausibly get wrong: segment-boundary matching
 agent-scoped binding not reaching its sibling, and every credential failure
 path returning an identical message so prefixes cannot be enumerated.
 """
-import base64, json, os, re, sys, tempfile, time
+import base64, json, os, sys, tempfile, time
 from pathlib import Path
 
 # The key store (rename/delete move or shred a user's own key) and anything

@@ -107,6 +107,9 @@ class Program:
     # Run in run_scan's empty working folder just before the program starts
     # (nikto: write its recon config there). Raises to refuse the run.
     prepare: Callable[[str], object] | None = None
+    # A rule of this one program about the whole command, once every option passed:
+    # may rewrite the argv, or refuse with ArgError.
+    finish: Callable[[Checked, Program], None] | None = None
 
     @property
     def limit_s(self) -> int:
@@ -343,12 +346,22 @@ PING = Program("ping", _many(
     ("-W -w -i", _f("seconds", "number", attached=True)),
 ), positional="targets", max_positional=1, examples=("ping -c 3 10.0.0.5",))
 
+def _finish_dig(out: Checked, prog: Program) -> None:
+    """dig asks a query placed before (or without) its own @server of the host's
+    resolver, which no scope check sees (audit run 3, F16). The one checked
+    server goes first, so it serves every query."""
+    servers = [t for t in out.argv[1:] if t.startswith("@")]
+    if len(servers) > 1:
+        raise ArgError("give one @server; every query in the command is asked of it")
+    out.argv = [out.argv[0], *servers, *(t for t in out.argv[1:] if not t.startswith("@"))]
+
+
 DIG = Program("dig", _many(
     ("-4 -6", _f("a switch")),
     ("-x", _f("reverse lookup of this address (asked of @server)", "ip")),
     ("-t", _f("record type", "choice", choices=_DIG_TYPES)),
     ("-p", _f("server port", "int")),
-), positional="dig", examples=("dig @10.0.0.53 corp.example AXFR", "dig @10.0.0.53 -x 10.0.0.5"))
+), positional="dig", finish=_finish_dig, examples=("dig @10.0.0.53 corp.example AXFR", "dig @10.0.0.53 -x 10.0.0.5"))
 
 # nikto's stock run uploads a file, sends Shellshock and command-execution
 # probes and tries default passwords (audit run 3, F02). Every run is held to
@@ -418,6 +431,13 @@ SMBCLIENT = Program("smbclient", _many(
 # No ssh: netexec cannot check an SSH credential without running shell
 # commands on the target (audit run 3, F46; owner decision 2026-11-16).
 NETEXEC_PROTOCOLS = ("smb", "ldap", "rdp", "winrm", "ftp")
+
+
+def _finish_netexec(out: Checked, prog: Program) -> None:
+    if "--shares" in out.argv:
+        out.argv.append("--no-write-check")    # otherwise it writes a test file to every writable share
+
+
 NETEXEC = Program("netexec", _many(
     ("-u", _f("user name, not a file (empty for a null session)", "text", pattern=_USER.pattern)),
     ("-p", _f("password (not a file)", "text", pattern=_SECRET.pattern)),
@@ -429,10 +449,10 @@ NETEXEC = Program("netexec", _many(
      "--loggedon-users --disks --interfaces --smb-sessions --rid-brute --get-sid --admin-count "
      "--trusted-for-delegation --password-not-required --dc-list --users-export-none",
      _f("a read-only enumeration switch")),
-), positional="netexec", min_positional=2, aliases=("nxc",),
+), positional="netexec", min_positional=2, aliases=("nxc",), finish=_finish_netexec,
     examples=("netexec smb 10.0.0.5 -u '' -p '' --shares", "netexec ldap 10.0.0.10 -u '' -p ''"))
 
-def _impacket(name: str, example: str) -> Program:
+def _impacket(name: str, example: str, finish=None) -> Program:
     return Program(name, _many(
         ("-dc-ip", _f("the domain controller's IP (the target)", "target")),
         ("-no-pass -request -k", _f("a switch")),
@@ -440,11 +460,19 @@ def _impacket(name: str, example: str) -> Program:
         ("-format", _f("hash format", "choice", choices=("hashcat", "john"))),
     ), positional="impacket", max_positional=1,
         aliases=("impacket-" + name.removesuffix(".py"),),
-        examples=(example,))
+        finish=finish, examples=(example,))
 
 GETUSERSPNS = _impacket("GetUserSPNs.py", "GetUserSPNs.py CORP.LOCAL/ -no-pass -dc-ip 10.0.0.10")
-# Without a user name it asks the directory as nobody, and stops at -no-pass.
-GETNPUSERS = _impacket("GetNPUsers.py", "GetNPUsers.py CORP.LOCAL/ -dc-ip 10.0.0.10")
+
+
+def _finish_getnpusers(out: Checked, prog: Program) -> None:
+    """Without a user name it asks the directory as nobody, and stops at -no-pass."""
+    if "-no-pass" in out.argv and "-k" not in out.argv and any(t.endswith("/") for t in out.argv[1:]):
+        raise ArgError("GetNPUsers.py without a user name stops at -no-pass before it asks anything: leave -no-pass out. "
+                       f"Example: {prog.examples[0]}")
+
+
+GETNPUSERS = _impacket("GetNPUsers.py", "GetNPUsers.py CORP.LOCAL/ -dc-ip 10.0.0.10", _finish_getnpusers)
 
 CURL = Program("curl", _many(
     ("-I --head -s --silent -S --show-error -k --insecure -i --include -v --verbose --compressed "
@@ -515,6 +543,11 @@ SNMPWALK = Program("snmpwalk", _many(
     ("-On -Oq -Os -Ov -Cc", _f("output switch")),
 ), positional="snmp", max_positional=2, examples=("snmpwalk -v2c -c public 10.0.0.5 system",))
 
+def _finish_ldapsearch(out: Checked, prog: Program) -> None:
+    if "-x" not in out.argv:
+        raise ArgError("ldapsearch must use -x (anonymous simple bind)")
+
+
 LDAPSEARCH = Program("ldapsearch", _many(
     ("-x", _f("simple (anonymous) bind — required")),
     ("-H", _f("ldap://<ip>[:port] or ldaps://...", "ldapurl")),
@@ -522,7 +555,7 @@ LDAPSEARCH = Program("ldapsearch", _many(
     ("-s", _f("scope", "choice", choices=("base", "one", "sub", "children"))),
     ("-z -l", _f("size or time limit", "int")),
     ("-L -LL -LLL", _f("output format")),
-), positional="ldapfilter", min_positional=0, needs_target=True,
+), positional="ldapfilter", min_positional=0, needs_target=True, finish=_finish_ldapsearch,
     examples=("ldapsearch -x -H ldap://10.0.0.10 -s base -b '' namingContexts",))
 
 IKESCAN = Program("ike-scan", _many(
@@ -642,43 +675,43 @@ def check(command: str) -> Checked:
         i += 1
     if pos < prog.min_positional:
         raise ArgError(f"{prog.name} needs a target. Example: {prog.examples[0] if prog.examples else ''}")
-    if prog.name == "ldapsearch" and "-x" not in out.argv:
-        raise ArgError("ldapsearch must use -x (anonymous simple bind)")
     if prog.target_last and (not args or args[-1].startswith("-")):
         raise ArgError(f"{prog.name} scans its last argument, so the target must come last. "
                        f"Example: {prog.examples[0]}")
-    if prog.name == "dig":
-        # dig asks a query placed before (or without) its own @server of the
-        # host's resolver, which no scope check sees (audit run 3, F16). The
-        # one checked server goes first, so it serves every query.
-        servers = [t for t in out.argv[1:] if t.startswith("@")]
-        if len(servers) > 1:
-            raise ArgError("give one @server; every query in the command is asked of it")
-        out.argv = [out.argv[0], *servers, *(t for t in out.argv[1:] if not t.startswith("@"))]
-    if prog.name == "netexec" and "--shares" in out.argv:
-        out.argv.append("--no-write-check")    # otherwise netexec writes a test file to every writable share
-    if prog.name == "GetNPUsers.py" and "-no-pass" in out.argv and "-k" not in out.argv \
-            and any(t.endswith("/") for t in out.argv[1:]):
-        raise ArgError("GetNPUsers.py without a user name stops at -no-pass before it asks anything: leave -no-pass out. "
-                       f"Example: {prog.examples[0]}")
+    if prog.finish:
+        prog.finish(out, prog)
     if prog.needs_target and not out.targets:
         raise ArgError(f"no target in the command. Example: {prog.examples[0] if prog.examples else ''}")
     return out
 
 
 # --------------------------------------------------------------------------- what the agent is told
-# Which program answers what, once a port scan has found the service. Only the
-# ones an agent has are named to it, the one to start with first.
+@dataclass(frozen=True)
+class _Group:
+    """What a host may offer, and which program answers it, the one to start with
+    first. Only the ones an agent has are named to it."""
+    what: str
+    programs: tuple[str, ...]
+    # Found by a port scan (these ports, or nmap's name for the service), it must have
+    # been looked at with one of them before the host is done. Neither: only suggested.
+    ports: frozenset = frozenset()
+    service: str = ""
+    nse_script: str = ""            # nmap's own script that reads the same
+
+
 _REACH_FOR = (
-    ("Windows file sharing (139, 445)", ("enum4linux-ng", "smbclient", "netexec", "rpcclient", "nbtscan")),
-    ("a domain controller (88, 389, 636)", ("enum4linux-ng", "ldapsearch", "GetNPUsers.py", "GetUserSPNs.py", "netexec")),
-    ("a website", ("whatweb", "curl", "nikto", "gobuster", "wafw00f")),
-    ("encryption (443 and other TLS ports)", ("sslscan", "sslyze", "testssl.sh")),
-    ("name service (53)", ("dig",)),
-    ("Unix file sharing (111, 2049)", ("showmount",)),
-    ("a printer, switch, router or server, for SNMP (udp 161, which nmap cannot see here)", ("snmpwalk",)),
-    ("a VPN gateway (500)", ("ike-scan",)),
+    _Group("Windows file sharing (139, 445)", ("enum4linux-ng", "smbclient", "netexec", "rpcclient", "nbtscan"),
+           frozenset({139, 445}), r"netbios-ssn|microsoft-ds"),
+    _Group("a domain controller (88, 389, 636)", ("enum4linux-ng", "ldapsearch", "GetNPUsers.py", "GetUserSPNs.py", "netexec"),
+           frozenset({88}), r"kerberos"),
+    _Group("a website", ("whatweb", "curl", "nikto", "gobuster", "wafw00f"), service=r"(ssl/)?https?(-|$)"),
+    _Group("encryption (443 and other TLS ports)", ("sslscan", "sslyze", "testssl.sh")),
+    _Group("name service (53)", ("dig",)),
+    _Group("Unix file sharing (111, 2049)", ("showmount",), frozenset({2049}), r"nfs", nse_script="nfs-showmount"),
+    _Group("a printer, switch, router or server, for SNMP (udp 161, which nmap cannot see here)", ("snmpwalk",)),
+    _Group("a VPN gateway (500)", ("ike-scan",)),
 )
+_NOT_A_SITE = {593, 5985, 5986, 47001}     # Windows' own services that speak HTTP
 
 
 # What a model gets wrong about a well-kept Windows domain (live, 2026-12-23).
@@ -690,47 +723,31 @@ _WINDOWS_NOTE = (
     "\"signing:None\" is only a sign (confidence possible).")
 
 
-# Found on a host, these must have been looked at with a program of their own before
-# the host is done: (the _REACH_FOR group, its ports, its services as nmap names them).
-_MUST_LOOK = (
-    (0, {139, 445}, r"netbios-ssn|microsoft-ds"),
-    (1, {88}, r"kerberos"),
-    (2, set(), r"(ssl/)?https?(-|$)"),
-    (5, {2049}, r"nfs"),
-)
-_NOT_A_SITE = {593, 5985, 5986, 47001}     # Windows' own services that speak HTTP
+def _ran(commands: list[str]) -> list[tuple[Program | None, str, list]]:
+    """What ran: (the program's table, the command, the networks it names)."""
+    return [(program_for(argv[0]), c, [n for t in argv[1:] for n in _nets(t)]) for c in commands if (argv := c.split())]
 
 
 def not_looked_at(devices, commands: list[str], programs, within: list | None = None) -> list[tuple[str, str, list[str]]]:
     """(address, what it has, the programs for it) where a port scan found a service
     and nothing made for it was run: a model told to look still often stops at
     nmap (live, 2026-12-23). `commands`: what ran; `within`: only these networks."""
-    ran = []
-    for c in commands:
-        argv = c.split()
-        nets = [n for t in argv[1:] for n in _nets(t)]
-        ran.append((program_for(argv[0]).name if argv and program_for(argv[0]) else "", c, nets))
-    out = []
+    ran, out = _ran(commands), []
     for d in devices:
-        try:
-            ip = ipaddress.ip_address(d.address)
-        except ValueError:
+        if not d.inside(within):
             continue
-        if within is not None and not any(ip in n for n in within):
-            continue
-        mine = [(p, c) for p, c, nets in ran if any(ip in n for n in nets)]
-        for group, ports, names in _MUST_LOOK:
-            what, made_for = _REACH_FOR[group]
-            have = [n for n in made_for if n in programs]
-            if have and any((s.port in ports or re.match(names, s.name)) and s.proto == "tcp" and s.port not in _NOT_A_SITE
-                            for s in d.services.values()) \
-                    and not any(p in made_for or (group == 5 and "nfs-showmount" in c) for p, c in mine):
-                out.append((d.address, what, have))
+        mine = [(p.name if p else "", c) for p, c, nets in ran if d.inside(nets)]
+        for g in _REACH_FOR:
+            have = [n for n in g.programs if n in programs]
+            if have and any((s.port in g.ports or (g.service and re.match(g.service, s.name))) and s.proto == "tcp"
+                            and s.port not in _NOT_A_SITE for s in d.services.values()) \
+                    and not any(p in g.programs or (g.nse_script and g.nse_script in c) for p, c in mine):
+                out.append((d.address, g.what, have))
     return out
 
 
 # Programs that find or name a host without looking at what it offers.
-_ONLY_FINDS = {"ping", "traceroute", "whois", "dig", "nbtscan", "masscan"}
+_ONLY_FINDS = {"ping", "traceroute", "whois", "dig", "nbtscan"}
 _CLOSE_LOOK_HOSTS = 4                       # a command on more hosts than this is a sweep
 
 
@@ -741,35 +758,27 @@ def only_seen(devices, commands: list[str], *, all_ports: bool, single: list = (
     `single`: the addresses the target names one by one: one that is silent or was never
     scanned is asked about too (a few ports of a firewalled PC say nothing)."""
     close = []
-    for c in commands:
-        argv = c.split()
-        prog = program_for(argv[0]) if argv else None
-        nets = {n for t in argv[1:] for n in _nets(t)}
-        if prog and prog.name not in _ONLY_FINDS and sum(n.num_addresses for n in nets) <= _CLOSE_LOOK_HOSTS \
-                and (prog.name != "nmap" or any(t.startswith(("-sV", "--version", "--script")) for t in argv)):
+    for prog, c, nets in _ran(commands):
+        if prog and prog.name not in _ONLY_FINDS and sum(n.num_addresses for n in set(nets)) <= _CLOSE_LOOK_HOSTS \
+                and (prog.name != "nmap" or any(t.startswith(("-sV", "--version", "--script")) for t in c.split())):
             close += nets
-    out, known = [], set()
+    out, known = [], {str(ip) for d in devices if (ip := d.ip)}
     for d in devices:
-        try:
-            ip = ipaddress.ip_address(d.address)
-        except ValueError:
-            continue
-        known.add(ip)
-        if within is not None and not any(ip in n for n in within):
+        if not d.inside(within):
             continue
         if d.silent:
-            looked = d.all_ports or (not all_ports and max(d.top_ports, sum(hi - lo + 1 for lo, hi in d.port_ranges)) >= 1000)
-            if ip in single and not looked:
+            looked = d.all_ports or (not all_ports and max(d.top_ports, d.ports_count) >= 1000)
+            if d.ip in single and not looked:
                 out.append((d.address, f"{d.ports_checked or 'no ports'}, and nothing came back: add -Pn"))
-        elif (all_ports and not d.all_ports) or (not any(ip in n for n in close) and (d.services or not d.ports_checked)):
+        elif (all_ports and not d.all_ports) or (not d.inside(close) and (d.services or not d.ports_checked)):
             out.append((d.address, d.ports_checked or "no ports"))
-    return out + [(str(ip), "nothing") for ip in single if ip not in known]
+    return out + [(str(ip), "nothing") for ip in single if str(ip) not in known]
 
 
 def _nets(token: str) -> list:
     """The addresses a word of a command names: itself, or inside a URL or //host/share."""
     out = []
-    for part in re.findall(r"\d{1,3}(?:\.\d{1,3}){3}(?:/\d{1,2})?(?![\d.])|\[?[0-9a-fA-F:]*::?[0-9a-fA-F:]+\]?", token):
+    for part in re.findall(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?:/\d{1,2})?(?![\d.])|\[?[0-9a-fA-F:]*::?[0-9a-fA-F:]+\]?", token):
         try:
             out.append(ipaddress.ip_network(part.strip("[]"), strict=False))
         except ValueError:
@@ -792,7 +801,7 @@ def briefing(purposes: dict[str, str], unchecked: frozenset | set = frozenset())
                  "(3389), sslv2, ssl-poodle, ssl-ccs-injection and ssl-dh-params (encryption), http-git, x11-access. Use them where they apply.")
         L.append("nmap here scans by connecting (-sT): -sS, -sU, -O, -sC, -A and output files are refused. --script takes only: "
                  + ", ".join(NSE_SCRIPTS) + ".")
-    reach = [(what, [n for n in names if n in purposes]) for what, names in _REACH_FOR]
+    reach = [(g.what, [n for n in g.programs if n in purposes]) for g in _REACH_FOR]
     if any(names for _, names in reach):
         L.append("A port scan is only where the work starts: it does not show what a service gives away. Before you finish a "
                  "host, run the first program below for EACH of these it has, and the others where they can add something "

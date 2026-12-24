@@ -229,7 +229,6 @@ check("...the member-ended notice is built from a fixed text",
                 "further on this project unless restarted.")
 check("F61: console text is inert: escapes, newlines, C1, separators and bidi controls written out",
       cli_text.inert("a\x1b[2Jb\nc\x9bd\u2028e\u202ef"), "a\\x1b[2Jb\\nc\\u009bd\\u2028e\\u202ef")
-check("...a document keeps its newlines and tabs", cli_text.inert_doc("a\n\tb\x1b"), "a\n\tb\\x1b")
 
 
 class AssistantMessage:

@@ -1518,8 +1518,6 @@ cmd_pause() {
     warn "a long pause can time out the in-flight API request; for a long hold, stop instead"
 }
 
-# Which model did the last start use? run-config.json is root-owned and is
-# rewritten on every start. Empty when nothing has run.
 cmd_resume() {
     local agent="$1"
     local u; u=$(unit "$agent")

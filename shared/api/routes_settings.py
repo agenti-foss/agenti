@@ -115,7 +115,6 @@ def get_agent_controls(scope_agent: AgentName,
 # approver's authority. memory.md (one user's preferences) is the exception:
 # the owner edits their own with just their session, an admin on the dashboard
 # ladder may read it but never change it.
-_CONTEXT_KINDS = ("system-prompt", "skills", "platform-skills")
 
 
 class ContextEditRequest(BaseModel):

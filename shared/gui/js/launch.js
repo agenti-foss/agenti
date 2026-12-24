@@ -76,7 +76,6 @@ document.addEventListener("DOMContentLoaded", async function () {
   let mode = "single";
   let selected = [];        // [{agent, scope_kind, tools}, ...]
   let currentCeiling = null; // {kind, inScope, outScope} for the single-mode selection
-  let currentPolicy = null;  // {max_turns_ceiling, max_budget_usd_ceiling, timeout_s_ceiling, allowed_models}
 
   try {
     me = await Agenti.me();
@@ -387,7 +386,6 @@ document.addEventListener("DOMContentLoaded", async function () {
     try {
       const data = await fetchCeiling(agent, kind);
       const policy = data.effective_policy || {};
-      currentPolicy = policy;
       const ceil = (v) => (v === undefined || v === null) ? "" : String(v);
       runTurnsInput.placeholder = `up to ${ceil(policy.max_turns_ceiling)}`;
       runTurnsInput.max = ceil(policy.max_turns_ceiling) || "";
@@ -396,7 +394,6 @@ document.addEventListener("DOMContentLoaded", async function () {
       runTimeoutInput.placeholder = `up to ${ceil(policy.timeout_s_ceiling)} s`;
       runTimeoutInput.max = ceil(policy.timeout_s_ceiling) || "";
     } catch (err) {
-      currentPolicy = null;
       Agenti.banner(runBanner, "err", Agenti.errorText(err));
     }
   }

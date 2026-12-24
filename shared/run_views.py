@@ -732,7 +732,6 @@ def cmd_team_report(a) -> int:
 def cmd_snapshot(a) -> int:
     """What a run's live feed asks every poll, in one call: the status object
     and the last -n findings (the API used to make one CLI call for each)."""
-    import state
     slot = Path(a.slot)
     print(json.dumps({"status": status_obj(slot, a.agent, a.owner, a.copy, a.vault, a.unit),
                       "findings": _newer(_ledger(a), a.since)}))

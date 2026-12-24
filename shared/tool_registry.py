@@ -184,7 +184,6 @@ class ToolSpec:
     schema: dict[str, type]
     scope_kind: str                # "cidr" | "domain"
     network: bool                  # needs outbound network
-    required_binaries: tuple[str, ...] = ()
     # (ctx, **config) -> the @tool-decorated object. `config` carries whatever
     # this tool needs beyond ToolContext (e.g. run_scan's allowed_binaries).
     build: Callable[..., Any] = field(repr=False, default=None)
@@ -307,15 +306,6 @@ def check_shell_command(command: str, *, allowed_binaries: set, denied_patterns:
         if not ok:
             return False, f"Target {target} is outside the authorized scope ({why})", []
     return True, "ok", checked.argv
-
-
-def validate_shell_command(command: str, *, allowed_binaries: set, denied_patterns: list,
-                           scope, scope_ceiling) -> tuple[bool, str]:
-    """check_shell_command without the argv, for callers that only need the verdict."""
-    ok, reason, _ = check_shell_command(command, allowed_binaries=allowed_binaries,
-                                        denied_patterns=denied_patterns, scope=scope,
-                                        scope_ceiling=scope_ceiling)
-    return ok, reason
 
 
 def _installed(argv: list[str]) -> list[str]:
@@ -501,11 +491,13 @@ def _save_scan(ctx: ToolContext, command: str, ran: str, full: str, **record) ->
         remark = f"{run_report.NOTES_MARK}\n{remark.strip()}"
     n_lines = len(full.splitlines())
     body = summarize_text(full, ctx.trim_bytes)
-    index = "\n".join(_build_scan_index(full))
-    return reply(f"{body}\n\n--- saved: {filename} | {n_lines} lines | {len(full)} bytes ---\n"
-                 f"Index (jump points):\n{index}\n"
+    text = f"{body}\n\n--- saved: {filename} | {n_lines} lines | {len(full)} bytes ---"
+    if len(full) > ctx.trim_bytes:          # the rest is worth finding only when something was cut
+        index = "\n".join(_build_scan_index(full))
+        text += (f"\nIndex (jump points):\n{index}\n"
                  f"Use read_scan(file='{filename}', pattern='...') to grep, "
-                 f"or read_scan(file='{filename}', start_line=N, end_line=M) for a range.", note=remark)
+                 f"or read_scan(file='{filename}', start_line=N, end_line=M) for a range.")
+    return reply(text, note=remark)
 
 
 def _pnet_inner(pnet: str) -> str:
@@ -993,14 +985,14 @@ _register(ToolSpec(
 # ===========================================================================
 # trafficmon family — passive-capture evidence
 # ===========================================================================
-def _build_list_evidence(ctx: ToolContext, *, manifest_key: str = "manifest"):
+def _build_list_evidence(ctx: ToolContext):
     from agent_tools import tool
 
     @tool("list_evidence",
          "List the evidence collected in this window: which analyzers ran, "
          "which files exist, how large each is. Call this first.", {})
     async def list_evidence(args):
-        manifest = ctx.extra.get(manifest_key)
+        manifest = ctx.extra.get("manifest")
         if not manifest:
             return reply("No evidence collected.", error=True)
         lines = [
@@ -1027,8 +1019,7 @@ def _build_list_evidence(ctx: ToolContext, *, manifest_key: str = "manifest"):
 
 def _build_capture_host(ctx: ToolContext, *, default_iface: Callable, bpf_from_scope: Callable,
                         management_exclusion: Callable, capture_window: Callable,
-                        tshark_evidence: Callable, max_followup_s: int,
-                        capture_payloads_key: str = "capture_payloads"):
+                        tshark_evidence: Callable, max_followup_s: int):
     from agent_tools import tool
 
     @tool("capture_host",
@@ -1062,7 +1053,7 @@ def _build_capture_host(ctx: ToolContext, *, default_iface: Callable, bpf_from_s
         # would always see the pre-configure default. ctx.extra is filled
         # once configure() knows the real value — the same "value not fixed
         # until the first real call" property TOOL_CTX exists for.
-        keep_pcap = ctx.extra.get(capture_payloads_key, False)
+        keep_pcap = ctx.extra.get("capture_payloads", False)
 
         def capture_and_derive():
             """Capture, then derive the records, in ONE worker thread whose
@@ -1116,7 +1107,6 @@ _register(ToolSpec(
     name="capture_host", category="network-evidence",
     purpose="Capture a short passive follow-up window for one in-scope host.",
     schema={"host": str, "seconds": int}, scope_kind="cidr", network=True,
-    required_binaries=("tcpdump", "tshark"),
     build=_build_capture_host))
 
 
@@ -1336,7 +1326,6 @@ _register(ToolSpec(
     name="analyze_file", category="file-analysis",
     purpose="Run an allow-listed analysis program (tshark, capinfos, suricata, and any a paid agent adds) on a file the operator attached, in a sandbox.",
     schema={"command": str}, scope_kind="files", network=False,
-    required_binaries=("tshark",),
     build=_build_analyze_file))
 _register(ToolSpec(
     name="read_output", category="file-analysis",

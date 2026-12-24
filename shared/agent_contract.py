@@ -80,7 +80,7 @@ class AgentContract:
         if not self.tool_names or not self.tools:
             raise ValueError(
                 f"{self.name}: an agent contract must declare at least one tool. "
-                f"'run anything' is not a supported shape — see CLAUDE.md §3b."
+                f"'run anything' is not a supported shape — see docs/contributing-agents.md."
             )
         if len(self.tool_names) != len(self.tools):
             raise ValueError(
@@ -92,7 +92,7 @@ class AgentContract:
                 f"{self.name}: an agent contract must declare a scope boundary "
                 f"implementing ScopeBoundary (ceiling_from_engagement/narrow/"
                 f"contains/describe) — got {self.scope!r}. See shared/scope_cidr.py "
-                f"for the CIDR implementation, or CLAUDE.md §3f for the interface."
+                f"for the CIDR implementation, or docs/contributing-agents.md for the interface."
             )
         if not self.mcp_server_name:
             raise ValueError(f"{self.name}: mcp_server_name is required")

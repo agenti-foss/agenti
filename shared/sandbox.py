@@ -314,7 +314,6 @@ def build_argv(command: list[str], profile: SandboxProfile, *,
                input_dir: Path | None = None,
                output_dir: Path | None = None,
                binds: Sequence[tuple[str, str]] = (),
-               workdir: str = OUT_DIR,
                private_net: bool = False) -> tuple[list[str], list[tuple[int, bytes]]]:
     """The full argv, plus the (fd-placeholder, data) pairs to inject.
 
@@ -389,7 +388,7 @@ def build_argv(command: list[str], profile: SandboxProfile, *,
     # fall back to a different config.
     argv += _bind_args(binds)
 
-    argv += ["--chdir", workdir if output_dir else "/tmp"]
+    argv += ["--chdir", OUT_DIR if output_dir else "/tmp"]
     argv += ["--"] + list(command)
     return argv, files
 

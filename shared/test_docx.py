@@ -160,7 +160,6 @@ check("styles part declares the styles the body uses",
 
 section("no line or report can freeze the converter (audit run 3, F01)")
 import json as _json  # noqa: E402
-import os as _os  # noqa: E402
 import shutil as _shutil  # noqa: E402
 import subprocess as _sp  # noqa: E402
 import time as _time  # noqa: E402

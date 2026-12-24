@@ -146,4 +146,4 @@ TimeoutStopSec=120
 KillSignal=SIGTERM
 
 # No [Install] section, on purpose: start-on-demand only, never enabled, so a
-# box never resumes scanning by itself after a power cycle (CLAUDE.md §1.5).
+# box never resumes scanning by itself after a power cycle (CLAUDE.md, invariant 5).

@@ -70,7 +70,6 @@ SHARED_DIR = AGENTI_ROOT / "shared"
 SCOPE: CIDRScope | None = None
 AGENT_NAME = ""
 AGENT_TITLE = ""
-AGENT_DESCRIPTION = ""
 AGENT_DIR: Path = AGENTI_ROOT
 
 # Populated by configure() from the engagement; empty until then — fail-closed.
@@ -219,7 +218,7 @@ def setup(manifest_path: Path) -> None:
     """Bind this process to one manifest: identity, scope object, program
     allow-list, and the contract/tools/hook built from them. Called once, by
     main(), before configure()."""
-    global SCOPE, AGENT_NAME, AGENT_TITLE, AGENT_DESCRIPTION, AGENT_DIR
+    global SCOPE, AGENT_NAME, AGENT_TITLE, AGENT_DIR
     global ALLOWED_BINARIES, TOOL_PURPOSES, _OFFERED, UNCHECKED, PROGRAMS_BRIEFING
     global CONTRACT, MCP_SERVER, TOOL_ALLOWLIST_HOOK, _SCAN_CONFIG
     import tool_catalog as tc
@@ -231,7 +230,6 @@ def setup(manifest_path: Path) -> None:
         sys.exit(f"REFUSING: {e}")
     AGENT_NAME = manifest["name"]
     AGENT_TITLE = str(manifest.get("title") or AGENT_NAME)
-    AGENT_DESCRIPTION = str(manifest.get("description") or "")
     SCOPE = CIDRScope(agent_name=AGENT_NAME)
 
     # AGENTI_INSTANCE, when set, is the authoritative absolute path for this
@@ -305,7 +303,7 @@ have already found something critical.
 """
 
 
-def _load_run_target(profile: Profile, ceiling: list) -> list:
+def _load_run_target(ceiling: list) -> list:
     # AGENT_DIR, not data_root: the CLI writes one target per agent, and both
     # profiles read it. Keeping it root-owned is the whole protection.
     # required=True: an active scanner must always be pointed at something
@@ -473,7 +471,7 @@ def configure(profile: Profile) -> Profile:
     # -- 4. per-run inputs: narrow the scope, apply run-config -----------------
     # ALLOWED_NETWORKS currently holds the engagement CEILING. The target file
     # narrows it for this run; anything outside the ceiling is refused.
-    ALLOWED_NETWORKS = _load_run_target(profile, ALLOWED_NETWORKS)
+    ALLOWED_NETWORKS = _load_run_target(ALLOWED_NETWORKS)
     # TOOL_CTX is what the registry-built run_scan/read_scan actually read;
     # keeping ALLOWED_NETWORKS as a module global too is deliberate — it is
     # what write_report()'s prompt text and the rest of configure() already
@@ -544,7 +542,7 @@ def configure(profile: Profile) -> Profile:
 #   * The disk-offload design helps caching too: small, stable summaries enter
 #     history (cheap to keep warm) instead of huge volatile dumps.
 #   * Long scans can outlive the 5-min cache TTL while the agent waits. If you
-#     run your own loop (section 8), put the 1-hour TTL on the stable prefix.
+#     run your own loop, put the 1-hour TTL on the stable prefix.
 # ---------------------------------------------------------------------------
 def write_report(profile: Profile, result, started: float, status: str,
                  findings: str | None = None, note: str | None = None,

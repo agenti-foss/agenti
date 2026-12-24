@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import base64
 import contextlib
-import functools
 import hashlib
 import json
 import hmac
@@ -43,7 +42,6 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable
 
 import grant_actions as ga  # noqa: E402
 import paths  # noqa: E402  (where Agenti's files live; beside this file)

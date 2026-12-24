@@ -207,10 +207,8 @@ def check_scans() -> None:
 
 
 def _connect_api(relay: str, api_host: str, api_port: int) -> socket.socket:
-    """A TCP connection to the provider's host — direct, or through the run's
-    relay (an IP-scoped run can reach nothing else; audit run 1, fix 1b)."""
-    if not relay:
-        return socket.create_connection((api_host, api_port), timeout=8)
+    """A TCP connection to the provider's host through the run's relay, the
+    only way there (audit run 1, fix 1b; run 3, F31)."""
     hostport = relay.split("://", 1)[-1].rstrip("/")
     host, port = hostport.rsplit(":", 1)
     sock = socket.create_connection((host, int(port)), timeout=8)
@@ -250,8 +248,8 @@ def check_egress() -> None:
                     tls.getpeercert()
         add(True, "api-egress", f"{url.scheme.upper()} to {url.hostname}:{port}{via} ok")
     except Exception as e:
-        hint = ("  [start the relay: sudo systemctl start agenti-relay]" if relay else "")
-        add(False, "api-egress", f"cannot reach this run's model provider{via} ({e}){hint}")
+        add(False, "api-egress", f"cannot reach this run's model provider{via} ({e})"
+                                 "  [start the relay: sudo systemctl start agenti-relay]")
 
 
 def check_scope_fence() -> None:

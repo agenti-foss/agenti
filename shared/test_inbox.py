@@ -121,7 +121,6 @@ check("negative clamped to 0", rt.read_linger_s(agent_dir), 0)
 check("malformed run-config -> 0", rt.read_linger_s(agent_dir), 0)
 
 section("a fresh start does not see steering sent before it began")
-import os
 d2 = Path(tempfile.mkdtemp()); st2 = d2 / "state"; st2.mkdir()
 now = time.time()
 (d2 / "inbox.jsonl").write_text(

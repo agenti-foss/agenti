@@ -5,12 +5,10 @@ Simulates a deployment where exploit-agent/ and cracker-agent/ are absent by
 temporarily hiding the closed modules from sys.modules and sys.path, then
 exercising every open-core path that was previously coupled to them.
 """
-import importlib
 import json
 import sys
 import tempfile
 from pathlib import Path
-from unittest.mock import patch
 
 # ---------------------------------------------------------------------------
 # helpers
@@ -52,39 +50,6 @@ def test_enabled_capabilities_exploit():
 def test_enabled_capabilities_other():
     eng = _make_engagement(enabled_capabilities=["custom-plugin"])
     assert not eng.exploitation_enabled
-
-
-def test_parse_record_enabled_capabilities():
-    import engagement_context as ec
-    data = {"enabled_capabilities": ["exploit", "custom"]}
-    out = {}
-    # call the fragment that parses enabled_capabilities
-    caps = list(data.get("enabled_capabilities", []))
-    ee_legacy = data.get("exploitation_enabled", False)
-    if ee_legacy and "exploit" not in caps:
-        caps.append("exploit")
-    out["enabled_capabilities"] = caps
-    assert "exploit" in out["enabled_capabilities"]
-    assert "custom" in out["enabled_capabilities"]
-
-
-def test_parse_record_exploitation_enabled_legacy():
-    """Old records with exploitation_enabled:true inject 'exploit'."""
-    data = {"exploitation_enabled": True}
-    caps = list(data.get("enabled_capabilities", []))
-    ee_legacy = data.get("exploitation_enabled", False)
-    if ee_legacy and "exploit" not in caps:
-        caps.append("exploit")
-    assert caps == ["exploit"]
-
-
-def test_parse_record_both_fields_no_duplicate():
-    data = {"enabled_capabilities": ["exploit"], "exploitation_enabled": True}
-    caps = list(data.get("enabled_capabilities", []))
-    ee_legacy = data.get("exploitation_enabled", False)
-    if ee_legacy and "exploit" not in caps:
-        caps.append("exploit")
-    assert caps.count("exploit") == 1
 
 
 # ---------------------------------------------------------------------------

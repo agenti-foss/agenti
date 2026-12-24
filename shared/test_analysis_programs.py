@@ -15,7 +15,6 @@ matters, and what each section pins down:
   * there is no shell, so pipes, redirects and `;` are refused as arguments.
 """
 import sys
-import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))

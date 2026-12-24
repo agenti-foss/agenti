@@ -18,7 +18,6 @@ move must leave this identical, byte for byte.
 Where user namespaces are not allowed (`unshare -r` fails), it is SKIPPED loudly
 on a laptop and FAILS on CI.
 """
-import filecmp
 import json
 import os
 import re

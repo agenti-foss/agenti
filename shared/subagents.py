@@ -30,7 +30,6 @@ Standard library plus the harness.
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 import re
 import shutil
 import time
@@ -223,11 +222,7 @@ class Pool:
         taken = [n for s in self.subs for n in s.scope]
         new = []
         for d in run_report.RECORDS.devices.values():
-            try:
-                ip = ipaddress.ip_address(d.address)
-            except ValueError:
-                continue
-            if d.services and not any(ip in n for n in taken):
+            if d.ip and d.services and not d.inside(taken):
                 new.append(d.address)
         if len(new) < 2 or set(new) <= self._pointed_at or len(self.subs) >= MAX_TOTAL:
             return ""

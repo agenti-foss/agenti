@@ -381,7 +381,7 @@ def configure(profile: Profile) -> Profile:
 
 
 # ---------------------------------------------------------------------------
-# 5. THE DECLARATIVE MANIFEST (CLAUDE.md §3f)
+# 5. THE DECLARATIVE MANIFEST (docs/contributing-agents.md)
 # ---------------------------------------------------------------------------
 # This agent's own tools; the shared ones are added just below.
 _TOOL_NAMES = ("record_note",)      # TODO: your real tool names go here
@@ -542,7 +542,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap = _JsonAwareArgumentParser(allow_abbrev=False, 
         prog="agenti new",
         description="Scaffold a new agent pack from the same contract every "
-                    "agent is built from (CLAUDE.md §3f). Generates "
+                    "agent is built from (docs/contributing-agents.md). Generates "
                     "<name>-agent/ with a working, runnable skeleton.",
         epilog="Fields not given as flags are prompted for interactively "
               "when run from a terminal. Example:\n"
@@ -622,7 +622,7 @@ attention before it does anything real.
      (--model is mandatory, from the organization's allowed list set in step 3.)
 
 There is no standalone "run it by hand, no deployment needed" shortcut any
-more (CLAUDE.md "Current plan"): the model and caps are resolved from the
+more: the model and caps are resolved from the
 organization's own engagement record at launch, so a real deployment is what
 makes a run of ANY kind possible now, not an extra step for commercial use.
 """)

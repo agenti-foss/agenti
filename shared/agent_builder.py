@@ -191,7 +191,7 @@ def offered_programs(root: Path) -> list[dict]:
     return rows
 
 
-def offered_analysis_programs(root: Path) -> list[dict]:
+def offered_analysis_programs() -> list[dict]:
     """The programs a file-analysis agent may be given: the ones with reviewed
     option rules in analysis_programs.py, and whether each is installed."""
     return [{"name": p["name"], "group": "analysis", "purpose": p["purpose"], "source": "reviewed",
@@ -201,7 +201,7 @@ def offered_analysis_programs(root: Path) -> list[dict]:
 
 
 def programs_for(root: Path, kind: str) -> list[dict]:
-    return offered_analysis_programs(root) if kind == "analysis" else offered_programs(root)
+    return offered_analysis_programs() if kind == "analysis" else offered_programs(root)
 
 
 def catalog(root: Path) -> dict:
@@ -383,7 +383,7 @@ def _write_descriptor_files(tmp: Path, spec: dict, root: Path, man: dict, *, wit
     (tmp / "capabilities.json").write_text(out.stdout)
 
 
-def capabilities_for(spec: dict) -> str | None:
+def capabilities_for(spec: dict) -> str:
     """What the agent's unit may be granted: its kind's, plus CAP_SYS_ADMIN
     (bounding set only, for bubblewrap) for a recon agent with unchecked programs."""
     caps = KINDS[spec["kind"]]["capabilities"]
@@ -401,9 +401,6 @@ def _write_capabilities_file(tmp: Path, spec: dict) -> None:
     (capability-dropin.sh) turns it into the unit drop-in."""
     caps = capabilities_for(spec)
     path = tmp / f"{spec['name']}.capabilities"
-    if caps is None:
-        path.unlink(missing_ok=True)
-        return
     if not caps:
         why = ["Written by agent_builder.py for a recon agent: deliberately empty, so its",
                "runs get no Linux capabilities at all (no raw sockets; audit run 3, F56)."]

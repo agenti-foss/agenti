@@ -15,13 +15,9 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import fcntl
 import json
 import logging
-import math
 import os
-import signal
-import stat
 import sys
 import time
 from dataclasses import dataclass
@@ -1096,33 +1092,31 @@ def load_run_config(profile: Profile, agent_dir: Path, *,
     # whether client-engagement scope/approval applies.
     policy = org_policy(org_dir)
 
-    field_names = {f.name for f in dataclasses.fields(profile)}
     overrides: dict = {}
 
-    if "model" in field_names:
-        requested = cfg.get("model")
-        if not requested:
-            sys.exit("REFUSING: no model was specified for this run. Every launch must "
-                     "name one, from this organization's allowed list:\n"
-                     f"  {', '.join(policy['allowed_models'])}\n"
-                     "  e.g.: sudo agenti <agent> start ... --model "
-                     f"{policy['allowed_models'][0] if policy['allowed_models'] else 'sonnet'}")
+    requested = cfg.get("model")
+    if not requested:
+        sys.exit("REFUSING: no model was specified for this run. Every launch must "
+                 "name one, from this organization's allowed list:\n"
+                 f"  {', '.join(policy['allowed_models'])}\n"
+                 "  e.g.: sudo agenti <agent> start ... --model "
+                 f"{policy['allowed_models'][0] if policy['allowed_models'] else 'sonnet'}")
 
-        def allowed(name: str) -> str:
-            canon = engagement_context.canonical_model(name)
-            if not engagement_context.model_allowed(canon, policy):
-                sys.exit(f"REFUSING: model '{name}' is not allowed for this organization. "
-                         f"Allowed: {', '.join(policy['allowed_models']) or '(none configured)'}\n"
-                         "  An admin can widen this in the organization's Engagement policy "
-                         "(Settings, or `agenti engagement set --allowed-models ...`).")
-            return canon
-        overrides["model"] = allowed(str(requested))
-        if cfg.get("subagents") is True:
-            overrides["subagents"] = True
-            if cfg.get("subagent_model"):
-                overrides["subagent_model"] = allowed(str(cfg["subagent_model"]))
+    def allowed(name: str) -> str:
+        canon = engagement_context.canonical_model(name)
+        if not engagement_context.model_allowed(canon, policy):
+            sys.exit(f"REFUSING: model '{name}' is not allowed for this organization. "
+                     f"Allowed: {', '.join(policy['allowed_models']) or '(none configured)'}\n"
+                     "  An admin can widen this in the organization's Engagement policy "
+                     "(Settings, or `agenti engagement set --allowed-models ...`).")
+        return canon
+    overrides["model"] = allowed(str(requested))
+    if cfg.get("subagents") is True:
+        overrides["subagents"] = True
+        if cfg.get("subagent_model"):
+            overrides["subagent_model"] = allowed(str(cfg["subagent_model"]))
 
-    if "effort" in field_names and cfg.get("effort"):
+    if cfg.get("effort"):
         # Effort changes how much the model thinks, never what it may do, so
         # it needs no ceiling; it must be one the model accepts, or the
         # provider would refuse the run's first request.
@@ -1136,8 +1130,6 @@ def load_run_config(profile: Profile, agent_dir: Path, *,
     overrides["all_ports"] = cfg.get("all_ports") is True
 
     for field, ceiling_key, caster in _CEILING_FIELDS:
-        if field not in field_names:
-            continue
         ceiling = policy[ceiling_key]
         if field in cfg:
             try:
@@ -1159,7 +1151,7 @@ def load_run_config(profile: Profile, agent_dir: Path, *,
         overrides[field] = value
 
     for key, caster in _OTHER_NUMERIC_OVERRIDES.items():
-        if key not in cfg or key not in field_names:
+        if key not in cfg or not hasattr(profile, key):       # (trafficmon's window_s)
             continue
         try:
             value = caster(cfg[key])

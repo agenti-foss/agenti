@@ -292,8 +292,6 @@ class OpenAISession:
         self._cost_known = self._cost_known and price is not None
 
     async def receive_response(self):
-        started = time.monotonic()
-        api_ms = 0
         turns, cost = 0, 0.0
         usage = {"input_tokens": 0, "output_tokens": 0}
         if not self._announced:
@@ -313,9 +311,7 @@ class OpenAISession:
                                  session_cost_usd=round(self._session_cost, 6) if known else None,
                                  session_id=self.session_id, total_cost_usd=round(cost, 6) if known else None,
                                  cost_note=None if known else model_registry.UNPRICED_NOTE,
-                                 result=text, stop_reason=stop, usage=dict(usage),
-                                 duration_ms=int((time.monotonic() - started) * 1000),
-                                 duration_api_ms=api_ms)
+                                 result=text, stop_reason=stop, usage=dict(usage))
 
         last_text = ""
         while True:
@@ -329,11 +325,9 @@ class OpenAISession:
             if self._cost_known and self._session_cost + cost >= self.spec.max_budget_usd:
                 yield result("error_max_budget_usd", text=last_text or None, error=True)
                 return
-            t0 = time.monotonic()
             raw = await self._ask()
             if raw is None:                  # interrupted while it waited: said at the top of the loop
                 continue
-            api_ms += int((time.monotonic() - t0) * 1000)
             turns += 1
             reply = self.wire.parse(raw)
             usage["input_tokens"] += reply.pin
