@@ -686,7 +686,8 @@ _WINDOWS_NOTE = (
     "Windows, as it should be, so not a weakness: a domain controller that accepts an empty login but refuses it users, "
     "groups, shares and policies; remote management on 5985, which encrypts its sessions itself although it speaks HTTP; "
     "135 and other internal services that only answer. Say in the device's notes that you saw them. "
-    "netexec ldap shows whether a domain controller enforces signing: \"Enforced\" is certain, but without a login \"signing:None\" is only a sign (confidence possible).")
+    "netexec ldap shows whether a domain controller enforces signing: \"Enforced\" is certain, but without a login "
+    "\"signing:None\" is only a sign (confidence possible).")
 
 
 # Found on a host, these must have been looked at with a program of their own before

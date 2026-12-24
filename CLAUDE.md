@@ -195,8 +195,7 @@ from `/proc/<pid>/mountinfo`.
   (Original, Arcade), fonts shipped locally.
 - Agents: `enum-agent/ research-agent/ trafficmon-agent/ pcap-analyser-agent/` (stub + manifest or
   hand-written file, `<name>.capabilities`, `<name>.deps`, `context/`).
-- `docs/contributing-agents.md` (how to add an agent in code), `docs/hardening.md` (run-3
-  defences by area), `docs/help/*.md` (user help), `docs/remote-access.md`, `docs/ci.md`.
+- Docs: `contributing-agents.md` (an agent in code), `hardening.md` (run-3 defences), `help/*.md` (user help).
 
 ### How the pieces behave (one line each)
 - **Engagement:** one record (Settings → Engagement, `agenti engagement set`);
@@ -247,7 +246,9 @@ from `/proc/<pid>/mountinfo`.
   brackets; credential values literal; cwd and HOME = a fresh empty temp dir; stderr kept.
   `scope_cidr.network()` is the one IP parser (IPv4-mapped → IPv4). No table, no run.
   The agent is told its programs, with examples, by `recon_programs.briefing` (a tool's
-  description alone names none: 33 runs used only nmap).
+  description alone names none: 33 runs used only nmap). Agenti's own notes on a scan travel as a separate
+  item (`agent_tools.reply(note=)`; a developer message for OpenAI), never inside the output. An agent about to
+  finish is asked for what it left (`recon_runner.not_looked_at`, `session_runner._closing_ask`, at most 4 times).
   Recon-only switches are added, never chosen (netexec, nmap, nikto: `docs/hardening.md`, "Recon-only switches").
 - **Sandbox (file analysis; unchecked programs: the `recon` profile on `private_net.py`'s network):** bubblewrap tmpfs root, files read-only at
   `/in`, no network, empty env (bwrap itself too: it is pid 1 inside, F09), no caps,
@@ -319,9 +320,9 @@ needs the real origin.
 - bwrap applies mounts in order: nothing mounts inside a ro-bind, and anything
   before `--tmpfs /` is hidden. Test sandbox programs through `analyze_file`.
 
-## Current state (2026-12-23)
+## Current state (2026-12-24)
 
-- **Released: 0.1.5**; `main` holds 0.1.6, unreleased, and fast-forwards `agenti-foss/agenti` at a release
+- **Released: 0.1.5**; `main` holds 0.1.6, ready but not released, and fast-forwards `agenti-foss/agenti` at a release
   (GitHub and the hand-signed apt.agenti-foss.org). `agenti-runtime` fetches Claude Code at install (SHA-256 pinned).
 - **Security audits:** three runs, all fixed and released; `docs/help/security-testing.md`
   (a finding is listed only once its fix is released). CodeQL gate: `.github/codeql-reviewed.json`.

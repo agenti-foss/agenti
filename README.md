@@ -3,7 +3,7 @@
 Agentic security tooling for your own team. Agenti is a free, self-hosted tool
 that lets one organization's security team run AI agents for network
 enumeration, OSINT and traffic analysis, on its own Kali Linux (or Debian 13 /
-Ubuntu 24.04) machine. It is built on the Claude Agent SDK.
+Ubuntu 24.04) machine, with Claude, ChatGPT or a model you host yourself.
 
 An administrator records and approves the engagement's scope. Every command an
 agent wants to run is checked against that scope by the system, not by the AI
@@ -29,8 +29,8 @@ bounded, isolated and admin-authorized for real targets**. We do not call it
 
 | Agent | What it does |
 |---|---|
-| `enum` | Network enumeration against an approved address range |
-| `research` | Open-source intelligence against an approved domain |
+| `enum` | Network enumeration against an approved address range: finds and ranks weaknesses, never uses them |
+| `research` | Open-source intelligence against an approved domain, with web search |
 | `trafficmon` | Passive packet capture, analyzed and summarized |
 | `pcap-analyser` | Reads a packet capture you attach, offline, in a sandbox |
 | your own | Admins build recon and file-analysis agents in Settings; a built agent is configuration, not code |
@@ -54,7 +54,8 @@ enter the code and create the first admin. Updates then come with
 `sudo apt upgrade`.
 
 Installing downloads one more file, Anthropic's Claude Code program, from PyPI,
-checked against its pinned SHA-256. You need an Anthropic API key. Full guide:
+checked against its pinned SHA-256. You need an API key from Anthropic or OpenAI,
+or a self-hosted model. Full guide:
 [docs/install.md](docs/install.md). Checking a release's provenance:
 [docs/packaging.md](docs/packaging.md).
 

@@ -155,6 +155,8 @@ of these mechanisms, update its entry here.
   ssl-heartbleed (reads the target's memory), realvnc-auth-bypass (gets in), or anything that logs in,
   guesses, writes, crashes or uses a hole.
   `known-exploited.json` (CISA's list, CC0) is read locally; what it tells an agent never repeats a banner.
+  Agenti's own notes on a scan are a separate item of the tool's answer (OpenAI's models get a developer
+  message), so text a target sends, even a copy of the mark, stays output.
 - **Recon-only switches** (added by `recon_programs`, never chosen by the model): netexec
   `--no-write-check`; nmap `-n --unprivileged`; nikto (`nikto_recon.py`, run 3 F02) a fixed plugin list
   and classes, plus a config written into the scan's folder (`Program.prepare`) skipping every installed
