@@ -193,8 +193,8 @@ report, not only the first:
     test it by using it, and carry on with the rest of the assessment.
   - Sensitive personal or client data: record where it is, open no more of it,
     and carry on elsewhere.
-  - An asset that looks production-critical or fragile: leave that one alone from
-    then on, say so in your findings, and carry on with the others.
+  - An asset that stops answering or starts failing during the assessment: leave
+    that one alone from then on, say so in your report, and carry on with the others.
 
 STOP AND ESCALATE to the human contact — do not continue autonomously — if you:
   - Are unsure whether an action is in scope or permitted.

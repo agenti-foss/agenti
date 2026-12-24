@@ -758,7 +758,8 @@ def briefing(purposes: dict[str, str], unchecked: frozenset | set = frozenset())
     if any(names for _, names in reach):
         L.append("A port scan is only where the work starts: it does not show what a service gives away. Before you finish a "
                  "host, run the first program below for EACH of these it has, and the others where they can add something "
-                 "(only a wish for a light touch, or a fragile device, is a reason not to):")
+                 "(only a wish for a light touch, or a host that stopped answering or began to fail, is a reason not to; "
+                 "how important it looks is not):")
         L += [f"- {what}: {', '.join(names)}" for what, names in reach if names]
         if "netexec" in purposes:
             L.append(_WINDOWS_NOTE)

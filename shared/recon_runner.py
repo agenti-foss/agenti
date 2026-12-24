@@ -366,7 +366,7 @@ def not_looked_at(within: list | None = None) -> str:
     return ("Before you finish: a port scan found these, and nothing made for them was run yet:\n"
             + "\n".join(f"- {address}: {what}. Programs: {', '.join(names)}" for address, what, names in left[:15])
             + "\nRun the first program (or a better one of them) on each now and record what it shows. If you leave one out on "
-              "purpose (a light touch was asked for, a fragile device), say so in your summary. Then conclude again.")
+              "purpose (a light touch was asked for, the host stopped answering), say so in your summary. Then conclude again.")
 
 
 def _equip_subagent(sub, record_tools: tuple) -> tuple:

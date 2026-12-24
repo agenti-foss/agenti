@@ -5,6 +5,18 @@ who authorized the work, the dates, and the scope (networks and domains)
 agents may touch. Every agent shares it, and no agent starts without it.
 Admins edit it in **Settings → Engagement** (or `sudo agenti engagement set --help`).
 
+## Machines that must not be touched
+
+The scope is your decision, and agents take it at its word: an important
+server in scope is assessed like any other machine, and so is a domain
+controller. If a machine must not be touched, put it on the **out of scope**
+list. That list is enforced by the system, not left to the agent. Think of old
+printers, medical devices and industrial controllers: even an ordinary scan can
+freeze some of those.
+
+If a machine stops answering or starts failing during a run, the agent is told
+to leave it alone from then on, say so in the report and carry on with the others.
+
 ## Saving it
 
 Open **Edit engagement**, make your changes and press **Save and close**. You

@@ -196,6 +196,8 @@ try:
     check("it is a real Engagement", isinstance(cidr_eng, ec.Engagement), True)
     prompt = ec.build_system_prompt(cidr_eng)
     check("build_system_prompt works on the view: its kind in, the other kind out", ("10.0.0.0/24 (lab)" in prompt and "acme.example (web)" not in prompt), True)
+    check("an asset is left alone for failing, never for looking important (user, 2026-12-24)",
+          ("stops answering or starts failing" in prompt, "production-critical" in prompt), (True, False))
     empty_kind = ec.engagement_from_record(base(scope={"cidr": {"in_scope": ["10.0.0.0/24"]}}), "domain")
     check("a kind with no entries yields an empty in_scope (callers fail closed)", empty_kind.in_scope, [])
     refuses("unknown kind refused", lambda: ec.engagement_from_record(base(), "ports"), "unknown scope kind")
