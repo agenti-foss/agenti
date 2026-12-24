@@ -84,7 +84,8 @@ const SITE = [
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "doc-shots-"));
   fs.mkdirSync(OUT, { recursive: true });
   const sizesFile = path.join(OUT, "sizes.json");
-  const sizes = fs.existsSync(sizesFile) ? JSON.parse(fs.readFileSync(sizesFile, "utf8")) : {};
+  let sizes = {};
+  try { sizes = JSON.parse(fs.readFileSync(sizesFile, "utf8")); } catch (e) { /* the first time: none yet */ }
   const srv = spawn("python3", [path.join(__dirname, "serve.py"), "--port", String(PORT)], { stdio: ["ignore", "pipe", "inherit"] });
   await new Promise((resolve, reject) => {
     srv.stdout.on("data", (d) => { if (String(d).includes("serving")) resolve(); });
