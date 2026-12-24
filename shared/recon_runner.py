@@ -378,6 +378,10 @@ def not_looked_at(within: list | None = None) -> str:
         L += [f"{'Also, a' if seen else 'Before you finish: a'} port scan found these, and nothing made for them was run yet:",
               *(f"- {address}: {what}. Programs: {', '.join(names)}" for address, what, names in left[:15]),
               "Run the first program (or a better one of them) on each now and record what it shows."]
+    if trouble := run_report.unanswered_trouble(within):
+        L += [f"{'Also, k' if L else 'Before you finish: k'}nown trouble you were told of, and no finding names the port:", *trouble[:15],
+              "For each, compare it with the version you saw. Record it if it fits, with confidence \"likely\" or \"possible\"; if it "
+              "does not, say why in the device's notes. Never try it out."]
     return "\n".join([*L, "If you leave something out on purpose (a light touch was asked for, the host stopped answering), say so in "
                           "your summary. Then give your final summary again, of the whole assessment and not only of this."]) if L else ""
 

@@ -138,6 +138,10 @@ check("versions or a program made for it are", only("nmap -sT -sV 10.0.0.1", "en
 check("...not over a whole network", only("nmap -sT -sV 10.0.0.0/24"), ["10.0.0.1", "10.0.0.2"])
 check("every port asked for: each that answers, until it was done", only("nmap -sV 10.0.0.1 10.0.0.2", all_ports=True), ["10.0.0.1", "10.0.0.2", "10.0.0.3"])
 check("an address the target names and nobody touched", rp.only_seen([], [], all_ports=False, single=[ipaddress.ip_address("10.0.0.9")]), [("10.0.0.9", "nothing")])
+check("a silent address the target names is asked about until its usual ports were looked at", [
+    rp.only_seen([d], [], all_ports=every, single=[ipaddress.ip_address(d.address)]) != [] for d, every in (
+        (_dev("10.0.0.7", top=20, silent=True), False), (_dev("10.0.0.7", top=1000, silent=True), False), (_dev("10.0.0.7", top=1000, silent=True), True),
+        (_dev("10.0.0.7", every=True, silent=True), True))], [True, False, True, False])
 check("a subagent answers for its own hosts", only(within=[ipaddress.ip_network("10.0.0.2/32")]), ["10.0.0.2"])
 
 section("a lookup that would stop before it asked anything is refused with the way that works")

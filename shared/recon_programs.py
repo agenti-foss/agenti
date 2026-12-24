@@ -737,7 +737,8 @@ def only_seen(devices, commands: list[str], *, all_ports: bool, single: list = (
     """(address, what was checked) of the hosts that were seen, not assessed: known
     from a sweep alone, or (`all_ports`) without the every-port scan that was asked for. A
     model at low effort stopped right after its sweep (live, 2026-12-24).
-    `single`: the addresses the target names one by one, scanned or not."""
+    `single`: the addresses the target names one by one: one that is silent or was never
+    scanned is asked about too (a few ports of a firewalled PC say nothing)."""
     close = []
     for c in commands:
         argv = c.split()
@@ -753,9 +754,13 @@ def only_seen(devices, commands: list[str], *, all_ports: bool, single: list = (
         except ValueError:
             continue
         known.add(ip)
-        if d.silent or (within is not None and not any(ip in n for n in within)):
+        if within is not None and not any(ip in n for n in within):
             continue
-        if (all_ports and not d.all_ports) or (not any(ip in n for n in close) and (d.services or not d.ports_checked)):
+        if d.silent:
+            looked = d.all_ports or (not all_ports and max(d.top_ports, sum(hi - lo + 1 for lo, hi in d.port_ranges)) >= 1000)
+            if ip in single and not looked:
+                out.append((d.address, f"{d.ports_checked or 'no ports'}, and nothing came back: add -Pn"))
+        elif (all_ports and not d.all_ports) or (not any(ip in n for n in close) and (d.services or not d.ports_checked)):
             out.append((d.address, d.ports_checked or "no ports"))
     return out + [(str(ip), "nothing") for ip in single if ip not in known]
 

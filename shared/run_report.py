@@ -240,7 +240,7 @@ class Records:
         self.findings: list[Finding] = []
         self.paths: list[AttackPath] = []
         self.path: Path | None = None
-        self.pointed: set[tuple] = set()      # services the agent was told of known trouble with (_pointers)
+        self.pointed: dict[tuple, str] = {}   # (address, "21/tcp", version) -> the known trouble the agent was told of (_pointers)
 
     def __bool__(self) -> bool:
         return bool(self.devices or self.findings or self.paths)
@@ -480,11 +480,23 @@ def _pointers(output: str) -> str:
         for key, s in dev.services.items() if dev else ():
             hits = [] if (dev.address, key, s.version) in RECORDS.pointed else known_exploited.for_service(s.name, s.version)
             if hits:
-                RECORDS.pointed.add((dev.address, key, s.version))
-                L.append(f"- {dev.address} port {key}: " + "; ".join(f"{what} ({cve})" if cve else what for cve, what in hits))
+                said = RECORDS.pointed[(dev.address, key, s.version)] = "; ".join(f"{what} ({cve})" if cve else what for cve, what in hits)
+                L.append(f"- {dev.address} port {key}: {said}")
     return ("\nKnown trouble with this kind of software, from CISA's list of holes attackers use and from releases with a "
             "back door. It says nothing about THIS service yet: compare the version, record what fits (with its CVE), and leave "
             "out what does not:\n" + "\n".join(L[:30])) if L else ""
+
+
+def unanswered_trouble(within: list | None = None) -> list[str]:
+    """The known trouble the agent was told of where no finding names that port:
+    recorded or not is its judgement, but not by forgetting it. The latest word on each port."""
+    last = {(a, key): said for (a, key, _), said in RECORDS.pointed.items()}
+    where = [x for f in RECORDS.findings for x in f.affected]
+
+    def named(address: str, port: str) -> bool:
+        return any(_mentions(x, address) and re.search(rf"(?<![\d.]){port}(?![\d.])", x.replace(address, "")) for x in where)
+    return [f"- {a} port {key}: {said}" for (a, key), said in last.items()
+            if (within is None or any(ipaddress.ip_address(a) in n for n in within)) and not named(a, key.split("/")[0])]
 
 
 def absorb_scan(command: str, output: str) -> str:
