@@ -763,8 +763,9 @@ def briefing(purposes: dict[str, str], unchecked: frozenset | set = frozenset())
         if "netexec" in purposes:
             L.append(_WINDOWS_NOTE)
         if "dig" in purposes:
-            L.append("If one of the hosts is a name server, ask it what the others are called (dig @server -x address, one "
-                     "address per call) and record the names.")
+            L.append("If one of the hosts is a name server, ask it what each OTHER host in your scope is called (dig @server -x "
+                     "address, one address per call), above all one that shows no name or does not answer, and use the "
+                     "names in what you record and in your summary.")
         L.append("Read-only, with no login unless you were given one. Keep nikto and gobuster for servers: they send many "
                  "requests, too many for a phone, TV, printer or smart-home device, or when asked for a light touch.")
     return "\n".join(L) + "\n\n"
