@@ -76,13 +76,13 @@ only.
 **Hashes are not passwords.** If a capture holds a password hash (an NTLM or
 LM hash in a Windows credential dump, for example), the agent reports the
 hash, the account and the frame. Turning a hash back into a password means
-cracking it, which these agents don't do. The **Hash cracker** does: use
+cracking it, which these agents don't do. The **Hash cracker** (a separate package) does: use
 **Send output** to hand it the analyzer's report and the output that holds the
 hashes.
 
 ## The Hash cracker
 
-The hashes usually arrive mixed into other text: a tshark dump, a report, a
+This agent comes in its own package, `agenti-cracker`, sold separately. The hashes usually arrive mixed into other text: a tshark dump, a report, a
 hashdump with noise around it. The cracker first runs **extract_hashes**, which
 picks them out with fixed patterns (Windows pwdump NT and LM, NetNTLMv1/v2,
 Kerberoast, AS-REP, and Unix md5/sha256/sha512crypt and bcrypt). It writes one clean
@@ -99,7 +99,7 @@ sandbox.
 - A wordlist or rules file that isn't there is refused before anything runs,
   with the list of what is. If only `rockyou.txt.gz` exists, an admin unpacks it
   once with `sudo gunzip -k /usr/share/wordlists/rockyou.txt.gz`. Installing
-  the advanced agents package does this too.
+  `agenti-cracker` does this too.
 - hashcat finishing with **Exhausted** means it tried every candidate and
   found nothing new. That is a normal result, not an error.
 

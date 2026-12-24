@@ -1,37 +1,40 @@
 # The engagement
 
-The engagement is your organization's one authorization record: the client,
-who authorized the work, the dates, and the scope (networks and domains)
-agents may touch. Every agent shares it, and no agent starts without it.
-Admins edit it in **Settings → Engagement** (or `sudo agenti engagement set --help`).
+The engagement is your organization's one authorization record: the client, who authorized the
+work, the dates, and the **scope** (networks and domains) agents may touch. Every network agent
+works under it, and none starts without it. Admins edit it in **Settings → Engagement** (or
+`sudo agenti engagement set --help`).
+
+## The scope
+
+![In scope: networks and domains, one per line](images/engagement-scope.webp)
+
+Write one entry per line: an address (`192.0.2.50`), a network (`192.0.2.0/24`) or a domain
+(`example.com`), with a note after it if you like: `192.0.2.0/24 (office)`. An operator can narrow
+it for a run, never widen it.
+
+**Exceptions** below it is the **out of scope** list. It is enforced by the system: an excluded address
+or domain can't be a target, a range that contains one is refused, and no command or page visit may
+reach it.
 
 ## Machines that must not be touched
 
-The scope is your decision, and agents take it at its word: an important
-server in scope is assessed like any other machine, and so is a domain
-controller. If a machine must not be touched, put it on the **out of scope**
-list. That list is enforced by the system, not left to the agent. Think of old
-printers, medical devices and industrial controllers: even an ordinary scan can
-freeze some of those.
+The scope is your decision, and agents take it at its word: an important server in scope is
+assessed like any other machine, and so is a domain controller. **Put anything that must not be
+touched out of scope.** Think of old printers, medical devices and industrial controllers: even an
+ordinary scan can freeze some of those.
 
-If a machine stops answering or starts failing during a run, the agent is told
-to leave it alone from then on, say so in the report and carry on with the others.
+If a machine stops answering or starts failing during a run, the agent is told to leave it alone,
+say so in the report and carry on with the others.
 
 ## Saving it
 
-Open **Edit engagement**, make your changes and press **Save and close**. You
-confirm it's you once (password and 2FA code, or a passkey). The change takes
-effect at once, and it is recorded as approved by you: reports and the history
-say who authorized which scope, and when.
+Press [Edit engagement](button:edit-engagement) in **Settings → Engagement**, make your changes and press **Save and close**. You confirm it's you
+(password and 2FA code, or a passkey). It takes effect at once, approved by you: reports and the
+history say who authorized which scope, and when.
 
-Pressing **Save and close** with nothing changed just closes the window.
-
-The details you save (client, who authorized it, notes, contact) are passed to
-Agenti privately: other accounts on the machine cannot read them from its list
-of running programs.
-
-**Caps, models and prices** (Operational policy) apply at once in every case.
-They are operating limits, not a change to what may be touched.
+If someone else changes it while your window is open, your save is refused, and you redo it on
+the new version. **Caps, models and prices** (Operational policy) also apply at once.
 
 ## A second approver (optional)
 
@@ -83,9 +86,14 @@ it stops and asks to be started again. You can use either, both or neither.
 
 ## Runs already going
 
-A run keeps working as long as the engagement still covers it. A change that
-takes away its cover stops it straight away, and it writes its partial report.
-The confirmation after saving names every run that was stopped and why.
+A run keeps working as long as the engagement still covers it: a note fixed or a scope widened
+doesn't disturb it. **A change that takes away its cover stops it straight away:** its target is no
+longer in scope, the dates have ended, or intrusive testing was switched off for a run that needs
+it. The same goes for narrowing one agent's own scope (Settings → Agents). It writes a partial
+report, and the confirmation after saving names every run that was stopped and why.
+
+After the engagement's last day a run refuses every further action, even if nobody changed
+anything. A traffic capture stops at the end of that day.
 
 ## Domains, exclusions and the research agent
 

@@ -12,7 +12,11 @@
 //
 // render(md, opts) — opts is only for trusted pages (the help docs), never
 // reports: opts.docLink(href) turns a relative link into a same-tab URL (or
-// returns "" to leave it as text), opts.headingId(text) names a heading's id.
+// returns "" to leave it as text), opts.headingId(text) names a heading's id,
+// opts.docImage(src) gives the {src, w, h} of a picture on a line of its own (or
+// null), opts.docButton(name, label) gives the
+// markup of one of the app's own buttons for [label](button:name) (or "").
+// A report never shows a picture: its text is the model's, and one would load.
 const AgentiMarkdown = (() => {
   // Its own copy (this file stands alone, like docx.py), the map built once.
   const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -95,6 +99,7 @@ const AgentiMarkdown = (() => {
     return blocks;
   }
 
+  const PICTURE = /^!\[([^\]\n]{1,300})\]\(([^)\s]{1,200})\)$/;
   const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+?\*\*)|(\[[^\]\n]{1,300}\]\((?:https?:\/\/)[^)\s]{1,2000}\))|((?<![\w*])[*_][^*_\n]+?[*_](?![\w*]))/g;
   const INLINE_DOCS = /(`[^`\n]+`)|(\*\*[^*\n]+?\*\*)|(\[[^\]\n]{1,300}\]\([^)\s]{1,2000}\))|((?<![\w*])[*_][^*_\n]+?[*_](?![\w*]))/g;
 
@@ -130,14 +135,21 @@ const AgentiMarkdown = (() => {
         if (/^https?:\/\//.test(lm[2])) {
           out += `<a href="${esc(lm[2])}" target="_blank" rel="noopener noreferrer">${esc(lm[1])}</a>`;
         } else {
-          const local = o.docLink(lm[2]);
-          out += local ? `<a href="${esc(local)}">${esc(lm[1])}</a>` : esc(lm[1]);
+          const button = lm[2].startsWith("button:") && o.docButton ? o.docButton(lm[2].slice(7), lm[1]) : "";
+          const local = button ? "" : o.docLink(lm[2]);
+          out += button || (local ? `<a href="${esc(local)}">${esc(lm[1])}</a>` : esc(lm[1]));
         }
       } else if (italic) out += `<em>${inline(italic.slice(1, -1), o)}</em>`;
       pos = m.index + m[0].length;
     }
     if (pos < text.length) out += esc(text.slice(pos));
     return out;
+  }
+
+  function figure(text, o) {                 // "" when it is no picture of ours
+    const m = o.docImage && PICTURE.exec(text);
+    const p = m && o.docImage(m[2]);
+    return p ? `<figure class="doc-shot"><a href="${esc(p.src)}" target="_blank" rel="noopener" title="Open it larger"><img class="doc-pic" src="${esc(p.src)}" alt="${esc(m[1])}"${p.w ? ` width="${p.w}" height="${p.h}"` : ""} loading="lazy"></a><figcaption>${esc(m[1])}</figcaption></figure>` : "";
   }
 
   function render(md, opts) {
@@ -159,7 +171,7 @@ const AgentiMarkdown = (() => {
           parts.push(`<h${lv}${id ? ` id="${esc(id)}"` : ""}>${il(b.text)}</h${lv}>`);
           break;
         }
-        case "para": parts.push(KV.test(b.text) ? `<p class="kv-line">${il(b.text)}</p>` : `<p>${il(b.text)}</p>`); break;
+        case "para": parts.push(figure(b.text, o) || (KV.test(b.text) ? `<p class="kv-line">${il(b.text)}</p>` : `<p>${il(b.text)}</p>`)); break;
         case "quote": parts.push(`<blockquote>${il(b.text)}</blockquote>`); break;
         case "ul": parts.push(`<ul>${b.items.map((it) => `<li>${il(it)}</li>`).join("")}</ul>`); break;
         case "ol": parts.push(`<ol>${b.items.map((it) => `<li>${il(it)}</li>`).join("")}</ol>`); break;

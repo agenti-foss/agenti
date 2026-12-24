@@ -61,6 +61,7 @@ or a self-hosted model. Full guide:
 
 ## Documentation
 
+- **Start here:** [How Agenti works](docs/help/how-agenti-works.md), then [launching a run](docs/help/launching-a-run.md)
 - User help: [docs/help/](docs/help/) (also `agenti docs`, the GUI's Docs page
   and [agenti-foss.org](https://agenti-foss.org))
 - Threat model: [docs/threat-model.md](docs/threat-model.md)

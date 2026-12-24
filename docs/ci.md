@@ -6,16 +6,16 @@ run the same checks yourself, and what to do when one fails.
 
 ## What runs
 
-Four jobs, defined in `.github/workflows/ci.yml`:
+The jobs of `.github/workflows/ci.yml` (API routes and CLI verbs are part of **Tests**, GUI behaviour of **GUI views**):
 
 | Job | What it checks |
 |---|---|
 | **Lint** | Python for syntax errors and undefined names; every bash script for syntax and real errors; every GUI script for JavaScript syntax; every `.json` file parses. |
-| **Tests** | Every `shared/test_*.py` suite (about 2,400 checks). None needs root, the vault, the network or the Agent SDK. |
+| **Tests** | Every `shared/test_*.py` suite. None needs root, the vault, the network or the Agent SDK. |
 | **API routes** | `shared/test_api_routes.py` (part of Tests): every one of the web API's routes called once through the real FastAPI app, with agenti-authd and the root bridge stubbed. What each route asks the CLI (argv and stdin) and authd, and what it answers, must match `tests/api/routes.golden.json`, and so must the route table. A refactor of the web routes (`shared/api/routes_*.py`) leaves it identical; an intended change is a diff to read, then `--update`. It needs the API's packages: CI builds a venv from `packaging/runtime/api.lock`; at a desk it uses `~/.local/agenti-tools/api-venv` if present, else it is skipped loudly. |
 | **CLI verbs** | `shared/test_cli_golden.py` (part of Tests): 52 read verbs and 10 write verbs of `shared/agenti`, run for real as "root" in a user namespace (`unshare -rm`, no real privilege) against a fresh copy of `tests/cli/fixture.tar.gz` (a small install's data, made by `tests/cli/make_fixture.py`). Their exit codes, output and the files each write verb touched must match `tests/cli/golden.json` (temp paths and clock values normalized); read verbs must change no file. The net for moving the CLI's inline Python into modules. CI allows user namespaces on its runner (Ubuntu blocks them by default). |
 | **Secrets scan** | The whole git history, looking for API keys, tokens and private keys that were committed by mistake. |
-| **GUI views** | Every page of the web interface in a real browser (the runner's Chrome), at a phone and a desktop width, light and dark, in both skins (108 views). Fails on a script error, a page wider than the screen (it names the elements that stick out), a page that never shows its content, or an API call it has no recorded answer for. Every view is kept as a screenshot: the run's **gui-views** artifact, `index.html` inside. |
+| **GUI views** | Every page of the web interface in a real browser (the runner's Chrome), at a phone and a desktop width, light and dark, in both skins (about 280 views). Fails on a script error, a page wider than the screen (it names the elements that stick out), a page that never shows its content, or an API call it has no recorded answer for. Every view is kept as a screenshot: the run's **gui-views** artifact, `index.html` inside. |
 | **GUI behaviour** | `tests/gui/behaviour.js`, same recorded answers: what the shared pieces do when used. The one question popup (`Agenti.ask`: every answer path, Enter never confirms a destructive question), live feeds and timed re-reads resting in a hidden tab, copy buttons and icons on markup added later, a run page following a run that ends while it is open, in place (persona `fixtures/run-ends.json`), the dashboard's re-read rebuilding only the cards that came or went (`fixtures/dashboard-cards.json`), and the team chat repainting only what a new snapshot changed (`fixtures/team-chat.json`). |
 
 The checks themselves are in one script, `shared/ci.sh`. GitHub only supplies
@@ -71,7 +71,10 @@ shared/ci.sh test     # just tests
 shared/ci.sh gui      # the GUI views and behaviour (once: cd tests/gui && npm ci)
 ```
 
-The GUI views need `node` and Chrome or Chromium (`CHROME=<path>` if it is not
+`ci.sh` needs `ruff`, `shellcheck`, `node` and the `cryptography` package
+(`pip install ruff shellcheck-py cryptography`). A tool you don't have is
+skipped with a loud note on your machine, and counts as a failure on GitHub.
+The GUI views also need Chrome or Chromium (`CHROME=<path>` if it is not
 at `/usr/bin/chromium` or `/usr/bin/google-chrome`); screenshots land in
 `tests/gui/out/index.html`.
 
@@ -95,9 +98,17 @@ again when the visual check says *API call(s) not recorded*, or when a page's
 data changes shape. To check a new page, add it to `pages.json` with the
 element that shows once it has loaded.
 
-It needs `ruff`, `shellcheck`, `node` and the `cryptography` package
-(`pip install ruff shellcheck-py cryptography`). A tool you don't have is
-skipped with a loud note on your machine, and counts as a failure on GitHub.
+## The pictures and buttons in the help
+
+`node tests/gui/doc-shots.js [name ...]` takes them from the same example answers
+(`fixtures/doc-shots.json`), so no picture can hold real data. Each shows one part of a page, drawn at
+three times the pixels, with its natural size in `docs/help/images/sizes.json`. To add one: a line in
+`SHOTS`, then `![what it shows](images/name.webp)` in the page, on a line of its own. Retake them when
+the page they show changes.
+
+A button is not a picture: `[Send](button:send)` draws the app's own, from `docs/help/buttons.json`, which
+`python3 tests/gui/doc-buttons.py` takes from the pages' HTML. `test_help_docs.py` fails when a button no
+longer matches the app, and on a missing or unused picture.
 
 ## When it goes red
 
@@ -122,4 +133,4 @@ its fingerprint to `.gitleaksignore` with a comment saying why it is fake.
 - The lint rules are narrow on purpose (`ruff.toml`): they find real bugs, not
   style. Widen them one rule at a time when you want to.
 - To make a red result actually block a merge, turn on **branch protection** for
-  `main` in the repository settings and require the four jobs.
+  `main` in the repository settings and require these jobs.

@@ -7,10 +7,12 @@ may do.
 
 ## Starting a team
 
-On **Launch**, switch to **Team**, tick the agents, and give each its target. A
-**Focus** is optional ("find out who owns the domain"): it's a hint about what
-that agent should concentrate on. The model and limits are shared by the whole
-team.
+![Choose Team of agents on Launch](images/launch-switch.webp)
+
+On **Launch**, switch to **Team of agents**, tick the agents, and give each its target. A
+**Role** is optional ("find out who owns the domain"): it's a hint about what
+that agent should concentrate on. Each member has its own model, so they can use different AI
+providers; the limits under **Advanced** apply to every member.
 
 ## What each agent knows
 
@@ -26,6 +28,8 @@ A teammate's message reaches an agent **after its next step**, not only when its
 whole task is over, so a question gets an answer while the work is still going.
 
 ## Reading the group chat
+
+![Agents share what they find; your messages are on the right](images/team-chat.webp)
 
 - Your messages are on the right; each agent has its own color.
 - **→ name** means the message is addressed to one teammate. Everyone can still

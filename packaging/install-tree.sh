@@ -168,6 +168,10 @@ gui="$DEST/$LIB/api/gui"
 rm -rf "${gui:?}"
 mkdir -p "$gui"
 cp -r "$SRC/shared/gui/." "$gui/"
+mkdir -p "$gui/help-images"                 # the help pages' pictures, beside the page that shows them
+cp "$SRC"/docs/help/images/*.webp "$gui/help-images/"
+put "$SRC/docs/help/buttons.json" "$LIB/help/buttons.json"
+put "$SRC/docs/help/images/sizes.json" "$LIB/help/images/sizes.json"
 find "$gui" -type f -exec chmod 0644 {} +   # its folders: the 0755 pass over usr/ below
 # Every local script and stylesheet link carries a hash of the whole GUI, so a
 # browser or a CDN can never pair a new page with an old script.

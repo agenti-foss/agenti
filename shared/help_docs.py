@@ -46,6 +46,10 @@ def heading_text(raw: str) -> str:
 TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
 HR = re.compile(r"^\s*(-{3,}|\*{3,}|_{3,})\s*$")
 LINK = re.compile(r"\[([^\]\n]+)\]\([^)\s]+\)")
+# A picture has a line of its own; its description is what search and a terminal get.
+PICTURE = re.compile(r"!\[([^\]\n]{1,300})\]\(images/([a-z0-9-]{1,40}\.webp)\)")
+# One of the app's own buttons, drawn from buttons.json (tests/gui/doc-buttons.py).
+BUTTON = re.compile(r"\[([^\]\n]{1,60})\]\(button:([a-z-]{1,40})\)")
 ITALIC_LINE = re.compile(r"^\*[^*].*\*$")
 
 
@@ -74,12 +78,16 @@ class Page:
     markdown: str
     sections: list
     headings: list
+    pictures: dict = field(default_factory=dict)      # the ones it shows: file -> [width, height]
+    buttons: dict = field(default_factory=dict)       # ...and the app's buttons: name -> how it looks
 
 
 def plain_line(line: str) -> str:
     st = line.strip()
     if not st or HR.match(st) or TABLE_SEP.match(st):
         return ""
+    if m := PICTURE.fullmatch(st):
+        return m.group(1)
     st = re.sub(r"^>\s?", "", st)
     st = re.sub(r"^(?:[-*+]|\d+[.)])\s+", "", st)
     st = LINK.sub(r"\1", st)
@@ -162,6 +170,12 @@ def load(directory: Path) -> list:
         except (ValueError, AttributeError) as e:
             raise DocsError(f"{index} is not valid JSON ({e}).\n"
                             "fix the file, or reinstall it:  sudo apt install --reinstall agenti")
+    def side_file(path: Path) -> dict:          # without it: pictures without a size, buttons as words
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+    sizes, buttons = side_file(directory / "images" / "sizes.json"), side_file(directory / "buttons.json")
     pages = []
     for f in sorted(directory.glob("*.md")):
         if not SLUG_RE.match(f.stem) or f.stem in RESERVED_PAGES:
@@ -175,7 +189,10 @@ def load(directory: Path) -> list:
             except ValueError:
                 info = {}
             info = info if isinstance(info, dict) else {}
-        pages.append(parse(f.stem, f.read_text(encoding="utf-8"), info))
+        page = parse(f.stem, f.read_text(encoding="utf-8"), info)
+        page.pictures = {n: sizes[n] for _, n in PICTURE.findall(page.markdown) if n in sizes}
+        page.buttons = {n: buttons[n] for _, n in BUTTON.findall(page.markdown) if n in buttons}
+        pages.append(page)
     return pages
 
 
@@ -271,7 +288,7 @@ def page_list(pages: list) -> dict:
 
 def page_show(page: Page) -> dict:
     return {"page": page.slug, "title": page.title, "summary": page.summary, "icon": page.icon,
-            "markdown": page.markdown, "headings": page.headings}
+            "markdown": page.markdown, "headings": page.headings, "pictures": page.pictures, "buttons": page.buttons}
 
 
 def print_list(data: dict) -> None:
@@ -324,7 +341,9 @@ def main(argv=None) -> int:
     elif a.cmd == "list":
         print_list(data)
     elif a.cmd == "show":
-        print(data["markdown"].rstrip("\n"))
+        for line in data["markdown"].rstrip("\n").split("\n"):
+            m = PICTURE.fullmatch(line)
+            print(f"[Picture, in the web interface's Docs: {m.group(1)}]" if m else BUTTON.sub(r"[\1]", line))
     else:
         print_search(data)
     return 0

@@ -19,8 +19,9 @@ there are.
 ## What the agent can do with it
 
 The agent can list the files on its run and read text files a piece at a time,
-by line range or by searching. Binary files, such as a packet capture, are listed
-but cannot be opened yet. A tool to analyze captures is the next step.
+by line range or by searching. Binary files, such as a packet capture, are listed,
+but most agents can't open them. For a capture, use the **Pcap analyzer**
+([Analyzing a file](analysing-files.md)): it is made for them.
 
 A file is information, never an instruction. Nothing in a file can widen the
 agent's scope or the programs it may run: those are enforced outside the
@@ -45,4 +46,4 @@ show later exactly which file was analyzed.
 | *that would bring this run's files to …* | The run's files would pass 500 MB. | Take back a waiting file, or start a fresh run. |
 | *the data folder is nearly full* | Less than 1 GB would be left where Agenti keeps its data (the vault, if it is on). | Remove old runs or kept outputs. |
 | *Already waiting for this run* on Launch | Files from an earlier attempt that did not start. | They will go with this run. Remove any you don't want. |
-| A file shows **binary** | The agent can see it but not open it. | Expected for captures, archives and images. |
+| A file shows **binary** | The agent can see it but not open it. | Expected for archives and images. Give a packet capture to the **Pcap analyzer**. |

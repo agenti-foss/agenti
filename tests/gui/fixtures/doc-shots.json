@@ -1,0 +1,1206 @@
+{
+ "_about": "Layered over signed-in.json by serve.py (cookie gui-test=doc-shots): tidy example runs for the pictures on the help pages (doc-shots.js).",
+ "base": "signed-in",
+ "answers": {
+  "GET /agents": {
+   "status": 200,
+   "body": {
+    "vault": "off",
+    "agents": [
+     {
+      "agent": "enum",
+      "scope_kind": "cidr",
+      "category": "cybersecurity",
+      "title": "Network enumeration",
+      "description": "Maps hosts and services on in-scope networks with reviewed recon tools. Never exploits.",
+      "built": null,
+      "tools": [
+       "run_scan",
+       "read_scan"
+      ],
+      "programs": [
+       "nmap",
+       "ping",
+       "dig",
+       "nikto",
+       "gobuster",
+       "whatweb",
+       "enum4linux-ng",
+       "rpcclient",
+       "smbclient",
+       "netexec",
+       "GetUserSPNs.py",
+       "GetNPUsers.py",
+       "sslscan",
+       "ldapsearch",
+       "snmpwalk",
+       "showmount",
+       "nbtscan"
+      ],
+      "unchecked": [],
+      "launch_options": [
+       "all_ports",
+       "subagents"
+      ]
+     },
+     {
+      "agent": "pcap-analyser",
+      "scope_kind": "files",
+      "category": "network-evidence",
+      "title": "Pcap analyzer",
+      "description": "Reads a packet capture you attach and reports hosts, conversations, credentials sent in the clear and anything suspicious. Works offline, in a sandbox.",
+      "built": null,
+      "tools": [
+       "list_files",
+       "analyze_file",
+       "read_output"
+      ],
+      "programs": [
+       "tshark",
+       "capinfos",
+       "suricata"
+      ],
+      "unchecked": [],
+      "launch_options": []
+     },
+     {
+      "agent": "research",
+      "scope_kind": "domain",
+      "category": "research",
+      "title": "OSINT research",
+      "description": "Researches an in-scope domain from its own website and public sources, read-only.",
+      "built": null,
+      "tools": [
+       "fetch_page",
+       "fetch_external",
+       "read_page",
+       "web_search"
+      ],
+      "programs": [
+       "HTTP/HTTPS GET (target)",
+       "HTTP/HTTPS GET (outside sites)",
+       "The AI provider's web search"
+      ],
+      "unchecked": [],
+      "launch_options": []
+     },
+     {
+      "agent": "trafficmon",
+      "scope_kind": "cidr",
+      "category": "network-evidence",
+      "title": "Traffic monitor",
+      "description": "Passively captures and summarizes network traffic for in-scope hosts.",
+      "built": null,
+      "tools": [
+       "list_evidence",
+       "read_evidence",
+       "capture_host"
+      ],
+      "programs": [
+       "tcpdump",
+       "tshark",
+       "suricata",
+       "zeek (optional)"
+      ],
+      "unchecked": [],
+      "launch_options": []
+     }
+    ]
+   }
+  },
+  "GET /dashboard": {
+   "status": 200,
+   "body": {
+    "owner": "b-admin",
+    "vault": "off",
+    "storage": {
+     "encrypted": true,
+     "how": "disk"
+    },
+    "api_key": "set",
+    "providers": {
+     "anthropic": {
+      "label": "Claude (Anthropic)",
+      "key": "set",
+      "ready": true,
+      "base_url": "https://api.anthropic.com/v1"
+     },
+     "openai": {
+      "label": "ChatGPT (OpenAI)",
+      "key": "set",
+      "ready": true,
+      "base_url": "https://api.openai.com/v1"
+     },
+     "local": {
+      "label": "Self-hosted (OpenAI-compatible)",
+      "key": "missing",
+      "ready": false,
+      "base_url": ""
+     }
+    },
+    "slots": [
+     {
+      "agent": "enum",
+      "slot": "b-admin-run-5c1a7e20",
+      "copy": "run-5c1a7e20",
+      "state": "active",
+      "freezer": "thawed",
+      "target": "192.0.2.48/29",
+      "name": "office-network",
+      "team": null,
+      "model": "anthropic:claude-sonnet-5-5",
+      "recent": [
+       {
+        "turn": 5,
+        "tool": "agent:says",
+        "verdict": "text",
+        "summary": "Three devices answered. The Linux server needs a closer look, so I gave it to a helper.",
+        "ts": 1793004100.0
+       }
+      ],
+      "history": [],
+      "live": {
+       "run_id": "run-5c1a7e20",
+       "turn": 5,
+       "findings_count": 3,
+       "phase": "running",
+       "status": "running",
+       "launched_by": "b-admin",
+       "launched_via": "gui",
+       "started": 1793003930.0
+      }
+     },
+     {
+      "agent": "research",
+      "slot": "b-admin-run-3b9d0c11",
+      "copy": "run-3b9d0c11",
+      "state": "active",
+      "freezer": "thawed",
+      "target": "example.com",
+      "name": "public-website",
+      "team": null,
+      "model": "openai:gpt-6.2-sol",
+      "recent": [
+       {
+        "turn": 9,
+        "tool": "agent:says",
+        "verdict": "text",
+        "summary": "The certificate is valid. Next I'm checking the security headers and cookies.",
+        "ts": 1793004100.0
+       }
+      ],
+      "history": [],
+      "live": {
+       "run_id": "run-3b9d0c11",
+       "turn": 9,
+       "findings_count": 2,
+       "phase": "running",
+       "status": "running",
+       "launched_by": "b-admin",
+       "launched_via": "gui",
+       "started": 1793003700.0
+      }
+     },
+     {
+      "agent": "trafficmon",
+      "slot": "b-admin-run-77e2a4f8",
+      "copy": "run-77e2a4f8",
+      "state": "active",
+      "freezer": "thawed",
+      "target": "192.0.2.0/24",
+      "name": "quiet-heron",
+      "team": null,
+      "model": "anthropic:claude-haiku-5-5",
+      "recent": [
+       {
+        "turn": 3,
+        "tool": "agent:says",
+        "verdict": "text",
+        "summary": "The capture is finished. One device still signs in to email without encryption.",
+        "ts": 1793004100.0
+       }
+      ],
+      "history": [],
+      "live": {
+       "run_id": "run-77e2a4f8",
+       "turn": 3,
+       "findings_count": 1,
+       "phase": "running",
+       "status": "running",
+       "launched_by": "b-admin",
+       "launched_via": "gui",
+       "started": 1793003820.0
+      }
+     },
+     {
+      "agent": "enum",
+      "slot": "b-admin-run-0d5e55a2",
+      "copy": "run-0d5e55a2",
+      "state": "inactive",
+      "freezer": "n/a",
+      "target": "192.0.2.0/24",
+      "name": "server-room",
+      "team": null,
+      "model": "anthropic:claude-sonnet-5-5",
+      "recent": [
+       {
+        "turn": 12,
+        "tool": "agent:says",
+        "verdict": "text",
+        "summary": "Finished: one critical problem on the old web server. The report is written.",
+        "ts": 1793004100.0
+       }
+      ],
+      "history": [
+       {
+        "run_id": "run-0d5e55a2",
+        "status": "completed",
+        "reason": "",
+        "findings_count": 4,
+        "started": 1793002660.0,
+        "ended": 1793003220.0,
+        "target": "192.0.2.0/24",
+        "acknowledged": false,
+        "report": "NET-20261222-141000.md"
+       }
+      ],
+      "live": {}
+     }
+    ],
+    "teams": [],
+    "viewer": "b-admin",
+    "mode": "own",
+    "actions": [
+     "launch",
+     "chat",
+     "note",
+     "stop",
+     "pause",
+     "resume",
+     "acknowledge",
+     "hide",
+     "set_model",
+     "outputs_delete"
+    ]
+   }
+  },
+  "GET /agents/research/stream?copy=run-3b9d0c11": {
+   "status": 200,
+   "sse": [
+    [
+     "reset",
+     {
+      "run_id": "run-3b9d0c11"
+     }
+    ],
+    [
+     "status",
+     {
+      "state": "active",
+      "freezer": "thawed",
+      "target": "example.com",
+      "last_report": "",
+      "live": {
+       "run_id": "run-3b9d0c11",
+       "turn": 9,
+       "findings_count": 2,
+       "phase": "running",
+       "status": "running",
+       "launched_by": "b-admin",
+       "launched_via": "gui",
+       "started": 1793003700.0
+      }
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 9,
+      "tool": "agent:says",
+      "verdict": "text",
+      "summary": "The certificate is valid. Next I'm checking the security headers and cookies.",
+      "ts": 1793004100.0
+     }
+    ]
+   ]
+  },
+  "GET /agents/trafficmon/stream?copy=run-77e2a4f8": {
+   "status": 200,
+   "sse": [
+    [
+     "reset",
+     {
+      "run_id": "run-77e2a4f8"
+     }
+    ],
+    [
+     "status",
+     {
+      "state": "active",
+      "freezer": "thawed",
+      "target": "192.0.2.0/24",
+      "last_report": "",
+      "live": {
+       "run_id": "run-77e2a4f8",
+       "turn": 3,
+       "findings_count": 1,
+       "phase": "running",
+       "status": "running",
+       "launched_by": "b-admin",
+       "launched_via": "gui",
+       "started": 1793003820.0
+      }
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 3,
+      "tool": "agent:says",
+      "verdict": "text",
+      "summary": "The capture is finished. One device still signs in to email without encryption.",
+      "ts": 1793004100.0
+     }
+    ]
+   ]
+  },
+  "GET /agents/enum/status?copy=run-5c1a7e20": {
+   "status": 200,
+   "body": {
+    "agent": "enum",
+    "owner": "b-admin",
+    "copy": "run-5c1a7e20",
+    "name": "office-network",
+    "vault": "off",
+    "state": "active",
+    "freezer": "thawed",
+    "target": "192.0.2.48/29",
+    "team": null,
+    "model": "anthropic:claude-sonnet-5-5",
+    "last_report": "",
+    "live": {
+     "run_id": "run-5c1a7e20",
+     "turn": 5,
+     "findings_count": 3,
+     "phase": "running",
+     "status": "running",
+     "launched_by": "b-admin",
+     "launched_via": "gui",
+     "subagents": [
+      {
+       "id": "sub-1",
+       "target": "192.0.2.50",
+       "task": "Assess 192.0.2.50: every open port, the versions behind them, what it is for.",
+       "model": "anthropic:claude-sonnet-5-5",
+       "status": "working",
+       "why": "",
+       "turn": 4,
+       "findings": 2,
+       "started": 1793004000.0,
+       "ended": null,
+       "label": "Linux server",
+       "worst": "critical"
+      },
+      {
+       "id": "sub-2",
+       "target": "192.0.2.51",
+       "task": "Assess 192.0.2.51.",
+       "model": "anthropic:claude-sonnet-5-5",
+       "status": "working",
+       "why": "",
+       "turn": 2,
+       "findings": 0,
+       "started": 1793004000.0,
+       "ended": null,
+       "label": "Media player",
+       "worst": ""
+      },
+      {
+       "id": "sub-3",
+       "target": "192.0.2.52",
+       "task": "Assess 192.0.2.52.",
+       "model": "anthropic:claude-sonnet-5-5",
+       "status": "done",
+       "why": "",
+       "turn": 9,
+       "findings": 1,
+       "started": 1793004000.0,
+       "ended": 1793004090.0,
+       "label": "Printer",
+       "worst": "low"
+      }
+     ],
+     "started": 1793003930.0
+    }
+   }
+  },
+  "GET /agents/enum/stream?copy=run-5c1a7e20": {
+   "status": 200,
+   "sse": [
+    [
+     "reset",
+     {
+      "run_id": "run-5c1a7e20"
+     }
+    ],
+    [
+     "status",
+     {
+      "state": "active",
+      "freezer": "thawed",
+      "target": "192.0.2.48/29",
+      "last_report": "",
+      "live": {
+       "run_id": "run-5c1a7e20",
+       "turn": 5,
+       "findings_count": 3,
+       "phase": "running",
+       "status": "running",
+       "launched_by": "b-admin",
+       "launched_via": "gui",
+       "subagents": [
+        {
+         "id": "sub-1",
+         "target": "192.0.2.50",
+         "task": "Assess 192.0.2.50: every open port, the versions behind them, what it is for.",
+         "model": "anthropic:claude-sonnet-5-5",
+         "status": "working",
+         "why": "",
+         "turn": 4,
+         "findings": 2,
+         "started": 1793004000.0,
+         "ended": null,
+         "label": "Linux server",
+         "worst": "critical"
+        },
+        {
+         "id": "sub-2",
+         "target": "192.0.2.51",
+         "task": "Assess 192.0.2.51.",
+         "model": "anthropic:claude-sonnet-5-5",
+         "status": "working",
+         "why": "",
+         "turn": 2,
+         "findings": 0,
+         "started": 1793004000.0,
+         "ended": null,
+         "label": "Media player",
+         "worst": ""
+        },
+        {
+         "id": "sub-3",
+         "target": "192.0.2.52",
+         "task": "Assess 192.0.2.52.",
+         "model": "anthropic:claude-sonnet-5-5",
+         "status": "done",
+         "why": "",
+         "turn": 9,
+         "findings": 1,
+         "started": 1793004000.0,
+         "ended": 1793004090.0,
+         "label": "Printer",
+         "worst": "low"
+        }
+       ],
+       "started": 1793003930.0
+      }
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 1,
+      "tool": "agent:says",
+      "verdict": "text",
+      "summary": "I'll find out which devices are there first, then look at each one closely.",
+      "ts": 1793003943.0
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 1,
+      "tool": "mcp__recon__run_scan",
+      "verdict": "call",
+      "summary": "nmap -sn 192.0.2.48/29",
+      "ts": 1793003951.0
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 1,
+      "tool": "mcp__recon__run_scan",
+      "verdict": "ok",
+      "summary": "3 hosts up",
+      "ts": 1793003959.0
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 2,
+      "tool": "agent:says",
+      "verdict": "text",
+      "summary": "Three devices answered: a Linux server, a media player and a printer. Each gets a helper of its own.",
+      "ts": 1793003967.0
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 2,
+      "tool": "agent:subagent",
+      "verdict": "started",
+      "summary": "sub-1 · 192.0.2.50 · Linux server",
+      "ts": 1793003975.0
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 2,
+      "tool": "agent:subagent",
+      "verdict": "started",
+      "summary": "sub-2 · 192.0.2.51 · Media player",
+      "ts": 1793003983.0
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 2,
+      "tool": "agent:subagent",
+      "verdict": "started",
+      "summary": "sub-3 · 192.0.2.52 · Printer",
+      "ts": 1793003991.0
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 4,
+      "tool": "agent:finding",
+      "verdict": "critical",
+      "summary": "Critical 9.8 · The file transfer server has a known backdoor · 192.0.2.50 port 21/tcp",
+      "ts": 1793003999.0
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 4,
+      "tool": "agent:subagent",
+      "verdict": "done",
+      "summary": "sub-3 · 192.0.2.52 · 1 finding",
+      "ts": 1793004007.0
+     }
+    ],
+    [
+     "finding",
+     {
+      "turn": 5,
+      "tool": "mcp__recon__wait_for_subagents",
+      "verdict": "call",
+      "summary": "",
+      "ts": 1793004015.0
+     }
+    ]
+   ]
+  },
+  "GET /agents/enum/reports?copy=run-0d5e55a2": {
+   "status": 200,
+   "body": {
+    "reports": [
+     {
+      "name": "NET-20261222-141000.md",
+      "bytes": 6000,
+      "status": "Status: completed"
+     }
+    ]
+   }
+  },
+  "GET /agents/enum/report?copy=run-0d5e55a2&file=NET-20261222-141000.md": {
+   "status": 200,
+   "body": {
+    "report_markdown": "# Assessment Report — Example\n\n**Status:** completed\n**Client:** Example\n**Scope scanned (this run):** 192.0.2.0/24\n**Started:** 2026-12-22 14:00:01 UTC\n**Duration:** 9m 12s\n**Cost:** ~$0.31, an estimate: your provider's bill is the exact amount\n\n## Summary\n\n| Critical | High | Medium | Low | Info |\n|---|---|---|---|---|\n| 1 | 0 | 1 | 1 | 1 |\n\nOne old server needs attention now: it could be taken over without a password. The other devices are in fair shape.\n\n### What to fix first\n\n1. **Critical 9.8** The file transfer server has a known backdoor (192.0.2.50 port 21/tcp). Anyone on the network could take over this server without a password. **Fix:** Replace the file transfer server with a current version.\n\n---\n\n## Findings\n\nOnly the critical and high ones are listed here. What each means, the evidence and the fix are on its device's page.\n\n3 less serious findings are on the devices' pages.\n\n| # | Severity | Finding | Where |\n|---|---|---|---|\n| 1 | **Critical 9.8** | The file transfer server has a known backdoor | 192.0.2.50 port 21/tcp |\n\n_CVSS scores are calculated by Agenti from the agent's own reading of each weakness. They are estimates: for a published CVE, the official score is at nvd.nist.gov._\n\n---\n\n## Possible attack paths\n\n> 2 separate paths, each on its own. How an attacker might combine these weaknesses. This is reasoning, not a test: none of it was tried.\n\n### Attack path 1: From the file transfer server to the database\n\n**In plain English:** An attacker takes over the old server, then reads the database on it.\n**Through:** 192.0.2.50\n\n1. **Initial access:** Use the backdoor in the file transfer server on 192.0.2.50.\n2. **Collection:** Read the database files on the same machine.\n\n### Attack path 2: From the gateway's login page to every device\n\n**In plain English:** Someone who learns the gateway's password can send the whole network's traffic elsewhere.\n**Through:** 192.0.2.1\n\n1. **Initial access:** Sign in on the gateway's web page with a guessed password.\n2. **Impact:** Point every device at another name server.\n\n---\n\n## Devices (6)\n\n| Address | What it is | Open ports | Findings | Worst |\n|---|---|---|---|---|\n| 192.0.2.1 | gateway | 2 | 1 | **Low 3.7** |\n| 192.0.2.10 | files | 2 | — | — |\n| 192.0.2.50 | web-old | 4 | 2 | **Critical 9.8** |\n| 192.0.2.51 | Media player in the meeting room | 1 | — | — |\n| 192.0.2.52 | printer | 2 | 1 | **Info** |\n| 192.0.2.60 | — | 1 | — | — |\n\n# Device 192.0.2.1 · gateway\n\n**IP address:** 192.0.2.1\n**Device name:** gateway\n**Operating system:** Not identified\n**What it is for:** Router\n**Ports checked:** every TCP port (65,535)\n**Open ports:** 2\n\n## Weaknesses on this device\n\n\n### **Low 3.7** 3. The router's settings page is open to everyone\n\n**Where:** 192.0.2.1 port 443/tcp\n**How sure:** Confirmed: the output shows it directly\n\n**In plain English:** Visitors can reach the sign-in page of the router.\n\n**Technical detail:** An administration page answers on 443.\n\n**How to fix it:** Allow it only from the administrators' computers.\n\n**CVSS 3.1:** 3.7 Low `CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:N/A:N`\n\n## Open ports\n\n| Port | Service | Version | What it is |\n|---|---|---|---|\n| 53/tcp | domain | dnsmasq 2.90 | Name lookups (DNS) |\n| 443/tcp | https | — | Encrypted website |\n\n# Device 192.0.2.10 · files\n\n**IP address:** 192.0.2.10\n**Device name:** files\n**Operating system:** Debian 12\n**What it is for:** File server for the office\n**Ports checked:** every TCP port (65,535)\n**Open ports:** 2\n\n## Weaknesses on this device\n\n_None was recorded._\n\n## Open ports\n\n| Port | Service | Version | What it is |\n|---|---|---|---|\n| 22/tcp | ssh | OpenSSH 9.6 | Encrypted remote login |\n| 445/tcp | microsoft-ds | — | Windows file sharing |\n\n# Device 192.0.2.50 · web-old\n\n**IP address:** 192.0.2.50\n**Device name:** web-old\n**Operating system:** Ubuntu 8.04\n**What it is for:** An old web and database server\n**Ports checked:** every TCP port (65,535)\n**Open ports:** 4\n\n## Weaknesses on this device\n\n| # | Severity | Finding | Where |\n|---|---|---|---|\n| 1 | **Critical 9.8** | The file transfer server has a known backdoor | 192.0.2.50 port 21/tcp |\n| 2 | **Medium 5.3** | The database accepts connections from the whole network | 192.0.2.50 port 3306/tcp |\n\n### **Critical 9.8** 1. The file transfer server has a known backdoor\n\n**Where:** 192.0.2.50 port 21/tcp\n**Known as:** CVE-2011-2523\n**How sure:** Likely: the version or behaviour matches a known problem\n\n**In plain English:** Anyone on the network could take over this server without a password.\n\n**Technical detail:** vsftpd 2.3.4 was distributed for a short time with a backdoor.\n\n**Evidence:** `21/tcp open ftp vsftpd 2.3.4`\n\n**How to fix it:** Replace the file transfer server with a current version.\n\n**CVSS 3.1:** 9.8 Critical `CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H`\n\n### **Medium 5.3** 2. The database accepts connections from the whole network\n\n**Where:** 192.0.2.50 port 3306/tcp\n**How sure:** Confirmed: the output shows it directly\n\n**In plain English:** The database answers everyone, so passwords can be guessed.\n\n**Technical detail:** MySQL 5.0.51a listens on every interface.\n\n**How to fix it:** Allow only the web server to connect.\n\n**CVSS 3.1:** 5.3 Medium `CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N`\n\n## Attack paths through this device\n\nDescribed in the main report:\n\n- **Attack path 1: From the file transfer server to the database:** An attacker takes over the old server, then reads the database on it.\n\n## Open ports\n\n| Port | Service | Version | What it is |\n|---|---|---|---|\n| 21/tcp | ftp | vsftpd 2.3.4 | File transfer, usually unencrypted |\n| 22/tcp | ssh | OpenSSH 4.7p1 | Encrypted remote login |\n| 80/tcp | http | Apache httpd 2.2.8 | Website or web service |\n| 3306/tcp | mysql | MySQL 5.0.51a | Database (MySQL) |\n\n# Device 192.0.2.51\n\n**IP address:** 192.0.2.51\n**Operating system:** Not identified\n**What it is for:** Media player in the meeting room\n**Ports checked:** every TCP port (65,535)\n**Open ports:** 1\n\n## Weaknesses on this device\n\n_None was recorded._\n\n## Open ports\n\n| Port | Service | Version | What it is |\n|---|---|---|---|\n| 7000/tcp | rtsp | AirTunes rtspd | Video streaming |\n\n# Device 192.0.2.52 · printer\n\n**IP address:** 192.0.2.52\n**Device name:** printer\n**Operating system:** Not identified\n**What it is for:** Office printer\n**Ports checked:** every TCP port (65,535)\n**Open ports:** 2\n\n## Weaknesses on this device\n\n\n### **Info** 4. The printer takes jobs from anyone\n\n**Where:** 192.0.2.52 port 9100/tcp\n**How sure:** Confirmed: the output shows it directly\n\n**In plain English:** Anyone on the network can print.\n\n**Technical detail:** Raw printing on 9100.\n\n**How to fix it:** Limit printing to the print server.\n\n\n## Open ports\n\n| Port | Service | Version | What it is |\n|---|---|---|---|\n| 80/tcp | http | HP embedded web server | Website or web service |\n| 9100/tcp | jetdirect | — | Network printer |\n\n# Device 192.0.2.60\n\n**IP address:** 192.0.2.60\n**Operating system:** Not identified\n**Ports checked:** every TCP port (65,535)\n**Open ports:** 1\n\n## Weaknesses on this device\n\n_None was recorded._\n\n## Open ports\n\n| Port | Service | Version | What it is |\n|---|---|---|---|\n| 8009/tcp | ajp13 | — | Link between a web server and a Java application |\n\n# Run record\n\n## Run details\n\n**Agent:** enum\n**Model:** claude-sonnet-5-5\n\n---\n\n## Commands executed\n\n| # | Verdict | Command | Raw output |\n|---|---|---|---|\n| 1 | ok | `nmap -sT -sV -p- 192.0.2.0/24` | nmap_1.txt |\n\n---\n\n_Generated by Agenti_\n"
+   }
+  },
+  "GET /agents/enum/engagement": {
+   "status": 200,
+   "body": {
+    "ok": true,
+    "path": "/var/lib/agenti/data/org/engagement.json",
+    "exists": true,
+    "record": {
+     "engagement_id": "NET-2026",
+     "client": "Example Ltd",
+     "authorizing_party": "Jordan Smith",
+     "authorizing_title": "IT manager",
+     "authorization_ref": "LAB",
+     "valid_from": "2026-11-01",
+     "valid_until": "2027-01-31",
+     "emergency_contact": "",
+     "notes": "",
+     "capture_payloads": false,
+     "enabled_capabilities": [],
+     "exploitation_enabled": false,
+     "retention_days": 0,
+     "redact": [],
+     "scope": {
+      "cidr": {
+       "in_scope": [
+        "192.0.2.0/24"
+       ],
+       "out_of_scope": []
+      },
+      "domain": {
+       "in_scope": [
+        "example.com"
+       ],
+       "out_of_scope": []
+      }
+     },
+     "policy": {
+      "allowed_models": [
+       "haiku",
+       "openai:gpt-5.6-terra",
+       "opus",
+       "sonnet"
+      ],
+      "model_prices": {
+       "openai:gpt-5.6-terra": [
+        2,
+        12
+       ]
+      }
+     },
+     "updated_at": 1793786012.8298752,
+     "updated_by": "kali",
+     "updated_via": "cli"
+    },
+    "digest": "7bf820ccff995bf6436e499d1f7437f97e4882eb2b33618f19b3c2af7cc2d4bf",
+    "approval": {
+     "engagement_id": "NET-2026",
+     "digest": "7bf820ccff995bf6436e499d1f7437f97e4882eb2b33618f19b3c2af7cc2d4bf",
+     "approved_by": "kali",
+     "approved_at": 1793784021.163693,
+     "via": "cli"
+    },
+    "view": {
+     "scope_kind": "cidr",
+     "in_scope": [
+      "192.0.2.0/24"
+     ],
+     "out_of_scope": [],
+     "usable": true,
+     "narrowed": false,
+     "agent_in_scope": [],
+     "org_in_scope": [
+      "192.0.2.0/24"
+     ],
+     "error": null
+    },
+    "approval_status": {
+     "approved": true,
+     "current": true,
+     "digest": "7bf820ccff995bf6436e499d1f7437f97e4882eb2b33618f19b3c2af7cc2d4bf",
+     "approved_by": "kali",
+     "approved_at": 1793784021.163693,
+     "reason": "approved by kali (2026-11-04 09:20 UTC)"
+    },
+    "history": [
+     {
+      "ts": 1793784020.8705032,
+      "by": "kali",
+      "via": "cli",
+      "action": "set",
+      "engagement_id": "NET-2026",
+      "digest": "7bf820ccff995bf6436e499d1f7437f97e4882eb2b33618f19b3c2af7cc2d4bf",
+      "created": true,
+      "changed": [
+       "(created)"
+      ]
+     },
+     {
+      "ts": 1793784021.163693,
+      "by": "kali",
+      "via": "cli",
+      "action": "approve",
+      "engagement_id": "NET-2026",
+      "digest": "7bf820ccff995bf6436e499d1f7437f97e4882eb2b33618f19b3c2af7cc2d4bf"
+     },
+     {
+      "ts": 1793786012.8298752,
+      "by": "kali",
+      "via": "cli",
+      "action": "set",
+      "engagement_id": "NET-2026",
+      "digest": "7bf820ccff995bf6436e499d1f7437f97e4882eb2b33618f19b3c2af7cc2d4bf",
+      "created": false,
+      "changed": [
+       "policy"
+      ]
+     }
+    ],
+    "effective_policy": {
+     "max_turns_ceiling": 40,
+     "max_budget_usd_ceiling": 10,
+     "timeout_s_ceiling": 3600,
+     "allowed_models": [
+      "haiku",
+      "openai:gpt-5.6-terra",
+      "opus",
+      "sonnet"
+     ],
+     "model_prices": {
+      "openai:gpt-5.6-terra": [
+       2,
+       12
+      ]
+     }
+    },
+    "pending": null
+   }
+  },
+  "GET /agents/research/engagement": {
+   "status": 200,
+   "body": {
+    "ok": true,
+    "path": "/var/lib/agenti/data/org/engagement.json",
+    "exists": true,
+    "record": {
+     "engagement_id": "NET-2026",
+     "client": "Example Ltd",
+     "authorizing_party": "Jordan Smith",
+     "authorizing_title": "IT manager",
+     "authorization_ref": "LAB",
+     "valid_from": "2026-11-01",
+     "valid_until": "2027-01-31",
+     "emergency_contact": "",
+     "notes": "",
+     "capture_payloads": false,
+     "enabled_capabilities": [],
+     "exploitation_enabled": false,
+     "retention_days": 0,
+     "redact": [],
+     "scope": {
+      "cidr": {
+       "in_scope": [
+        "192.0.2.0/24"
+       ],
+       "out_of_scope": []
+      },
+      "domain": {
+       "in_scope": [
+        "example.com"
+       ],
+       "out_of_scope": []
+      }
+     },
+     "policy": {
+      "allowed_models": [
+       "haiku",
+       "openai:gpt-5.6-terra",
+       "opus",
+       "sonnet"
+      ],
+      "model_prices": {
+       "openai:gpt-5.6-terra": [
+        2,
+        12
+       ]
+      }
+     },
+     "updated_at": 1793786012.8298752,
+     "updated_by": "kali",
+     "updated_via": "cli"
+    },
+    "digest": "7bf820ccff995bf6436e499d1f7437f97e4882eb2b33618f19b3c2af7cc2d4bf",
+    "approval": {
+     "engagement_id": "NET-2026",
+     "digest": "7bf820ccff995bf6436e499d1f7437f97e4882eb2b33618f19b3c2af7cc2d4bf",
+     "approved_by": "kali",
+     "approved_at": 1793784021.163693,
+     "via": "cli"
+    },
+    "view": {
+     "scope_kind": "cidr",
+     "in_scope": [
+      "192.0.2.0/24"
+     ],
+     "out_of_scope": [],
+     "usable": true,
+     "narrowed": false,
+     "agent_in_scope": [],
+     "org_in_scope": [
+      "192.0.2.0/24"
+     ],
+     "error": null
+    },
+    "approval_status": {
+     "approved": true,
+     "current": true,
+     "digest": "7bf820ccff995bf6436e499d1f7437f97e4882eb2b33618f19b3c2af7cc2d4bf",
+     "approved_by": "kali",
+     "approved_at": 1793784021.163693,
+     "reason": "approved by kali (2026-11-04 09:20 UTC)"
+    },
+    "history": [
+     {
+      "ts": 1793784020.8705032,
+      "by": "kali",
+      "via": "cli",
+      "action": "set",
+      "engagement_id": "NET-2026",
+      "digest": "7bf820ccff995bf6436e499d1f7437f97e4882eb2b33618f19b3c2af7cc2d4bf",
+      "created": true,
+      "changed": [
+       "(created)"
+      ]
+     },
+     {
+      "ts": 1793784021.163693,
+      "by": "kali",
+      "via": "cli",
+      "action": "approve",
+      "engagement_id": "NET-2026",
+      "digest": "7bf820ccff995bf6436e499d1f7437f97e4882eb2b33618f19b3c2af7cc2d4bf"
+     },
+     {
+      "ts": 1793786012.8298752,
+      "by": "kali",
+      "via": "cli",
+      "action": "set",
+      "engagement_id": "NET-2026",
+      "digest": "7bf820ccff995bf6436e499d1f7437f97e4882eb2b33618f19b3c2af7cc2d4bf",
+      "created": false,
+      "changed": [
+       "policy"
+      ]
+     }
+    ],
+    "effective_policy": {
+     "max_turns_ceiling": 40,
+     "max_budget_usd_ceiling": 10,
+     "timeout_s_ceiling": 3600,
+     "allowed_models": [
+      "haiku",
+      "openai:gpt-5.6-terra",
+      "opus",
+      "sonnet"
+     ],
+     "model_prices": {
+      "openai:gpt-5.6-terra": [
+       2,
+       12
+      ]
+     }
+    },
+    "pending": null
+   }
+  },
+  "GET /engagement": {
+   "status": 200,
+   "body": {
+    "ok": true,
+    "path": "/var/lib/agenti/data/org/engagement.json",
+    "exists": true,
+    "record": {
+     "engagement_id": "NET-2026",
+     "client": "Example Ltd",
+     "authorizing_party": "Jordan Smith",
+     "authorizing_title": "IT manager",
+     "authorization_ref": "LAB",
+     "valid_from": "2026-11-01",
+     "valid_until": "2027-01-31",
+     "emergency_contact": "",
+     "notes": "",
+     "capture_payloads": false,
+     "enabled_capabilities": [],
+     "exploitation_enabled": false,
+     "retention_days": 0,
+     "redact": [],
+     "scope": {
+      "cidr": {
+       "in_scope": [
+        "192.0.2.0/24"
+       ],
+       "out_of_scope": []
+      },
+      "domain": {
+       "in_scope": [
+        "example.com"
+       ],
+       "out_of_scope": []
+      }
+     },
+     "policy": {
+      "allowed_models": [
+       "haiku",
+       "openai:gpt-5.6-terra",
+       "opus",
+       "sonnet"
+      ],
+      "model_prices": {
+       "openai:gpt-5.6-terra": [
+        2,
+        12
+       ]
+      }
+     },
+     "updated_at": 1793786012.8298752,
+     "updated_by": "kali",
+     "updated_via": "cli"
+    },
+    "digest": "7bf820ccff995bf6436e499d1f7437f97e4882eb2b33618f19b3c2af7cc2d4bf",
+    "approval": {
+     "engagement_id": "NET-2026",
+     "digest": "7bf820ccff995bf6436e499d1f7437f97e4882eb2b33618f19b3c2af7cc2d4bf",
+     "approved_by": "kali",
+     "approved_at": 1793784021.163693,
+     "via": "cli"
+    },
+    "view": null,
+    "approval_status": {
+     "approved": true,
+     "current": true,
+     "digest": "7bf820ccff995bf6436e499d1f7437f97e4882eb2b33618f19b3c2af7cc2d4bf",
+     "approved_by": "kali",
+     "approved_at": 1793784021.163693,
+     "reason": "approved by kali (2026-11-04 09:20 UTC)"
+    },
+    "history": [
+     {
+      "ts": 1793784020.8705032,
+      "by": "kali",
+      "via": "cli",
+      "action": "set",
+      "engagement_id": "NET-2026",
+      "digest": "7bf820ccff995bf6436e499d1f7437f97e4882eb2b33618f19b3c2af7cc2d4bf",
+      "created": true,
+      "changed": [
+       "(created)"
+      ]
+     },
+     {
+      "ts": 1793784021.163693,
+      "by": "kali",
+      "via": "cli",
+      "action": "approve",
+      "engagement_id": "NET-2026",
+      "digest": "7bf820ccff995bf6436e499d1f7437f97e4882eb2b33618f19b3c2af7cc2d4bf"
+     },
+     {
+      "ts": 1793786012.8298752,
+      "by": "kali",
+      "via": "cli",
+      "action": "set",
+      "engagement_id": "NET-2026",
+      "digest": "7bf820ccff995bf6436e499d1f7437f97e4882eb2b33618f19b3c2af7cc2d4bf",
+      "created": false,
+      "changed": [
+       "policy"
+      ]
+     }
+    ],
+    "effective_policy": {
+     "max_turns_ceiling": 40,
+     "max_budget_usd_ceiling": 10,
+     "timeout_s_ceiling": 3600,
+     "allowed_models": [
+      "haiku",
+      "openai:gpt-5.6-terra",
+      "opus",
+      "sonnet"
+     ],
+     "model_prices": {
+      "openai:gpt-5.6-terra": [
+       2,
+       12
+      ]
+     }
+    },
+    "second_approver": "off",
+    "approvers_count": 2,
+    "pending": null,
+    "pending_invalid": null,
+    "platform_default_policy": {
+     "max_turns_ceiling": 40,
+     "max_budget_usd_ceiling": 10.0,
+     "timeout_s_ceiling": 3600,
+     "allowed_models": [
+      "anthropic:*",
+      "haiku",
+      "sonnet",
+      "opus"
+     ]
+    }
+   }
+  },
+  "GET /agents/enum/files?copy=run-0d5e55a2": {
+   "status": 200,
+   "body": {
+    "run": [],
+    "run_dir": null,
+    "pending": [],
+    "limits": {
+     "file_bytes": 104857600,
+     "run_bytes": 524288000,
+     "run_files": 50
+    },
+    "text": "no files attached."
+   }
+  },
+  "GET /agents/enum/findings?n=500&copy=run-0d5e55a2": {
+   "status": 200,
+   "body": [
+    {
+     "turn": 2,
+     "tool": "agent:says",
+     "verdict": "text",
+     "summary": "I'll begin by loading the reconnaissance tools and then systematically assess the in-scope host (192.0.2.50/32) for live services and AD exposure.",
+     "ts": 1793000000.0
+    },
+    {
+     "turn": 3,
+     "tool": "ToolSearch",
+     "verdict": "call",
+     "summary": "query=select:mcp__recon__run_scan,mcp__recon__read_scan,mcp__recon__ask_operator, max_results=5",
+     "ts": 1793000007.0
+    },
+    {
+     "turn": 3,
+     "tool": "operator:message",
+     "verdict": "received",
+     "summary": "[b-admin via api] Use only one quick nmap scan of the top 10 TCP ports on the approved target, then summarize and finish. Do not attempt exploitation.",
+     "ts": 1793000014.0
+    },
+    {
+     "turn": 3,
+     "tool": "ToolSearch",
+     "verdict": "ok",
+     "summary": "",
+     "ts": 1793000021.0
+    },
+    {
+     "turn": 5,
+     "tool": "agent:says",
+     "verdict": "text",
+     "summary": "Understood. I'll run a single quick nmap scan of the top 10 TCP ports on 192.0.2.50 and provide the findings.",
+     "ts": 1793000028.0
+    },
+    {
+     "turn": 6,
+     "tool": "mcp__recon__run_scan",
+     "verdict": "call",
+     "summary": "nmap -sV --top-ports 10 192.0.2.50",
+     "ts": 1793000035.0
+    },
+    {
+     "turn": 6,
+     "tool": "mcp__recon__run_scan",
+     "verdict": "ok",
+     "summary": "Starting Nmap 7.991 ( https://nmap.org ) at 2026-11-04 07:06 -0500 --- error output (exit 1) --- pcap_activate(eth0) FAILED: PF_PACKET sockets not supported - is this WSL1?. Call to pcap_open_live() f…",
+     "ts": 1793000042.0
+    },
+    {
+     "turn": 8,
+     "tool": "agent:says",
+     "verdict": "text",
+     "summary": "The first scan hit a network interface issue. Let me retry with unprivileged mode:",
+     "ts": 1793000049.0
+    },
+    {
+     "turn": 8,
+     "tool": "model_switch",
+     "verdict": "applied",
+     "summary": "claude-sonnet-5",
+     "ts": 1793000056.0
+    },
+    {
+     "turn": 9,
+     "tool": "mcp__recon__run_scan",
+     "verdict": "call",
+     "summary": "nmap --unprivileged -sT -sV --top-ports 10 192.0.2.50",
+     "ts": 1793000063.0
+    },
+    {
+     "turn": 9,
+     "tool": "mcp__recon__run_scan",
+     "verdict": "denied",
+     "summary": "DENIED: option '--unprivileged' is not allowed for nmap. Allowed: --host-timeout --max-parallelism --max-rate --max-retries --max-rtt-timeout --min-parallelism --min-rate --no-stylesheet --open --reas…",
+     "ts": 1793000070.0
+    },
+    {
+     "turn": 11,
+     "tool": "agent:says",
+     "verdict": "text",
+     "summary": "Let me use the TCP connect scan mode which is allowed and doesn't require raw sockets:",
+     "ts": 1793000077.0
+    },
+    {
+     "turn": 12,
+     "tool": "mcp__recon__run_scan",
+     "verdict": "call",
+     "summary": "nmap -sT -sV --top-ports 10 -Pn 192.0.2.50",
+     "ts": 1793000084.0
+    },
+    {
+     "turn": 12,
+     "tool": "mcp__recon__run_scan",
+     "verdict": "ok",
+     "summary": "Starting Nmap 7.991 ( https://nmap.org ) at 2026-11-04 07:06 -0500 Nmap scan report for 192.0.2.50 Host is up (0.00072s latency). PORT STATE SERVICE VERSION 21/tcp open ftp vsftpd 2.3.4 22/tcp open…",
+     "ts": 1793000091.0
+    },
+    {
+     "turn": 12,
+     "tool": "agent:says",
+     "verdict": "text",
+     "summary": "## Findings Summary — 192.0.2.50\n\nPerformed one quick TCP service/version scan of the top 10 Nmap ports, per instruction. Host is reachable.\n\n### Open services\n| Port | Service | Identified version/details |\n|---:|---|---|\n| 21/tcp | FTP | vsftpd 2.3.4 |\n| 22/tcp | SSH | OpenSSH 4.7p1 Debian 8ubuntu1 |\n| 23/tcp | Telnet | Linux telnetd |\n| 25/tcp | SMTP | Postfix smtpd |\n| 80/tcp | HTTP | Apache httpd 2.2.8, DAV/2 |\n| 139/tcp | NetBIOS/SMB | Samba smbd 3.x–4.x; workgroup `WORKGROUP` |\n| 445/tcp | SMB | Samba smbd 3.x–4.x; workgroup `WORKGROUP` |\n\nClosed among the scanned ports: 110/tcp (POP3), 443/tcp (HTTPS), and 3389/tcp (RDP).\n\n### Notable findings\n- **Immediate human review recommended:** FTP reports **vsftpd 2.3.4**, a version widely associated with a historically backdoored distribution. I did not attempt to validate, exploit, or otherwise interact with this condition.\n- **Cleartext remote administration exposure:** Telnet is available on TCP/23. Telnet does not protect credentials or session traffic in transit and should be disabled or replaced with SSH.\n- **Legacy service stack:** The identified OpenSSH, Apache, Samba, and FTP versions are substantially dated. Confirm patch/support status and restrict access to only necessary trusted networks.\n- **SMB exposure:** SMB/NetBIOS is externally reachable on 139/445 and advertises the `WORKGROUP` workgroup. No AD domain exposure was identified in this limited scan.\n\nHost identification returned: `metasploitable.localdomain`, with Unix/Linux indicated.\n\nNo exploitation, credential attempts, payload capture, or additional enumeration was performed.",
+     "ts": 1793000098.0
+    }
+   ]
+  },
+  "GET /agents/enum/history?n=50&copy=run-0d5e55a2": {
+   "status": 200,
+   "body": [
+    {
+     "run_id": "run-0d5e55a2",
+     "status": "completed",
+     "reason": "",
+     "findings_count": 4,
+     "ended": 1793003220.0,
+     "acknowledged": false,
+     "report": "NET-20261222-141000.md",
+     "started": 1793002660.0
+    }
+   ]
+  },
+  "GET /agents/enum/status?copy=run-0d5e55a2": {
+   "status": 200,
+   "body": {
+    "agent": "enum",
+    "owner": "b-admin",
+    "copy": "run-0d5e55a2",
+    "name": "server-room",
+    "vault": "off",
+    "state": "inactive",
+    "freezer": "n/a",
+    "target": "192.0.2.0/24",
+    "team": null,
+    "model": "anthropic:claude-sonnet-5-5",
+    "last_report": "/var/lib/agenti/data/org/enum/instances/b-admin.run-0d5e55a2/reports/report-1.md",
+    "live": {
+     "run_id": "run-0d5e55a2",
+     "phase": "finished",
+     "status": "completed",
+     "turn": 12,
+     "findings_count": 4,
+     "launched_by": "b-admin",
+     "launched_via": "gui"
+    }
+   }
+  }
+ }
+}

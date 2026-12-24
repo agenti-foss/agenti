@@ -69,7 +69,7 @@ by_slug = {p.slug: p for p in pages}
 broken = []
 for p in pages:
     for target in re.findall(r"\]\(([^)\s]+)\)", p.markdown):
-        if target.startswith(("http://", "https://")):
+        if target.startswith(("http://", "https://", "images/", "button:")):
             continue
         m = re.match(r"^([a-z0-9-]+)\.md(?:#([a-z0-9-]+))?$", target)
         if not m or m.group(1) not in by_slug:
@@ -77,6 +77,24 @@ for p in pages:
         elif m.group(2) and m.group(2) not in {h["anchor"] for h in by_slug[m.group(1)].headings}:
             broken.append(f"{p.slug} -> {target} (no such section)")
 check("every link between help pages resolves (page and section)", broken, [])
+shown = [n for p in pages for _, n in hd.PICTURE.findall(p.markdown)]
+check("every picture is written in the one form the pages show", sum(p.markdown.count("](images/") for p in pages), len(shown))
+sizes = json.loads((HELP / "images" / "sizes.json").read_text())
+check("the pictures shown are the pictures there, each with its size",
+      (sorted(set(shown)), sorted(set(shown))), (sorted(f.name for f in (HELP / "images").glob("*.webp")), sorted(sizes)))
+check("...sharp (three pixels for one), and small files",
+      [n for n in sizes if not (HELP / "images" / n).read_bytes()[8:12] == b"WEBP" or (HELP / "images" / n).stat().st_size > 150_000], [])
+check("a picture is its description in search, a button its name",
+      [hd.plain_line(x) for x in ("![The console](images/a.webp)", "| [Pause](button:pause) | **Pause:** stops |")], ["The console", "Pause Pause: stops"])
+import importlib.util  # noqa: E402
+_spec = importlib.util.spec_from_file_location("doc_buttons", REPO / "tests" / "gui" / "doc-buttons.py")
+_buttons = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_buttons)
+check("the buttons are the app's own, as they are now (else: python3 tests/gui/doc-buttons.py)", json.loads((HELP / "buttons.json").read_text()), _buttons.extract())
+pressed = [(p.slug, label, n) for p in pages for label, n in hd.BUTTON.findall(p.markdown)]
+check("every button in a page is one of them, under its own name", [x for x in pressed if _buttons.extract().get(x[2], {}).get("label") != x[1]], [])
+check("...and none is there for nothing", sorted({n for _, _, n in pressed}), sorted(_buttons.BUTTONS))
+check("a page gives its pictures' sizes", all(p.pictures.keys() == {n for _, n in hd.PICTURE.findall(p.markdown)} for p in pages), True)
 dupes = [p.slug for p in pages
          if len([h["anchor"] for h in p.headings if h["anchor"]]) != len({h["anchor"] for h in p.headings if h["anchor"]})]
 check("section anchors are unique within each page", dupes, [])

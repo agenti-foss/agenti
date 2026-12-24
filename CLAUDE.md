@@ -326,6 +326,7 @@ needs the real origin.
   (GitHub and the hand-signed apt.agenti-foss.org). `agenti-runtime` fetches Claude Code at install (SHA-256 pinned).
 - **Security audits:** three runs, all fixed and released; `docs/help/security-testing.md`
   (a finding is listed only once its fix is released). CodeQL gate: `.github/codeql-reviewed.json`.
+- **Help pages:** their pictures (`tests/gui/doc-shots.js`) and buttons (`doc-buttons.py`) come from the app: `docs/ci.md`.
 - **Docs search** (`js/docs.js`): the website's `static/docs.js` is a port: change both.
 - **Plugins:** `agenti-exploit` / `agenti-cracker` (`packaging/plugins/<agent>.conf`); plugin API 2
   (`docs/open-core-split.md`); `test_plugin_isolation.py` proves the core alone. Core AGPL-3.0; those

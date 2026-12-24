@@ -2389,6 +2389,12 @@ mark.docs-mark.docs-mark-on {
 }
 .docs-article { padding: var(--space-6); }
 .docs-article :is(h2, h3, h4) { scroll-margin-top: calc(var(--nav-h, 59px) + 20px); border-radius: 6px; }
+.doc-shot { margin: var(--space-4) 0 var(--space-5); }
+.doc-shot a { display: inline-block; max-width: 100%; text-decoration: none; }
+.doc-pic { display: block; max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-sm, none); }
+.doc-shot figcaption { margin-top: var(--space-2); font-size: .85rem; color: var(--text-dim); }
+.doc-btn { display: inline-flex; align-items: center; gap: 7px; margin: 2px 1px; vertical-align: middle; cursor: default; pointer-events: none; white-space: nowrap; }
+.docs-article td:has(.doc-btn), .docs-article td:has(.doc-btn) ~ td { vertical-align: middle; }
 .docs-article .docs-target { animation: docs-flash 1.8s var(--ease); }
 @keyframes docs-flash {
   0%, 35% { background: var(--accent-soft); box-shadow: 0 0 0 6px var(--accent-soft); }

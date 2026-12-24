@@ -116,7 +116,17 @@ document.addEventListener("DOMContentLoaded", () => {
         const m = /^([a-z0-9][a-z0-9-]{0,63})\.md(#[a-z0-9-]+)?$/.exec(href);
         return m ? `docs.html?page=${m[1]}${m[2] || ""}` : "";
       };
-      article.innerHTML = AgentiMarkdown.render(d.markdown, { docLink, headingId });
+      // The app's own button, from its own markup (buttons.json, shipped beside the pages): to look at, not to press.
+      const docButton = (key, label) => {
+        const b = (d.buttons || {})[key];
+        return b ? `<span class="${esc(b.class)} doc-btn"${b.icon_only ? ` role="img" aria-label="${esc(label)}"` : ""}>${b.svg}${b.icon_only ? "" : `<span>${esc(b.label)}</span>`}</span>` : "";
+      };
+      const docImage = (src) => {
+        const m = /^images\/([a-z0-9-]{1,40}\.webp)$/.exec(src);
+        const [w, h] = (m && (d.pictures || {})[m[1]]) || [];
+        return m ? { src: `help-${src}`, w, h } : null;
+      };
+      article.innerHTML = AgentiMarkdown.render(d.markdown, { docLink, headingId, docImage, docButton });
       view.hidden = false;
       hlTerms = termsOf(params.get("hl"));
       highlight(hlTerms);

@@ -5,7 +5,7 @@
       "icon": "key"
     },
     "agent-page": {
-      "summary": "Following a run: status, messages, notes, controls and subagents.",
+      "summary": "Watching a run, talking to it, what each button does, subagents, and what to do when it has finished.",
       "icon": "activity"
     },
     "analysing-files": {
@@ -21,7 +21,7 @@
       "icon": "building"
     },
     "engagement": {
-      "summary": "The engagement: saving it, the optional second approver, intrusive testing, and runs already going.",
+      "summary": "The engagement: saving it, machines that must not be touched, the optional second approver, intrusive testing, and runs already going.",
       "icon": "shield"
     },
     "finding-help": {
@@ -41,7 +41,7 @@
       "icon": "file"
     },
     "private-dashboards": {
-      "summary": "Who can see which runs.",
+      "summary": "Your runs at a glance: what a card shows, Task History and Outputs, and who can see what.",
       "icon": "lock"
     },
     "security-testing": {
@@ -71,6 +71,14 @@
     "api-keys": {
       "summary": "How the AI provider keys are encrypted, and unlocking them after a restart.",
       "icon": "key"
+    },
+    "launching-a-run": {
+      "summary": "Step by step: the agent, the target, the model, and what every option means.",
+      "icon": "send"
+    },
+    "how-agenti-works": {
+      "summary": "Start here: the idea in five steps, what keeps a run within bounds, and the words you will see.",
+      "icon": "book"
     }
   }
 }

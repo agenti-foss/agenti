@@ -16,7 +16,7 @@ Four kinds exist today, all on one shared harness:
 | Agent | Kind | Scope | Tools |
 |---|---|---|---|
 | `enum`, a recon agent built in the GUI | recon, data-driven (`manifest.json` + a 3-line stub over `shared/recon_runner.py`) | CIDR | `run_scan`, `read_scan` |
-| a file-analysis agent built in the GUI (e.g. the Pcap analyzer) | analysis, data-driven (`manifest.json` + a stub over `shared/analysis_runner.py`) | the run's attached files | `analyze_file`, `read_output` |
+| `pcap-analyser`, a file-analysis agent built in the GUI | analysis, data-driven (`manifest.json` + a stub over `shared/analysis_runner.py`) | the run's attached files | `analyze_file`, `read_output` |
 | `research` | hand-written | domain | `fetch_page`, `read_page`, `web_search`, `fetch_external` |
 | `trafficmon` | hand-written | CIDR | `list_evidence`, `read_evidence`, `capture_host` |
 
@@ -49,7 +49,7 @@ This writes `<name>-agent/` with a runnable skeleton and one stub tool. Read
 
 ## What must keep holding
 
-These are the project's invariants (CLAUDE.md §1). A pull request that weakens
+These are the project's invariants (`CLAUDE.md`, "Safety invariants"). A pull request that weakens
 one will not be merged:
 
 1. The validated allow-list tool is the agent's **only** network path. No raw
@@ -74,7 +74,7 @@ tests for:
 - a descriptor check (`shared/test_capabilities.py`) so the Tools &
   permissions panel shows what your agent can really do.
 
-Run everything: `for t in shared/test_*.py; do python3 $t || echo FAIL $t; done`.
+Run everything: `bash shared/ci.sh all`.
 
 ## Deploy
 
@@ -90,8 +90,8 @@ sudo ./shared/deploy.sh --verify # = sudo agenti verify
 A new shipped agent also goes into `OPEN_AGENTS` in `packaging/install-tree.sh`
 (its `<name>.deps` becomes the package's Recommends).
 
-Then set and approve the organization's engagement (`agenti ... engagement
-set`), and launch with `agenti ... <name> start -t <target> --model <model>`.
+Then set the organization's engagement (`sudo agenti engagement set`), and launch with
+`sudo agenti <name> start -t <target> --model <model>`.
 
 ## Adding a program to the recon kind
 

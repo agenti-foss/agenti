@@ -1,0 +1,102 @@
+{
+ "launch-agents.webp": [
+  658,
+  378
+ ],
+ "launch-target.webp": [
+  578,
+  145
+ ],
+ "launch-model.webp": [
+  578,
+  236
+ ],
+ "launch-options.webp": [
+  578,
+  199
+ ],
+ "launch-extras.webp": [
+  578,
+  223
+ ],
+ "launch-advanced.webp": [
+  578,
+  148
+ ],
+ "launch-switch.webp": [
+  303,
+  41
+ ],
+ "model-menu.webp": [
+  380,
+  394
+ ],
+ "card-running.webp": [
+  476,
+  308
+ ],
+ "card-finished.webp": [
+  476,
+  308
+ ],
+ "run-console.webp": [
+  558,
+  402
+ ],
+ "run-message.webp": [
+  558,
+  103
+ ],
+ "model-chip.webp": [
+  177,
+  31
+ ],
+ "run-subagents.webp": [
+  430,
+  233
+ ],
+ "btn-subagents.webp": [
+  238,
+  30
+ ],
+ "report-counts.webp": [
+  622,
+  89
+ ],
+ "report-list.webp": [
+  296,
+  400
+ ],
+ "report-finding.webp": [
+  602,
+  404
+ ],
+ "report-path.webp": [
+  602,
+  202
+ ],
+ "team-chat.webp": [
+  558,
+  455
+ ],
+ "setup-provider.webp": [
+  450,
+  187
+ ],
+ "provider-card.webp": [
+  608,
+  241
+ ],
+ "engagement-scope.webp": [
+  588,
+  116
+ ],
+ "builder-kind.webp": [
+  558,
+  182
+ ],
+ "sign-in.webp": [
+  350,
+  201
+ ]
+}

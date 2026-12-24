@@ -2,6 +2,8 @@
 
 *For everyone who signs in to Agenti.*
 
+![The sign-in page](images/sign-in.webp)
+
 ## The short version
 
 - Sign in with your **username and password**, then the **6-digit code** from your

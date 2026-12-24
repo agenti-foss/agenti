@@ -37,7 +37,7 @@ section, that mentions what you are looking for.
 The same pages and the same search work on the Agenti host. No root is needed.
 
 - `agenti docs` lists every page, with its summary.
-- `agenti docs signing-in` prints one page.
+- `agenti docs signing-in` prints one page (a picture becomes a line that says what it shows).
 - `agenti docs search passkey` searches every page.
 
 Add `--json` to any of them for output a script can read.

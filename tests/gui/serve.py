@@ -40,9 +40,10 @@ HEADERS = {"Content-Security-Policy": "frame-ancestors 'self'", "X-Frame-Options
 # request is looked up here, never turned into a path itself.
 TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
          ".png": "image/png", ".woff2": "font/woff2", ".woff": "font/woff", ".json": "application/json",
-         ".ico": "image/x-icon", ".txt": "text/plain"}
+         ".ico": "image/x-icon", ".webp": "image/webp", ".txt": "text/plain"}
 FILES = {"/" + f.relative_to(GUI).as_posix(): f for f in GUI.rglob("*") if f.is_file()}
 FILES["/"] = GUI / "index.html"
+FILES.update({f"/help-images/{f.name}": f for f in (HERE.parent.parent / "docs" / "help" / "images").glob("*.webp")})   # as install-tree.sh puts them
 MISSES: list = []
 _lock = threading.Lock()
 

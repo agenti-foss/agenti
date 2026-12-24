@@ -10,6 +10,9 @@
 - Problems are fixed **before** they are described here. The first two audits'
   findings were fixed before release 0.1.0; the third audit's are fixed in
   **0.1.5**: if you run an earlier version, upgrade (below).
+- What was added since (0.1.6: helpers, web search, agents with unchecked programs, unlocking the
+  vault in the browser) has its own tests and was tried on real machines, but has **not had a full audit
+  yet**.
 - Found something yourself? See **Reporting a problem** below.
 
 ## What is checked

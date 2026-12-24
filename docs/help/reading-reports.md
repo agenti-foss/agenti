@@ -4,6 +4,8 @@ Every run writes a report, however it ends. It opens with the result and keeps t
 technical record for the end, so you can stop reading where you have what you need.
 The page, the PDF and the Word file are the same report.
 
+![How many problems of each severity, at the top of the report](images/report-counts.webp)
+
 ## What is in it
 
 A report on several devices has a page for each, so the main report stays short:
@@ -11,13 +13,23 @@ A report on several devices has a page for each, so the main report stays short:
 | Page | What it tells you |
 |---|---|
 | **Main report** | How many problems of each severity, a few sentences in plain English and **What to fix first**. Then a list of the critical and high findings, the possible attack paths, and a table of every device. |
-| **A page for each device** | Its address, name, operating system, what it seems to be for and which ports were checked. Then every weakness on it with the technical detail, the attack paths that go through it, and every open port. For a research run: a page for each website it read. |
+| **A page for each device** | Its address, name, operating system, what it seems to be for and which ports were checked. Then every weakness on it with the technical detail, the attack paths that go through it, and every open port. A device that gave no name itself may be named by a name server in the scope. For a research run: a page for each website it read. |
 | **Run record** | Who authorized the run, the model, every command it ran or was refused, the raw output files and the instructions it had. |
 
-The list beside the report opens any page, with the devices that need attention first. The list and
-the report each scroll on their own under the mouse; anywhere else, the whole page scrolls. On a phone
-it is one button at the top. A row in the main report's tables opens that device too. The PDF and the
-Word file have every page, each on a new sheet.
+The list beside the report opens any page. Devices that need attention come first:
+
+![The list of pages in a report](images/report-list.webp)
+
+A row in the main report's tables opens that device too. On a phone the list is one button at the top.
+
+## Saving and sharing
+
+| Button | What it does |
+|---|---|
+| [Save as PDF](button:save-pdf) | Every page of the report, each on a new sheet |
+| [Download .docx](button:docx) | The same as a Word file |
+| [Keep this report](button:keep) | Puts a copy in your Outputs, where it stays until you delete it |
+| [Send output to another agent](button:send-output) | Hands it to another agent |
 
 A report on a single device is one page with all of this, and its run record.
 
@@ -25,8 +37,9 @@ A run that recorded nothing shows the agent's own text under **Findings** instea
 
 ## A finding
 
-Each card answers the same questions: where it is, how sure the agent is, what it means **in
-plain English**, the technical detail, the evidence, how to fix it, and its CVSS score.
+![One finding](images/report-finding.webp)
+
+Every finding answers the same questions, in the same order.
 
 **How sure** matters as much as the severity:
 
@@ -59,6 +72,8 @@ could be read or changed) and Agenti calculates the score from that, with CVSS 3
 
 ## Possible attack paths
 
+![One way an attacker might combine weaknesses](images/report-path.webp)
+
 Each path has its own box, numbered when there are several; one path doesn't depend on another.
 These are reasoning, not a test. The network enumeration agent never tries any of it: it looks,
 and never exploits. Use them to see which single fix breaks the most paths. If a run found
@@ -70,6 +85,11 @@ something critical or high and the agent worked no path out, the report says so.
 the common ports. To look at all 65,535, tick **Scan every port** on Launch (or add `--all-ports`
 at a terminal). It takes longer, and finds services hiding in unusual places. If the run ends
 before every host is done, the report names the ones left.
+
+## What was not checked
+
+The summary says what the agent left out, and why. A device that never answered is listed as **No
+answer**: it may be switched off, or a firewall drops everything. That is not the same as safe.
 
 ## A website's security checks
 

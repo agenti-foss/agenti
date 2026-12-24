@@ -8,7 +8,7 @@
   Agenti has been released. It only reports. **Nothing is downloaded or installed.**
 - It is **off by default**. Until you allow it, Agenti never contacts GitHub, and the
   button just shows you the command to allow it.
-- To install an update, run on the host: `sudo apt update && sudo apt install --only-upgrade agenti`.
+- To install an update, run on the host: `sudo apt update && sudo apt upgrade`.
 
 ## Turning it on or off
 
