@@ -2708,6 +2708,7 @@
   },
   "GET /docs/{page}": {
    "answer": {
+    "buttons": {},
     "headings": [
      {
       "anchor": "",
@@ -2723,6 +2724,7 @@
     "icon": "",
     "markdown": "# Installing\n\nShort page for the route test.\n\n## First run\n\nOpen the setup page and enter the setup code.\n",
     "page": "installing",
+    "pictures": {},
     "summary": "Short page for the route test.",
     "title": "Installing"
    },

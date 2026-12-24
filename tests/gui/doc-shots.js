@@ -67,6 +67,7 @@ const SHOTS = [
 // The website's: one large view for its opening, and closer ones beside the text.
 const SITE = [
   { name: "report", path: REPORT, ready: ".sev-counts", w: 1180, whole: 740 },
+  { name: "report-phone", path: REPORT, ready: ".sev-counts", el: ".rp-page:not(.rp-off) .sev-counts", w: 390, whole: 620, from: 268 },
   { name: "launch", ...LAUNCH, el: ["#target-field", "#subagents-field"], pad: 16, w: 640 },
   { name: "console", path: RUN, ready: "#ag-sub-btn .sub-count", el: "#ag-feed", h: 402, top: true, pad: 0 },
   { name: "finding", path: `${REPORT}#page=192.0.2.50`, ready: ".rp-page:not(.rp-off) .finding", el: ".rp-page:not(.rp-off) .finding", w: 940, pad: 0 },
@@ -113,7 +114,7 @@ const SITE = [
         const width = Math.ceil(Math.max(...b.map((r) => r.x + r.width)) + pad) - x;
         const height = Math.min(Math.ceil(Math.max(...b.map((r) => r.y + r.height)) + pad) - y, s.h || 1e4);
         await page.mouse.move(0, 0);
-        const clip = s.whole ? { x: 0, y: 0, width: s.w, height: s.whole } : { x, y, width, height };
+        const clip = s.whole ? { x: 0, y: s.from || 0, width: s.w, height: s.whole } : { x, y, width, height };
         const png = await page.screenshot({ path: path.join(tmp, `${s.file}.png`), clip });
         const size = [png.readUInt32BE(16), png.readUInt32BE(20)].map((n) => Math.round(n / 3));      // what was really drawn
         sizes[`${s.file}.webp`] = size;
