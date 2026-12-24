@@ -383,7 +383,7 @@ def not_looked_at(within: list | None = None) -> str:
               "For each, compare it with the version you saw. Record it if it fits, with confidence \"likely\" or \"possible\"; if it "
               "does not, say why in the device's notes. Never try it out."]
     return "\n".join([*L, "If you leave something out on purpose (a light touch was asked for, the host stopped answering), say so in "
-                          "your summary. Then give your final summary again, of the whole assessment and not only of this."]) if L else ""
+                          "your summary. " + run_report.SUMMARY_AGAIN]) if L else ""
 
 
 def _equip_subagent(sub, record_tools: tuple) -> tuple:

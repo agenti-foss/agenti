@@ -967,6 +967,11 @@ def sections(findings_text: str | None, *, note=None) -> tuple[list[str], list[s
     return main, pages
 
 
+# A follow-up's answer replaces the summary, and once opened with the follow-up (live, 2026-12-24).
+SUMMARY_AGAIN = ("Then give your final summary again, complete, for a reader who sees only that: the whole assessment, the most "
+                 "important result first, and nothing about having been asked this.")
+
+
 def missing_paths() -> str:
     """What to ask an agent that ends with serious findings and no attack path;
     "" when there is nothing to ask."""
@@ -976,8 +981,7 @@ def missing_paths() -> str:
     return ("Before you finish: the report's Possible attack paths section is still empty. For the critical and high "
             f"findings ({_first([f'{f.title} on {f.affected[0]}' for f in serious], 12)}), record how an attacker might "
             "chain them with record_attack_path: one path for each vulnerable device, plus one across devices if they "
-            "connect. Reasoning only, from what you have: scan nothing more and try none of it. Then give your final "
-            "summary again.")
+            "connect. Reasoning only, from what you have: scan nothing more and try none of it. " + SUMMARY_AGAIN)
 
 
 # The run's facts that wait in "Run details"; a reader gets the others at once.
