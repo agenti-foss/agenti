@@ -32,6 +32,7 @@ with no rules here cannot run, and the refusal says so.
 """
 from __future__ import annotations
 
+import ipaddress
 import re
 import shlex
 from dataclasses import dataclass, field
@@ -673,6 +674,56 @@ _REACH_FOR = (
     ("a printer, switch, router or server, for SNMP (udp 161, which nmap cannot see here)", ("snmpwalk",)),
     ("a VPN gateway (500)", ("ike-scan",)),
 )
+
+
+# Found on a host, these must have been looked at with a program of their own before
+# the host is done: (the _REACH_FOR group, its ports, its services as nmap names them).
+_MUST_LOOK = (
+    (0, {139, 445}, r"netbios-ssn|microsoft-ds"),
+    (1, {88}, r"kerberos"),
+    (2, set(), r"(ssl/)?https?(-|$)"),
+    (5, {2049}, r"nfs"),
+)
+_NOT_A_SITE = {593, 5985, 5986, 47001}     # Windows' own services that speak HTTP
+
+
+def not_looked_at(devices, commands: list[str], programs, within: list | None = None) -> list[tuple[str, str, list[str]]]:
+    """(address, what it has, the programs for it) where a port scan found a service
+    and nothing made for it was run: a model told to look still often stops at
+    nmap (live, 2026-12-23). `commands`: what ran; `within`: only these networks."""
+    ran = []
+    for c in commands:
+        argv = c.split()
+        nets = [n for t in argv[1:] for n in _nets(t)]
+        ran.append((program_for(argv[0]).name if argv and program_for(argv[0]) else "", c, nets))
+    out = []
+    for d in devices:
+        try:
+            ip = ipaddress.ip_address(d.address)
+        except ValueError:
+            continue
+        if within is not None and not any(ip in n for n in within):
+            continue
+        mine = [(p, c) for p, c, nets in ran if any(ip in n for n in nets)]
+        for group, ports, names in _MUST_LOOK:
+            what, made_for = _REACH_FOR[group]
+            have = [n for n in made_for if n in programs]
+            if have and any((s.port in ports or re.match(names, s.name)) and s.proto == "tcp" and s.port not in _NOT_A_SITE
+                            for s in d.services.values()) \
+                    and not any(p in made_for or (group == 5 and "nfs-showmount" in c) for p, c in mine):
+                out.append((d.address, what, have))
+    return out
+
+
+def _nets(token: str) -> list:
+    """The addresses a word of a command names: itself, or inside a URL or //host/share."""
+    out = []
+    for part in re.findall(r"\d{1,3}(?:\.\d{1,3}){3}(?:/\d{1,2})?(?![\d.])|\[?[0-9a-fA-F:]*::?[0-9a-fA-F:]+\]?", token):
+        try:
+            out.append(ipaddress.ip_network(part.strip("[]"), strict=False))
+        except ValueError:
+            continue
+    return out
 
 
 def briefing(purposes: dict[str, str], unchecked: frozenset | set = frozenset()) -> str:

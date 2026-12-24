@@ -497,6 +497,8 @@ def _save_scan(ctx: ToolContext, command: str, ran: str, full: str, **record) ->
     remark = run_report.absorb_scan(ran, full)
     if after := ctx.extra.get("after_scan"):          # the main agent's, when it may start subagents
         remark += after()
+    if remark:
+        remark = f"\n\n{run_report.NOTES_MARK}\n{remark.strip()}"
     n_lines = len(full.splitlines())
     body = summarize_text(full, ctx.trim_bytes)
     index = "\n".join(_build_scan_index(full))

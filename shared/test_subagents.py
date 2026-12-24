@@ -28,6 +28,7 @@ import recon_runner as rr  # noqa: E402
 import run_report  # noqa: E402
 import state  # noqa: E402
 import subagents  # noqa: E402
+import tool_catalog as tc  # noqa: E402
 from agent_tools import result_text  # noqa: E402
 
 FAILS = []
@@ -323,6 +324,36 @@ check("every agent and subagent is told today's date", [f"{datetime.now(timezone
 check("...and is given no window to compare it with", any(d in SPECS[-1].system_prompt for d in ("2026-01-01", "2099-01-01")), False)
 check("a main agent that finishes early is given the report and asked to finish", (len(ASKED), "sub-1 (10.0.0.2) is done" in ASKED[1], "final summary" in ASKED[1]), (2, True, True))
 md = sorted((root / "slot" / "reports").glob("*.md"))[-1].read_text()
+
+# Asked once to look at what was only port-scanned: a subagent about its own hosts, the main agent about the rest.
+ASKS = {"main": [], "sub": []}
+
+
+async def SCRIPT(s):  # noqa: F811
+    who = "sub" if "YOU ARE A SUBAGENT" in s.spec.system_prompt else "main"
+    ASKS[who].append(s.asked[-1])
+    if who == "sub" and len(ASKS["sub"]) == 1:
+        for a in ("10.0.0.2", "10.0.0.3"):
+            run_report.RECORDS.device(a).services["445/tcp"] = run_report.Service(445, "tcp", "microsoft-ds")
+    if who == "main" and len(ASKS["main"]) == 1:
+        await s.use("start_subagent", targets=["10.0.0.2"], task="look")
+    yield done(f"{who} concludes, answer {len(ASKS[who])}: the hosts share files and nothing else of note was seen there.")
+
+real_which = tc.which_program
+tc.which_program = lambda n: f"/usr/bin/{n}"
+pool = pool_for()
+rc = asyncio.run(rr.run(rr.PROFILE))
+check("a subagent about to finish is asked about its own host", (len(ASKS["sub"]), "- 10.0.0.2: Windows file sharing" in ASKS["sub"][-1], "10.0.0.3" in ASKS["sub"][-1]), (2, True, False))
+check("...and what it concludes then is its report", "answer 2" in pool.subs[0].text)
+looked = [a for a in ASKS["main"] if a.startswith("Before you finish: a port scan")]
+check("the main agent is asked once, about what is left", (len(looked), "- 10.0.0.3: Windows file sharing" in looked[0]), (1, True))
+rr.EXECUTED_COMMANDS.append({"command": "smbclient -N -L 10.0.0.2 10.0.0.3", "verdict": "ok"})
+check("a command that ran is a look", rr.not_looked_at(), "")
+rr.EXECUTED_COMMANDS[-1]["verdict"] = "DENIED: x"
+check("...a refused one is not", "10.0.0.3" in rr.not_looked_at())
+tc.which_program = real_which
+rr.EXECUTED_COMMANDS.clear()
+
 check("the report: the subagent's finding, its table, the whole run's cost", ("1. Telnet" in md, "## Subagents" in md, "**Cost:** ~$0.0900" in md), (True, True, True))
 
 print()

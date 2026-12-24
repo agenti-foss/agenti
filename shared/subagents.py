@@ -133,8 +133,8 @@ class Pool:
     `tools`: both are the runner's (recon_runner.py), which owns scope and tools."""
 
     def __init__(self, profile, *, model: str, narrow: Callable[[str], tuple[Any, str]], equip: Callable,
-                 agent_dir: Path, engagement_id: str, prices: dict, env: dict, log):
-        self.profile, self.model, self.narrow, self.equip = profile, model, narrow, equip
+                 last_look: Callable[[Any], str] = lambda scope: "", agent_dir: Path, engagement_id: str, prices: dict, env: dict, log):
+        self.profile, self.model, self.narrow, self.equip, self.last_look = profile, model, narrow, equip, last_look
         self.agent_dir, self.dir = Path(agent_dir), profile.data_root / "state" / "subagents"
         self.engagement_id, self.prices, self.env, self.log = engagement_id, prices, env, log
         self.meter = Meter(profile.max_budget_usd)
@@ -333,7 +333,7 @@ class Pool:
         result = None
         async with model_session.open_session(spec) as session:
             await session.query(f"Your targets: {s.targets}\n\nYour task, from the main agent:\n{s.task}\n\nBegin now.")
-            async for message in session.receive_response():
+            async for message in self._answers(s, session):
                 print(f"[{s.id}] {session_runner.journal_line(message)}")
                 problem = session_runner.provider_refusal(message, s.model)
                 if problem:
@@ -353,6 +353,20 @@ class Pool:
         if not s.why and (result is None or getattr(result, "is_error", False)):
             s.why = "it ended before it was done"
         s.status = "stopped" if s.why else "done"
+
+    async def _answers(self, s: Subagent, session):
+        """Its messages; when it wants to finish with something left out, asked once to look."""
+        done = None
+        async for message in session.receive_response():
+            done = message if type(message).__name__ == "ResultMessage" else done
+            yield message
+        if s.why or done is None or getattr(done, "is_error", False) or agent_runtime.resource_cap_reason(done) \
+                or s.turn >= self.profile.max_turns or self.meter.left() <= 0:
+            return
+        if ask := self.last_look(s.scope):
+            await session.query(ask)
+            async for message in session.receive_response():
+                yield message
 
     def _found(self, s: Subagent, f, text: str) -> None:
         """A finding this subagent recorded: on its own console and the main one."""

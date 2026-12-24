@@ -56,6 +56,8 @@ class Session:
     prepare: Callable | None = None
     # Optional: the run's subagents (subagents.Pool).
     subagents: Any = None
+    # Optional: what to ask, once, of an agent that wants to finish ("" = nothing).
+    last_look: Callable[[], str] | None = None
     # The first message of a fresh run. A resume always sends RESUME_TASK.
     kickoff: str | None = None
 
@@ -516,7 +518,8 @@ async def run_session(s: Session) -> int:
                                 and not agent_runtime.operator_wait_expired() and meter.left() > 0 \
                                 and not agent_runtime.resource_cap_reason(result) and _used["turns"] < profile.max_turns:
                             asked_for_paths = True             # once: it may have nothing to say
-                            followup = run_report.missing_paths() or None
+                            followup = "\n\n".join(filter(None, (
+                                s.last_look() if s.last_look else "", run_report.missing_paths()))) or None
                         if followup and followup != said:
                             agent_runtime.FINDINGS.superseded()
                         if followup is None or agent_runtime.interrupt_requested():

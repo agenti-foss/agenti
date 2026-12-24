@@ -264,7 +264,7 @@ def setup(manifest_path: Path) -> None:
     known = {p["name"]: p.get("purpose", "") for p in (*tc.baseline_programs(catalog), *catalog.get("programs", []))}
     PROGRAMS_BRIEFING = recon_programs.briefing(
         {n: TOOL_PURPOSES.get(n) or known.get(n) or "an installed program"
-         for n in effective_binaries if tc.which_program(n)}, UNCHECKED)
+         for n in effective_binaries if tc.which_program(n)}, UNCHECKED) + run_report.NOTES_BRIEFING
     _SCAN_CONFIG = {"run_scan": {"allowed_binaries": effective_binaries,
                                  "denied_patterns": effective_denied,
                                  "unchecked": UNCHECKED & set(effective_binaries),
@@ -354,6 +354,21 @@ def _this_run(nets: list) -> str:
             "command targeting anything else will be denied.\n")
 
 
+def not_looked_at(within: list | None = None) -> str:
+    """What to ask an agent that is about to finish with file shares, websites or a
+    domain controller it only port-scanned; "" when there is none. `within`: a subagent's hosts."""
+    import tool_catalog as tc
+    has = {n for n in _SCAN_CONFIG["run_scan"]["allowed_binaries"] if n not in UNCHECKED and tc.which_program(n)}
+    left = recon_programs.not_looked_at(run_report.RECORDS.devices.values(), [
+        a["command"] for a in EXECUTED_COMMANDS if a.get("verdict") in ("ok", "timed out") and a.get("command")], has, within)
+    if not left:
+        return ""
+    return ("Before you finish: a port scan found these, and nothing made for them was run yet:\n"
+            + "\n".join(f"- {address}: {what}. Programs: {', '.join(names)}" for address, what, names in left[:15])
+            + "\nRun the first program (or a better one of them) on each now and record what it shows. If you leave one out on "
+              "purpose (a light touch was asked for, a fragile device), say so in your summary. Then conclude again.")
+
+
 def _equip_subagent(sub, record_tools: tuple) -> tuple:
     log = _NamedLog(LOG, {"who": sub.id})
     ctx = tool_registry.ToolContext(log=log, scope=SCOPE, scope_ceiling=sub.scope, workdir=SCAN_DIR,
@@ -379,7 +394,7 @@ def _offer_subagents(profile: Profile) -> None:
     model = profile.subagent_model or profile.model
     agent_runtime.require_api_key(AGENT_NAME, model)
     SUBAGENTS = subagents.Pool(
-        profile, model=model, narrow=_narrow_for_subagent, equip=_equip_subagent, agent_dir=AGENT_DIR,
+        profile, model=model, narrow=_narrow_for_subagent, equip=_equip_subagent, last_look=not_looked_at, agent_dir=AGENT_DIR,
         engagement_id=ENGAGEMENT.engagement_id, prices=agent_runtime.run_model_prices(ORG_DIR),
         env=agent_runtime.cli_env(), log=LOG)
     tools = SUBAGENTS.tools()
@@ -548,7 +563,7 @@ async def run(profile: Profile) -> int:
         agent_dir=AGENT_DIR, org_dir=ORG_DIR, log=LOG, state_holder=_STATE_HOLDER,
         engagement_id=ENGAGEMENT.engagement_id,
         target_label=SCOPE.describe(ALLOWED_NETWORKS),
-        write_report=write_report, subagents=SUBAGENTS))
+        write_report=write_report, subagents=SUBAGENTS, last_look=not_looked_at))
 
 
 def main(manifest_path: Path | str) -> int:

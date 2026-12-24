@@ -239,6 +239,32 @@ check("...only to an agent that has nmap with checks", ["-sS, -sU" in rp.briefin
 check("only its own programs are suggested", ("(139, 445): smbclient\n" in told, "netexec" in told, "a website" in told), (True, False, False))
 for name in {n for _, names in rp._REACH_FOR for n in names}:
     check(f"a suggested program exists: {name}", rp.program_for(name) is not None, True)
+from ipaddress import ip_network as _net  # noqa: E402
+from types import SimpleNamespace as _NS  # noqa: E402
+
+
+def _host(address, *services):
+    return _NS(address=address, services={str(p): _NS(port=p, proto="tcp", name=n) for p, n in services})
+
+
+HOSTS = [_host("10.0.0.5", (445, "microsoft-ds"), (80, "http"), (22, "ssh")), _host("10.0.0.6", (8443, "ssl/https-alt"), (5985, "http")),
+         _host("10.0.0.7", (88, "kerberos-sec"), (2049, "nfs")), _host("10.0.0.8", (593, "http-rpc-epmap"), (22, "ssh")), _host("site.example", (80, "http"))]
+HAS = {"enum4linux-ng", "smbclient", "whatweb", "GetNPUsers.py", "showmount", "nmap"}
+
+
+def left(*commands, **kw):
+    return [(a.rsplit(".", 1)[1], what.split(" (")[0], names[0]) for a, what, names in rp.not_looked_at(HOSTS, list(commands), HAS, **kw)]
+
+
+ALL_LEFT = [("5", "Windows file sharing", "enum4linux-ng"), ("5", "a website", "whatweb"), ("6", "a website", "whatweb"),
+            ("7", "a domain controller", "enum4linux-ng"), ("7", "Unix file sharing", "showmount")]
+check("nothing but a port scan: all of it is left", left("nmap -sT -sV 10.0.0.0/24"), ALL_LEFT)
+check("a program made for it settles it, any of them", left("smbclient -N -L 10.0.0.5", "whatweb http://10.0.0.5/ https://10.0.0.6:8443/"), ALL_LEFT[3:])
+check("...on a whole network too, and under its other name", left("nxc smb 10.0.0.0/24 -u '' -p ''"), [ALL_LEFT[1], ALL_LEFT[2], ALL_LEFT[4]])
+check("...not another host's", left("smbclient -N -L 10.0.0.50"), ALL_LEFT)
+check("nmap's own NFS script counts", ("7", "Unix file sharing", "showmount") in left("nmap --script nfs-showmount -p 2049 10.0.0.7"), False)
+check("only a subagent's own hosts", left(within=[_net("10.0.0.6/32")]), [ALL_LEFT[2]])
+check("a program the run lacks is never asked for", rp.not_looked_at(HOSTS, [], {"nmap", "dig"}), [])
 check("a hanging lookup is stopped sooner than a scan", [rp.program_for(n).limit_s for n in ("nmap", "nikto", "smbmap", "whatweb")], [900, 900, 300, 300])
 check("...and the long ones exist", [n for n in rp._LONG_SCANS if rp.program_for(n) is None], [])
 check("the checks for famous holes are offered, the ones that go further are not",
