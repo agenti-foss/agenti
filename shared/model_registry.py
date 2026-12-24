@@ -435,8 +435,9 @@ BILLING_PAGES = {
 # Anything shaped like a key in a provider's message is masked: the text goes
 # to the journal and the browser (OpenAI echoes part of a wrong key back).
 _KEYISH = re.compile(r"\b(sk|key|api)[-_][A-Za-z0-9_*.-]{6,}", re.IGNORECASE)
-_BILLING_CODES = {"insufficient_quota", "billing_error", "billing_not_active", "billing_hard_limit_reached"}
-_BILLING_WORDS = re.compile(r"credit|quota|billing|payment", re.IGNORECASE)
+_BILLING_CODES = {"insufficient_quota", "billing_error", "billing_not_active", "billing_hard_limit_reached",
+                  "api_key_spend_limit_exceeded"}
+_BILLING_WORDS = re.compile(r"credit|quota|billing|payment|spend(ing)? limit", re.IGNORECASE)
 _MODEL_WORDS = re.compile(r"model\b.*(does not exist|not found|not supported)|not have access to (the )?model",
                           re.IGNORECASE)
 
@@ -470,8 +471,11 @@ def provider_problem(provider: str, status: int | None = None, code: str = "", m
     code = str(code or "").lower()
     message = _KEYISH.sub("[key hidden]", str(message or "")).strip()
     what = f"the model '{model}'" if model else "the chosen model"
+    page = BILLING_PAGES.get(provider, "the provider's billing page")
+    if "spend_limit" in code or re.search(r"spend(ing)? limit", message, re.IGNORECASE):
+        return (f"{who} says this API key has reached the spending limit set for it. Whoever manages the account can "
+                f"raise it at {page} (or on the key's own page there), then run again.")
     if _no_credit(status, code, message):
-        page = BILLING_PAGES.get(provider, "the provider's billing page")
         return (f"{who} says the account behind this API key has no credit left (out of credits, or over "
                 f"its spending limit). Add credit at {page}, then run again.")
     if code == "model_not_found" or status == 404 or _MODEL_WORDS.search(message):

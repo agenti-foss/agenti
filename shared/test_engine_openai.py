@@ -537,6 +537,9 @@ check("...and what does not", [W(429, "insufficient_quota", "x"), W(429, "", "Yo
 
 check("...nor a day's allowance", W(429, "rate_limit_exceeded", "Rate limit reached for x on tokens per day (TPD): Limit 1, Used 1"), False)
 check("...which is said as such", "used up what it may use of the model 'gpt-x' in a day" in mr.provider_problem("openai", 429, "", "on requests per day (RPD)", model="gpt-x"), True)
+SPENT = (429, "api_key_spend_limit_exceeded", "Your API key has reached its configured spend limit. Update your limit at https://x")
+check("a key's own spending limit is not waited for", W(*SPENT), False)
+check("...and is said as such, not as a speed limit", ("reached the spending limit set for it" in mr.provider_problem("openai", *SPENT), "how fast" in mr.provider_problem("openai", *SPENT)), (True, False))
 check("the journal's words hide keys and account ids", mr.refusal_detail(429, "rate", "Rate limit\nin organization org-AbCdEf123456 for sk-abcdef123456"),
       "HTTP 429 rate: Rate limit in organization [id hidden] for [key hidden]")
 
