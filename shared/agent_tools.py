@@ -112,13 +112,25 @@ def to_sdk(td: ToolDef):
                       input_schema=td.input_schema, handler=td.handler)
 
 
-def reply(text: str, error: bool = False) -> dict:
+def reply(text: str, error: bool = False, note: str = "") -> dict:
     """A tool's answer: one text item, flagged when it is an error (the
-    inverse of result_text)."""
+    inverse of result_text). `note`: what Agenti itself has to say with it, an
+    item of its own, so that nothing in `text` can pass for one."""
     out = {"content": [{"type": "text", "text": text}]}
+    if note:
+        out["content"].append({"type": "text", "text": note, "agenti": True})
     if error:
         out["is_error"] = True
     return out
+
+
+def split_note(result: dict | None) -> tuple[dict, str]:
+    """(the result without Agenti's own note, that note), for an engine that can
+    send the two apart: a model rightly distrusts orders inside a tool's output."""
+    result = dict(result or {})
+    items = result.get("content") or []
+    result["content"] = [c for c in items if not (isinstance(c, dict) and c.get("agenti") is True)]
+    return result, "\n".join(str(c.get("text", "")) for c in items if c not in result["content"])
 
 
 def result_text(result: dict | None) -> tuple[str, bool]:

@@ -498,14 +498,14 @@ def _save_scan(ctx: ToolContext, command: str, ran: str, full: str, **record) ->
     if after := ctx.extra.get("after_scan"):          # the main agent's, when it may start subagents
         remark += after()
     if remark:
-        remark = f"\n\n{run_report.NOTES_MARK}\n{remark.strip()}"
+        remark = f"{run_report.NOTES_MARK}\n{remark.strip()}"
     n_lines = len(full.splitlines())
     body = summarize_text(full, ctx.trim_bytes)
     index = "\n".join(_build_scan_index(full))
     return reply(f"{body}\n\n--- saved: {filename} | {n_lines} lines | {len(full)} bytes ---\n"
                  f"Index (jump points):\n{index}\n"
                  f"Use read_scan(file='{filename}', pattern='...') to grep, "
-                 f"or read_scan(file='{filename}', start_line=N, end_line=M) for a range.{remark}")
+                 f"or read_scan(file='{filename}', start_line=N, end_line=M) for a range.", note=remark)
 
 
 def _pnet_inner(pnet: str) -> str:

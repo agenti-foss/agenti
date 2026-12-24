@@ -92,6 +92,10 @@ class ChatWire:
     def user(self, text: str) -> dict:
         return {"role": "user", "content": text}
 
+    def note(self, text: str) -> dict:
+        """Agenti's own words. No role between system and user is portable here."""
+        return self.user(text)
+
     def tool_result(self, call_id: str, text: str) -> dict:
         return {"role": "tool", "tool_call_id": call_id, "content": text}
 
@@ -129,6 +133,9 @@ class ResponsesWire:
 
     def user(self, text: str) -> dict:
         return {"role": "user", "content": text}
+
+    def note(self, text: str) -> dict:
+        return {"role": "developer", "content": text}
 
     def tool_result(self, call_id: str, text: str) -> dict:
         return {"type": "function_call_output", "call_id": call_id, "output": text}
@@ -355,7 +362,7 @@ class OpenAISession:
                 yield result("success", text=reply.text, stop=reply.done_reason)
                 return
 
-            context = []
+            context, notes = [], []
             for (call_id, _, _), block in zip(reply.calls, [b for b in blocks if isinstance(b, ToolUseBlock)]):
                 # One reply may ask for dozens of tool calls. Each is a point
                 # where the run's clock can fire (a pause), and once the run is
@@ -363,9 +370,11 @@ class OpenAISession:
                 # a batch of reads ran past the time limit).
                 await asyncio.sleep(0)
                 if self._interrupted:
-                    out, is_error = "Not run: the run was interrupted.", True
+                    out, is_error, said = "Not run: the run was interrupted.", True, ""
                 else:
-                    out, is_error = await self._run_tool(block)
+                    out, is_error, said = await self._run_tool(block)
+                if said:
+                    notes.append(said)
                 self.items.append(self.wire.tool_result(call_id or block.id, out))
                 yield UserMessage(content=[ToolResultBlock(tool_use_id=block.id,
                                                            content=[{"type": "text", "text": out}],
@@ -373,6 +382,8 @@ class OpenAISession:
                 extra = await self._after_tool(block)
                 if extra:
                     context.append(extra)
+            if notes:                    # after the answers to every call: neither wire takes them in between
+                self.items.append(self.wire.note("\n\n".join(notes)))
             if context:
                 self.items.append(self.wire.user("\n\n".join(context)))
             self._save()
@@ -386,25 +397,27 @@ class OpenAISession:
         name = name if isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name) else "?"
         return f"mcp__{self.contract.mcp_server_name}__{name}"
 
-    async def _run_tool(self, block: ToolUseBlock) -> tuple[str, bool]:
+    async def _run_tool(self, block: ToolUseBlock) -> tuple[str, bool, str]:
+        """(its answer, is it an error, what Agenti itself adds)."""
         verdict = await self.spec.pre_tool_hook(
             {"tool_name": block.name, "tool_input": block.input}, block.id, None)
         out = (verdict or {}).get("hookSpecificOutput") or {}
         if out.get("permissionDecision") == "deny":
-            return out.get("permissionDecisionReason") or "This tool call was refused.", True
+            return out.get("permissionDecisionReason") or "This tool call was refused.", True, ""
         bare = block.name.rsplit("__", 1)[-1]
         td = self.tools.get(bare)
         if td is None:
-            return f"There is no tool named '{bare}'.", True
+            return f"There is no tool named '{bare}'.", True, ""
         if "_unparsed" in block.input:
-            return "The arguments were not valid JSON; send them again as a JSON object.", True
+            return "The arguments were not valid JSON; send them again as a JSON object.", True, ""
         error = agent_tools.argument_error(td, block.input)
         if error:
-            return error, True
+            return error, True, ""
         try:
-            return agent_tools.result_text(await td.handler(block.input))
+            answer, said = agent_tools.split_note(await td.handler(block.input))
+            return *agent_tools.result_text(answer), said
         except Exception as e:  # noqa: BLE001 - a tool's failure is the model's to read, not a crash
-            return f"The tool failed: {type(e).__name__}: {e}", True
+            return f"The tool failed: {type(e).__name__}: {e}", True, ""
 
     async def _after_tool(self, block: ToolUseBlock) -> str:
         try:
