@@ -24,6 +24,7 @@ from types import SimpleNamespace
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import recon_programs as rp  # noqa: E402
+import run_report  # noqa: E402
 import scope_cidr  # noqa: E402
 import tool_registry as tr  # noqa: E402
 
@@ -121,6 +122,23 @@ check("two @servers are refused", verdict("dig @10.0.0.5 a.example @10.0.0.6 b.e
 check("a dig with no @server is refused (it would ask the host's resolver)", verdict("dig corp.example")[0], False)
 for cmd in ("netexec ssh 10.0.0.5 -u a -p x", "nxc ssh 10.0.0.5 -u a -p x"):
     check(f"refused: {cmd}", verdict(cmd)[0], False)
+
+section("what was only seen in a sweep, not assessed")
+def _dev(address, *ports, top=0, every=False, silent=False):
+    d = run_report.Device(address, answered=not silent, top_ports=top, port_ranges=[[1, 65_535]] if every else [])
+    d.services = {f"{p}/tcp": run_report.Service(p, "tcp") for p in ports}
+    return d
+
+
+SWEPT = [_dev("10.0.0.1", 445, top=20), _dev("10.0.0.2"), _dev("10.0.0.3", top=1000), _dev("10.0.0.4", top=1000, silent=True)]
+only = lambda *cmds, **kw: [a for a, _ in rp.only_seen(SWEPT, list(cmds), **{"all_ports": False, **kw})]  # noqa: E731
+check("open ports or no port scan at all; not one with nothing open, nor one that is silent", only("nmap -sn 10.0.0.0/29"), ["10.0.0.1", "10.0.0.2"])
+check("a port scan and a name lookup are not a look", only("nmap -sT --top-ports 20 10.0.0.1", "dig @10.0.0.1 -x 10.0.0.2"), ["10.0.0.1", "10.0.0.2"])
+check("versions or a program made for it are", only("nmap -sT -sV 10.0.0.1", "enum4linux-ng -A 10.0.0.2"), [])
+check("...not over a whole network", only("nmap -sT -sV 10.0.0.0/24"), ["10.0.0.1", "10.0.0.2"])
+check("every port asked for: each that answers, until it was done", only("nmap -sV 10.0.0.1 10.0.0.2", all_ports=True), ["10.0.0.1", "10.0.0.2", "10.0.0.3"])
+check("an address the target names and nobody touched", rp.only_seen([], [], all_ports=False, single=[ipaddress.ip_address("10.0.0.9")]), [("10.0.0.9", "nothing")])
+check("a subagent answers for its own hosts", only(within=[ipaddress.ip_network("10.0.0.2/32")]), ["10.0.0.2"])
 
 section("a lookup that would stop before it asked anything is refused with the way that works")
 ok, reason, _ = verdict("GetNPUsers.py CORP.LOCAL/ -no-pass -dc-ip 10.0.0.5")

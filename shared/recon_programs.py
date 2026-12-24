@@ -728,6 +728,38 @@ def not_looked_at(devices, commands: list[str], programs, within: list | None = 
     return out
 
 
+# Programs that find or name a host without looking at what it offers.
+_ONLY_FINDS = {"ping", "traceroute", "whois", "dig", "nbtscan", "masscan"}
+_CLOSE_LOOK_HOSTS = 4                       # a command on more hosts than this is a sweep
+
+
+def only_seen(devices, commands: list[str], *, all_ports: bool, single: list = (), within: list | None = None) -> list[tuple[str, str]]:
+    """(address, what was checked) of the hosts that were seen, not assessed: known
+    from a sweep alone, or (`all_ports`) without the every-port scan that was asked for. A
+    model at low effort stopped right after its sweep (live, 2026-12-24).
+    `single`: the addresses the target names one by one, scanned or not."""
+    close = []
+    for c in commands:
+        argv = c.split()
+        prog = program_for(argv[0]) if argv else None
+        nets = {n for t in argv[1:] for n in _nets(t)}
+        if prog and prog.name not in _ONLY_FINDS and sum(n.num_addresses for n in nets) <= _CLOSE_LOOK_HOSTS \
+                and (prog.name != "nmap" or any(t.startswith(("-sV", "--version", "--script")) for t in argv)):
+            close += nets
+    out, known = [], set()
+    for d in devices:
+        try:
+            ip = ipaddress.ip_address(d.address)
+        except ValueError:
+            continue
+        known.add(ip)
+        if d.silent or (within is not None and not any(ip in n for n in within)):
+            continue
+        if (all_ports and not d.all_ports) or (not any(ip in n for n in close) and (d.services or not d.ports_checked)):
+            out.append((d.address, d.ports_checked or "no ports"))
+    return out + [(str(ip), "nothing") for ip in single if ip not in known]
+
+
 def _nets(token: str) -> list:
     """The addresses a word of a command names: itself, or inside a URL or //host/share."""
     out = []

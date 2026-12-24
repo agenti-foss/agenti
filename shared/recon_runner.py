@@ -355,18 +355,31 @@ def _this_run(nets: list) -> str:
 
 
 def not_looked_at(within: list | None = None) -> str:
-    """What to ask an agent that is about to finish with file shares, websites or a
-    domain controller it only port-scanned; "" when there is none. `within`: a subagent's hosts."""
+    """What to ask an agent that is about to finish with hosts it only saw in a sweep, or with file
+    shares, websites or a domain controller it only port-scanned; "" when there is none.
+    `within`: a subagent's hosts."""
     import tool_catalog as tc
     has = {n for n in _SCAN_CONFIG["run_scan"]["allowed_binaries"] if n not in UNCHECKED and tc.which_program(n)}
-    left = recon_programs.not_looked_at(run_report.RECORDS.devices.values(), [
-        a["command"] for a in EXECUTED_COMMANDS if a.get("verdict") in ("ok", "timed out") and a.get("command")], has, within)
-    if not left:
-        return ""
-    return ("Before you finish: a port scan found these, and nothing made for them was run yet:\n"
-            + "\n".join(f"- {address}: {what}. Programs: {', '.join(names)}" for address, what, names in left[:15])
-            + "\nRun the first program (or a better one of them) on each now and record what it shows. If you leave one out on "
-              "purpose (a light touch was asked for, the host stopped answering), say so in your summary. Then conclude again.")
+    devices = list(run_report.RECORDS.devices.values())
+    ran = [a["command"] for a in EXECUTED_COMMANDS if a.get("verdict") in ("ok", "timed out") and a.get("command")]
+    every = bool(PROFILE and PROFILE.all_ports)
+    seen = recon_programs.only_seen(devices, ran, all_ports=every, within=within, single=[
+        n.network_address for n in (ALLOWED_NETWORKS if within is None else within) if n.num_addresses == 1]) if "nmap" in has else []
+    left = [x for x in recon_programs.not_looked_at(devices, ran, has, within) if x[0] not in dict(seen)]
+    L = []
+    if seen:
+        L += ["Before you finish: these hosts are not assessed yet:",
+              *(f"- {address} (checked so far: {what})" for address, what in seen[:15]),
+              ("Assess each now: " + ("start a subagent for each with start_subagent, then wait_for_subagents. "
+                                      if SUBAGENTS and within is None and len(seen) > 1 else "")
+               + f"{'Every TCP port, as the operator asked' if every else 'Its open ports'}, the versions behind them (-sV), "
+                 "then the programs made for what it offers.")]
+    if left:
+        L += [f"{'Also, a' if seen else 'Before you finish: a'} port scan found these, and nothing made for them was run yet:",
+              *(f"- {address}: {what}. Programs: {', '.join(names)}" for address, what, names in left[:15]),
+              "Run the first program (or a better one of them) on each now and record what it shows."]
+    return "\n".join([*L, "If you leave something out on purpose (a light touch was asked for, the host stopped answering), say so in "
+                          "your summary. Then give your final summary again, of the whole assessment and not only of this."]) if L else ""
 
 
 def _equip_subagent(sub, record_tools: tuple) -> tuple:

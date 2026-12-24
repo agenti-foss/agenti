@@ -161,6 +161,17 @@ def fresh():
     return slot
 
 
+section("an agent about to finish: one matter at a time, never the same words twice")
+_said = ["scan .1 and .2", "scan .2", "scan .2", "", ""]
+_real_paths, session_runner.run_report.missing_paths = session_runner.run_report.missing_paths, lambda: "attack paths?"
+_s, _asked = types.SimpleNamespace(last_look=lambda: _said.pop(0)), []
+check("the looking first, again while it gets on, then the paths, then done",
+      [session_runner._closing_ask(_s, _asked) for _ in range(4)], ["scan .1 and .2", "scan .2", "attack paths?", None])
+_s = types.SimpleNamespace(last_look=lambda: f"still {len(_asked)}")
+_asked.clear()
+check("...and never without end", [bool(session_runner._closing_ask(_s, _asked)) for _ in range(6)], [True] * 4 + [False] * 2)
+session_runner.run_report.missing_paths = _real_paths
+
 section("an ordinary run")
 slot = fresh()
 s, reports = session(slot)

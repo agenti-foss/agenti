@@ -206,6 +206,22 @@ def provider_refusal(message, model: str) -> str:
     return model_registry.provider_problem(provider, code=str(kind), model=bare)
 
 
+MAX_CLOSING_ASKS = 4
+
+
+def _closing_ask(s, asked: list[str]) -> str | None:
+    """What an agent about to finish has left undone, one matter at a time: the looking
+    first, then the attack paths (they are worked out from it). Never the same words twice, so an agent
+    that has its reasons is asked once, and one that gets on is asked for the rest."""
+    if len(asked) >= MAX_CLOSING_ASKS:
+        return None
+    for ask in (s.last_look() if s.last_look else "", run_report.missing_paths()):
+        if ask and ask not in asked:
+            asked.append(ask)
+            return ask
+    return None
+
+
 class _FollowupGuard:
     """Holds a follow-up query to what the run has LEFT of its caps (audit
     run 3, F12; owner decision 2026-11-16: one cap per run). The engine's own
@@ -396,7 +412,7 @@ async def run_session(s: Session) -> int:
     )
 
     result = None
-    asked_for_paths = False
+    asked: list[str] = []                  # what an agent about to finish was asked to do first
     status = "failed"
     note = None
     reason = None            # why it ended, for history.jsonl — see state.finished()
@@ -514,12 +530,10 @@ async def run_session(s: Session) -> int:
                         if followup is None and s.subagents:
                             followup = await s.subagents.follow_up(out_of_steps=bool(
                                 agent_runtime.resource_cap_reason(result) or _used["turns"] >= profile.max_turns))
-                        if followup is None and not asked_for_paths and not agent_runtime.interrupt_requested() \
+                        if followup is None and not agent_runtime.interrupt_requested() \
                                 and not agent_runtime.operator_wait_expired() and meter.left() > 0 \
                                 and not agent_runtime.resource_cap_reason(result) and _used["turns"] < profile.max_turns:
-                            asked_for_paths = True             # once: it may have nothing to say
-                            followup = "\n\n".join(filter(None, (
-                                s.last_look() if s.last_look else "", run_report.missing_paths()))) or None
+                            followup = _closing_ask(s, asked)
                         if followup and followup != said:
                             agent_runtime.FINDINGS.superseded()
                         if followup is None or agent_runtime.interrupt_requested():

@@ -4,6 +4,7 @@ runner equips them: scope only ever narrower, one pot of money, a cap on how
 many, results delivered, and nothing of theirs outliving the run. A scripted
 model stands in; no root, no network, no SDK."""
 import asyncio
+import dataclasses
 import json
 import logging
 import os
@@ -31,6 +32,8 @@ import subagents  # noqa: E402
 import tool_catalog as tc  # noqa: E402
 from agent_tools import result_text  # noqa: E402
 
+# The scripted agents scan nothing: what was only seen in a sweep has its own part, at the end.
+only_seen, rr.recon_programs.only_seen = rr.recon_programs.only_seen, lambda *a, **kw: []
 FAILS = []
 
 
@@ -351,8 +354,25 @@ rr.EXECUTED_COMMANDS.append({"command": "smbclient -N -L 10.0.0.2 10.0.0.3", "ve
 check("a command that ran is a look", rr.not_looked_at(), "")
 rr.EXECUTED_COMMANDS[-1]["verdict"] = "DENIED: x"
 check("...a refused one is not", "10.0.0.3" in rr.not_looked_at())
+run_report.RECORDS.devices.clear()
+rr.EXECUTED_COMMANDS.clear()
+rr.recon_programs.only_seen = only_seen
+seen = run_report.RECORDS.device("10.0.0.2")
+seen.answered, seen.top_ports = True, 20
+seen.services["135/tcp"] = run_report.Service(135, "tcp", "msrpc")
+ask = rr.not_looked_at()
+check("a host known from a sweep alone is asked about, with what was checked", ("not assessed yet" in ask, "- 10.0.0.2 (checked so far: the 20 most common TCP ports)" in ask), (True, True))
+check("...and the summary is to cover everything again", "whole assessment" in ask)
+rr.EXECUTED_COMMANDS.append({"command": "nmap -sT -sV -p 135 10.0.0.2", "verdict": "ok"})
+check("...until it was looked at", rr.not_looked_at(), "")
+real, rr.PROFILE = rr.PROFILE, dataclasses.replace(rr.PROFILE, all_ports=True)
+check("...and had every port scanned, when that was asked for", "Every TCP port" in rr.not_looked_at())
+seen.port_ranges = [[1, 65_535]]
+check("......which it now had", rr.not_looked_at(), "")
+rr.PROFILE = real
 tc.which_program = real_which
 rr.EXECUTED_COMMANDS.clear()
+run_report.RECORDS.devices.clear()
 
 check("the report: the subagent's finding, its table, the whole run's cost", ("1. Telnet" in md, "## Subagents" in md, "**Cost:** ~$0.0900" in md), (True, True, True))
 
