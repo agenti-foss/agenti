@@ -540,6 +540,8 @@ check("...which is said as such", "used up what it may use of the model 'gpt-x' 
 SPENT = (429, "api_key_spend_limit_exceeded", "Your API key has reached its configured spend limit. Update your limit at https://x")
 check("a key's own spending limit is not waited for", W(*SPENT), False)
 check("...and is said as such, not as a speed limit", ("reached the spending limit set for it" in mr.provider_problem("openai", *SPENT), "how fast" in mr.provider_problem("openai", *SPENT)), (True, False))
+check("...with the page that changes a key's limit, not the billing page", ["API keys" in mr.provider_problem("openai", *SPENT), "Billing" in mr.provider_problem("openai", *SPENT), "credit left" in mr.provider_problem("openai", *SPENT)], [True, False, True])
+check("a limit on the account is said as one", "set in the account" in mr.provider_problem("openai", 429, "spend_limit_exceeded", "Spend limit reached."), True)
 check("the journal's words hide keys and account ids", mr.refusal_detail(429, "rate", "Rate limit\nin organization org-AbCdEf123456 for sk-abcdef123456"),
       "HTTP 429 rate: Rate limit in organization [id hidden] for [key hidden]")
 

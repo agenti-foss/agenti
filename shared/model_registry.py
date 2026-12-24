@@ -473,8 +473,13 @@ def provider_problem(provider: str, status: int | None = None, code: str = "", m
     what = f"the model '{model}'" if model else "the chosen model"
     page = BILLING_PAGES.get(provider, "the provider's billing page")
     if "spend_limit" in code or re.search(r"spend(ing)? limit", message, re.IGNORECASE):
-        return (f"{who} says this API key has reached the spending limit set for it. Whoever manages the account can "
-                f"raise it at {page} (or on the key's own page there), then run again.")
+        where = "platform.openai.com → API keys (edit this key)" if provider == "openai" else page
+        if code.startswith("api_key"):       # the key's own limit: the billing page shows credit left, and misleads
+            return (f"{who} says this API key has reached the spending limit set for it. That is a limit on the key "
+                    f"itself, so it stops even while the account has credit left. Whoever manages the account can raise "
+                    f"it at {where}, then run again.")
+        return (f"{who} says a spending limit set in the account has been reached, which can happen while there is "
+                f"credit left. Whoever manages the account can raise it at {page}, then run again.")
     if _no_credit(status, code, message):
         return (f"{who} says the account behind this API key has no credit left (out of credits, or over "
                 f"its spending limit). Add credit at {page}, then run again.")
