@@ -523,6 +523,64 @@ except EngineError as e:
     check("a run whose provider refuses ends in the plain sentence, not the raw HTTP answer",
           (str(e).startswith("ChatGPT (OpenAI) says the account"), "HTTP 429" in str(e)), (True, False))
 
+section("a speed limit or a provider's trouble is waited out")
+import provider_http  # noqa: E402
+
+check("how long to wait: the header, else the message", [provider_http._seconds(h, m) for h, m in (
+    ("7", "try again in 2s"), (None, "Limit 30000. Please try again in 6.2s. Visit"), (None, "try again in 350ms"),
+    (None, "try again in 1m30s"), (None, "try again in 2m"), ("Wed, 21 Oct", "slow down"), (None, "try again in a while"))],
+      [7.0, 6.2, 0.35, 90.0, 120.0, None, None])
+W = mr.passes_by_itself
+check("what passes by itself", [W(429, "rate_limit_exceeded", "Rate limit reached"), W(503), W(500)], [True] * 3)
+check("...and what does not", [W(429, "insufficient_quota", "x"), W(429, "", "You have no credits remaining."), W(401), W(400),
+                               W(429, "rate_limit_exceeded", "Request too large for gpt on tokens per min (TPM): Limit 30000")], [False] * 5)
+
+
+class Flaky:
+    """Fails as told, then answers."""
+
+    def __init__(self, *errors):
+        self.errors, self.asked = list(errors), 0
+
+    def __call__(self, *_a):
+        self.asked += 1
+        if self.errors:
+            raise self.errors.pop(0)
+        return say("done at last")
+
+
+def tried(*errors, wait=0.01, **k):
+    engine_openai.FIRST_WAIT_S, post = wait, Flaky(*errors)
+    try:
+        out = asyncio.run(run(engine_openai.OpenAISession(spec(**k), provider(), post=post)))
+        return post.asked, out[-1].result, out[-1].num_turns
+    except (EngineError, OSError) as e:
+        return post.asked, type(e).__name__ + ": " + str(e)[:60], None
+
+
+R = engine_openai.ProviderRefused
+check("two refusals, then the answer: one step used", tried(R(429, "rate_limit_exceeded", "slow"), R(503, "", "busy")), (3, "done at last", 1))
+check("a connection cut off, twice", tried(ConnectionResetError(), ConnectionRefusedError())[:2], (3, "done at last"))
+check("...but not for ever", tried(*[ConnectionResetError() for _ in range(5)])[0], 3)
+check("a timeout is not asked again: it may still be billed", tried(TimeoutError("timed out"))[0], 1)
+check("an empty account is not waited for", tried(R(429, "insufficient_quota", "x"))[0], 1)
+check("a wait longer than the limit ends in the plain sentence",
+      (lambda r: (r[0], "limiting how fast" in r[1]))(tried(R(429, "", "slow", 1200.0))), (1, True))
+engine_openai.FIRST_WAIT_S = 30.0
+
+
+async def waiting_then_interrupted():
+    sess = engine_openai.OpenAISession(spec(), provider(), post=Flaky(R(429, "", "slow")))
+    async with sess:
+        await sess.query("go")
+        asyncio.get_running_loop().call_later(0.2, lambda: asyncio.ensure_future(sess.interrupt()))
+        return [e async for e in sess.receive_response()][-1]
+
+_t0 = time.monotonic()
+_last = asyncio.run(waiting_then_interrupted())
+check("an interrupt ends the wait at once", (time.monotonic() - _t0 < 3, _last.result), (True, "interrupted by the operator"))
+engine_openai.FIRST_WAIT_S = 2.0
+
 section("interrupt, model switch, resume")
 
 

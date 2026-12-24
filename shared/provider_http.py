@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
 from urllib.parse import urlsplit
 
 import model_registry
@@ -61,8 +62,19 @@ def post_json(url: str, body: dict, headers: dict, relay: str, timeout: float) -
         err = data.get("error")
         msg = (err.get("message") if isinstance(err, dict) else err) or raw[:300].decode("utf-8", "replace")
         code = (err.get("code") or err.get("type")) if isinstance(err, dict) else ""
-        raise ProviderRefused(resp.status, str(code or ""), str(msg))
+        raise ProviderRefused(resp.status, str(code or ""), str(msg), _seconds(resp.getheader("Retry-After"), str(msg)))
     return data
+
+
+def _seconds(header: str | None, message: str) -> float | None:
+    """How long the provider asks to wait: its Retry-After header, or OpenAI's
+    "Please try again in 6.2s" (also 350ms, 1m30s). None when it does not say."""
+    if header and re.fullmatch(r"\d{1,6}(\.\d+)?", header.strip()):
+        return float(header)
+    m = re.search(r"try again in (?:(\d+)m(?!s))?(?:(\d+(?:\.\d+)?)(ms|s))?", message)
+    if not m or not (m.group(1) or m.group(2)):
+        return None
+    return int(m.group(1) or 0) * 60 + float(m.group(2) or 0) / (1000 if m.group(3) == "ms" else 1)
 
 
 class ProviderRefused(EngineError):
@@ -70,6 +82,6 @@ class ProviderRefused(EngineError):
     model_registry.provider_problem's plain sentence, which knows the
     provider and the model; this class only carries what came back."""
 
-    def __init__(self, status: int, code: str, message: str):
+    def __init__(self, status: int, code: str, message: str, retry_after: float | None = None):
         super().__init__(model_registry.provider_problem("", status, code, message))
-        self.status, self.code, self.message = status, code, message
+        self.status, self.code, self.message, self.retry_after = status, code, message, retry_after

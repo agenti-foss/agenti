@@ -40,6 +40,7 @@ import asyncio
 import json
 import re
 import os
+import random
 import secrets
 import time
 from pathlib import Path
@@ -53,6 +54,7 @@ from model_session import (AssistantMessage, EngineError, ResultMessage, Session
 from provider_http import ProviderRefused
 from provider_http import post_json as _post_json
 
+WAIT_OUT_S, FIRST_WAIT_S = 300.0, 2.0      # a speed limit or a provider's trouble, before the run gives up
 TIMEOUT_S = 600              # one model call; the run's wall clock bounds the whole
 CONVERSATION = "conversation.json"
 
@@ -201,6 +203,38 @@ class OpenAISession:
         self.spent_usd: float | None = None      # so far, the query in flight too (run_meter.Meter)
         self._session_turns = 0      # caps are per RUN, across follow-ups (audit run 3, F12)
 
+    async def _ask(self) -> dict | None:
+        """One request to the model. A speed limit or trouble on the provider's
+        side is waited out, for WAIT_OUT_S in all: it used to end the run, and
+        a few subagents at once reach a small account's limit (live,
+        2026-12-23). None = the operator interrupted the wait."""
+        waited, tries = 0.0, 0
+        while True:
+            try:
+                return await asyncio.to_thread(self._post, self.base_url + self.wire.endpoint,
+                                               self.wire.body(self.model, self.items, self.effort),
+                                               self.provider.auth_headers(self.api_key), self.relay, TIMEOUT_S)
+            except ProviderRefused as e:
+                wait = max(e.retry_after or 0.0, min(FIRST_WAIT_S * 2 ** tries, 60.0))
+                if not model_registry.passes_by_itself(e.status, e.code, e.message) or waited + wait > WAIT_OUT_S:
+                    raise EngineError(model_registry.provider_problem(
+                        self.provider.name, e.status, e.code, e.message, model=self.model)) from None
+                why = f"HTTP {e.status}"
+            except ConnectionError as e:     # refused or cut off, not a timeout: that one may still be billed
+                wait = FIRST_WAIT_S * 2 ** tries
+                if tries >= 2:
+                    raise
+                why = type(e).__name__
+            wait *= 1 + random.random() / 4   # several sessions must not all come back at once
+            tries, waited = tries + 1, waited + wait
+            if self.spec.logger:
+                self.spec.logger.info("MODEL_WAIT | %s | %s | trying again in %.0f s", self.provider.name, why, wait)
+            until = time.monotonic() + wait
+            while (left := until - time.monotonic()) > 0:
+                if self._interrupted:
+                    return None
+                await asyncio.sleep(min(left, 0.5))
+
     # -- the conversation on disk (resume) ---------------------------------
     def _path(self) -> Path:
         return Path(self.spec.state_dir) / CONVERSATION
@@ -288,15 +322,10 @@ class OpenAISession:
             if self._cost_known and self._session_cost + cost >= self.spec.max_budget_usd:
                 yield result("error_max_budget_usd", text=last_text or None, error=True)
                 return
-            headers = self.provider.auth_headers(self.api_key)
             t0 = time.monotonic()
-            try:
-                raw = await asyncio.to_thread(self._post, self.base_url + self.wire.endpoint,
-                                              self.wire.body(self.model, self.items, self.effort), headers,
-                                              self.relay, TIMEOUT_S)
-            except ProviderRefused as e:
-                raise EngineError(model_registry.provider_problem(
-                    self.provider.name, e.status, e.code, e.message, model=self.model)) from None
+            raw = await self._ask()
+            if raw is None:                  # interrupted while it waited: said at the top of the loop
+                continue
             api_ms += int((time.monotonic() - t0) * 1000)
             turns += 1
             reply = self.wire.parse(raw)

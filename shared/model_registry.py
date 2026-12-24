@@ -441,6 +441,19 @@ _MODEL_WORDS = re.compile(r"model\b.*(does not exist|not found|not supported)|no
                           re.IGNORECASE)
 
 
+def _no_credit(status: int | None, code: str, message: str) -> bool:
+    return code in _BILLING_CODES or (status in (None, 400, 402, 403, 429) and bool(_BILLING_WORDS.search(message)))
+
+
+def passes_by_itself(status: int, code: str = "", message: str = "") -> bool:
+    """Whether a refusal is worth waiting out: the key's speed limit, or trouble
+    on the provider's side. Not an empty account, nor one request larger than
+    the limit allows at all: those stay."""
+    if _no_credit(status, str(code or "").lower(), message) or "request too large" in message.lower():
+        return False
+    return status in (429, 500, 502, 503, 504, 529)
+
+
 def provider_problem(provider: str, status: int | None = None, code: str = "", message: str = "",
                      model: str = "") -> str:
     """One plain sentence for a provider's refusal, with what fixes it.
@@ -451,7 +464,7 @@ def provider_problem(provider: str, status: int | None = None, code: str = "", m
     code = str(code or "").lower()
     message = _KEYISH.sub("[key hidden]", str(message or "")).strip()
     what = f"the model '{model}'" if model else "the chosen model"
-    if code in _BILLING_CODES or (status in (None, 400, 402, 403, 429) and _BILLING_WORDS.search(message)):
+    if _no_credit(status, code, message):
         page = BILLING_PAGES.get(provider, "the provider's billing page")
         return (f"{who} says the account behind this API key has no credit left (out of credits, or over "
                 f"its spending limit). Add credit at {page}, then run again.")
