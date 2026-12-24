@@ -320,6 +320,19 @@ class Records:
                 silent.append(dev.address)
         return silent
 
+    def absorb_dig(self, argv: list[str], output: str) -> None:
+        """What a name server calls the devices already seen (dig -x). A name
+        the device gave itself stays; one from here never makes a device."""
+        for d in self.devices.values():
+            if d.name or not _is_ip(d.address):
+                continue
+            asked = ipaddress.ip_address(d.address).reverse_pointer
+            m = re.search(rf"(?mi)^{re.escape(asked)}\.\s+\d+\s+IN\s+PTR\s+(\S+)$", output)
+            if m is None and "+short" in argv and d.address in argv:
+                m = re.match(r"\s*([A-Za-z0-9_][A-Za-z0-9_.-]*\.)\s*$", output)
+            if m:
+                d.name = _line(m.group(1).rstrip("."), 80)
+
     def _absorb_host(self, lines: list[str], covered: tuple[int, list], *, assumed_up: bool) -> Device | None:
         """One host's part of nmap's output."""
         m = _NMAP_HOST.match(lines[0])
@@ -487,6 +500,9 @@ def absorb_scan(command: str, output: str) -> str:
                         "With -Pn nmap calls every address \"up\", in use or not. Do not say it is reachable: it "
                         "may be switched off, or a firewall drops everything.")
             return said + _pointers(output)
+        elif argv and Path(argv[0]).name == "dig":
+            RECORDS.absorb_dig(argv, output)
+            RECORDS.save()
         elif argv and Path(argv[0]).name == "masscan":
             for port, proto, address in re.findall(r"^Discovered open port (\d{1,5})/(tcp|udp) on (\S+)", output, re.M):
                 if dev := RECORDS.device(address):
@@ -711,9 +727,9 @@ def _summary(r: Records, words: str, note) -> list[str]:
 
 # -- devices ------------------------------------------------------------------
 def _seen(r: Records) -> tuple[list[Device], list[str]]:
-    """The devices that answered, by address, and the addresses that did not."""
+    """The devices that answered, by address, and what the ones that did not are called."""
     devices = sorted(r.devices.values(), key=lambda d: _address_key(d.address))
-    return [d for d in devices if not d.silent], [d.address for d in devices if d.silent]
+    return [d for d in devices if not d.silent], [_device_title(d) for d in devices if d.silent]
 
 
 def _kind(seen: list[Device]) -> str:

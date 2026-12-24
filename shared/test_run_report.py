@@ -88,6 +88,17 @@ check("-Pn calls every address up: the agent is told which one never answered", 
 check("...and in the same breath of known trouble with what it found", "10.0.0.5 port 21/tcp" in told.split("Known trouble")[1])
 text = "\n".join(rr._devices(r))
 check("...and the report does not list it as a device", ("## Devices (1)" in text, "**No answer:** 10.0.0.6." in text, "### 10.0.0.6" in text), (True, True, False))
+PTR = ";; QUESTION SECTION:\n;{0}.0.0.10.in-addr.arpa.\tIN\tPTR\n\n;; ANSWER SECTION:\n{0}.0.0.10.in-addr.arpa. 0\tIN\tPTR\t{1}.\n"
+for host, name in ((5, "other.example"), (6, "PC-01"), (7, "ghost")):
+    rr.absorb_scan(f"dig @10.0.0.5 -x 10.0.0.{host}", PTR.format(host, name))
+check("a name server's answer names the device that gave no name, never another or a new one",
+      {a: d.name for a, d in r.devices.items()}, {"10.0.0.5": "srv1", "10.0.0.6": "PC-01"})
+check("...and is shown where nothing answered", "**No answer:** 10.0.0.6 · PC-01." in "\n".join(rr._devices(r)))
+r.devices["10.0.0.6"].name = ""
+rr.absorb_scan("dig @10.0.0.5 -x 10.0.0.6 +short", ";; communications error to 10.0.0.5#53: timed out\n")
+check("an error is not a name", r.devices["10.0.0.6"].name, "")
+rr.absorb_scan("dig @10.0.0.5 -x 10.0.0.6 +short", "PC-01.\n")
+check("...the short answer is", r.devices["10.0.0.6"].name, "PC-01")
 r = fresh()
 rr.absorb_scan("nmap -sn 10.0.0.9", "Note: Host seems down.\nNmap done: 1 IP address (0 hosts up) scanned in 1.06 seconds\n")
 check("a host sweep nothing answered is said too", "**No answer:** 10.0.0.9." in "\n".join(rr._devices(r)))
