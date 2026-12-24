@@ -18,3 +18,12 @@ enum4linux-ng
 # smbclient brings rpcclient with it
 smbclient
 netexec
+sslscan
+nbtscan
+# ldapsearch
+ldap-utils
+# snmpwalk
+snmp
+# showmount is in nfs-common, which also starts a network service (rpcbind) on
+# this server: used where it is installed already, never installed for it. nmap's
+# nfs-showmount reads the same list.

@@ -288,13 +288,22 @@ def _many(*pairs) -> dict[str, Flag]:
     return t
 
 
+# Read-only, and in nmap's own "safe" category but for http-server-header (only a
+# version probe) and http-enum and ssl-enum-ciphers, which nmap calls intrusive for
+# their many requests: they read, too. The ones from smb-vuln-ms17-010 on ask a
+# service whether it has a famous hole without using it (user, 2026-12-23).
+# Never: ssl-heartbleed (reads the target's memory), realvnc-auth-bypass (gets in),
+# or anything that logs in, guesses, writes, crashes or uses a hole.
 NSE_SCRIPTS = ("banner", "http-title", "http-headers", "http-methods", "http-server-header",
                "http-robots.txt", "http-enum", "ssl-cert", "ssl-enum-ciphers", "ssh-hostkey",
                "ssh2-enum-algos", "smb-os-discovery", "smb-protocols", "smb-security-mode",
                "smb2-security-mode", "smb2-time", "nbstat", "rdp-ntlm-info", "ldap-rootdse",
                "snmp-info", "snmp-sysdescr", "ftp-anon", "ftp-syst", "smtp-commands",
                "imap-capabilities", "pop3-capabilities", "rpcinfo", "nfs-showmount", "nfs-ls",
-               "mysql-info", "ms-sql-info", "vnc-info", "dns-nsid", "sip-methods", "telnet-ntlm-info")
+               "mysql-info", "ms-sql-info", "vnc-info", "dns-nsid", "sip-methods", "telnet-ntlm-info",
+               "smb2-capabilities", "irc-info", "rtsp-methods", "rmi-dumpregistry", "redis-info", "mongodb-info",
+               "smb-vuln-ms17-010", "rdp-enum-encryption", "sslv2", "ssl-poodle", "ssl-ccs-injection",
+               "ssl-dh-params", "http-git", "x11-access")
 _NSE = r"^(%s)(,(%s))*$" % ("|".join(map(re.escape, NSE_SCRIPTS)), "|".join(map(re.escape, NSE_SCRIPTS)))
 
 NMAP = Program(
@@ -661,7 +670,7 @@ _REACH_FOR = (
     ("encryption (443 and other TLS ports)", ("sslscan", "sslyze", "testssl.sh")),
     ("name service (53)", ("dig",)),
     ("Unix file sharing (111, 2049)", ("showmount",)),
-    ("device management (SNMP, 161)", ("snmpwalk",)),
+    ("a printer, switch, router or server, for SNMP (udp 161, which nmap cannot see here)", ("snmpwalk",)),
     ("a VPN gateway (500)", ("ike-scan",)),
 )
 
@@ -677,6 +686,8 @@ def briefing(purposes: dict[str, str], unchecked: frozenset | set = frozenset())
         prog = None if name in unchecked else program_for(name)
         L.append(f"- {name}: {purpose.rstrip('.')}" + (f". E.g. {'  or  '.join(prog.examples)}" if prog and prog.examples else ""))
     if "nmap" in purposes and "nmap" not in unchecked:
+        L.append("Some scripts ask for a famous hole without using it: smb-vuln-ms17-010 (Windows file sharing), rdp-enum-encryption "
+                 "(3389), sslv2, ssl-poodle, ssl-ccs-injection and ssl-dh-params (encryption), http-git, x11-access. Use them where they apply.")
         L.append("nmap here scans by connecting (-sT): -sS, -sU, -O, -sC, -A and output files are refused. --script takes only: "
                  + ", ".join(NSE_SCRIPTS) + ".")
     reach = [(what, [n for n in names if n in purposes]) for what, names in _REACH_FOR]

@@ -319,6 +319,9 @@ def validate_settings(data, catalog: dict, baseline: set[str]) -> dict:
                 f"{', '.join(not_allowed)} — not in {label}. "
                 + ("Request it added to the catalog instead." if key != "disable" else ""))
         out[key] = sorted(set(items))
+    # A program the agent has anyway: switched on by an admin before it was one of
+    # its own (sslscan and four more became enum's own in 0.1.6). Nothing to add.
+    out["enable"], out["approvable"] = (sorted(set(out[k]) - baseline) for k in ("enable", "approvable"))
     both = sorted(set(out["enable"]) & set(out["approvable"]))
     if both:
         raise CatalogError(f"{', '.join(both)} cannot be both always-enabled and approvable — "

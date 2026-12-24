@@ -35,6 +35,11 @@ plain English**, the technical detail, the evidence, how to fix it, and its CVSS
   patched without its version changing, so check before you act.
 - **Needs checking:** a sign of a problem, not proof.
 
+**Used by attackers** appears when a finding's CVE is on the US agency CISA's list of holes known to
+be exploited somewhere in the world. Fix those first. The list ships with Agenti, so nothing is
+looked up online; the date shown is the list's own. A finding without this line isn't safe: it may
+be newer than the list, or have no CVE.
+
 ## Severity and CVSS
 
 CVSS is the common scale for how serious a weakness is, from 0 to 10:

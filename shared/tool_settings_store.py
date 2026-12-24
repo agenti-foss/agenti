@@ -180,7 +180,7 @@ def view(org_dir: Path, shared_dir: Path, agent: str) -> dict:
         # (an enabled program that is not installed fails at run time).
         "catalog": [{**p, "installed": bool(tc.which_program(p.get("name", ""))),
                      "install_hint": None if tc.which_program(p.get("name", "")) else f"sudo apt install {p.get('name', '')}"}
-                    for p in catalog.get("programs", []) if isinstance(p, dict)],
+                    for p in catalog.get("programs", []) if isinstance(p, dict) and p.get("name") not in base],
     }
 
 

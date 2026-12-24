@@ -66,7 +66,7 @@ CORE_FILES=(
     analysis_programs.py analysis_runner.py api_bridge.py authd.py catalog_admin.py cli_text.py context_store.py fsutil.py
     engagement_context.py engagement_store.py gen_capabilities.py help_docs.py iam.py
     disk_encryption.py egress_relay.py engine_claude.py engine_openai.py model_registry.py model_session.py provider_settings.py
-    keystore.py network_policy.py new_agent.py outputs.py paths.py preflight.py qr.py
+    keystore.py known_exploited.py network_policy.py new_agent.py outputs.py paths.py preflight.py qr.py
     nikto_recon.py recon_programs.py redaction.py
     recon_runner.py
     retention.py private_net.py run_coverage.py run_files.py grant_actions.py iam_cli.py run_records.py run_report.py run_meter.py provider_http.py provider_search.py run_secrets.py scope_kinds.py run_signals.py run_tool_kit.py run_views.py sandbox.py slot_read.py site_security.py subagents.py sandbox_seccomp.py scope_cidr.py scope_domain.py
@@ -74,7 +74,7 @@ CORE_FILES=(
     tool_approvals.py tool_catalog.py tool_registry.py tool_settings_store.py
     update_check.py webauthn_lite.py
     paths.sh capability-dropin.sh configure.sh verify.sh vault.sh set-secret.sh
-    agenti-instance@.service agenti-api.sudoers tool-catalog.json model-prices.json suricata-offline.yaml nikto-recon.conf
+    agenti-instance@.service agenti-api.sudoers tool-catalog.json model-prices.json known-exploited.json suricata-offline.yaml nikto-recon.conf
     VERSION PLUGIN_API_VERSION
 )
 # In the checkout for developers and CI only.

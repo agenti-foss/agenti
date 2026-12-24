@@ -61,6 +61,31 @@
       "name": "GetNPUsers.py",
       "group": "windows",
       "purpose": "Impacket: find accounts without pre-auth (AS-REP roasting)"
+    },
+    {
+      "name": "sslscan",
+      "group": "tls",
+      "purpose": "list the TLS versions and ciphers a service accepts"
+    },
+    {
+      "name": "ldapsearch",
+      "group": "windows",
+      "purpose": "read directory entries over LDAP (anonymous only)"
+    },
+    {
+      "name": "snmpwalk",
+      "group": "network",
+      "purpose": "read a device's SNMP data (read-only)"
+    },
+    {
+      "name": "showmount",
+      "group": "unix",
+      "purpose": "list a host's NFS exports"
+    },
+    {
+      "name": "nbtscan",
+      "group": "windows",
+      "purpose": "list NetBIOS names on a network"
     }
   ],
   "programs": [

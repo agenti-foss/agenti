@@ -189,6 +189,12 @@ class Finding:
         return self.severity in ("critical", "high")
 
     @property
+    def known_exploited(self) -> list:
+        """Its CVEs that attackers are known to use (known_exploited.py)."""
+        import known_exploited
+        return [e for c in self.cves if (e := known_exploited.lookup(c))]
+
+    @property
     def label(self) -> str:
         """"Critical 9.8", or "Info" alone."""
         return self.severity.capitalize() + (f" {self.score:.1f}" if self.score else "")
@@ -233,6 +239,7 @@ class Records:
         self.findings: list[Finding] = []
         self.paths: list[AttackPath] = []
         self.path: Path | None = None
+        self.pointed: set[tuple] = set()      # services the agent was told of known trouble with (_pointers)
 
     def __bool__(self) -> bool:
         return bool(self.devices or self.findings or self.paths)
@@ -437,19 +444,38 @@ def absorb_site(host: str, facts: dict) -> str:
         return ""
 
 
+def _pointers(output: str) -> str:
+    """Known trouble with the software an nmap run just identified, said once per
+    service and run: so that finding it does not hang on what a model remembers."""
+    import known_exploited
+    L = []
+    for address in re.findall(r"(?m)^Nmap scan report for (?:\S+ \()?([^\s()]+)", output):
+        dev = RECORDS.devices.get(address.lower()) or RECORDS.devices.get(address)
+        for key, s in dev.services.items() if dev else ():
+            hits = [] if (dev.address, key, s.version) in RECORDS.pointed else known_exploited.for_service(s.name, s.version)
+            if hits:
+                RECORDS.pointed.add((dev.address, key, s.version))
+                L.append(f"- {dev.address} port {key}: " + "; ".join(f"{what} ({cve})" if cve else what for cve, what in hits))
+    return ("\n[Agenti] Known trouble with this kind of software, from CISA's list of holes attackers use and from releases with a "
+            "back door. It says nothing about THIS service yet: compare the version, record what fits (with its CVE), and leave "
+            "out what does not:\n" + "\n".join(L[:30])) if L else ""
+
+
 def absorb_scan(command: str, output: str) -> str:
     """After any finished scan (tool_registry._save_scan): what code can read
     from it by itself. Returns what the agent should be told about it, or "".
     Never a reason for a scan to fail."""
+    said = ""
     try:
         argv = shlex.split(command)
         if argv and Path(argv[0]).name == "nmap":
             silent = RECORDS.absorb_nmap(argv, output)
             RECORDS.save()
             if silent:
-                return (f"\nNOTE: nothing came back from {', '.join(silent[:10])}{' and others' if len(silent) > 10 else ''}. "
+                said = (f"\nNOTE: nothing came back from {', '.join(silent[:10])}{' and others' if len(silent) > 10 else ''}. "
                         "With -Pn nmap calls every address \"up\", in use or not. Do not say it is reachable: it "
                         "may be switched off, or a firewall drops everything.")
+            return said + _pointers(output)
         elif argv and Path(argv[0]).name == "masscan":
             for port, proto, address in re.findall(r"^Discovered open port (\d{1,5})/(tcp|udp) on (\S+)", output, re.M):
                 if dev := RECORDS.device(address):
@@ -457,7 +483,7 @@ def absorb_scan(command: str, output: str) -> str:
             RECORDS.save()
     except Exception as e:  # noqa: BLE001
         print(f"[warn] could not read the scan's results into the report: {e}")
-    return ""
+    return said
 
 
 # ---------------------------------------------------------------------------
@@ -645,7 +671,8 @@ SERVICES = {
 
 
 def _worst_first(findings: list[Finding]) -> list[Finding]:
-    return sorted(findings, key=lambda f: (SEVERITIES.index(f.severity), -f.score))
+    """...and of two as bad, the one attackers are known to use."""
+    return sorted(findings, key=lambda f: (SEVERITIES.index(f.severity), not f.known_exploited, -f.score))
 
 
 def _notes(notes) -> list[str]:
@@ -664,7 +691,8 @@ def _summary(r: Records, words: str, note) -> list[str]:
     urgent = [f for f in _worst_first(r.findings) if f.serious][:5]
     if urgent:
         L += ["", "### What to fix first", ""]
-        L += [f"{i}. {f.badge} {f.title} ({f.affected[0]}). {_line(f.plain, 300)} **Fix:** {_line(f.fix, 300)}" for i, f in enumerate(urgent, 1)]
+        L += [f"{i}. {f.badge} {f.title} ({f.affected[0]}). {_line(f.plain, 300)}"
+              f"{' **Attackers are known to use this.**' if f.known_exploited else ''} **Fix:** {_line(f.fix, 300)}" for i, f in enumerate(urgent, 1)]
     return L
 
 
@@ -772,6 +800,11 @@ def _finding_card(i: int, f: Finding) -> list[str]:
     L = ["", f"### {f.badge} {i}. {f.title}", "", f"**Where:** {', '.join(f.affected)}"]
     if f.cves:
         L.append(f"**Known as:** {', '.join(f.cves)}")
+    if known := f.known_exploited:
+        import known_exploited
+        L.append(f"**Used by attackers:** Yes, elsewhere: {', '.join(e.cve for e in known)} "
+                 f"{'is' if len(known) == 1 else 'are'} on CISA's list of holes known to be exploited"
+                 f"{', also by ransomware groups' if any(e.ransomware for e in known) else ''} (list of {known_exploited.date()})")
     L += [f"**How sure:** {CONFIDENCE[f.confidence]}", "", f"**In plain English:** {f.plain}", ""]
     L += [f"**Technical detail:** {f.technical}", ""]
     if f.evidence:

@@ -183,7 +183,7 @@ def offered_programs(root: Path) -> list[dict]:
     for b in tc.baseline_programs(cat):
         rows.append({"name": b["name"], "group": b["group"], "purpose": b["purpose"], "source": "baseline"})
     for p in cat.get("programs", []):
-        if isinstance(p, dict) and p.get("name"):
+        if isinstance(p, dict) and p.get("name") and all(p["name"] != r["name"] for r in rows):
             rows.append({"name": p["name"], "group": str(p.get("group") or ""),
                          "purpose": str(p.get("purpose") or ""), "source": str(p.get("source") or "reviewed")})
     for r in rows:

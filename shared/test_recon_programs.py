@@ -241,6 +241,9 @@ for name in {n for _, names in rp._REACH_FOR for n in names}:
     check(f"a suggested program exists: {name}", rp.program_for(name) is not None, True)
 check("a hanging lookup is stopped sooner than a scan", [rp.program_for(n).limit_s for n in ("nmap", "nikto", "smbmap", "whatweb")], [900, 900, 300, 300])
 check("...and the long ones exist", [n for n in rp._LONG_SCANS if rp.program_for(n) is None], [])
+check("the checks for famous holes are offered, the ones that go further are not",
+      [s in rp.NSE_SCRIPTS for s in ("smb-vuln-ms17-010", "rdp-enum-encryption", "ssl-heartbleed", "realvnc-auth-bypass", "http-shellshock", "ftp-vsftpd-backdoor", "vuln")],
+      [True, True, False, False, False, False, False])
 check("nmap may bound its scripts' time", rp.check("nmap -sV --script-timeout 30s 10.0.0.5").argv[-3:], ["--script-timeout", "30s", "10.0.0.5"])
 
 print(f"\n{PASS} passed, {FAIL} failed")

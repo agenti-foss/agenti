@@ -149,6 +149,12 @@ of these mechanisms, update its entry here.
   `VAULT_UNLOCK | by=… | via=api | rc=…`. What remains: whoever controls the web tier can capture a
   passphrase typed there (already true of enable). `/auth/me` says `vault_locked`, so every page
   shows the banner to everyone signed in; only an admin gets the button, and root re-checks.
+- **nmap's scripts** (`recon_programs.NSE_SCRIPTS`): a fixed list of read-only ones (nmap calls all "safe" but
+  http-enum and ssl-enum-ciphers, for their many requests, and http-server-header, a version probe). Some ask a
+  service whether it has a famous hole (smb-vuln-ms17-010, ssl-poodle, …) without using it. Never on it:
+  ssl-heartbleed (reads the target's memory), realvnc-auth-bypass (gets in), or anything that logs in,
+  guesses, writes, crashes or uses a hole.
+  `known-exploited.json` (CISA's list, CC0) is read locally; what it tells an agent never repeats a banner.
 - **Recon-only switches** (added by `recon_programs`, never chosen by the model): netexec
   `--no-write-check`; nmap `-n --unprivileged`; nikto (`nikto_recon.py`, run 3 F02) a fixed plugin list
   and classes, plus a config written into the scan's folder (`Program.prepare`) skipping every installed

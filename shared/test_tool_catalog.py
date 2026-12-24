@@ -95,6 +95,10 @@ section("effective_binaries — narrow-only / catalog-only-addition")
 check("no override -> baseline unchanged", tc.effective_binaries(BASELINE, {}, CATALOG), BASELINE)
 eff = tc.effective_binaries(BASELINE, {"enable": ["curl"], "disable": ["ping"]}, CATALOG)
 check("add one, remove one", eff, {"nmap", "netexec", "curl"})
+check("one an admin switched on before it became the agent's own: dropped, never an error",
+      tc.validate_settings({"enable": ["curl"], "approvable": []}, CATALOG, BASELINE | {"curl"}), {"enable": [], "approvable": [], "disable": []})
+check("...and switching it off then works", tc.effective_binaries(BASELINE | {"curl"}, tc.validate_settings(
+      {"enable": ["curl"], "disable": ["curl"]}, CATALOG, BASELINE | {"curl"}), CATALOG), BASELINE)
 check("disabling something not in the baseline changes nothing (defense in depth)",
       tc.effective_binaries(BASELINE, {"disable": ["curl"]}, CATALOG), BASELINE)
 check("enabling something already in the baseline changes nothing",
