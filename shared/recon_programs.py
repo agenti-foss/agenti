@@ -644,10 +644,10 @@ def check(command: str) -> Checked:
 
 # --------------------------------------------------------------------------- what the agent is told
 # Which program answers what, once a port scan has found the service. Only the
-# ones an agent has are named to it.
+# ones an agent has are named to it, the one to start with first.
 _REACH_FOR = (
     ("Windows file sharing (139, 445)", ("enum4linux-ng", "smbclient", "netexec", "rpcclient", "smbmap", "nbtscan")),
-    ("a domain controller (88, 389, 636)", ("ldapsearch", "GetNPUsers.py", "GetUserSPNs.py", "netexec", "enum4linux-ng")),
+    ("a domain controller (88, 389, 636)", ("enum4linux-ng", "ldapsearch", "GetNPUsers.py", "GetUserSPNs.py", "netexec")),
     ("a website", ("whatweb", "curl", "nikto", "gobuster", "wafw00f")),
     ("encryption (443 and other TLS ports)", ("sslscan", "sslyze", "testssl.sh")),
     ("name service (53)", ("dig",)),
@@ -672,7 +672,9 @@ def briefing(purposes: dict[str, str], unchecked: frozenset | set = frozenset())
                  + ", ".join(NSE_SCRIPTS) + ".")
     reach = [(what, [n for n in names if n in purposes]) for what, names in _REACH_FOR]
     if any(names for _, names in reach):
-        L.append("A port scan is where the work starts. Then look closer with the program made for what you found:")
+        L.append("A port scan is only where the work starts: it does not show what a service gives away. Before you finish a "
+                 "host, run the first program below for EACH of these it has, and the others where they can add something "
+                 "(only a wish for a light touch, or a fragile device, is a reason not to):")
         L += [f"- {what}: {', '.join(names)}" for what, names in reach if names]
         L.append("Read-only, with no login unless you were given one. Keep nikto and gobuster for servers: they send many "
                  "requests, too many for a phone, TV, printer or smart-home device, or when asked for a light touch.")
