@@ -100,7 +100,8 @@ GOOD = ("nmap -sV -p 22,80,443 10.0.0.5", "nmap -sV -p- 10.0.0.5", "nmap -sV -T4
         "whatweb http://10.0.0.5/", "enum4linux-ng -A 10.0.0.5", "rpcclient -U '' -N -c enumdomusers 10.0.0.5",
         "smbclient -N -L 10.0.0.5", "smbclient -N //10.0.0.5/public -c ls",
         "netexec smb 10.0.0.5 -u '' -p '' --shares", "nxc ldap 10.0.0.5 -u '' -p '' --users",
-        "GetUserSPNs.py CORP.LOCAL/ -no-pass -dc-ip 10.0.0.5", "impacket-GetNPUsers CORP.LOCAL/ -no-pass -dc-ip 10.0.0.5",
+        "GetUserSPNs.py CORP.LOCAL/ -no-pass -dc-ip 10.0.0.5", "impacket-GetNPUsers CORP.LOCAL/ -dc-ip 10.0.0.5",
+        "GetNPUsers.py CORP.LOCAL/j.doe -no-pass -dc-ip 10.0.0.5",
         "sslscan --no-colour 10.0.0.5:443", "sslyze --certinfo 10.0.0.5:443", "whois 10.0.0.5",
         "traceroute -n 10.0.0.5", "nbtscan 10.0.0.5",
         "showmount -e 10.0.0.5", "smbmap -H 10.0.0.5 -u '' -p ''", "snmpwalk -v2c -c public 10.0.0.5 system",
@@ -120,6 +121,10 @@ check("two @servers are refused", verdict("dig @10.0.0.5 a.example @10.0.0.6 b.e
 check("a dig with no @server is refused (it would ask the host's resolver)", verdict("dig corp.example")[0], False)
 for cmd in ("netexec ssh 10.0.0.5 -u a -p x", "nxc ssh 10.0.0.5 -u a -p x"):
     check(f"refused: {cmd}", verdict(cmd)[0], False)
+
+section("a lookup that would stop before it asked anything is refused with the way that works")
+ok, reason, _ = verdict("GetNPUsers.py CORP.LOCAL/ -no-pass -dc-ip 10.0.0.5")
+check("GetNPUsers without a user name but with -no-pass", (ok, "leave -no-pass out" in reason), (False, True))
 
 section("the checked argv is exactly what runs")
 check("prepended safety switches are in the argv",
@@ -235,6 +240,8 @@ told = rp.briefing({"nmap": "port scanner.", "smbclient": "SMB client", "mytool"
 check("every program is named with its purpose", all(f"- {n}: {p}" in told for n, p in (("nmap", "port scanner. E.g. nmap"), ("smbclient", "SMB client. E.g. smbclient"), ("mytool", "an installed program\n"))), True)
 check("...with no example of ours for one whose options are not checked", "- dig: DNS\n" in told, True)
 check("nmap's limits and scripts are said", "-sS, -sU, -O" in told and "smb2-security-mode" in told, True)
+check("a name server is asked for the others' names, by an agent with dig", ["dig @server -x" in rp.briefing({n: "x"}) for n in ("dig", "nmap")], [True, False])
+check("what Windows does by design is told to an agent with netexec", ["not a weakness" in rp.briefing({n: "x"}) for n in ("netexec", "nmap")], [True, False])
 check("...only to an agent that has nmap with checks", ["-sS, -sU" in rp.briefing({"nmap": "x"}, u) for u in (frozenset(), frozenset({"nmap"}))] + ["-sS, -sU" in rp.briefing({"dig": "x"})], [True, False, False])
 check("only its own programs are suggested", ("(139, 445): smbclient\n" in told, "netexec" in told, "a website" in told), (True, False, False))
 for name in {n for _, names in rp._REACH_FOR for n in names}:

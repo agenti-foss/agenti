@@ -430,9 +430,9 @@ NETEXEC = Program("netexec", _many(
      "--trusted-for-delegation --password-not-required --dc-list --users-export-none",
      _f("a read-only enumeration switch")),
 ), positional="netexec", min_positional=2, aliases=("nxc",),
-    examples=("netexec smb 10.0.0.5 -u '' -p '' --shares",))
+    examples=("netexec smb 10.0.0.5 -u '' -p '' --shares", "netexec ldap 10.0.0.10 -u '' -p ''"))
 
-def _impacket(name: str) -> Program:
+def _impacket(name: str, example: str) -> Program:
     return Program(name, _many(
         ("-dc-ip", _f("the domain controller's IP (the target)", "target")),
         ("-no-pass -request -k", _f("a switch")),
@@ -440,10 +440,11 @@ def _impacket(name: str) -> Program:
         ("-format", _f("hash format", "choice", choices=("hashcat", "john"))),
     ), positional="impacket", max_positional=1,
         aliases=("impacket-" + name.removesuffix(".py"),),
-        examples=(f"{name} CORP.LOCAL/ -no-pass -dc-ip 10.0.0.10",))
+        examples=(example,))
 
-GETUSERSPNS = _impacket("GetUserSPNs.py")
-GETNPUSERS = _impacket("GetNPUsers.py")
+GETUSERSPNS = _impacket("GetUserSPNs.py", "GetUserSPNs.py CORP.LOCAL/ -no-pass -dc-ip 10.0.0.10")
+# Without a user name it asks the directory as nobody, and stops at -no-pass.
+GETNPUSERS = _impacket("GetNPUsers.py", "GetNPUsers.py CORP.LOCAL/ -dc-ip 10.0.0.10")
 
 CURL = Program("curl", _many(
     ("-I --head -s --silent -S --show-error -k --insecure -i --include -v --verbose --compressed "
@@ -656,6 +657,10 @@ def check(command: str) -> Checked:
         out.argv = [out.argv[0], *servers, *(t for t in out.argv[1:] if not t.startswith("@"))]
     if prog.name == "netexec" and "--shares" in out.argv:
         out.argv.append("--no-write-check")    # otherwise netexec writes a test file to every writable share
+    if prog.name == "GetNPUsers.py" and "-no-pass" in out.argv and "-k" not in out.argv \
+            and any(t.endswith("/") for t in out.argv[1:]):
+        raise ArgError("GetNPUsers.py without a user name stops at -no-pass before it asks anything: leave -no-pass out. "
+                       f"Example: {prog.examples[0]}")
     if prog.needs_target and not out.targets:
         raise ArgError(f"no target in the command. Example: {prog.examples[0] if prog.examples else ''}")
     return out
@@ -665,7 +670,7 @@ def check(command: str) -> Checked:
 # Which program answers what, once a port scan has found the service. Only the
 # ones an agent has are named to it, the one to start with first.
 _REACH_FOR = (
-    ("Windows file sharing (139, 445)", ("enum4linux-ng", "smbclient", "netexec", "rpcclient", "smbmap", "nbtscan")),
+    ("Windows file sharing (139, 445)", ("enum4linux-ng", "smbclient", "netexec", "rpcclient", "nbtscan")),
     ("a domain controller (88, 389, 636)", ("enum4linux-ng", "ldapsearch", "GetNPUsers.py", "GetUserSPNs.py", "netexec")),
     ("a website", ("whatweb", "curl", "nikto", "gobuster", "wafw00f")),
     ("encryption (443 and other TLS ports)", ("sslscan", "sslyze", "testssl.sh")),
@@ -674,6 +679,14 @@ _REACH_FOR = (
     ("a printer, switch, router or server, for SNMP (udp 161, which nmap cannot see here)", ("snmpwalk",)),
     ("a VPN gateway (500)", ("ike-scan",)),
 )
+
+
+# What a model gets wrong about a well-kept Windows domain (live, 2026-12-23).
+_WINDOWS_NOTE = (
+    "Windows, as it should be, so not a weakness: a domain controller that accepts an empty login but refuses it users, "
+    "groups, shares and policies; remote management on 5985, which encrypts its sessions itself although it speaks HTTP; "
+    "135 and other internal services that only answer. Say in the device's notes that you saw them. "
+    "netexec ldap shows whether a domain controller enforces signing: \"Enforced\" is certain, but without a login \"signing:None\" is only a sign (confidence possible).")
 
 
 # Found on a host, these must have been looked at with a program of their own before
@@ -747,6 +760,11 @@ def briefing(purposes: dict[str, str], unchecked: frozenset | set = frozenset())
                  "host, run the first program below for EACH of these it has, and the others where they can add something "
                  "(only a wish for a light touch, or a fragile device, is a reason not to):")
         L += [f"- {what}: {', '.join(names)}" for what, names in reach if names]
+        if "netexec" in purposes:
+            L.append(_WINDOWS_NOTE)
+        if "dig" in purposes:
+            L.append("If one of the hosts is a name server, ask it what the others are called (dig @server -x address, one "
+                     "address per call) and record the names.")
         L.append("Read-only, with no login unless you were given one. Keep nikto and gobuster for servers: they send many "
                  "requests, too many for a phone, TV, printer or smart-home device, or when asked for a light touch.")
     return "\n".join(L) + "\n\n"

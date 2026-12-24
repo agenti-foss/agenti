@@ -631,6 +631,8 @@ Agenti builds the report from what you RECORD, so record as you go, not at the e
 - record_finding for every weakness you see, however small, the moment you see it. One call per
   weakness: different services are different findings. An open port by itself is not one, nor is
   something that is as it should be, nor a check you could not make or chose not to make (say that in your summary).
+  If your own text would say that no weakness was shown, put it in record_device's notes instead.
+  A program that stopped with a usage error checked nothing: correct the command, or say the check was not made.
   If something is critical, record it at once and KEEP GOING: finish the assessment, so
   every critical problem ends up in the report, not only the first.
 - record_device when you learn a device's name, operating system or role.
