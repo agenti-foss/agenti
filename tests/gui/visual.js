@@ -76,47 +76,51 @@ function overflowing() {
   const browser = await chromium.launch({ executablePath: CHROME });
   const failures = [];
   const shots = [];
-  try {
-    for (const look of LOOKS) {
-      const ctx = await browser.newContext({ viewport: { width: look.width, height: look.height }, colorScheme: look.mode });
-      await ctx.addInitScript(([mode, skin]) => {
-        localStorage.setItem("agenti-gui-theme", mode);
-        if (skin) localStorage.setItem("agenti-gui-skin", skin); else localStorage.removeItem("agenti-gui-skin");
-        // Every view starts with no banner hidden ("Don't show again").
-        Object.keys(localStorage).filter((k) => k.startsWith("agenti-hidden-banners:")).forEach((k) => localStorage.removeItem(k));
-      }, [look.mode, look.skin]);
-      for (const pg of PAGES) {
-        await ctx.clearCookies();
-        if (pg.as && pg.as !== "signed-out") await ctx.addCookies([{ name: "gui-test", value: pg.as, url: BASE }]);
-        const view = `${pg.name} [${look.name} ${look.width}px]`;
-        const errors = [];
-        const p = await ctx.newPage();
-        p.on("pageerror", (e) => errors.push(`script error: ${e.message}`));
-        p.on("console", (m) => {
-          if (m.type() === "error" && !/^Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`);
-        });
-        const before = await misses();
-        await p.goto(BASE + pg.path, { waitUntil: "networkidle" });
-        for (const sel of [].concat(pg.click || [])) { await p.click(sel); await p.waitForLoadState("networkidle"); }
-        const ready = await p.waitForSelector(pg.ready, { state: "visible", timeout: 8000 }).then(() => true, () => false);
-        await p.waitForTimeout(300);
-        if (!ready) errors.push(`never showed ${pg.ready}`);
-        const missed = (await misses()) - before;
-        if (missed) errors.push(`${missed} API call(s) not recorded (see GET /__misses; run record.js again)`);
-        const o = await p.evaluate(overflowing);
-        if (o.pageWidth > o.screen + 1) errors.push(`wider than the screen (${o.pageWidth}px on ${o.screen}px): ${o.out.join(", ") || "no single element found"}`);
-        const file = `${look.name}-${look.width}/${pg.name}.png`;
-        fs.mkdirSync(path.join(OUT, path.dirname(file)), { recursive: true });
-        // Animations finished first (a pulsing badge, a fade-in), so the same
-        // page gives the same pixels on every run and two runs can be compared.
-        await p.screenshot({ path: path.join(OUT, file), fullPage: true, animations: "disabled" });
-        shots.push({ view, file, ok: errors.length === 0 });
-        for (const e of errors) failures.push(`${view}: ${e}`);
-        console.log(`${errors.length ? "FAIL" : " ok "} ${view}${errors.length ? "\n       " + errors.join("\n       ") : ""}`);
-        await p.close();
-      }
-      await ctx.close();
+  const oneLook = async (look) => {
+    const ctx = await browser.newContext({ viewport: { width: look.width, height: look.height }, colorScheme: look.mode });
+    await ctx.addInitScript(([mode, skin]) => {
+      localStorage.setItem("agenti-gui-theme", mode);
+      if (skin) localStorage.setItem("agenti-gui-skin", skin); else localStorage.removeItem("agenti-gui-skin");
+      // Every view starts with no banner hidden ("Don't show again").
+      Object.keys(localStorage).filter((k) => k.startsWith("agenti-hidden-banners:")).forEach((k) => localStorage.removeItem(k));
+    }, [look.mode, look.skin]);
+    for (const pg of PAGES) {
+      await ctx.clearCookies();
+      if (pg.as && pg.as !== "signed-out") await ctx.addCookies([{ name: "gui-test", value: pg.as, url: BASE }]);
+      const view = `${pg.name} [${look.name} ${look.width}px]`;
+      const errors = [];
+      const p = await ctx.newPage();
+      p.on("pageerror", (e) => errors.push(`script error: ${e.message}`));
+      p.on("console", (m) => {
+        if (m.type() === "error" && !/^Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`);
+      });
+      const before = await misses();
+      await p.goto(BASE + pg.path, { waitUntil: "networkidle" });
+      for (const sel of [].concat(pg.click || [])) { await p.click(sel); await p.waitForLoadState("networkidle"); }
+      const ready = await p.waitForSelector(pg.ready, { state: "visible", timeout: 8000 }).then(() => true, () => false);
+      await p.waitForTimeout(300);
+      if (!ready) errors.push(`never showed ${pg.ready}`);
+      const missed = (await misses()) - before;
+      if (missed) errors.push(`${missed} API call(s) not recorded, here or on the page open beside it (see GET /__misses; run record.js again)`);
+      const o = await p.evaluate(overflowing);
+      if (o.pageWidth > o.screen + 1) errors.push(`wider than the screen (${o.pageWidth}px on ${o.screen}px): ${o.out.join(", ") || "no single element found"}`);
+      const file = `${look.name}-${look.width}/${pg.name}.png`;
+      fs.mkdirSync(path.join(OUT, path.dirname(file)), { recursive: true });
+      // Animations finished first (a pulsing badge, a fade-in), so the same
+      // page gives the same pixels on every run and two runs can be compared.
+      await p.screenshot({ path: path.join(OUT, file), fullPage: true, animations: "disabled" });
+      shots.push({ view, file, ok: errors.length === 0 });
+      for (const e of errors) failures.push(`${view}: ${e}`);
+      console.log(`${errors.length ? "FAIL" : " ok "} ${view}${errors.length ? "\n       " + errors.join("\n       ") : ""}`);
+      await p.close();
     }
+    await ctx.close();
+  };
+  try {
+    // Two looks at a time: most of a view is waiting for its page to settle.
+    const queue = [...LOOKS];
+    const worker = async () => { while (queue.length) await oneLook(queue.shift()); };
+    await Promise.all([worker(), worker()]);
   } finally {
     await browser.close();
     srv.kill();

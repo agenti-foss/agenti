@@ -26,7 +26,6 @@ Run:  sudo agenti <agent> attach <file>;  sudo agenti <agent> start --model sonn
 
 import argparse
 import importlib.util
-import json
 import logging
 import os
 import re
@@ -39,7 +38,7 @@ import paths
 import run_report
 import session_runner
 import tool_registry
-from agent_contract import AgentContract
+from agent_contract import AgentContract, ManifestError, read_manifest
 from agent_runtime import Profile
 from scope_files import FilesScope
 
@@ -109,25 +108,8 @@ WHAT YOU REPORT
 """
 
 
-class ManifestError(Exception):
-    """The manifest is unusable; the message says why and what to do."""
-
-
 def _load_manifest(manifest_path: Path) -> dict:
-    try:
-        data = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
-        raise ManifestError(f"cannot read {manifest_path}: {e}")
-    if not isinstance(data, dict):
-        raise ManifestError(f"{manifest_path} is not a JSON object")
-    name = data.get("name")
-    if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,31}", name):
-        raise ManifestError(f"{manifest_path}: 'name' is missing or not a valid agent name")
-    # A manifest copied under another agent's folder would run as that agent
-    # (its state, its grants), so the two names must agree.
-    if Path(manifest_path).resolve().parent.name != name:
-        raise ManifestError(f"{manifest_path}: the manifest names '{name}' but sits in the folder "
-                            f"'{Path(manifest_path).resolve().parent.name}' — they must match")
+    data = read_manifest(manifest_path)
     if data.get("scope_kind") != "files" or data.get("kind") != "analysis":
         raise ManifestError(f"{manifest_path}: this runner only runs file-analysis agents "
                             f"(kind 'analysis', scope_kind 'files'), not "

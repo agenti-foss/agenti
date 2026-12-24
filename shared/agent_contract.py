@@ -16,8 +16,11 @@ hard PreToolUse deny (make_tool_allowlist_hook) every agent runs under.
 
 from __future__ import annotations
 
+import json
 import logging
+import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable, Protocol, runtime_checkable
 
 
@@ -36,6 +39,32 @@ class ScopeBoundary(Protocol):
     def narrow(self, ceiling: Any, run_target_text: str, *, required: bool) -> Any: ...
     def contains(self, target: str, scope: Any) -> tuple[bool, str]: ...
     def describe(self, scope: Any) -> str: ...
+
+
+class ManifestError(Exception):
+    """The manifest is unusable; the message says why and what to do."""
+
+
+def read_manifest(path: Path) -> dict:
+    """An agent's manifest.json, with what every kind needs checked. The rest
+    (its scope kind, its programs) is its runner's to check."""
+    path = Path(path)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise ManifestError(f"cannot read {path}: {e}") from None
+    if not isinstance(data, dict):
+        raise ManifestError(f"{path} is not a JSON object")
+    name = data.get("name")
+    if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,31}", name):
+        raise ManifestError(f"{path}: 'name' is missing or not a valid agent name")
+    # The folder is named after the agent. A manifest copied under another
+    # agent's folder would run as that agent (its state, its grants).
+    folder = path.resolve().parent.name
+    if folder != name:
+        raise ManifestError(f"{path}: the manifest names '{name}' but sits in the folder "
+                            f"'{folder}' — they must match")
+    return data
 
 
 def _deny(reason: str) -> dict:

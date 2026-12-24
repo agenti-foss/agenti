@@ -15,7 +15,6 @@ from routes_common import (
     ExistingPassphrase,
     Passphrase,
     ReauthRequest,
-    ReauthToken,
     _VERSION_RE,
     _approve,
     _browser_session,
@@ -117,14 +116,11 @@ def get_agent_controls(scope_agent: AgentName,
 # ladder may read it but never change it.
 
 
-class ContextEditRequest(BaseModel):
+class ContextEditRequest(ReauthRequest):
     change: Literal["set", "reset", "revert"] = "set"
     text: Optional[str] = Field(default=None, max_length=30000)
     version: Optional[str] = Field(default=None, pattern=_VERSION_RE)
     agent: Optional[AgentName] = None            # system-prompt and skills only
-    password: Optional[ArgValue] = None
-    totp: Optional[ArgValue] = None
-    reauth: Optional[ReauthToken] = None
 
 
 def _context_who(kind: str, agent: Optional[str]) -> list[str]:
@@ -213,11 +209,8 @@ class AgentSpec(BaseModel):
     system_prompt: str = Field(max_length=30000)
 
 
-class AgentBuildRequest(BaseModel):
+class AgentBuildRequest(ReauthRequest):
     spec: AgentSpec
-    password: Optional[ArgValue] = None
-    totp: Optional[ArgValue] = None
-    reauth: Optional[ReauthToken] = None
 
 
 def _spec_json(spec: BaseModel, **dump: bool) -> str:
@@ -242,16 +235,13 @@ def list_provider_models(provider: Literal["anthropic", "openai", "local"] = "an
     return _call(*args)
 
 
-class ApiKeyRequest(BaseModel):
+class ApiKeyRequest(ReauthRequest):
     provider: Literal["anthropic", "openai", "local"] = "anthropic"
     key: Annotated[str, Field(max_length=512, pattern=r"^\S*$")] = ""
     base_url: Annotated[str, Field(max_length=512)] = ""
     # The first key on a box with no TPM and no vault: the key passphrase that
     # seals it (dashboard keys.needs_passphrase). Never stored here.
     passphrase: Optional[Passphrase] = None
-    password: Optional[ArgValue] = None
-    totp: Optional[ArgValue] = None
-    reauth: Optional[ReauthToken] = None
 
 
 @router.post("/admin/api-key")
@@ -383,11 +373,8 @@ class AgentEditSpec(BaseModel):
     unchecked: list[str] = Field(default_factory=list, max_length=60)
 
 
-class AgentEditRequest(BaseModel):
+class AgentEditRequest(ReauthRequest):
     spec: AgentEditSpec
-    password: Optional[ArgValue] = None
-    totp: Optional[ArgValue] = None
-    reauth: Optional[ReauthToken] = None
 
 
 @router.post("/admin/agent-builder/check-update")
@@ -431,11 +418,8 @@ class CatalogEntry(BaseModel):
     extra_denied: list[str] = Field(default_factory=list, max_length=20)
 
 
-class CatalogEditRequest(BaseModel):
+class CatalogEditRequest(ReauthRequest):
     entry: CatalogEntry
-    password: Optional[ArgValue] = None
-    totp: Optional[ArgValue] = None
-    reauth: Optional[ReauthToken] = None
 
 
 def _catalog_call(*args: str, stdin_text: Optional[str] = None) -> dict:

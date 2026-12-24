@@ -37,10 +37,8 @@ Run:      sudo agenti <agent> start -t <target> --model sonnet
 
 import argparse
 import dataclasses
-import json
 import logging
 import os
-import re
 import sys
 from pathlib import Path
 
@@ -54,7 +52,7 @@ import recon_programs
 import run_report
 import session_runner
 import subagents
-from agent_contract import AgentContract
+from agent_contract import AgentContract, ManifestError, read_manifest
 from agent_runtime import Profile
 from scope_cidr import CIDRScope
 
@@ -119,27 +117,8 @@ MCP_SERVER = None
 TOOL_ALLOWLIST_HOOK = None
 
 
-
-class ManifestError(Exception):
-    """The manifest is unusable; the message says why and what to do."""
-
-
 def _load_manifest(manifest_path: Path) -> dict:
-    try:
-        data = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
-        raise ManifestError(f"cannot read {manifest_path}: {e}")
-    if not isinstance(data, dict):
-        raise ManifestError(f"{manifest_path} is not a JSON object")
-    name = data.get("name")
-    if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,31}", name):
-        raise ManifestError(f"{manifest_path}: 'name' is missing or not a valid agent name")
-    # A built agent's folder is named after it. A manifest copied under
-    # another agent's folder would run as that agent (its state, its grants),
-    # so the two names must agree.
-    if Path(manifest_path).resolve().parent.name != name:
-        raise ManifestError(f"{manifest_path}: the manifest names '{name}' but sits in the folder "
-                            f"'{Path(manifest_path).resolve().parent.name}' — they must match")
+    data = read_manifest(manifest_path)
     if data.get("scope_kind") != "cidr":
         raise ManifestError(f"{manifest_path}: this runner only runs network (cidr) agents, "
                             f"not scope_kind={data.get('scope_kind')!r}")
@@ -391,10 +370,11 @@ def _equip_subagent(sub, record_tools: tuple) -> tuple:
     names, tools = tool_registry.build_tools(["run_scan", "read_scan"], ctx, config=_SCAN_CONFIG)
     contract = dataclasses.replace(CONTRACT, tool_names=names + tuple(t.name for t in record_tools),
                                    tools=tools + tuple(record_tools))
-    prompt = (build_system_prompt(ENGAGEMENT) + "\n\n" + _this_run(sub.scope) + "\n" + PROGRAMS_BRIEFING
+    # Its own scope comes last: up to there every subagent's instructions are the same, so providers cache them once.
+    prompt = (build_system_prompt(ENGAGEMENT) + "\n" + PROGRAMS_BRIEFING
               + agent_runtime.today_note() + run_report.RECORDING
               + agent_runtime.compose_instructions(RUN_CTX) + (ALL_PORTS_TASK if PROFILE.all_ports else "")
-              + subagents.SUB_BRIEFING)
+              + subagents.SUB_BRIEFING + "\n\n" + _this_run(sub.scope))
     return contract, contract.make_tool_allowlist_hook(log), prompt
 
 

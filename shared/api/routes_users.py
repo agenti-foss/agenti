@@ -13,7 +13,6 @@ from routes_common import (
     LinkToken,
     PrincipalName,
     ReauthRequest,
-    ReauthToken,
     _LinkGate,
     _approve,
     _browser_session,
@@ -46,7 +45,7 @@ def list_principals(caller: Caller = Depends(require("iam:read"))) -> list:
     return _call("admin", "list-users")
 
 
-class CreatePrincipalRequest(BaseModel):
+class CreatePrincipalRequest(ReauthRequest):
     name: PrincipalName
     kind: Literal["user", "service"] = "user"
     role: Literal["operator", "admin"] = "operator"
@@ -55,9 +54,6 @@ class CreatePrincipalRequest(BaseModel):
     no_link: bool = False
     # The creating admin re-authenticates for EVERY new account (operator
     # decision 2026-10-22): password + 2FA, or a passkey token.
-    password: Optional[ArgValue] = None
-    totp: Optional[ArgValue] = None
-    reauth: Optional[ReauthToken] = None
 
 
 @router.post("/admin/users")
@@ -114,14 +110,11 @@ def reissue_enrolment_link(name: PrincipalName,
 WebRole = Literal["operator", "admin"]
 
 
-class GrantAccessRequest(BaseModel):
+class GrantAccessRequest(ReauthRequest):
     role: WebRole
     # What the approver proves: password + a fresh 2FA code, or a passkey
     # re-authentication token. authd re-derives which are required from the
     # action's own `op`/`role`, never from what this request claims.
-    password: Optional[ArgValue] = None
-    totp: Optional[ArgValue] = None
-    reauth: Optional[ReauthToken] = None
 
 
 @router.post("/admin/users/{name}/access")
@@ -156,11 +149,8 @@ def list_bindings(user: Optional[PrincipalName] = None,
 # need a human re-proving their OWN credential fresh, not merely a route
 # whose permission check the caller's session already satisfies.
 # ---------------------------------------------------------------------------
-class RenamePrincipalRequest(BaseModel):
+class RenamePrincipalRequest(ReauthRequest):
     new_name: PrincipalName
-    password: Optional[ArgValue] = None
-    totp: Optional[ArgValue] = None
-    reauth: Optional[ReauthToken] = None
 
 
 @router.post("/admin/users/{name}/rename")
@@ -208,12 +198,9 @@ def enable_principal_route(name: PrincipalName, body: ReauthRequest, request: Re
 # resetting one never touches the other, and each mints its own grant, so
 # approving one can never be silently spent on the other.
 # ---------------------------------------------------------------------------
-class ResetPasswordRequest(BaseModel):
+class ResetPasswordRequest(ReauthRequest):
     mode: Literal["direct", "link"]
     new_password: Optional[ArgValue] = None
-    password: Optional[ArgValue] = None
-    totp: Optional[ArgValue] = None
-    reauth: Optional[ReauthToken] = None
 
     @model_validator(mode="after")
     def _mode_shape(self):

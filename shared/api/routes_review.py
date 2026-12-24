@@ -13,7 +13,7 @@ from routes_common import (
     AgentName,
     ArgValue,
     PrincipalName,
-    ReauthToken,
+    ReauthRequest,
     _approve,
     _call,
     _context_view,
@@ -86,14 +86,11 @@ def decide_memory_proposal(agent: AgentName, proposal_id: str,
                  f"--by={caller.principal}", f"--id={proposal_id}", f"--decision={body.decision}")
 
 
-class ToolApprovalDecision(BaseModel):
+class ToolApprovalDecision(ReauthRequest):
     slot: ArgValue
     decision: Literal["approve", "deny"]
     # Allowing a program widens what the run may do: the owner's fresh
     # re-proof (decision 6). Declining needs none.
-    password: Optional[ArgValue] = None
-    totp: Optional[ArgValue] = None
-    reauth: Optional[ReauthToken] = None
 
 
 @router.get("/agents/{agent}/tool-approvals")
@@ -146,12 +143,9 @@ def decide_tool_approval(agent: AgentName, approval_id: str,
 # mechanism admin-sensitive actions use), even though the permission gate
 # itself is the ordinary agent:chat every exploit approval already needs,
 # not iam:manage. See iam.web_approve_exploit_action.
-class ExploitApprovalDecision(BaseModel):
+class ExploitApprovalDecision(ReauthRequest):
     decision: Literal["approve", "reject"]
     reason: Optional[ArgValue] = None   # required to reject, ignored for approve
-    password: Optional[ArgValue] = None
-    totp: Optional[ArgValue] = None
-    reauth: Optional[ReauthToken] = None
 
 
 @router.get("/agents/{agent}/action-pending")

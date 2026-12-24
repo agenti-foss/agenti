@@ -115,6 +115,25 @@ def _table_cell(text: str, limit: int = 600) -> str:
     return "`" + text.replace("`", "'").replace("|", "\\|") + "`"
 
 
+def action_rows(actions: list[dict]) -> list[str]:
+    """Each action and its verdict as a list line; both quote model text."""
+    def line(text):
+        return agent_runtime.shorten_urls(agent_runtime.one_line(str(text)))
+    return [f"- `{line(a['action']).replace('`', chr(39))}` — {line(a['verdict'])}"
+            + (f" ({a['output']})" if a.get("output") else "") for a in actions]
+
+
+def actions_block(actions: list[dict], *, denied_note: str = "") -> list[str]:
+    """What the agent did, allowed or denied, in order: for an agent whose tools
+    are not commands (commands_block)."""
+    L = ["", "---", "", "## Actions taken", ""]
+    if not actions:
+        return L + ["_No actions were taken._"]
+    L += action_rows(actions)
+    denied = sum(str(a["verdict"]).startswith("DENIED") for a in actions)
+    return L + (["", f"_{denied} action(s) denied — {denied_note}_"] if denied and denied_note else [])
+
+
 def commands_block(actions: list[dict], *, denied_note: str) -> list[str]:
     """The commands the agent proposed, allowed or denied, in order. The
     denials are the audit-valuable part: they show the boundary holding."""

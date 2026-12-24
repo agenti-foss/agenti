@@ -109,7 +109,7 @@
     function updateCount() {
       const n = A.byteLen(text.value);
       count.textContent = `${n.toLocaleString()} of ${MAX.toLocaleString()} bytes`;
-      count.style.color = n > MAX ? "var(--danger, #c0392b)" : "";
+      count.style.color = n > MAX ? "var(--err)" : "";
       saveBtn.disabled = n > MAX;
     }
 

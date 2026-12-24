@@ -5770,7 +5770,7 @@ cmd_dashboard() {
     for agent in $(list_agents); do
         for d in "$(agent_base_dir "$agent")/instances"/*/; do
             [[ -d "$d" ]] || continue
-            n=$(basename "$d")
+            n=${d%/}; n=${n##*/}
             [[ "$n" == "$OWNER" || "$n" == "$OWNER".* ]] || continue
             slots+=("$agent/$n")
             units+=("agenti-${agent}-instance@${n}.service")
@@ -5876,69 +5876,8 @@ cmd_action_pending() {
     local live; live=$(systemctl list-units --plain --no-legend --state=active "agenti-${agent}-instance@*.service" 2>/dev/null \
                          | sed -n "s/^agenti-${agent}-instance@\([^ ]*\)\.service.*/\1/p" | tr '\n' ' ')
 
-    python3 - "$base" "$filter_user" "$JSON" "$agent" "$live" "$(lib_dir)" <<'PY'
-import json, os, sys
-from pathlib import Path
-base, filter_user, json_out, agent = Path(sys.argv[1]), sys.argv[2], sys.argv[3]=="1", sys.argv[4]
-live = set(sys.argv[5].split())
-sys.path.insert(0, sys.argv[6])
-import run_files          # the run wrote these files: read link-safe, never by path
-
-
-def slot_text(slot, name):
-    try:
-        fh, _ = run_files.open_in_slot(slot, name)
-    except run_files.FilesError:
-        return ""
-    with fh:
-        return fh.read(run_files.MAX_READ_BYTES).decode("utf-8", "replace")
-
-
-rows = []
-for slot_dir in sorted(base.iterdir()):
-    if not slot_dir.is_dir() or slot_dir.is_symlink() or slot_dir.name not in live: continue
-    user = slot_dir.name.split(".")[0]
-    if filter_user and user != filter_user: continue
-    pending = slot_text(slot_dir, "pending-actions.jsonl")
-    if not pending: continue
-    decided = set()
-    for line in slot_text(slot_dir, "action-approvals.jsonl").splitlines():
-        try: decided.add(json.loads(line).get("request_id",""))
-        except Exception: pass
-    for line in pending.splitlines():
-        try:
-            r = json.loads(line)
-        except Exception:
-            continue
-        if r.get("request_id") in decided: continue
-        r["slot"] = slot_dir.name
-        rows.append(r)
-
-if json_out:
-    print(json.dumps(rows, indent=2))
-else:
-    if not rows:
-        print(f"No pending exploit approval requests for {agent}.")
-        sys.exit(0)
-    for r in rows:
-        summary = r.get("plain_summary") or f"Run {r.get('module','?')} with options {r.get('options', {})}."
-        print(f"APPROVE THIS? {summary}")
-        print()
-        print(f"request_id : {r.get('request_id','?')}")
-        print(f"slot       : {r.get('slot','?')}")
-        print(f"module     : {r.get('module','?')}")
-        print(f"proposed   : {r.get('proposed_at','?')[:19]}")
-        print(f"reason     : {r.get('reason','?')}")
-        opts = r.get("options", {})
-        if opts:
-            print(f"options    :")
-            for k, v in opts.items():
-                print(f"  {k} = {v}")
-        print()
-        print(f"  approve: sudo agenti {agent} action-approve {r.get('request_id','?')} --owner {r.get('slot','?').split('.')[0]}")
-        print(f"  reject:  sudo agenti {agent} action-reject  {r.get('request_id','?')} --owner {r.get('slot','?').split('.')[0]} --reason \"<why>\"")
-        print()
-PY
+    local -a as_json=(); [[ $JSON -eq 1 ]] && as_json=(--json)
+    python3 "$(lib_dir)/action_approvals.py" pending "--base=$base" "--live=$live" "--user=$filter_user" "--agent=$agent" "${as_json[@]}"
 }
 
 # action-approve | action-reject <request_id>: the operator's decision on one
@@ -5987,87 +5926,20 @@ _action_decide() {    # <approve|reject> <via> <agent> [args...]
         [[ $crc -ne 3 ]] || die "REFUSING: the engagement no longer covers this run: $cover.
 Nothing was approved. Check it:  sudo agenti engagement show"
     fi
+    local -a same=()
     if _from_api; then
         [[ -n "$grant" ]] || die "REFUSING: from the web this needs a fresh re-authentication (an approval grant)."
-        local pending_json options_hash
-        # The run wrote this file: read link-safe (_slot_cat), the id matched
-        # as a JSON field, never through grep's spacing or regex rules.
-        pending_json=$(_slot_cat "$dir" pending-actions.jsonl 2>/dev/null) || pending_json=""
-        options_hash=$(printf '%s' "$pending_json" | python3 -c '
-import json, sys
-hit = ""
-for line in sys.stdin:
-    try:
-        r = json.loads(line)
-    except ValueError:
-        continue
-    if isinstance(r, dict) and r.get("request_id") == sys.argv[1]:
-        hit = r.get("options_hash") or ""
-print(hit)' "$request_id" 2>/dev/null) || options_hash=""
+        local options_hash
+        options_hash=$(python3 "$LIBDIR/action_approvals.py" hash "--slot=$dir" "--request=$request_id" "--agent=$agent" 2>/dev/null) || options_hash=""
         [[ -n "$options_hash" ]] || die "$nf"
         _consume_grant --actor "$by" approve-exploit-action "$verb" "$agent" "$request_id" "$options_hash" \
             "--owner=$OWNER" "--grant=$grant"
         by="$GRANT_BY"
+        same=("--options-hash=$options_hash")      # what the grant was given for
     fi
     local out rc=0
-    out="$(python3 - "$dir" "$request_id" "$by" "$via" "$agent" "$verb" "$reason" <<'PY'
-import json, sys
-from pathlib import Path
-from datetime import datetime, timezone
-import run_files                      # the run wrote this file: read link-safe
-dir_p = Path(sys.argv[1])
-request_id, by, via, agent, verb, reason = sys.argv[2:8]
-approve = verb == "approve"
-try:
-    _fh, _ = run_files.open_in_slot(dir_p, "pending-actions.jsonl")
-    with _fh:
-        pending_text = _fh.read(run_files.MAX_READ_BYTES).decode("utf-8", "replace")
-except run_files.FilesError:
-    print(json.dumps({"error": "No pending exploit requests for this slot."})); sys.exit(2)
-pending = None
-for line in pending_text.splitlines():
-    try:
-        r = json.loads(line)
-        if r.get("request_id") == request_id:
-            pending = r
-    except Exception:
-        pass
-if pending is None:
-    print(json.dumps({"error": f"No pending request with id '{request_id}'. List them: "
-                               f"sudo agenti {agent} action-pending"})); sys.exit(2)
-# One decision per request: the runner honours the first one on record, so a
-# second would be reported as done and never take effect.
-try:
-    _fh, _ = run_files.open_in_slot(dir_p, "action-approvals.jsonl")
-    with _fh:
-        decided = _fh.read(run_files.MAX_READ_BYTES).decode("utf-8", "replace")
-except run_files.FilesError:
-    decided = ""
-for line in decided.splitlines():
-    try:
-        d = json.loads(line)
-    except ValueError:
-        continue
-    if isinstance(d, dict) and d.get("request_id") == request_id:
-        st = d.get("status", "decided")
-        print(json.dumps({"error": f"request '{request_id}' was already {st} by "
-                                   f"{d.get(st + '_by', '?')}; a decision cannot be changed"}))
-        sys.exit(2)
-plain_summary = pending.get("plain_summary") or f"{pending.get('module','?')} with options {pending.get('options',{})}"
-done = "approved" if approve else "rejected"
-record = {"request_id": request_id, "options_hash": pending.get("options_hash", ""),
-          "module": pending.get("module", "")}
-if approve:
-    record["options"] = pending.get("options", {})
-record.update({"plain_summary": plain_summary, "status": done, f"{done}_by": by, f"{done}_via": via,
-               f"{done}_at": datetime.now(timezone.utc).isoformat()})
-if not approve:
-    record["reason"] = reason
-with open(dir_p / "action-approvals.jsonl", "a") as fh:
-    fh.write(json.dumps(record) + "\n")
-print(json.dumps({"ok": True, "request_id": request_id, f"{done}_by": by, "plain_summary": plain_summary}))
-PY
-)" || rc=$?
+    out=$(python3 "$LIBDIR/action_approvals.py" decide "--slot=$dir" "--request=$request_id" "--agent=$agent" "--verb=$verb" \
+            "--by=$by" "--via=$via" "--reason=$reason" "${same[@]}") || rc=$?
     [[ $rc -eq 0 ]] || _die_json "$out" "action-$verb failed"
     if [[ $JSON -eq 1 ]]; then printf '%s\n' "$out"; return 0; fi
     local summary; summary=$(agenti_json_field plain_summary <<<"$out")

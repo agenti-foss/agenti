@@ -8,12 +8,12 @@ import hashlib
 import json
 from typing import Annotated, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import AfterValidator, Field
 
 from routes_common import (
     ArgValue,
     CapabilityName,
-    ReauthToken,
+    ReauthRequest,
     _approve,
     _call,
     _each,
@@ -36,7 +36,7 @@ def get_engagement(caller: Caller = Depends(require("agent:read"))) -> dict:
     return _call("engagement", "show")
 
 
-class EngagementSetRequest(BaseModel):
+class EngagementSetRequest(ReauthRequest):
     """A GUI form submits the FULL desired state of both scope kinds every
     time (what-you-see-is-what-you-get for an editor, not an incremental
     merge) — the route always passes --replace-scope for both kinds, so
@@ -87,9 +87,6 @@ class EngagementSetRequest(BaseModel):
     expect_second_approver: Optional[Literal["on", "off"]] = None
     # The saving admin re-authenticates (audit run 1, F13): the engagement is
     # the legal boundary, so writing it is an admin action like any other.
-    password: Optional[ArgValue] = None
-    totp: Optional[ArgValue] = None
-    reauth: Optional[ReauthToken] = None
 
 
 # The capabilities the Settings engagement form has a box for: each is sent as
@@ -165,14 +162,11 @@ def set_engagement(body: EngagementSetRequest, request: Request,
                  stdin_text="".join(a + "\0" for a in args[2:]))
 
 
-class EngagementApproveRequest(BaseModel):
+class EngagementApproveRequest(ReauthRequest):
     engagement_id: ArgValue | None = None
     # The digest of the version the approver reviewed (GET /engagement shows
     # it). The approval is refused if the record changed since (F25).
     digest: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
-    password: Optional[ArgValue] = None
-    totp: Optional[ArgValue] = None
-    reauth: Optional[ReauthToken] = None
 
 
 @router.post("/engagement/approve")
@@ -197,13 +191,10 @@ def approve_engagement(body: EngagementApproveRequest, request: Request,
 # to the pending change's digest; the store decides, but these routes look
 # first, so a request the store would refuse costs nobody a 2FA code.
 # ---------------------------------------------------------------------------
-class PendingDecision(BaseModel):
+class PendingDecision(ReauthRequest):
     digest: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
     engagement_id: ArgValue | None = None
     reason: Optional[Annotated[str, Field(max_length=500), AfterValidator(_no_leading_dash)]] = None
-    password: Optional[ArgValue] = None
-    totp: Optional[ArgValue] = None
-    reauth: Optional[ReauthToken] = None
 
 
 def _pending_precheck(caller: Caller, digest: str, decision: str) -> None:

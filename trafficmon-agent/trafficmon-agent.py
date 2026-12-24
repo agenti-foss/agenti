@@ -948,13 +948,7 @@ def write_report(profile: Profile, result, started: float, status: str,
     gap = ("Detector failures — coverage gap. These extractions did not run, so their absence is NOT "
            "evidence of absence: " + "; ".join(map(str, failures))) if failures else None
 
-    body += ["", "---", "", "## Actions taken", ""]
-    if ACTIONS:
-        for a in ACTIONS:
-            action = agent_runtime.one_line(a["action"]).replace("`", "'")
-            body.append(f"- `{action}` — {agent_runtime.one_line(a['verdict'])}")
-    else:
-        body.append("_None recorded._")
+    body += session_runner.actions_block(ACTIONS)
     findings = findings or agent_runtime.findings_text(result)
     path = run_report.write(
         profile, result, started, status, stem="trafficmon", title="Traffic Assessment", engagement=ENGAGEMENT,

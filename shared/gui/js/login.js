@@ -139,7 +139,7 @@ document.addEventListener("DOMContentLoaded", () => {
         done(resp);
       }
     } catch (err) {
-      if (pendingTotp && !recoveryMode && /already been used/i.test(Agenti.errorText(err))) {
+      if (pendingTotp && !recoveryMode && err.code === "totp-reused") {
         // One-use codes, kept on purpose: say when the next one comes and
         // sign in by itself once it is typed.
         waitForNextCode();

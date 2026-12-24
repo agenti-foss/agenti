@@ -411,13 +411,7 @@ def write_report(profile: Profile, result, started: float, status: str,
                  resumed_from: str | None = None) -> Path | None:
     if ENGAGEMENT is None or PROFILE is None:
         return None
-    L = ["", "---", "", "## Actions taken", ""]
-    if EXECUTED_ACTIONS:
-        for a in EXECUTED_ACTIONS:
-            L.append(f"- `{{a['action']}}` — {{a['verdict']}}")
-    else:
-        L.append("_No actions were taken._")
-
+    L = session_runner.actions_block(EXECUTED_ACTIONS)
     return run_report.write(
         profile, result, started, status, stem=ENGAGEMENT.engagement_id, title="{name} Report",
         engagement=ENGAGEMENT, agent_name=AGENT_NAME, agent_dir=AGENT_DIR, scope_label="acted on",

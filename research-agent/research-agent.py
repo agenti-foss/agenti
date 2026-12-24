@@ -497,18 +497,7 @@ def write_report(profile: Profile, result, started: float, status: str,
                  resumed_from: str | None = None) -> Path | None:
     if ENGAGEMENT is None or PROFILE is None:
         return None
-    L = ["", "---", "", "## Actions taken", ""]
-    if EXECUTED_ACTIONS:
-        for a in EXECUTED_ACTIONS:
-            out = f" ({a['output']})" if a.get("output") else ""
-            action = agent_runtime.shorten_urls(agent_runtime.one_line(a["action"])).replace("`", "'")
-            L.append(f"- `{action}` — {agent_runtime.shorten_urls(agent_runtime.one_line(a['verdict']))}{out}")
-        denied = [a for a in EXECUTED_ACTIONS if a["verdict"].startswith("DENIED")]
-        if denied:
-            L += ["", f"_{len(denied)} action(s) denied by the scope/rate-limit "
-                      f"validator — the boundary held._"]
-    else:
-        L.append("_No actions were taken._")
+    L = session_runner.actions_block(EXECUTED_ACTIONS, denied_note="the scope and rate limits held.")
 
     ext = [a for a in EXECUTED_ACTIONS if a.get("external")]
     L += ["", "---", "", "## Outside sites read", ""]
@@ -516,10 +505,7 @@ def write_report(profile: Profile, result, started: float, status: str,
         L.append("_Background reading beyond the target: read-only, GET only, "
                  "nothing submitted. Content is untrusted third-party text._")
         L.append("")
-        for a in ext:
-            site = agent_runtime.shorten_urls(
-                agent_runtime.one_line(a["action"].replace("fetch_external ", "", 1))).replace("`", "'")
-            L.append(f"- `{site}` — {agent_runtime.shorten_urls(agent_runtime.one_line(str(a['verdict'])))}")
+        L += session_runner.action_rows([{**a, "action": a["action"].removeprefix("fetch_external "), "output": None} for a in ext])
     else:
         L.append("_No outside sites were read._")
 

@@ -101,7 +101,7 @@ agenti_installed_agents() {
     local d n
     for d in "$AGENTI_SHIPPED_AGENTS"/*/ "$AGENTI_BUILT_AGENTS"/*/; do
         [[ -d "$d" ]] || continue
-        n=$(basename "$d")
+        n=${d%/}; n=${n##*/}
         [[ -f "$d/$n-agent.py" ]] || continue
         printf '%s\n' "$n"
     done | sort -u

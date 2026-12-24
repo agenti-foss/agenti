@@ -55,6 +55,7 @@ def open_session(spec: SessionSpec) -> _ClaudeSession:
     options = ClaudeAgentOptions(
         system_prompt=agent_runtime.system_prompt_file(spec.system_prompt),
         mcp_servers={contract.mcp_server_name: mcp_server},
+        tools=[],            # none of Claude Code's own tools is even offered (or paid for in every request)
         allowed_tools=sorted(contract.allowed_tool_names),
         # dontAsk fails closed: any tool not pre-approved above is denied (there
         # is no human to answer a prompt in an unattended run). The hook below is

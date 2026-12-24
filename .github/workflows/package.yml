@@ -41,6 +41,11 @@ on:
 permissions:
   contents: read
 
+# A newer push makes an older, still-running one pointless; a release's build is never cut short.
+concurrency:
+  group: package-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !inputs.version }}
+
 jobs:
   # One job per CPU (not a matrix) so each reports its own package digest.
   runtime-amd64:

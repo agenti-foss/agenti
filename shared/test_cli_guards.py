@@ -395,6 +395,7 @@ _slot.mkdir()
 (_slot / "pending-actions.jsonl").write_text(json.dumps(
     {"request_id": "abcd1234", "options_hash": "h1", "module": "exploit/x", "options": {"RHOSTS": "10.0.0.5"}}) + "\n")
 (_ad / "run_coverage.py").write_text("import sys; sys.exit(0)\n")
+(_ad / "action_approvals.py").symlink_to(HERE / "action_approvals.py")
 _adp = (PRELUDE + "set -eo pipefail\n" + f'COPY=x; JSON=1; LIBDIR="{_ad}"; OWNER=alice\n'
         f'agent_dir() {{ printf %s "{_slot}"; }}; org_dir() {{ printf %s "{_ad}"; }}\n'
         'invoking_user() { printf alice; }; _from_api() { return 1; }; _agent_scope_kind() { printf cidr; }\n'
