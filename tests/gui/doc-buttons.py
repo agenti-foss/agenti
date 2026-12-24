@@ -31,25 +31,52 @@ BUTTONS = {
 
 
 def extract() -> dict:
-    icons = dict(re.findall(r"^\s+'?([a-z-]+)'?: '(<.*>)',?$", (GUI / "js" / "api.js").read_text(), re.M))
+    api, agent, dash = ((GUI / "js" / f).read_text() for f in ("api.js", "agent.js", "dashboard.js"))
+    icons = dict(re.findall(r"^\s+'?([a-z-]+)'?: '(<.*>)',?$", api, re.M))
+    boxes = dict(re.findall(r"([a-z]+): \"([\d ]+)\"", re.search(r"ICON_VIEWBOX = \{(.*?)\}", api, re.S).group(1)))
+
+    def icon(name: str) -> str:
+        return (f'<svg class="ico" viewBox="{boxes.get(name, "0 0 20 20")}" width="16" height="16" fill="none" stroke="currentColor" '
+                f'stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{icons[name]}</svg>')
+
+    def text(markup: str) -> str:
+        return html.unescape(re.sub(r"\s+", " ", re.sub(r"<svg.*?</svg>|<[^>]+>", " ", markup, flags=re.S)).strip())
+
     out = {}
     for name, (page, mark) in BUTTONS.items():
         m = re.search(r"<(button|a)\b([^>]*%s[^>]*)>(.*?)</\1>" % re.escape(mark), (GUI / page).read_text(), re.S)
         if m is None:
             raise SystemExit(f"doc-buttons: {page} has no button with {mark} any more; fix BUTTONS")
         tag, inside = m.group(2), m.group(3)
-        icon = re.search(r'data-icon="([a-z-]+)"', tag)
-        svg = re.search(r'<svg viewBox="([\d ]+)"[^>]*>(.*?)</svg>', inside, re.S)
-        label = html.unescape(re.sub(r"\s+", " ", re.sub(r"<svg.*?</svg>|<[^>]+>", " ", inside, flags=re.S)).strip())
+        named, svg = re.search(r'data-icon="([a-z-]+)"', tag), re.search(r'<svg viewBox="([\d ]+)"[^>]*>(.*?)</svg>', inside, re.S)
+        drawn = f'<svg viewBox="{svg.group(1)}" width="16" height="16" aria-hidden="true">{svg.group(2)}</svg>' if svg else icon(named.group(1)) if named else ""
+        alone = "icon-btn" in tag
         # "compact" drops the words on a phone: the help keeps them
-        out[name] = {"class": " ".join(c for c in re.search(r'class="([^"]+)"', tag).group(1).split() if c != "compact"), "label": label,
-                     "icon_only": "icon-btn" in tag,
-                     "svg": f'<svg viewBox="{svg.group(1)}" width="16" height="16" aria-hidden="true">{svg.group(2)}</svg>' if svg else
-                     f'<svg class="ico" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" '
-                     f'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{icons[icon.group(1)]}</svg>' if icon else ""}
+        out[name] = {"class": " ".join(c for c in re.search(r'class="([^"]+)"', tag).group(1).split() if c != "compact"), "label": text(inside),
+                     "image": alone, "html": drawn if alone else f"{drawn}<span>{html.escape(text(inside))}</span>"}
+
+    # The small ones the pages put together themselves, with an example in them.
+    switch = re.search(r'<div class="segmented" id="launch-switch"[^>]*>(.*?)</div>', (GUI / "launch.html").read_text(), re.S)
+    sides = [('class="active"' if 'class="active"' in tag else "", re.search(r'data-icon="([a-z-]+)"', tag).group(1), inside)
+             for tag, inside in re.findall(r"<button ([^>]*)>(.*?)</button>", switch.group(1) if switch else "", re.S)]
+    for what, where in (("the single / team switch", len(sides) == 2 and sides[0][0]),
+                        ("the model chip", 'class="cat-icon"' in agent and 'class="chev"' in agent and 'class="model-chip"' in (GUI / "agent.html").read_text()),
+                        ("the Subagents button", "<span>Subagents</span><span class=\"sub-count\">" in agent and "sub-busy" in agent),
+                        ("a finished card's Open", 'Agenti.icon("open", 14)}<span>Open</span>' in dash),
+                        ("a finished card's Send output", 'AgentiSend.link(' in dash and 'label: "Send output"' in dash)):
+        if not where:
+            raise SystemExit(f"doc-buttons: {what} is built another way now; fix extract()")
+    out["team-switch"] = {"class": "segmented", "label": " / ".join(text(s) for _, _, s in sides), "image": True, "html": "".join(
+        f'<button type="button" tabindex="-1"{" " + on if on else ""}>{icon(i)}<span>{html.escape(text(s))}</span></button>' for on, i, s in sides)}
+    out["model"] = {"class": "model-chip", "label": "Claude · Sonnet 5.5", "image": True, "html":
+                    f'<span class="cat-icon">{icon("claude")}</span><span>Claude · Sonnet 5.5</span><span class="chev"></span>'}
+    for name, label, drawn in (("card-open", "Open", "open"), ("card-send", "Send output", "send")):
+        out[name] = {"class": "btn", "label": label, "image": False, "html": f"{icon(drawn)}<span>{label}</span>"}
+    out["subagents"] = {"class": "btn btn-sm", "label": "Subagents", "image": True, "html":
+                        f'{icon("team")}<span>Subagents</span><span class="sub-count">3</span><span class="sub-busy"><span class="sub-dot"></span>2 working</span>{icon("chevron-down")}'}
     return out
 
 
 if __name__ == "__main__":
     OUT.write_text(json.dumps(extract(), indent=1, ensure_ascii=False) + "\n")
-    print(f"{len(BUTTONS)} buttons written to {OUT.relative_to(ROOT)}")
+    print(f"{len(extract())} buttons written to {OUT.relative_to(ROOT)}")

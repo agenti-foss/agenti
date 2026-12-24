@@ -27,6 +27,7 @@
     {"name": "agent-ended", "as": "run-ends", "path": "/agent.html?agent=enum&copy=run-5c1a7e20", "ready": "#ag-review-panel:not([hidden])"},
     {"name": "docs", "as": "signed-in", "path": "/docs.html", "ready": ".docs-row, .list"},
     {"name": "docs-installing", "as": "signed-in", "path": "/docs.html?page=installing", "ready": "article h1, article h2"},
+  {"name": "docs-buttons", "as": "signed-in", "path": "/docs.html?page=agent-page", "ready": ".model-chip.doc-btn"},
     {"name": "docs-search", "as": "signed-in", "path": "/docs.html?search=passkey", "ready": "#docs-q"},
     {"name": "settings-account", "as": "signed-in", "path": "/settings.html#account", "ready": "#pane-account:not([hidden])"},
     {"name": "settings-security", "as": "signed-in", "path": "/settings.html#security", "ready": "#pane-security:not([hidden])"},

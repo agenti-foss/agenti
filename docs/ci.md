@@ -107,7 +107,8 @@ three times the pixels, with its natural size in `docs/help/images/sizes.json`. 
 the page they show changes.
 
 A button is not a picture: `[Send](button:send)` draws the app's own, from `docs/help/buttons.json`, which
-`python3 tests/gui/doc-buttons.py` takes from the pages' HTML. `test_help_docs.py` fails when a button no
+`python3 tests/gui/doc-buttons.py` takes from the pages' HTML; so do the small pills (the model, the
+single / team switch). They are scaled to the text around them, and a picture is never a link. `test_help_docs.py` fails when a button no
 longer matches the app, and on a missing or unused picture.
 
 ## When it goes red

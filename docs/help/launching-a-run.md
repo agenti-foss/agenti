@@ -21,7 +21,7 @@ target, pick a model, and press [Run](button:run). Everything else is optional.
 [What each agent does](launching-a-run.md#what-each-agent-does), in more detail, is below. To start several that
 work together, choose **Team of agents** at the top ([Teams](teams.md)):
 
-![Switch between one agent and a team](images/launch-switch.webp)
+[Single agent / Team of agents](button:team-switch)
 
 ## 2. Give it a target
 

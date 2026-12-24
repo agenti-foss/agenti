@@ -93,7 +93,7 @@ _spec.loader.exec_module(_buttons)
 check("the buttons are the app's own, as they are now (else: python3 tests/gui/doc-buttons.py)", json.loads((HELP / "buttons.json").read_text()), _buttons.extract())
 pressed = [(p.slug, label, n) for p in pages for label, n in hd.BUTTON.findall(p.markdown)]
 check("every button in a page is one of them, under its own name", [x for x in pressed if _buttons.extract().get(x[2], {}).get("label") != x[1]], [])
-check("...and none is there for nothing", sorted({n for _, _, n in pressed}), sorted(_buttons.BUTTONS))
+check("...and none is there for nothing", sorted({n for _, _, n in pressed}), sorted(_buttons.extract()))
 check("a page gives its pictures' sizes", all(p.pictures.keys() == {n for _, n in hd.PICTURE.findall(p.markdown)} for p in pages), True)
 dupes = [p.slug for p in pages
          if len([h["anchor"] for h in p.headings if h["anchor"]]) != len({h["anchor"] for h in p.headings if h["anchor"]})]

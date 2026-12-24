@@ -149,7 +149,7 @@ const AgentiMarkdown = (() => {
   function figure(text, o) {                 // "" when it is no picture of ours
     const m = o.docImage && PICTURE.exec(text);
     const p = m && o.docImage(m[2]);
-    return p ? `<figure class="doc-shot"><a href="${esc(p.src)}" target="_blank" rel="noopener" title="Open it larger"><img class="doc-pic" src="${esc(p.src)}" alt="${esc(m[1])}"${p.w ? ` width="${p.w}" height="${p.h}"` : ""} loading="lazy"></a><figcaption>${esc(m[1])}</figcaption></figure>` : "";
+    return p ? `<figure class="doc-shot"><img class="doc-pic" src="${esc(p.src)}" alt="${esc(m[1])}"${p.w ? ` width="${p.w}" height="${p.h}"` : ""} loading="lazy"><figcaption>${esc(m[1])}</figcaption></figure>` : "";
   }
 
   function render(md, opts) {

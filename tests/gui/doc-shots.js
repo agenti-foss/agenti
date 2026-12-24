@@ -38,7 +38,6 @@ const SHOTS = [
   { name: "launch-options", ...LAUNCH, el: ["#all-ports-field", "#subagents-field"] },
   { name: "launch-extras", ...LAUNCH, el: ["#files-field", "#run-instructions"] },
   { name: "launch-advanced", ...LAUNCH, click: [...LAUNCH.click, "#run-caps-disclosure summary"], el: "#run-caps-disclosure" },
-  { name: "launch-switch", path: "/launch.html", ready: ENUM, el: "#launch-switch", pad: 0 },
   { name: "model-menu", path: "/launch.html", click: [ENUM, "#run-model-picker .model-button:not(:disabled)"], ready: "#run-model-picker .model-menu:not([hidden]) .mm-level", el: "#run-model-picker .model-menu", pad: 0 },
   // the dashboard
   { name: "card-running", path: "/dashboard.html", ready: "text=server-room", el: ".card-grid > *:has-text('public-website')", w: 1000, pad: 0 },
@@ -46,9 +45,7 @@ const SHOTS = [
   // a run's page
   { name: "run-console", path: RUN, ready: "#ag-sub-btn .sub-count", el: "#ag-feed", h: 402, top: true, pad: 0 },
   { name: "run-message", path: RUN, ready: "#ag-controls button", el: "#ag-chat-form", pad: 0 },
-  { name: "model-chip", path: RUN, ready: ".model-chip-select", el: "#ag-model-chip", pad: 0 },
   { name: "run-subagents", path: RUN, click: "#ag-sub-btn", ready: "#ag-sub-menu [data-sub=sub-3]", el: "#ag-sub-menu", pad: 0 },
-  { name: "btn-subagents", path: RUN, ready: "#ag-sub-btn .sub-count", el: "#ag-sub-btn", pad: 0 },
   // the report
   { name: "report-counts", path: REPORT, ready: ".sev-counts", el: ".rp-page:not(.rp-off) .sev-counts", w: 1000 },
   { name: "report-list", path: REPORT, ready: ".sev-counts", el: ".rp-list", w: 1100, h: 400 },

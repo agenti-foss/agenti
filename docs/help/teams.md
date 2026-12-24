@@ -7,7 +7,7 @@ may do.
 
 ## Starting a team
 
-![Choose Team of agents on Launch](images/launch-switch.webp)
+[Single agent / Team of agents](button:team-switch)
 
 On **Launch**, switch to **Team of agents**, tick the agents, and give each its target. A
 **Role** is optional ("find out who owns the domain"): it's a hint about what

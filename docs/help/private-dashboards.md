@@ -21,8 +21,8 @@ A finished card says how the run ended: **Completed**, **Stopped**, **Turn limit
 
 | Button | What it does |
 |---|---|
-| **Open** | Opens the run's page, with its report |
-| **Send output** | Hands the results to another agent ([Sending output](sending-output.md)) |
+| [Open](button:card-open) | Opens the run's page, with its report |
+| [Send output](button:card-send) | Hands the results to another agent ([Sending output](sending-output.md)) |
 | [Mark complete](button:complete) | Moves the run to **Task History** |
 
 With two or more cards, **Sort** orders them; *Needs me first* puts questions and finished runs on

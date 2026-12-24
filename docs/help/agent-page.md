@@ -44,9 +44,7 @@ Type `/` for commands: `/model`, `/note`, `/pause`, `/resume`, `/stop`, `/interr
 
 ## Changing the model
 
-![The run's model](images/model-chip.webp)
-
-Click it at the top of the console and pick another, or type `/model`. The switch comes after the
+Click [Claude · Sonnet 5.5](button:model) at the top of the console and pick another, or type `/model`. The switch comes after the
 current step. A run keeps its provider: Claude can switch to another Claude model, not to ChatGPT.
 
 ## When the agent asks you something
@@ -59,10 +57,8 @@ password and a 2FA code (or a passkey). Every command is still checked.
 
 ## Subagents
 
-![The Subagents button above the console](images/btn-subagents.webp)
-
 For several addresses, the agent may give devices to helpers, each with a fresh memory. Click
-the button for the list, and a name to see that one's own console:
+[Subagents](button:subagents) above the console for the list, and a name to see that one's own console:
 
 ![The helpers of a run, and what each has found](images/run-subagents.webp)
 
