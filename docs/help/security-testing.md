@@ -71,7 +71,7 @@ Nothing was rated Critical or High. It also re-checked the third audit's 83 fixe
 | Rating | What could happen | Fixed by |
 |---|---|---|
 | Medium | In an agent with an unlocked program, the program ran outside its sandbox when the AI used its other name (`nxc` for netexec). | A program is judged by the file it really is, whatever it is called. |
-| Medium | An exclusion typed as a range or a list was saved and approved, but only its first address was kept out. | Every form is read in full, or refused when the engagement is saved. |
+| Medium | An exclusion typed as a range or a list was saved and approved, but only its first address was kept out. | A line that names more than one address is refused, with the reason; an old engagement that has one refuses to start runs. |
 | Medium | A scanned machine could answer without end and fill the run's memory. | Output is limited while it is read, and the agent is told what was cut. |
 | Low | Some checks of the enum agent went further than looking: a few nikto tests changed something or tried a command, an nmap script tried to read files, and an attack could be typed into a web address. | Those tests are off, and such addresses are refused. Checks that only read, to tell whether a known hole is there, stay. |
 | Low | The research agent could open an excluded host by its address. | Exclusions count for names and addresses alike. |
