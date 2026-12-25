@@ -1,6 +1,6 @@
 // visual.js — open every GUI page in a real browser and fail on visible breakage.
 //
-//   node tests/gui/visual.js [--out <dir>]      (CHROME=<path to chrome or chromium>)
+//   node tests/gui/visual.js [--out <dir>] [--only <page name>]      (CHROME=<path to chrome or chromium>)
 //
 // Starts serve.py (the GUI files with recorded API answers), then opens every
 // page in pages.json at a phone and a desktop width, in light and dark, in
@@ -21,7 +21,8 @@ const OUT = path.resolve(args.includes("--out") ? args[args.indexOf("--out") + 1
 const PORT = 8431;
 const BASE = `http://127.0.0.1:${PORT}`;
 const CHROME = process.env.CHROME || ["/usr/bin/chromium", "/usr/bin/google-chrome", "/usr/bin/chromium-browser"].find((p) => fs.existsSync(p));
-const PAGES = JSON.parse(fs.readFileSync(path.join(__dirname, "pages.json"), "utf8")).pages;
+const PAGES = JSON.parse(fs.readFileSync(path.join(__dirname, "pages.json"), "utf8")).pages
+  .filter((p) => !args.includes("--only") || p.name === args[args.indexOf("--only") + 1]);
 const LOOKS = [
   { name: "light", width: 390, height: 844, mode: "light", skin: "" },
   { name: "light", width: 1440, height: 900, mode: "light", skin: "" },

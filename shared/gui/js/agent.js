@@ -351,6 +351,8 @@ document.addEventListener("DOMContentLoaded", async function () {
     exploitKey = question;
     let list = [];
     try { list = await Agenti.get(`${base}/action-pending`); } catch (e) { return; }
+    // The list holds every run of yours that waits; this page is about one of them.
+    if (copy) list = list.filter((r) => String(r.slot || "").endsWith(`.${copy}`));
     exploitBox.hidden = !list.length;
     exploitBox.innerHTML = list.map((r) => {
       // The module and every option exactly as they will be used: the summary is the run's own words.
@@ -609,7 +611,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     const isExploitQuestion = /^\[(Exploit|Command) approval pending\]/.test(question || "");
     if (question && st.state === "active") {
       Agenti.banner(els.needsInput, "warn", isExploitQuestion
-        ? `Waiting on ${viewUser || "you"} to approve or reject below: ${question}`
+        ? `Waiting on ${viewUser || "you"} to approve or reject below: ${question.replace(/ \(request_id=[0-9a-f]+\)$/, "")}`
         : viewUser ? `Waiting on ${viewUser}: ${question}` : `Waiting on you: ${question} — answer in the box below.`);
     } else if (question) {
       // The run ended (turn cap, stop, timeout) with its question still open.

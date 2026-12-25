@@ -260,6 +260,20 @@ async function runEndsChecks(ctx) {
   await p.close();
 }
 
+// An exploit run waits for a person (fixtures/exploit-approval.json): this run's request alone, with
+// every option exactly as it will be used, hidden characters written out (audit run 4, F34).
+async function approvalChecks(ctx) {
+  const { p, errors } = await openPage(ctx, "exploit-approval", "/agent.html?agent=exploit&copy=run-5c1a7e20");
+  await p.waitForSelector("#ag-exploit-approvals [data-decide=approve]");
+  const s = await p.evaluate(() => ({ boxes: [...document.querySelectorAll("#ag-exploit-approvals [data-id]")].map((b) => b.dataset.id.slice(0, 8)),
+    options: Object.fromEntries([...document.querySelectorAll("#ag-exploit-approvals dt")].map((dt) => [dt.textContent, dt.nextElementSibling.textContent])) }));
+  check("approval: only this run's request, not another run's", s.boxes.join() === "0a1b2c3d", s.boxes);
+  check("approval: the module and every option", Object.keys(s.options).join() === "Module,RHOSTS,RPORT,PAYLOAD,TARGETURI,COMMENT", s.options);
+  check("approval: hidden characters are written out", s.options.COMMENT === "looks plain\\u{200b}\\u{202e}exe", s.options.COMMENT);
+  check("approval: no script errors", errors.length === 0, errors);
+  await p.close();
+}
+
 // The dashboard re-reads every few seconds (fixtures/dashboard-cards.json has every kind of card).
 // A re-read builds or removes only the cards that came or went: the rest stay, with their live
 // stream open and what was typed in them, and take what moved in place.
@@ -1071,6 +1085,7 @@ async function windowChecks(p, inPage) {
     check("dashboard: no script errors", errors.length === 0, errors);
     await p.close();
     await runEndsChecks(ctx);
+    await approvalChecks(ctx);
     await dashboardCardChecks(ctx);
     await settingsPaneChecks(ctx);
     await vaultWindowChecks(ctx);
