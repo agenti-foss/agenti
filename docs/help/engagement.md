@@ -104,8 +104,8 @@ client as an "outside site":
 - **Every domain of the engagement counts**, in scope or excluded, including
   one in a change still waiting for approval and one an admin narrowed out of
   this agent. Only the run's own target is read as the target.
-- **Excluded networks count too.** If a site's name leads to an address in the
-  engagement's excluded networks, the research agent doesn't connect to it.
+- **Its networks count too.** If a site's name leads to an address in the
+  engagement's networks, approved or excluded, the research agent doesn't connect to it.
   This applies whether the address is written out or reached by name.
 - **Host names must be plain.** A web address written with look-alike
   characters (full-width letters, Unicode dots, invisible characters) is
@@ -152,6 +152,9 @@ Suricata, Zeek) run in the same sandbox as file analysis: no network, no API
 keys, no access to the run's folder beyond the capture itself. A booby-trapped
 packet that crashes one of them gets nothing it could use. If the sandbox isn't
 available on the machine, they don't run, and the report says so.
+
+With payload capture **on**, the capture file is kept for you, with everything in it. The AI still
+reads only the summary, never the packets.
 
 ## Redaction terms
 

@@ -78,8 +78,8 @@ at all. The agents that came with Agenti always keep their option checks.
   address with one (`http://192.0.2.5:8080/`), inside the scope and not on the **out of scope** list.
   Host names, ranges like `192.0.2.1-20`, proxies and target lists are refused.
 - **What was checked is what runs.** There is no shell in between.
-- **Safer switches are added.** `netexec --shares` never writes a test file, and `nikto` runs only
-  tests that send no payload.
+- **Safer switches are added.** `netexec --shares` never writes a test file, and `nikto` leaves
+  out its tests that would change or run something.
 - **What other accounts on the machine can see.** A run's settings files are private to root, but `systemctl
   show` tells any local account which networks a running run may reach.
 - **Linux fences the run too.** Whatever a program does, it can reach only the approved addresses

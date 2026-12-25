@@ -48,6 +48,6 @@ keys; the audit trail.
 
 ## How it is checked
 
-The audits, what they found and what has not been audited yet:
+The audits and what they found:
 [help/security-testing.md](help/security-testing.md). How each defence works:
 [hardening.md](hardening.md).

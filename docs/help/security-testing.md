@@ -6,13 +6,10 @@
 
 - Before its first public release, every line of Agenti's code was reviewed by
   two full, structured security audits, then attacked on a freshly installed
-  machine. A third full audit covered everything added since, up to 0.1.4.
-- Problems are fixed **before** they are described here. The first two audits'
-  findings were fixed before release 0.1.0; the third audit's are fixed in
-  **0.1.5**: if you run an earlier version, upgrade (below).
-- What was added since (0.1.6: helpers, web search, agents with unchecked programs, unlocking the
-  vault in the browser) has its own tests and was tried on real machines, but has **not had a full audit
-  yet**.
+  machine. Two more full audits covered everything added since.
+- Problems are fixed **before** they are described here. The fourth audit's
+  findings are fixed in **0.1.6**: if you run an earlier version, upgrade (below).
+- No audit finds everything. Each one also checks the fixes of the one before.
 - Found something yourself? See **Reporting a problem** below.
 
 ## What is checked
@@ -50,15 +47,112 @@ The audit follows Cloudflare's open-source security-audit method
 "Needs checking" means the code suggests a problem but it depends on how the
 machine is set up; it is settled on the test machine.
 
+## What the fourth audit found (fixed in 0.1.6)
+
+The fourth full audit (December 2026) covered all of Agenti again: everything added for 0.1.6
+(helper agents, web search, agents with unlocked programs, OpenAI models, unlocking the vault in the
+browser) and every fix of the audit before it. **Every finding below is fixed in 0.1.6, and 0.1.5 has most
+of them: upgrade** (`sudo apt update && sudo apt upgrade`). Each fix has a test that keeps it fixed.
+The tables sum them up.
+
+| | Run 4 |
+|---|---|
+| High | 0 |
+| Medium | 7 |
+| Low | 73 |
+| Minor observations | 6 |
+| "Needs checking" leads, followed up and fixed | 6 |
+
+Nothing was rated Critical or High. It also re-checked the third audit's 83 fixes: 51 held, and
+**32 had left a gap**, which 0.1.6 closes. Those are part of the numbers above.
+
+### Keeping agents inside their limits
+
+| Rating | What could happen | Fixed by |
+|---|---|---|
+| Medium | In an agent with an unlocked program, the program ran outside its sandbox when the AI used its other name (`nxc` for netexec). | A program is judged by the file it really is, whatever it is called. |
+| Medium | An exclusion typed as a range or a list was saved and approved, but only its first address was kept out. | Every form is read in full, or refused when the engagement is saved. |
+| Medium | A scanned machine could answer without end and fill the run's memory. | Output is limited while it is read, and the agent is told what was cut. |
+| Low | Some checks of the enum agent went further than looking: a few nikto tests changed something or tried a command, an nmap script tried to read files, and an attack could be typed into a web address. | Those tests are off, and such addresses are refused. Checks that only read, to tell whether a known hole is there, stay. |
+| Low | The research agent could open an excluded host by its address. | Exclusions count for names and addresses alike. |
+| Low | Agents built before 0.1.5 kept raw network access; the private network of an agent with unlocked programs could lose its fence when the firewall was reloaded, or a moment before it was removed. | No run has raw network access any more; a reload leaves the network blocked until its fence is back, and the fence goes last. |
+| Low | A run could pass its spending or step limit: after switching models, with helpers in the queue, or while waiting for an answer. | One set of limits counts for all of it. |
+| Low | Blocking an option or a program, or switching intrusive testing off, missed some runs already going. | Those runs are stopped. |
+
+### Keeping secrets out of runs and evidence
+
+| Rating | What could happen | Fixed by |
+|---|---|---|
+| Medium | The Traffic monitor's evidence could hold mail (POP3) sign-ins, although recording contents was off. | Those fields are never written; a token that is a whole web address query is removed too. |
+| Medium | If a hostile network packet took over Suricata, it could make the Traffic monitor copy private files into its evidence. | Its output is only ever read as plain files from its own folder. |
+| Low | With recording of contents on, the AI could read raw packets, passwords included. | The AI never gets the packets, only the summary. The capture stays for you. |
+| Low | Code taken over inside a Traffic monitor run could read sign-ins on the machine itself. | A small separate service records the packets, only for the approved networks. |
+| Low | Your redaction terms were sent to the AI provider as part of the instructions, and a term added during a run was not used by it. | Terms stay on the machine, and a run that began without a new term is stopped. |
+
+### Signing in and accounts
+
+| Rating | What could happen | Fixed by |
+|---|---|---|
+| Medium | One-time set-up and reset links could still reach the log of a web proxy in front of Agenti. | The link's secret is sent in the body of the request, which is not logged. |
+| Medium | The web server could make a set-up link for an operator account nobody had used yet, without a fresh sign-in. | Every set-up link needs a fresh sign-in by an admin. |
+| Low | A sign-in under way while the password or two-factor changed still got in; a confirmation given before a reset could be used after it; a set-up link made with the setup code still worked after setup. | A change ends everything that began before it. |
+| Low | Removing your only passkey could put the account back on its password alone; the "someone else must approve" rules no longer knew an admin who had been renamed. | The last one can't be removed where two-factor is required; a rename follows through everywhere. |
+
+### The web server's limits
+
+| Rating | What could happen | Fixed by |
+|---|---|---|
+| Low | Root checked who was asking, but not whether that person may: a web server under an attacker's control could use an operator's session for things only an admin may do, or see other people's waiting approvals. | Root checks the person's role for every request itself. |
+| Low | Starting a team put its instructions where other programs on the machine can read them. | They go to root through the private channel. |
+| Low | Another account on the machine could take the web interface's port on IPv6, or use up the connections runs need to reach their model. | Agenti holds the port on both; only Agenti's own accounts can use that connection. |
+
+### Records that can be trusted
+
+| Rating | What could happen | Fixed by |
+|---|---|---|
+| Low | Text from an AI model, a model server or someone without an account could still pose as Agenti's own words: a report page, an operator's message, a line in a log, colours in the terminal. | Such text is contained everywhere it is shown or logged. |
+| Low | A stop at the wrong moment, a broken character or hundreds of refused commands could leave a run without a report; a scan cut off by the stop, or machines after the first 1,024, were missing from it. | A run always ends with a report, and the report says what was cut off or left out. |
+| Low | A helper could overwrite findings about machines it was not given. | It can only write about its own. |
+| Low | Removing an agent, a run or a team deleted its record of who did what. | The record is archived first. |
+| Low | One team member under an attacker's control could freeze or end its teammates' runs, or hide the operator's messages from them. | Teammates' files are read with limits, and the operator's messages come from root only. |
+
+### Data kept and deleted
+
+| Rating | What could happen | Fixed by |
+|---|---|---|
+| Low | "Delete the data after the engagement" left the conversation with the AI and the exploit agent's collected files; saving the next client's engagement cancelled the previous one's term; data of an agent you had uninstalled stayed for good. | All of it is deleted on time, each run by the terms it ran under. |
+| Low | Work done while the vault was being turned on could be lost, and an interrupted "vault disable" could leave a readable copy. | Everything waits until the move is done, and Agenti says when a copy is left and how to remove it. |
+
+### The advanced (paid) agents
+
+| Rating | What could happen | Fixed by |
+|---|---|---|
+| Low | The web page did not show every option of an action waiting for approval, and Metasploit could ignore an approved option and go on without it. | You see each option exactly, only that can run, and an option Metasploit does not take stops the action. |
+| Low | A program taken over in the cracking sandbox could keep a run from ending. | The run no longer waits for it. |
+
+### Installing, and our own checks
+
+| Rating | What could happen | Fixed by |
+|---|---|---|
+| Low | Package lists signed before 0.1.5 have no expiry date, so a new install could still be held on an old version. | The installer refuses a list older than 90 days. |
+| Low | GitHub reported the sandbox tests as passed although it had skipped them. | They run there for real, and a skipped check counts as failed. |
+
+### What stays as it is
+
+- **The enum agent may read crackable password hashes** when a domain controller gives them out. It
+  never cracks or uses them. Take `GetNPUsers.py` and `GetUserSPNs.py` off its programs if you do not want this.
+- **While a run is going, other accounts on the machine can see its target networks**, because Linux
+  shows a service's network limits to everyone. Its other settings and all its data stay private.
+
 ## What the third audit found (fixed in 0.1.5)
 
 The third full audit (November and December 2026) covered all of Agenti as of
 0.1.4: everything added since the first release (AI providers, the session
 console, the engagement's second approver, API key encryption) and everything
 reviewed before. It ended with test runs on a freshly installed machine,
-including complete agent runs. **Every finding below is fixed in 0.1.5, and
-0.1.4 and earlier have them: upgrade** (`sudo apt update && sudo apt upgrade`).
-Each fix has a test that keeps it fixed.
+including complete agent runs. **Every finding below was fixed in 0.1.5; 0.1.4
+and earlier have them.** The fourth audit found that 32 of these 83 fixes left a
+gap; 0.1.6 closes them (above).
 
 | | Run 3 |
 |---|---|
@@ -125,7 +219,7 @@ command-line tool, running as root, re-checks everything it asks for.
 |---|---|---|
 | Medium | The enum agent's reviewed `nikto` scan uploaded a file and sent code-execution and default-password probes to the target: more than reconnaissance. | nikto runs only a fixed set of read-only checks, and every test that sends data is skipped. |
 | Low | `dig` could ask an unchecked DNS server; a `netexec ssh` check ran commands on the target; a run's targets and owner were readable by every account on the machine; a run could spend almost twice its budget through follow-up questions, or keep a removed program; the research agent could read hosts the engagement excluded. | dig asks only its checked server; netexec ssh is removed; run settings are private to root; limits count for the whole run; admin changes reach live runs; the research agent refuses every engagement host and exclusion. |
-| Low ("needs checking") | Recon runs had raw network privileges they didn't need (one could read other local traffic); a 32-bit program could open a packet socket. | Only the Traffic monitor keeps raw network access; runs may use native system calls only. |
+| Low ("needs checking") | Recon runs had raw network privileges they didn't need (one could read other local traffic); a 32-bit program could open a packet socket. | Only the Traffic monitor kept raw network access (since 0.1.6 no run has it); runs may use native system calls only. |
 
 ### Records that can be trusted
 

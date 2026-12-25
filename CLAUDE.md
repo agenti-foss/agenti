@@ -13,13 +13,11 @@ OpenAI and compatible self-hosted models through one run loop. CLI binary `agent
   use every agent. No tenants, no viewer role, no per-user agent grants.
 - **Agents today:** `enum` (network enumeration, CIDR scope), `research` (OSINT,
   domain scope), `trafficmon` (passive capture, CIDR scope), `pcap-analyser`
-  (file-analysis: tshark/capinfos/suricata on attached captures), `cracker`
-  (hash cracking with john/hashcat, file-analysis agent, no network), `exploit`
-  (Metasploit exploitation with per-action operator approval, CIDR scope, requires
-  `exploitation_enabled` in the engagement), plus whatever admins
-  build in Settings → Agents: **recon** agents (reviewed programs against a target)
-  and **file-analysis** agents (`tshark`/`capinfos`/`suricata -r`
-  on attached files, in a bubblewrap + seccomp sandbox). A built agent is **data**
+  (file analysis: attached captures), `cracker` (john/hashcat on attached hash files, no
+  network), `exploit` (Metasploit, each action approved by an operator, CIDR scope, needs
+  `exploitation_enabled` in the engagement), plus what admins build in Settings → Agents:
+  **recon** agents (reviewed programs against a target) and **file-analysis** agents
+  (`tshark`/`capinfos`/`suricata -r`, in a bubblewrap + seccomp sandbox). A built agent is **data**
   (manifest + system prompt over one reviewed runner), never code.
 - **Grammar:** `agenti <agent> <verb>`, `agenti team <name> <verb>`,
   `agenti engagement …`, `agenti admin …`, `agenti docs …`. API: `/agents/{a}/…`,
@@ -218,10 +216,8 @@ from `/proc/<pid>/mountinfo`.
 - **Teams:** `team create/start/...`; members run in `<owner>.team-<name>` slots; consensus = every
   live member voted and nothing new since (`team_channel.py`; `docs/hardening.md`, "Team channel"). Team
   document: deterministic (`team_report.py`).
-- **Dashboards are private.** `GET /dashboard` returns the caller's own; an admin
-  may open another user's as a pop-up (stop / mark complete / outputs only) on
-  the ladder admin → any operator, everyone → self. Owner-scoped routes take
-  `?user=` only for those actions.
+- **Dashboards are private.** `GET /dashboard` returns the caller's own; an admin may open any
+  operator's as a pop-up (stop / mark complete / outputs only): `?user=` works for those alone.
 - **Auth:** password + TOTP or recovery code, or passkey (passwordless, UV
   required). `require-2fa` on by default. Sessions are server rows, revoked on
   any credential change. Per-principal lockout + per-address throttle. Admin
@@ -257,20 +253,18 @@ from `/proc/<pid>/mountinfo`.
   **seccomp deny-list on by default** (no libseccomp → refuses to run);
   `analysis_programs.py` is a getopt-style option allow-list per program
   (`-r` required, no writing/capturing options exist in the table).
-- **Run-3 audit defences** (child env, trafficmon parser sandbox, report rendering, relay,
-  caller identity, redaction, approvals, audit trail, forged records, run limits, run-written
-  text, release expiry, vault moves): one entry per area in `docs/hardening.md`. Read the
+- **Audit defences** (runs 3 and 4): one entry per area in `docs/hardening.md`. Read the
   entry before touching that area, and update it with the code.
-- **Retention:** run working data, history rows, files and analysis output age
-  out after 30 days (`agenti-retention.timer`); reports stay; kept outputs are
-  permanent and quota-gated (`output:promote`, Keep this report).
+- **Retention:** a run's working data (its conversation and loot too), history rows and files age
+  out after 30 days or by its engagement's term (`agenti-retention.timer`); reports stay; kept
+  outputs are permanent and quota-gated (`output:promote`, Keep this report).
 
 ## How to work on it
 
 **Tests:** `bash shared/ci.sh all` (ruff, `bash -n`, shellcheck, `node --check`, JSON
 parse; every `shared/test_*.py`, no root/vault/SDK needed; gitleaks in the workflows and
-the pre-commit hook). GitHub Actions runs the same script on every push. Live-hardware properties (bubblewrap, seccomp, systemd) skip
-loudly where unavailable; a green run that checked nothing is worse than red.
+the pre-commit hook). GitHub Actions runs the same script on every push. What can't run here prints a
+`[SKIP]` line, and fails on GitHub (`docs/ci.md`): a green run that checked nothing is worse than red.
 
 **Deploy (dev box):** `sudo ./shared/deploy.sh` installs the WHOLE working tree
 the way the package does (install-tree.sh into /, configure.sh, then verify.sh);
@@ -283,19 +277,16 @@ too: check `git status`. A stale page is a deploy that did not run.
 **GUI views (CI):** `shared/ci.sh gui` (`tests/gui/`, every page in pages.json against
 API answers recorded from a test box; new page or call → pages.json / record.js, `docs/ci.md`).
 
-**Live GUI check:** `shared/gui_check.py` (Selenium, real login, 390/1440 px; its `AGENTI_GUI_*`
-settings are in the file) or Playwright (CDP virtual authenticator for passkeys). WebAuthn
-needs the real origin.
+**Live GUI check:** `shared/gui_check.py` (Selenium, real login) or Playwright (CDP virtual
+authenticator for passkeys). WebAuthn needs the real origin.
 
 **Recurring traps (each has bitten at least twice):**
-- A backslash or escaped quote inside an f-string expression is a SyntaxError
-  on Python < 3.12 — extract to a variable first. Same for the scaffold
-  template (doubled braces AND backslashes; always `py_compile` a generated file).
+- A backslash or escaped quote inside an f-string expression is a SyntaxError on Python < 3.12;
+  the scaffold template doubles braces AND backslashes: always `py_compile` a generated file.
 - `systemctl start` returns at fork: write marker files **before** start; a
   success exit means nothing without a recheck.
-- A `$(...)` assignment under `set -e` is exempt only as `x=$(cmd) || rc=$?`;
-  `cmd | head -1` under `pipefail` dies of SIGPIPE — use `sed -n 1p`.
-- Backticks in a double-quoted bash string run a command (`` `bind` ``).
+- A `$(...)` assignment under `set -e` is exempt only as `x=$(cmd) || rc=$?`; `cmd | head -1` under
+  `pipefail` dies of SIGPIPE (use `sed -n 1p`); backticks in a double-quoted string run a command.
 - The bridge (`api_bridge.check`) judges `dispatched(argv)` (global flags out), never raw
   positions; a name root turns into a path (`--to`, `--author`, member files) is checked at
   every layer (run 3, F04/F08/F25).
@@ -321,14 +312,13 @@ needs the real origin.
 - bwrap applies mounts in order: nothing mounts inside a ro-bind, and anything
   before `--tmpfs /` is hidden. Test sandbox programs through `analyze_file`.
 
-## Current state (2026-12-24)
+## Current state (2026-12-25)
 
 - **Released: 0.1.5**; `main` holds 0.1.6, ready but not released, and fast-forwards `agenti-foss/agenti` at a release
   (GitHub and the hand-signed apt.agenti-foss.org). `agenti-runtime` fetches Claude Code at install (SHA-256 pinned).
-- **Security audits:** three runs, all fixed and released; `docs/help/security-testing.md`
-  (a finding is listed only once its fix is released). CodeQL gate: `.github/codeql-reviewed.json`.
+- **Security audits:** four runs, all fixed (run 4 in 0.1.6); `docs/help/security-testing.md` (a finding is
+  listed only with the release that fixes it). CodeQL gate: `.github/codeql-reviewed.json` (`count`, `relies_on`).
 - **Help pages:** their pictures (`tests/gui/doc-shots.js`) and buttons (`doc-buttons.py`) come from the app: `docs/ci.md`.
-- **Docs search** (`js/docs.js`): the website's `static/docs.js` is a port: change both.
 - **Plugins:** `agenti-exploit` / `agenti-cracker` (`packaging/plugins/<agent>.conf`); plugin API 2
   (`docs/open-core-split.md`); `test_plugin_isolation.py` proves the core alone. Core AGPL-3.0; those
   agents are proprietary, each in a private repo.
