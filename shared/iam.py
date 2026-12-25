@@ -2061,6 +2061,9 @@ def _require_data_mounted(what: str) -> None:
     and own API key under the data root. With the vault on and locked that
     folder is an empty mount point, so nothing would move, and the next account
     given the old name would inherit it all (audit run 3, F37)."""
+    if paths.data_moving():
+        raise IAMError("the data is being moved into or out of the vault. Try again when that has finished. "
+                       "Nothing was changed.")
     if paths.vault_locked():
         raise IAMError(f"the vault is locked, so the account's data cannot be {what} — unlock it "
                        f"first (sudo agenti vault unlock), then try again. Nothing was changed.")

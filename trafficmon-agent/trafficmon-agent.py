@@ -51,10 +51,10 @@ from pathlib import Path
 from engagement_context import (build_system_prompt, outside_window,
                                 load_engagement, EngagementError)
 import agent_runtime
+import capture_helper
 import fsutil
 import paths
 import run_report
-import run_secrets
 import redaction
 import sandbox
 import session_runner
@@ -230,27 +230,13 @@ def _snaplen() -> int:
 # ---------------------------------------------------------------------------
 # 3. COLLECTION  (runs BEFORE the model — no agent involvement)
 # ---------------------------------------------------------------------------
-def _run(cmd: list[str], timeout: int) -> tuple[int, str]:
-    """(exit code, stdout + stderr) of the capture program (tcpdump: the one
-    program run in the unit; every parser runs in the sandbox, below). An
-    allow-listed environment: it reads live, attacker-controlled packets and
-    must hold no provider key (audit run 3, N09)."""
-    try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
-                           env=run_secrets.child_env())
-        return p.returncode, (p.stdout or "") + (p.stderr or "")
-    except subprocess.TimeoutExpired:
-        return 124, "timed out"
-    except FileNotFoundError:
-        return 127, "not installed"
-
-
 # ---------------------------------------------------------------------------
 # Parsers run in the analysis sandbox (audit run 3, design item 7.1). tshark,
 # Suricata and Zeek dissect packets any in-scope host (or anything spoofing
 # one) chose. In the run unit they had CAP_NET_RAW, AF_PACKET, the slot as
 # HOME and the whole syscall surface: one dissector bug was a foothold. The
-# capture alone (tcpdump) runs here; every parser reads the saved file in
+# capture is a service's (capture_helper.py; this run may open no packet
+# socket, audit run 4); every parser reads the saved file in
 # bubblewrap + seccomp with no network, no capabilities, no environment and a
 # throwaway HOME, the capture read-only at /in. No sandbox, no parsing: the
 # run says so instead of parsing unprotected.
@@ -278,7 +264,8 @@ _EMPTY_PCAP_BYTES = 32
 
 
 def capture_window(bpf: str, iface: str, seconds: int, out: Path) -> tuple[bool, str]:
-    """Capture to a pcap for a bounded window. The scope filter is applied here.
+    """Capture to a pcap for a bounded window, through capture_helper.py, which
+    checks the scope filter against what root allowed this run and applies it.
 
     WHY `timeout --signal=INT` RATHER THAN tcpdump's OWN -G/-W ROTATION:
     tcpdump evaluates its rotation deadline only when a packet arrives. On a
@@ -293,13 +280,9 @@ def capture_window(bpf: str, iface: str, seconds: int, out: Path) -> tuple[bool,
     makes each packet hit the file as it is captured, so nothing depends on a
     graceful exit at all.
     """
-    snap = _snaplen()
-    cmd = ["timeout", "--signal=INT", str(seconds),
-           "tcpdump", "-i", iface, "-n", "-U", "-w", str(out),
-           "-s", str(snap), bpf]
     LOG.info("CAPTURE | iface=%s window=%ds snaplen=%s | %s", iface, seconds,
-             snap or "full", bpf)
-    rc, out_text = _run(cmd, timeout=seconds + 30)
+             _snaplen() or "full", bpf)
+    rc, out_text = capture_helper.capture(bpf, iface, seconds, out, stop=agent_runtime.ending)
 
     size = out.stat().st_size if out.exists() else 0
     detail = out_text.strip()[:200]
@@ -309,9 +292,7 @@ def capture_window(bpf: str, iface: str, seconds: int, out: Path) -> tuple[bool,
     if rc not in (0, 124):
         if rc == 127:
             return False, "tcpdump is not installed"
-        return False, (f"tcpdump exited early (rc={rc}): {detail or 'no output'}. "
-                       f"A permission error here usually means the run is not "
-                       f"getting CAP_NET_RAW from its agenti-instance@ unit.")
+        return False, f"the capture ended early (rc={rc}): {detail or 'no output'}"
 
     if size <= _EMPTY_PCAP_BYTES:
         # Distinguish this clearly from a failure: the capture worked, the

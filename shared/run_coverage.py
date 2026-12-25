@@ -144,6 +144,15 @@ def engagement_marker(org_dir: Path) -> str:
     return "".join(f"host {h}\n" for h in hosts) + "".join(f"net {n}\n" for n in nets)
 
 
+def data_terms(org_dir: Path) -> str:
+    """What the engagement in force says about keeping a run's data, for the
+    slot (retention.run_terms): the daily sweep holds the run to it also when
+    another engagement has been saved since (audit run 4)."""
+    import json
+    rec = ec.read_record(org_dir / ec.ORG_ENGAGEMENT_FILENAME)
+    return json.dumps({k: rec.get(k) for k in ("engagement_id", "client", "valid_until", "retention_days")})
+
+
 def new_terms(org_dir: Path, started: str) -> str:
     """'' when a live run knows every redaction term in force. It reads them
     once, at start, so one added later would still be stored and sent to its
@@ -363,6 +372,7 @@ def main(argv=None) -> int:
                         "domain run loaded at start")
     c.add_argument("--terms-file", default="", help="root's run-terms marker: the redaction terms it started with")
     c.add_argument("--started-unchecked", action="store_true", help="it started with programs whose options are not checked")
+    verb("data-terms", "what the engagement says about keeping a run's data", kind=False)
     verb("terms", "a digest of each redaction term in force now, one per line", kind=False)
     verb("exclusions", "a domain agent's effective exclusions now, one per line", kind=False)
     verb("unchecked", "a built agent's programs whose options are not checked, one per line", kind=False)
@@ -396,6 +406,13 @@ def main(argv=None) -> int:
             print(engagement_marker(Path(a.org_dir)), end="")
         except ec.EngagementError as e:
             print(f"the engagement cannot be read: {e}")
+            return 1
+        return 0
+    if a.cmd == "data-terms":
+        try:
+            print(data_terms(Path(a.org_dir)))
+        except ec.EngagementError as e:
+            print(e)
             return 1
         return 0
     if a.cmd == "terms":

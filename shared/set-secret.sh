@@ -114,6 +114,7 @@ esac
 
 _SHOW_FLAGS="${USER_NAME:+--user $USER_NAME }${AGENT:+--agent $AGENT }$([[ $ORG -eq 1 ]] && echo "--org " || true)"
 [[ $EUID -eq 0 ]] || die "must run as root. Try: sudo $0 ${_SHOW_FLAGS}${1:-}"
+[[ ! -e "$AGENTI_VAULT_MOVING" ]] || die "the data is being moved into or out of the vault. Try again when that has finished."
 if agenti_vault_enabled && ! agenti_data_ready; then
     die "the vault is locked, so no key can be written. Unlock it:  sudo agenti vault unlock"
 fi

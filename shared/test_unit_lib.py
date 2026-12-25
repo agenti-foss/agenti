@@ -100,9 +100,12 @@ with tempfile.TemporaryDirectory() as td:
     _sd2 = Path(td) / "systemd-tm"; _sd2.mkdir()
     sh(_sd2, f'render_slot_template trafficmon agenti-run {TEMPLATE}')
     _tm = (_sd2 / "agenti-trafficmon-instance@.service").read_text()
-    check("...trafficmon alone keeps them, for its capture",
+    check("...nor does trafficmon: its capture is a service's (audit run 4)",
           [l for l in _tm.splitlines() if l.startswith("RestrictAddressFamilies=")],
-          ["RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_PACKET"])
+          ["RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK"])
+    check("no template grants a capability",
+          [l for l in _tm.splitlines() + text.splitlines() if l.startswith(("AmbientCapabilities=", "CapabilityBoundingSet="))],
+          ["AmbientCapabilities=", "CapabilityBoundingSet="] * 2)
     r = sh(sd, f'render_slot_template mine agenti-run {TEMPLATE}')
     built = (sd / "agenti-mine-instance@.service").read_text()
     check("an agent built in Settings runs from the data root's shared/agents/",
@@ -207,12 +210,14 @@ with tempfile.TemporaryDirectory() as td:
     cap.write_text("# none needed\n")
     r = sh(sd, f'render_capability_dropin research {cap}')
     conf = sd / "agenti-research-instance@.service.d" / "capabilities.conf"
-    check("narrows on the slot TEMPLATE", r.returncode == 0 and conf.is_file(), r.stdout + r.stderr)
+    check("none asked for: the template's own answer, no drop-in", r.returncode == 0 and not conf.exists(), r.stdout + r.stderr)
+    conf.parent.mkdir(parents=True, exist_ok=True)
+    conf.write_text("[Service]\nAmbientCapabilities=CAP_NET_RAW\n")
     cap.write_text("CAP_SYS_ADMIN\nCAP_SETUID\n")
     r = sh(sd, f'render_capability_dropin research {cap}')
     check("refuses to widen past the template ceiling", r.returncode != 0 and "DIE" in r.stdout)
     r = sh(sd, 'render_capability_dropin research')
-    check("no capabilities file removes the drop-in", not conf.exists())
+    check("no capabilities file means none, whatever an older version rendered (audit run 4)", not conf.exists())
 
     print("render_capability_dropin: the analysis sandbox")
     pconf = sd / "agenti-pcap-instance@.service.d" / "capabilities.conf"
@@ -226,21 +231,15 @@ with tempfile.TemporaryDirectory() as td:
     check("...and is NEVER ambient (it would be live on the agent process itself)",
           not any(ln.startswith("AmbientCapabilities=") and ln != "AmbientCapabilities=" for ln in unit_lines), text)
     check("...the template's raw-socket capabilities are dropped (it touches no network)",
-          "CAP_NET_RAW" not in text.replace("# ", "").replace("(CAP_NET_RAW CAP_NET_ADMIN)", ""), text)
+          "CAP_NET_RAW" not in text, text)
     check("...with exactly the two settings the sandbox needs relaxed",
           "RestrictSUIDSGID=no" in unit_lines and "ProtectKernelTunables=no" in unit_lines, text)
     check("...and no other hardening setting touched",
           sorted(ln.split("=")[0] for ln in unit_lines if "=" in ln and ln.endswith("=no"))
           == ["ProtectKernelTunables", "RestrictSUIDSGID"], text)
     cap.write_text("CAP_NET_RAW\nCAP_SYS_ADMIN\n")
-    sh(sd, f'render_capability_dropin pcap {cap}')
-    text = pconf.read_text()
-    check("with a network capability too, only THAT one is ambient",
-          "AmbientCapabilities=CAP_NET_RAW" in text and "AmbientCapabilities=CAP_NET_RAW CAP_SYS_ADMIN" not in text, text)
-    cap.write_text("CAP_NET_RAW\n")
-    sh(sd, f'render_capability_dropin pcap {cap}')
-    text = pconf.read_text()
-    check("without CAP_SYS_ADMIN nothing is relaxed", "RestrictSUIDSGID" not in text and "ProtectKernelTunables" not in text, text)
+    r = sh(sd, f'render_capability_dropin pcap {cap}')
+    check("a network capability is refused, whoever asks", r.returncode != 0 and "agenti-capture" in r.stdout, r.stdout)
     cap.write_text("CAP_SYS_ADMIN\nCAP_SYS_PTRACE\n")
     r = sh(sd, f'render_capability_dropin pcap {cap}')
     check("any other capability is still refused", r.returncode != 0 and "DIE" in r.stdout)

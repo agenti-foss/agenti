@@ -345,10 +345,7 @@ else:
     check("...but the page and the parameter name are there",
           http.exists() and "/account/reset/{redacted}?token=" in http.read_text(), True)
 
-# trafficmon's own children: a stand-in tcpdump-like program dumps its env.
-rc, out = tm._run(["envdump"], timeout=10)
-check("trafficmon's capture program (tcpdump; the parsers run in the sandbox) sees no key",
-      [k for k in SECRET_VARS if f"{k}=" in out], [])
+# (Its capture program runs in a service of its own: test_capture_helper.py.)
 
 # ---------------------------------------------------------------------------
 section("F68: capture_host keeps no forbidden pcap, whatever ends the call")

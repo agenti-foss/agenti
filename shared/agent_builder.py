@@ -66,7 +66,7 @@ RESERVED = frozenset({
     "team", "outputs",
     "engagement", "dashboard", "models", "principals", "users", "bindings", "principal-history",
     "user-history", "rename",
-    "context", "instances", "copies",
+    "context", "instances", "copies", "archive", "teams",
     # First-party plugin agents: a built agent of the same name would later
     # share its runs, unit and instructions folder (audit run 3, F23).
     "cracker", "exploit",

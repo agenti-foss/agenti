@@ -187,6 +187,7 @@ URIs: $BASE
 Suites: stable
 Components: main
 Signed-By: $KEYRING
+Valid-Until-Max: 7776000
 EOF
 if [ $fancy = 1 ]; then say "Added the signed repository" "trusted only with key 2D6F 55F9 … 1B2D AE49"
 else echo "Added Agenti's apt repository ($SOURCES), trusted only with key $FPR."; fi

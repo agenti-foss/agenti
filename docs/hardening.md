@@ -10,7 +10,12 @@ of these mechanisms, update its entry here.
   `LimitCORE=0`. trafficmon's suricata/zeek write to a temp dir; only allow-listed eve
   events/fields and zeek logs/columns reach evidence; URIs go through `_scrub_uri`.
   A forbidden pcap is deleted in a `finally`, also from capture_host's worker thread.
-- **trafficmon parsers sandboxed (run-3 design item 7.1):** only tcpdump runs in the unit; tshark,
+- **The capture is a service's (run 4, F27):** `capture_helper.py`. `agenti-capture.socket` (0660 root:agenti-run,
+  Accept=yes) starts one `agenti-capture@` per request; who asks is the peer's unit (SO_PEERCRED + cgroup), what it
+  may have is `/run/agenti-capture/<unit>.json`, written by `ensure_slot_capture` at every start: networks, packet
+  contents or 512 bytes, the engagement's last day. The filter must be the runs' own plain list of hosts and
+  networks; never the loopback, never an `agp*` cable. The packets come back over the socket; hanging up ends it.
+- **trafficmon parsers sandboxed (run-3 design item 7.1):** only a request for a capture leaves the unit; tshark,
   Suricata (offline yaml, `suricata_offline.binds`) and Zeek read the saved pcap through `_parse` →
   `sandbox.run` (pcap ro at /in); no sandbox → rc 126, not run; trafficmon.capabilities adds
   CAP_SYS_ADMIN (bounding only). bwrap refuses ambient caps: `sandbox.cap_drop_prefix()` (setpriv).
@@ -95,6 +100,12 @@ of these mechanisms, update its entry here.
   slot had read; root locks files of its own (`fsutil.root_lock`), never one a run can open; of a member's channel
   file the newest 500 posts are read; ids a person's click names are whole digests; a run's text reaches a terminal
   through `inert` or `inert_doc`.
+- **What is kept, and where (run 4, F10 F11 F19 F56 F79 F80):** each run notes its engagement's data terms
+  (`run-data-terms`); the sweep holds it to them after another engagement is saved, visits every
+  `org/*/instances` on disk, and clears an ended run's conversation, loot and console logs with the rest.
+  Removing a run, a built agent or a team archives the audit record first, in `org/archive/<agent>/`
+  (`retention.remove_runs`; all or nothing). While data moves into or out of the vault every write waits
+  (`_not_while_moving`), whatever vault.conf says, and one that landed meanwhile stops the move.
 - **How a run ends (run 4, F12 F13 F17 F63-F65 F67 F68 F84):** signals are ignored once the conversation is over
   (`_no_more_signals`); nothing printed can end a run; an interrupt while subagents work is "interrupted". A
   question to the operator pauses the clock only while no subagent works. A subagent's closing message comes
@@ -160,7 +171,11 @@ of these mechanisms, update its entry here.
   outside the run's fence networks; nothing from the cable to the host (input); only
   established/related back in; masquerade out. A packet's construction inside is irrelevant: the
   only way out is the cable. Forwarding: switched on only if off, with guard table
-  `inet agenti_pnet_guard` dropping every forward not via `agp*`; the last teardown restores it.
+  `inet agenti_pnet_guard` dropping every forward not via `agp*`; the last teardown restores it, and the
+  settings the kernel moves with it (accept_redirects, each interface's forwarding: kept in `.forwarding`).
+  The same scope stands a second time in tc filters on the cable (`cable_filter`): a firewall reload flushes
+  nftables, not those (run 4, F49); the next sweep loads the rules again. The cable goes before its rules, and
+  a unit systemd says nothing about is running (F50).
   A firewall with a forward drop policy (Docker; iptables-legacy too) is reported by
   `run_coverage` precheck and `setup` before a start. In the run, `sandbox.run(private_net=)`
   prepends `nsenter --preserve-credentials --user= --net=` (user namespace first: the run account

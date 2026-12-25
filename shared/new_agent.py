@@ -78,7 +78,7 @@ def validate_name(name: str) -> None:
         "team", "outputs",
         "engagement", "dashboard", "models", "principals", "users", "bindings", "principal-history",
         "user-history", "rename",
-        "context", "instances", "copies",
+        "context", "instances", "copies", "archive", "teams",
         "cracker", "exploit",      # first-party plugin agents (audit run 3, F23)
     }
     if name in reserved:

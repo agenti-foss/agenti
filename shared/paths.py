@@ -74,5 +74,10 @@ def vault_enabled() -> bool:
     return (etc() / "vault.conf").is_file()
 
 
+def data_moving() -> bool:
+    """While `vault enable|disable` copies the data (vault.sh, begin_moving)."""
+    return os.path.exists(os.environ.get("AGENTI_VAULT_MOVING") or "/run/agenti-vault.moving")
+
+
 def vault_locked() -> bool:
     return vault_enabled() and not os.path.ismount(data_root())

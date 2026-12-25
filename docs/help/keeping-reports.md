@@ -3,14 +3,15 @@
 ## Keep a report
 
 After 30 days a finished run's working data is cleared: its scan output, the
-files attached to it and its Task History row. Its report stays with the run.
+files attached to it, the model's conversation (so it can't be resumed any more)
+and its Task History row. Its report stays with the run.
 To keep a copy you manage yourself, open the report and press **Keep this
 report**. A copy goes into your **Outputs** (Dashboard → Task History →
 Outputs), where it stays until you delete it.
 
 A run that left no report is archived once its working data is cleared: its
 audit log, step ledger and start record go into one file only an administrator
-can read on the server (the agent's `archive/` folder in the data folder), and
+can read on the server (`org/archive/<agent>/` in the data folder), and
 the run's folder is removed. Every file goes in whole, whatever its size. The
 model's conversation transcript is left out (it is not the audit record). If
 anything in the folder can't be archived exactly, the folder is kept instead

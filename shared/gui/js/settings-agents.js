@@ -374,7 +374,7 @@ AgentiSettings.agents = function (ctx) {
       return;
     }
     const dataLine = (pv.slots || pv.reports)
-      ? ` This also permanently deletes its ${pv.slots} run slot${pv.slots === 1 ? "" : "s"} and ${pv.reports} report${pv.reports === 1 ? "" : "s"}.`
+      ? ` This also permanently deletes its ${pv.slots} run slot${pv.slots === 1 ? "" : "s"}. ${pv.reports ? `Their audit records and ${pv.reports} report${pv.reports === 1 ? "" : "s"} go` : "Their audit records go"} to the archive on the server.`
       : " It has no runs or reports yet.";
     const r = await Agenti.approvePost(`admin/agent-builder/${encodeURIComponent(name)}/remove`, {}, {
       title: `Remove ${pv.title}?`,

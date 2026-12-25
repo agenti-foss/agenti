@@ -192,7 +192,11 @@ run_active()    { systemctl is-active --quiet "$(unit "$1")" 2>/dev/null; }
 list_agents() { agenti_installed_agents; }
 
 # The data root is usable. With the vault on and locked, nothing is visible.
+_not_while_moving() {
+    [[ ! -e "$AGENTI_VAULT_MOVING" ]] || die_code vault-moving "the data is being moved into or out of the vault. Try again when that has finished."
+}
 require_data() {
+    _not_while_moving
     if agenti_vault_enabled && ! agenti_data_ready; then
         die_code vault-locked "the vault is locked, so no data is visible.
 unlock it:  sudo agenti vault unlock"
@@ -335,6 +339,7 @@ prepare_run_fences() {
     ensure_slot_scope_dropin "$1" "$2"
     record_run_exclusions "$1" "$2"
     record_run_programs "$1"
+    ensure_slot_capture "$1"
     ensure_audit_append_only "$1"
     record_run_approval "$1"
     ensure_run_tmp "$1"
@@ -344,6 +349,23 @@ prepare_run_fences() {
         rm -f "$AGENTI_DEFER_RELOAD"
         AGENTI_DEFER_RELOAD='' _unit_lib _reload_systemd
     fi
+}
+
+# What a Traffic monitor run may ask agenti-capture for: its own networks, packet
+# contents only as the engagement allows, until its last day (capture_helper.py;
+# audit run 4, F27). Uses what ensure_slot_scope_dropin and record_run_exclusions
+# just worked out.
+ensure_slot_capture() {    # <agent>
+    [[ " $PACKET_CAPTURE_AGENTS " == *" $1 "* ]] || return 0
+    local dir; dir=$(agent_dir "$1")
+    if [[ $DRY_RUN -eq 1 ]]; then
+        note '  %s$ let %s ask agenti-capture for: %s%s\n' "$c_d" "$(unit "$1")" "${RUN_FENCE_NETS[*]}" "$c_0"
+        return 0
+    fi
+    local -a more=(); [[ "$(cat "$dir/run-payloads" 2>/dev/null)" != on ]] || more=(--payloads)
+    local out
+    out=$(python3 "$LIBDIR/capture_helper.py" allow --unit "$(unit "$1")" --terms-file "$dir/run-data-terms" \
+            "${more[@]}" "${RUN_FENCE_NETS[@]}" 2>&1) || die "$out. The run was not started."
 }
 
 # The slot owner's own API key tier (capability-dropin.sh userkey_dropin).
@@ -370,6 +392,8 @@ record_run_exclusions() {    # <agent> <scope kind>
         || die "could not read the engagement's redaction terms for $agent, so the run was not started:
 $terms"
     _write_run_marker "$dir/run-terms" "$terms"
+    terms=$(python3 "$LIBDIR/run_coverage.py" data-terms --org-dir "$(org_dir)" --agent "$agent" 2>/dev/null) || terms=""
+    _write_run_marker "$dir/run-data-terms" "$terms"
     if [[ "$kind" != domain ]]; then
         [[ $DRY_RUN -eq 1 ]] || rm -f "$dir/run-excluded" "$dir/run-engagement"
         return 0
@@ -731,6 +755,7 @@ locate_request_slot() {
 # command first. cryptsetup does the prompting, so the passphrase never passes
 # through this script.
 ensure_vault() {
+    _not_while_moving
     agenti_vault_enabled || { require_data; return 0; }
     agenti_data_ready && return 0
     [[ -x "$VAULT_SH" ]] || die "vault is locked and $VAULT_SH is missing.
@@ -3061,20 +3086,21 @@ list them:  sudo agenti $agent copies"
     systemctl is-active --quiet "$u" 2>/dev/null && die "copy '$label' is still running — stop it first:
   sudo agenti $agent stop --copy $label"
     if [[ $DRY_RUN -eq 1 ]]; then
-        note '  %s$ rm -rf %s%s\n' "$c_d" "$dir" "$c_0"
+        note '  %s$ archive the audit record of %s, then rm -rf it%s\n' "$c_d" "$dir" "$c_0"
         [[ $JSON -eq 1 ]] && printf '{"agent":%s,"copy":%s,"removed":false,"dry_run":true}\n' \
             "$(json_str "$agent")" "$(json_str "$label")"
         return 0
     fi
-    _clear_append_only "$dir"
-    rm -rf "$dir"
+    local kept
+    kept=$(python3 "$LIBDIR/retention.py" --org-dir "$(org_dir)" remove-runs --agent "$agent" --slot "$slot" 2>&1) \
+        || die "copy '$label' was not removed: $kept"
     _unit_lib remove_slot_dropins "$u"      # its team, scope and API-key drop-ins with it
     systemctl reset-failed "$u" 2>/dev/null || true
     if [[ $JSON -eq 1 ]]; then
         printf '{"agent":%s,"copy":%s,"removed":true}\n' \
             "$(json_str "$agent")" "$(json_str "$label")"
     else
-        ok "removed copy '$label' of '$agent' (its runs, reports and state are gone)"
+        ok "removed copy '$label' of '$agent'. Its audit record and reports are kept in $kept"
     fi
 }
 
@@ -3318,7 +3344,7 @@ usage: $usage" ;;
     _run_files send --slot "$src_dir" "${items[@]}" --by "$OWNER (sent from $agent)" --group "$SVC_USER" \
         --target "$dest:$mode:$dest_dir"
     if [[ $mode == run ]]; then
-        SLOT="$OWNER"
+        SLOT="$OWNER${to_copy:+.$to_copy}"          # the run that got the files
         ( JSON=1 _inbox_append "$dest" message "$(_rf_field agent_message)" "$OWNER" "$(_via)" ) \
             >/dev/null 2>&1 || note '  ! the files are attached, but the run could not be told about them\n'
         SLOT="$saved_slot"
@@ -4350,11 +4376,14 @@ usage: sudo agenti admin retention-sweep [--dry-run] [--days N] [--agent A]" ;;
     require_data
 
     local dirs=() agent
-    for agent in $(list_agents); do
+    # What is on disk, installed or not: a removed paid agent's runs are the
+    # client's data all the same (audit run 4).
+    local base slot
+    for base in "$(org_dir)"/*/instances; do
+        agent=$(basename "$(dirname "$base")")
+        [[ -d "$base" ]] && valid_name "$agent" || continue
         [[ -n "$only_agent" && "$agent" != "$only_agent" ]] && continue
-        # Every user's run slot of this agent.
-        local base slot; base=$(agent_base_dir "$agent")
-        for slot in "$base/instances"/*/; do
+        for slot in "$base"/*/; do
             [[ -d "$slot" ]] && dirs+=("$agent/$(basename "$slot"):${slot%/}")
         done
     done
@@ -4384,16 +4413,18 @@ except Exception as e:
 # shorter, or nothing once it has closed under "destroy on close". A run going
 # now is never cut short: it keeps the platform period until it ends.
 import os
-work_days, work_why = retention.engagement_working_days(Path(os.environ["AGENTI_ORG_DIR"]), days)
+org = Path(os.environ["AGENTI_ORG_DIR"])
+work_days, work_why = retention.engagement_working_days(org, days)
 for entry in entries:
     agent, agent_dir = entry.split(":", 1)
     agent_dir = Path(agent_dir)
     unit = f"agenti-{agent.split('/', 1)[0]}-instance@{agent_dir.name}.service"
-    # Asked only when the engagement's terms are shorter: they never are longer.
-    live = work_days < days and retention.unit_state(unit) not in ("inactive", "failed")
+    live = retention.unit_state(unit) not in ("inactive", "failed")
     try:
-        r = retention.sweep_agent(agent_dir, retention_days=days, dry_run=dry_run,
-                                  working_days=None if live else work_days)
+        started = retention.run_terms(agent_dir)
+        own_days = retention.engagement_working_days(org, days, started=started)[0] if started else work_days
+        r = retention.sweep_agent(agent_dir, retention_days=days, dry_run=dry_run, live=live,
+                                  working_days=None if live else own_days)
     except Exception as e:      # one bad slot never stops the others (audit run 1, F37)
         results.append({"agent": agent, "error": f"skipped: {e}"})
         continue
@@ -4736,16 +4767,19 @@ d = json.loads(os.environ["BOUT"]); d["updated_by"] = os.environ["BY"]; print(js
         local -a pf; mapfile -t pf < <(printf '%s' "$pv" | agenti_json_fields blocked title slots reports)
         [[ -z "${pf[0]:-}" ]] || die "REFUSING to remove '$b_name': ${pf[0]}."
         if ! _from_api && [[ $b_yes -eq 0 ]]; then
-            [[ -t 0 ]] || die "removing '$b_name' deletes its runs, reports and history, permanently.
+            [[ -t 0 ]] || die "removing '$b_name' deletes its runs and history, permanently.
 Confirm by re-running with --yes."
-            printf 'This permanently deletes %s (%s): %d run slot(s), %d report(s).\n' \
+            printf 'This permanently deletes %s (%s): %d run slot(s). Their audit records and %d report(s) go to the archive.\n' \
                 "${pf[1]:-}" "$b_name" "${pf[2]:-0}" "${pf[3]:-0}" >&2
             local typed; read -r -p "Type the agent name ($b_name) to confirm: " typed
             [[ "$typed" == "$b_name" ]] || die "not confirmed — nothing was removed."
         fi
         _build_approver remove "$b_name" "$b_grant"; local approver="$BUILD_APPROVER"
-        # Units first (so nothing can start mid-removal), then the
-        # agent's data, then the master copy. Exact unit names only.
+        # The runs' audit records are archived before anything goes (audit run
+        # 4); one that cannot be stops it all. Then the units, the agent's
+        # other data and the master copy. Exact unit names only.
+        local arch; arch=$(python3 "$LIBDIR/retention.py" --org-dir "$(org_dir)" remove-runs --agent "$b_name" 2>&1) \
+            || die "'$b_name' was not removed: $arch"
         local sd; sd=$( ( source "$LIBDIR/capability-dropin.sh"; printf '%s' "$SYSTEMD_DIR" ) )
         [[ "$sd" == /* && -d "$sd" ]] || die "cannot find the systemd unit folder — nothing was removed."
         local su tmpl="$sd/agenti-$b_name-instance@.service"
@@ -5279,16 +5313,11 @@ cmd_team_delete() {
     local name="$1" tf cf
     tf=$(team_file "$name"); cf=$(team_channel_file "$name")
     # The channel is chattr +a — even root cannot unlink it without first
-    # clearing the attribute (unlike a plain rm, which the append-only flag
-    # blocks at the VFS level regardless of who's asking). Root here has
-    # CAP_LINUX_IMMUTABLE (this is the CLI's own root process, not the
-    # capability-narrowed agent service), so clearing it is legitimate —
-    # only the unprivileged agent account is denied that capability.
-    local cdir; cdir=$(team_channel_dir "$name")
-    if [[ -d "$cdir" ]]; then
-        chattr -a "$cdir"/*.jsonl 2>/dev/null || true
-        rm -rf "$cdir"
-    fi
+    # clearing the attribute, which only root can. The messages are part of the
+    # audit trail (invariant 6), so they are archived first (audit run 4).
+    local kept
+    kept=$(python3 "$LIBDIR/retention.py" --org-dir "$(org_dir)" remove-team-channel --team "$name" 2>&1) \
+        || die "team '$name' was not deleted: $kept"
     rm -f "$tf"
     clear_team_dropins "$name"
     if [[ $JSON -eq 1 ]]; then

@@ -1031,7 +1031,7 @@ def log_run_attribution(logger: logging.Logger, *, agent_name: str,
 # agent keeps calling agent_runtime.run_agent() / install_sigterm_handler().
 # ---------------------------------------------------------------------------
 from run_signals import (  # noqa: E402,F401
-    INTERRUPT_FALLBACK_S, _STOP, clear_interrupt_fallback, install_interrupt_handler,
+    INTERRUPT_FALLBACK_S, _STOP, clear_interrupt_fallback, ending, install_interrupt_handler,
     install_sigterm_handler, interrupt_requested, mark_stop_report_written, run_agent,
     terminate_tool_children,
 )

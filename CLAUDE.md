@@ -78,14 +78,15 @@ test creation/deletion, disabled afterwards.
    to the scope by root's nftables on the host end), keeps the IP checks, is labelled
    "not recon-only". Shipped agents (enum) never
    take it. Detail: `docs/hardening.md`, "Unlocked programs".
-4. **Everything runs unprivileged** as `agenti-run` (nologin). Raw sockets come
-   from the systemd unit's capabilities, narrowed per agent by a `.capabilities`
-   file that can only *remove* from the template set (`CAP_NET_RAW`,
-   `CAP_NET_ADMIN`: trafficmon only since run 3 F56/N03; enum, exploit and built recon agents ship an
-   empty file (a built one with unchecked programs: CAP_SYS_ADMIN, bounding set only, for bwrap); AF_PACKET: trafficmon, and a run with a private network (carve-out C; a packet socket still needs CAP_NET_RAW, which it holds only inside that network); native syscalls only (N13); file-analysis agents and trafficmon (its parsers) get `CAP_SYS_ADMIN` in the
-   **bounding set only** for bubblewrap).
-5. **Agent run units are never `systemctl enable`d** (only the GUI, the relay's port
-   socket (2026-10-23), the retention timer and `agenti-keys` (a oneshot unlocking
+4. **Everything runs unprivileged** as `agenti-run` (nologin), and **no run holds a network
+   capability** (run 4, F27/F29: the template grants none; a `.capabilities` file may only add
+   `CAP_SYS_ADMIN` to the **bounding set**, for bubblewrap: file-analysis agents, trafficmon's parsers, a
+   built agent with unchecked programs). The one packet capture is `agenti-capture`'s
+   (`capture_helper.py`: a throwaway account with CAP_NET_RAW, one instance per request, held to the
+   networks, contents rule and last day root wrote for that run). AF_PACKET in a run: only with a private
+   network, for use inside it. Native syscalls only (N13).
+5. **Agent run units are never `systemctl enable`d** (only the GUI, the relay's port and the capture
+   service's sockets, the retention timer and `agenti-keys` (a oneshot unlocking
    TPM-sealed keys) start on boot). **API keys are encrypted at all times**
    (2026-11-08, `keystore.py`): `secrets.enc` root 0600, sealed by TPM > vault >
    key passphrase; unlocked copies only in `/run/agenti-keys` (tmpfs noswap, root

@@ -144,6 +144,11 @@ def interrupt_requested() -> bool:
     return _interrupt_requested
 
 
+def ending() -> bool:
+    """A stop or an interrupt has come: whatever waits for something may give up."""
+    return _interrupt_requested or bool(_STOP["signal"])
+
+
 def _sdk_child_pids() -> set[int]:
     """The SDK's own CLI subprocess(es), which must NOT be signalled. The
     registry is private to the SDK; treated as best-effort with the cmdline

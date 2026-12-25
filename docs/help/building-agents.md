@@ -46,7 +46,8 @@ one agent's scope in **Controls** on its card. Widening it again asks you to con
 - **Edit** on its card changes the name, description and programs. **Instructions** are edited in the
   **Agent control center** further down the page; every edit is kept and can be reverted. A run
   already going keeps what it started with.
-- **Remove** deletes the agent with its runs, reports and history, for good. Files kept in Outputs
+- **Remove** deletes the agent with its runs and their data, for good. Each run's audit record and reports are
+  archived first, where only an administrator on the server can read them (`org/archive/<agent>/`). Files kept in Outputs
   stay. It is refused while the agent is running, or while a team lists it.
 - The agents that came with Agenti have no Remove button.
 

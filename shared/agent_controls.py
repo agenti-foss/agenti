@@ -29,7 +29,7 @@ from pathlib import Path
 
 # The same ceilings capability-dropin.sh enforces. Kept in step by
 # test_agent_controls.py, which reads them out of that file.
-TEMPLATE_CAPS = ("CAP_NET_RAW", "CAP_NET_ADMIN")
+TEMPLATE_CAPS = ()             # no file, or an empty one: none
 # A file-analysis agent's sandbox capability: bounding set only, never ambient,
 # and it comes with two booleans relaxed (capability-dropin.sh SANDBOX_CAP,
 # SANDBOX_RELAX_BOOLEANS). Ignoring that made the drift check report a correct
@@ -79,8 +79,8 @@ def template_directives(text: str) -> dict[str, str]:
 
 
 def read_capfile(path: Path) -> list[str] | None:
-    """Capabilities an agent asks for, or None when it has no file (= the full
-    template grant). An empty-but-present file means "none"."""
+    """Capabilities an agent asks for, or None when it has no file (none, as
+    with an empty one)."""
     try:
         raw = path.read_text(encoding="utf-8")
     except OSError:

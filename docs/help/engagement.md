@@ -185,7 +185,8 @@ text a run saves from them is redacted.
 ## How long run data is kept
 
 **Keep run data for (days)** limits how long a run's working data (scans,
-saved pages, evidence, files you attached) stays on the machine:
+saved pages, evidence, files you attached, the model's conversation, what the exploit agent brought
+back) stays on the machine:
 
 - **1 to 30**: deleted after that many days. The platform keeps it 30 days at
   most whatever you set.
@@ -193,7 +194,8 @@ saved pages, evidence, files you attached) stays on the machine:
   its end date has passed.
 
 Reports, the run history and each run's audit record are kept. A running run's
-data is never deleted under it. `sudo agenti admin retention-sweep --dry-run` shows
+data is never deleted under it. A run keeps to the engagement it worked under: saving the next
+client's engagement does not lengthen the last one's. `sudo agenti admin retention-sweep --dry-run` shows
 which rule applies and what would go.
 
 ## Messages

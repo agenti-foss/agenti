@@ -46,6 +46,7 @@ ok() { echo "OK: $*"; }
 warn() { :; }
 need_cryptsetup() { :; }
 provision_data() { :; }
+rerender_units() { :; }
 agenti_vault_enabled() { :; }
 unlock_keys() { echo KEYS; }
 is_mounted() { [[ "${MOUNTED:-0}" == 1 ]]; }

@@ -317,6 +317,87 @@ try:
               (_k["pruned"], (_k.get("kept") or "").startswith("archive incomplete"), _s.is_dir(),
                any(_s.parent.parent.joinpath("archive").glob(f"{_s.name}*"))), (False, True, True, False))
 
+    print("\n== audit run 4: a client's data goes when its engagement said, whatever was saved since")
+    import engagement_context as ec
+    _o2 = tmp / "org4"
+    _o2.mkdir()
+
+    def _record(eid, until, days=0):
+        (_o2 / ec.ORG_ENGAGEMENT_FILENAME).write_text(json.dumps({
+            "engagement_id": eid, "client": "C", "authorizing_party": "J", "authorizing_title": "T", "authorization_ref": "R",
+            "valid_from": "2020-01-01", "valid_until": until, "emergency_contact": "x@example.com", "notes": "", "retention_days": days,
+            "scope": {"cidr": {"in_scope": ["10.0.0.0/24"], "out_of_scope": []}, "domain": {"in_scope": [], "out_of_scope": []}}}))
+
+    def _days(started):
+        return retention.engagement_working_days(_o2, 30, today="2026-06-01", started=started)[0]
+    _a = {"engagement_id": "A", "client": "A", "valid_until": "2026-05-31", "retention_days": 0}
+    _record("B", "2027-01-01")
+    check("client A's run, after client B's engagement was saved: A's terms still end it", (_days(_a), _days(None)), (0, 30))
+    check("...A's 'keep 7 days' too", _days({**_a, "retention_days": 7, "valid_until": "2027-01-01"}), 7)
+    _record("A", "2026-12-31")
+    check("the same engagement, extended: its data stays", _days(_a), 30)
+    _s = _run_slot("alice.run-66666666")
+    (_s / retention.TERMS_FILE).write_text(json.dumps(_a))
+    check("root's note in the run folder is what is read", (retention.run_terms(_s) or {}).get("engagement_id"), "A")
+    check("...a run from before it has none", retention.run_terms(_run_slot("alice.run-77777777")), None)
+
+    print("\n== audit run 4: the conversation and the loot go with the scans; removal keeps the audit record")
+    (_s / "state" / "conversation.json").write_text("scan output again")
+    for _d in ("loot", "msf-logs"):
+        (_s / _d).mkdir(); (_s / _d / "x").write_text("client data")
+    for _p in _s.rglob("*"):
+        os.utime(_p, (_old, _old))
+    _r = retention.sweep_agent(_s, now=_now, working_days=0, live=True)
+    check("a run still going keeps its conversation", (_s / "state" / "conversation.json").exists(), True)
+    _r = retention.sweep_agent(_s, now=_now, working_days=0)
+    check("...a finished one loses both engines' copies of it, and what it brought back",
+          [n for n in ("state/conversation.json", ".claude/transcript.jsonl", "loot/x", "msf-logs/x") if (_s / n).exists()], [])
+    check("...and is not 'used recently' because the sweep was here", _prune(_s)["pruned"], True)
+
+    _old_arc = _org.parent / "archive"
+    _old_arc.mkdir(exist_ok=True); (_old_arc / "older.tar.gz").write_text("kept from before")
+    _s1, _s2 = _run_slot("bob.run-88888888", report=True, recent=True), _run_slot("bob.run-99999999", recent=True)
+    (_s1 / "scans" / "raw.txt").write_text("client data"); (_s1 / "scans" / "ln").symlink_to("/etc")
+    (_s1 / "files" / "run-1").mkdir(parents=True); (_s1 / "files" / "run-1" / "hashes.txt").write_text("client data")
+    _idle = lambda u: "inactive"  # noqa: E731
+    _root = _org.parents[1]
+    try:
+        retention.remove_runs(_root, "enum", "bob.run-88888888", state_of=lambda u: ""); _why = "removed"
+    except retention.RemovalRefused as e:
+        _why = str(e)
+    check("no answer from systemd: nothing removed", ("gave no answer" in _why, _s1.is_dir()), (True, True))
+    _made = retention.remove_runs(_root, "enum", "bob.run-88888888", state_of=_idle)
+    with tarfile.open(_made[0]) as _tar:
+        _names = {n.split("/", 1)[1] for n in _tar.getnames()}
+    check("one run removed: its audit record and report archived, none of the client's data",
+          (_s1.exists(), _s2.exists(), {"audit.log", "reports/r.md", "run-target", "state/findings.jsonl"} <= _names,
+           [n for n in _names if n.startswith(("scans", "files", ".claude"))]), (False, True, True, []))
+    os.mkfifo(_s2 / "state" / "trap")
+    _before = sorted(p.name for p in _org.iterdir())
+    try:
+        retention.remove_runs(_root, "enum", state_of=_idle); _why = "removed"
+    except retention.RemovalRefused as e:
+        _why = str(e)
+    check("one that cannot be archived stops the whole removal, by name", ("could not be archived" in _why, sorted(p.name for p in _org.iterdir())), (True, _before))
+    (_s2 / "state" / "trap").unlink()
+    for _p in list(_org.iterdir()):
+        for _q in _p.rglob("*"):
+            if _q.is_symlink() or not (_q.is_file() or _q.is_dir()) or (_q.is_file() and _q.stat().st_nlink > 1 and _q.name == "copy"):
+                _q.unlink()
+    retention.remove_runs(_root, "enum", state_of=_idle)
+    _arcs = _root / "archive" / "enum"
+    check("a whole agent: every run archived outside its folder, older archives moved there, all private",
+          (list(_org.iterdir()), (_arcs / "older.tar.gz").exists(), any(f.name.startswith("bob.run-99999999") for f in _arcs.iterdir()),
+           oct(_arcs.stat().st_mode & 0o777)), ([], True, True, "0o700"))
+    _tm = _root / "teams" / "blue.d"
+    _tm.mkdir(parents=True); (_tm / "channel.jsonl").write_text('{"id": 1, "body": "hello"}\n')
+    _mark = _org / "bob.team-blue" / "state" / "team-inbox-consumed-blue"
+    _mark.parent.mkdir(parents=True); _mark.write_text("{}")
+    _to = retention.remove_team_channel(_root, "blue")
+    with tarfile.open(_to) as _tar:
+        check("a deleted team's messages are archived, and how far they were read is forgotten",
+              (_tar.getnames(), _tm.exists(), _mark.exists()), (["blue.d/channel.jsonl"], False, False))
+
     print(f"\n{PASS} passed, {FAIL} failed")
     sys.exit(1 if FAIL else 0)
 finally:

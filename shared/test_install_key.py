@@ -134,6 +134,8 @@ for label, served in (("a-release-only", release), ("b-release-then-other-pub", 
     prim, fpr = primaries(d / "keyring.asc") if (d / "keyring.asc").exists() else ([], None)
     check(f"{label}: keyring holds exactly one public primary key, the release key", (prim, fpr), (["pub"], FPR))
     check(f"{label}: that keyring refuses a Release signed by the other key", gpgv_accepts(d / "keyring.asc"), False)
+    check(f"{label}: ...and no package list older than 90 days (audit run 4)",
+          "\nValid-Until-Max: 7776000\n" in (d / "agenti.sources").read_text(), True)
     check(f"{label}: sources file trusts only that keyring",
           f"Signed-By: {d}/keyring.asc" in (d / "agenti.sources").read_text(), True)
 

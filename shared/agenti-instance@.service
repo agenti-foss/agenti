@@ -91,12 +91,12 @@ EnvironmentFile=-__ROOT__/org/__AGENT__/instances/%i/secrets.env
 ExecStartPre=__PYTHON__ __LIBDIR__/preflight.py
 ExecStart=__PYTHON__ __MASTER__/__AGENT__-agent.py
 
-# --- Privilege: the CEILING. A capability drop-in on this template
-# (capability-dropin.sh's render_capability_dropin) may only narrow it, and
-# only trafficmon keeps it: enum, exploit and admin-built agents ship an empty
-# .capabilities file (audit run 3, F56/N03; owner decision 2026-11-16).
-AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
-CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
+# --- Privilege: none. A capability drop-in on this template
+# (capability-dropin.sh's render_capability_dropin) may add CAP_SYS_ADMIN to the
+# bounding set, for bubblewrap; no run holds a network capability (audit run 3,
+# F56/N03; audit run 4, F27/F29).
+AmbientCapabilities=
+CapabilityBoundingSet=
 NoNewPrivileges=yes
 # No crash dumps: a run's process holds its provider keys, and a core file (or
 # systemd-coredump's journal copy of the environment) would put them on disk
@@ -142,8 +142,8 @@ LockPersonality=yes
 SystemCallArchitectures=native
 
 # No AF_PACKET: raw frames leave a unit without passing its IP fence (audit
-# run 2, confirmed live; operator decision 9). capability-dropin.sh adds it back
-# for PACKET_CAPTURE_AGENTS only (trafficmon's capture).
+# run 2, confirmed live; operator decision 9). Only a run with a private network
+# gets it back, for use inside that network (pnet.conf).
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 
 Restart=no

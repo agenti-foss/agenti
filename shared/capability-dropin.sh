@@ -44,7 +44,10 @@ fi
 # CapabilityBoundingSet exactly — it is the CEILING a drop-in may only
 # narrow, never widen (the same narrowing-only rule as -t on run-target,
 # applied here to Linux capabilities).
-TEMPLATE_CAPS="CAP_NET_RAW CAP_NET_ADMIN"
+# It is empty: no run holds any network capability since the Traffic monitor's
+# capture became a service of its own (capture_helper.py; audit run 4, F27). So
+# a missing .capabilities file means none, also for agents built long ago (F29).
+TEMPLATE_CAPS=""
 
 # BOUNDING-SET-ONLY, never ambient. shared/sandbox.py's bubblewrap needs
 # CAP_SYS_ADMIN present in the calling process's capability BOUNDING set for
@@ -62,10 +65,8 @@ TEMPLATE_CAPS="CAP_NET_RAW CAP_NET_ADMIN"
 #
 # A file-analysis agent asks for it alone (its .capabilities file names
 # CAP_SYS_ADMIN and nothing else, so it also drops the raw-socket
-# capabilities recon agents need). trafficmon asks for all three: tcpdump
-# captures with the AMBIENT raw-socket pair, and its parsers run in the
-# sandbox, whose child sandbox.cap_drop_prefix() strips of every ambient
-# capability first (bubblewrap refuses to start holding one). Found by
+# capabilities recon agents need). trafficmon asks for it for its parsers.
+# Found by
 # testing on the box, not by reading documentation; the two booleans below
 # are the whole reason it works.
 SANDBOX_CAP="CAP_SYS_ADMIN"
@@ -89,10 +90,6 @@ _reload_systemd() {
     [[ -d /run/systemd/system ]] && command -v systemctl >/dev/null 2>&1 && systemctl daemon-reload 2>/dev/null || true
 }
 
-# The agents whose runs may open raw packet sockets (AF_PACKET): a capture
-# needs them, and nothing else does. Every other agent's template drops them.
-PACKET_CAPTURE_AGENTS="trafficmon"
-
 # render_slot_template <agent> <service-account> <template-src>
 # Installs agenti-<agent>-instance@.service from the template, with the paths
 # from paths.sh and the agent's own code folder (shipped or built). The vault
@@ -115,10 +112,8 @@ render_slot_template() {
     local gate='/^AssertPathIsMountPoint=/d'
     agenti_vault_enabled && gate=''
     local rendered
-    local packet=''
-    [[ " $PACKET_CAPTURE_AGENTS " == *" $agent "* ]] && packet='s/^RestrictAddressFamilies=\(.*\)$/RestrictAddressFamilies=\1 AF_PACKET/;'
     # A sed failure renders nothing: never write a truncated unit (F04).
-    rendered=$(sed "${gate:+$gate;}${packet}s/__SVC_USER__/$acct/g; s/__AGENT__/$agent/g; s#__ROOT__#$AGENTI_ROOT#g; s#__KEYS__#$AGENTI_KEYS_RUN#g; s#__LIBDIR__#$AGENTI_LIBDIR#g; s#__MASTER__#$master#g; s#__PYTHON__#$AGENT_PYTHON#g; s#__RELAY__#${AGENTI_RELAY_ADDR:-127.0.0.1:8429}#g" "$src") \
+    rendered=$(sed "${gate:+$gate;}s/__SVC_USER__/$acct/g; s/__AGENT__/$agent/g; s#__ROOT__#$AGENTI_ROOT#g; s#__KEYS__#$AGENTI_KEYS_RUN#g; s#__LIBDIR__#$AGENTI_LIBDIR#g; s#__MASTER__#$master#g; s#__PYTHON__#$AGENT_PYTHON#g; s#__RELAY__#${AGENTI_RELAY_ADDR:-127.0.0.1:8429}#g" "$src") \
         && [[ -n "$rendered" ]] || { warn "$agent: could not render its unit from $src"; return 1; }
     [[ -f "$path" && "$(cat "$path")" == "$rendered" ]] && return 0
     printf '%s\n' "$rendered" > "$path"
@@ -204,26 +199,18 @@ render_capability_dropin() {
     local agent="$1" capfile="${2:-}"
     local unit; unit=$(slot_template_unit "$agent")
 
-    if [[ -z "$capfile" || ! -f "$capfile" ]]; then
-        if [[ -f "$SYSTEMD_DIR/$unit.d/capabilities.conf" ]]; then
-            remove_dropin "$unit" capabilities
-            warn "$agent: removed a capability drop-in — no ${agent}.capabilities file found"
-            warn "  (the agent now gets the template default: $TEMPLATE_CAPS)"
-        fi
-        return 0
-    fi
-
+    # No file: no capabilities, the template's own answer.
     local requested=() cap
-    while IFS= read -r cap; do requested+=("$cap"); done < <(_read_capfile "$capfile")
+    if [[ -n "$capfile" && -f "$capfile" ]]; then
+        while IFS= read -r cap; do requested+=("$cap"); done < <(_read_capfile "$capfile")
+    fi
 
     for cap in "${requested[@]}"; do
         [[ " $TEMPLATE_CAPS $SANDBOX_CAP " == *" $cap "* ]] || die \
 "$capfile requests '$cap', which the agent unit template does not grant
-(template allows: $TEMPLATE_CAPS, plus $SANDBOX_CAP for agents that use
-shared/sandbox.py). A capability drop-in may only NARROW the template ceiling,
-never widen it — add '$cap' to agenti-instance@.service's own
-AmbientCapabilities/CapabilityBoundingSet first if every agent genuinely needs
-it, or remove it from $capfile if it was a typo."
+(it allows ${TEMPLATE_CAPS:-none}, plus $SANDBOX_CAP for agents that use
+shared/sandbox.py). Remove it from $capfile: packets are captured by
+agenti-capture (shared/capture_helper.py), never by a run."
     done
 
     # $SANDBOX_CAP is bounding-set-only: the BOUNDING set is everything
@@ -237,16 +224,15 @@ it, or remove it from $capfile if it was a typo."
     if [[ "$bounding_line" == "$TEMPLATE_CAPS" ]]; then
         # Exactly the template default: no override needed.
         remove_dropin "$unit" capabilities
-        ok "$agent: ${agent}.capabilities requests the full template default ($TEMPLATE_CAPS) — no drop-in needed"
+        ok "$agent: no capabilities (the template's own) — no drop-in needed"
         return 0
     fi
 
     local rendered; rendered=$({
         echo "# Rendered from $(basename "$capfile") — DO NOT hand-edit;"
         echo "# regenerate with: sudo dpkg-reconfigure agenti"
-        echo "# Narrows the template's AmbientCapabilities/CapabilityBoundingSet"
-        echo "# ($TEMPLATE_CAPS) for every run slot of this agent — a drop-in can only"
-        echo "# remove from that baseline plus $SANDBOX_CAP, never add."
+        echo "# The template grants no capability; $SANDBOX_CAP (bounding set only) is"
+        echo "# the one thing a drop-in may add, for the sandbox."
         echo "[Service]"
         echo "AmbientCapabilities="       # reset the template's list first —
         echo "CapabilityBoundingSet="     # systemd: empty assignment clears it,

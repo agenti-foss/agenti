@@ -394,6 +394,15 @@ def check_sandbox() -> None:
         add(True, "sandbox", "bubblewrap can create the analysis sandbox, with its syscall filter")
 
 
+def check_capture() -> None:
+    """The Traffic monitor's packets come from a service (capture_helper.py)."""
+    if AGENT_NAME != "trafficmon":
+        return
+    sock = Path(os.environ.get("AGENTI_CAPTURE_DIR", "/run/agenti-capture")) / "sock"
+    add(sock.is_socket(), "capture", "agenti-capture takes this run's requests" if sock.is_socket() else
+        f"{sock} is missing, so nothing can be captured: sudo systemctl start agenti-capture.socket")
+
+
 def _sandbox_probe(command: list[str], profile: str, private_net: Path | None = None):
     """The result of `command` in the sandbox, or None once a sandbox that
     cannot start has been reported."""
@@ -542,7 +551,7 @@ def check_approval() -> None:
 
 def main() -> int:
     for fn in (check_clock, check_encrypted, check_code_immutable,
-               check_secrets, check_claude_code, check_scans, check_sandbox, check_tools, check_tool_settings,
+               check_secrets, check_claude_code, check_scans, check_sandbox, check_capture, check_tools, check_tool_settings,
                check_scope_fence, check_egress, check_engagement, check_approval):
         try:
             fn()

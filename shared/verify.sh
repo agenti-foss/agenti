@@ -98,6 +98,10 @@ verify_platform() {
             warn "vault: an UNENCRYPTED copy of the data from before the vault is still at $AGENTI_ROOT.pre-vault"
             warn "  delete it:  sudo rm -rf $AGENTI_ROOT.pre-vault   (then replace the API key if it was in there)"
         fi
+        if [[ -e "$AGENTI_STATE/data.plain" ]]; then
+            warn "vault: an UNENCRYPTED copy of the data from an interrupted 'vault disable' is at $AGENTI_STATE/data.plain"
+            warn "  delete it:  sudo chattr -R -a $AGENTI_STATE/data.plain && sudo rm -rf $AGENTI_STATE/data.plain"
+        fi
         if agenti_data_ready; then
             ok "vault: unlocked (data mounted at $AGENTI_ROOT)"
         else
@@ -302,6 +306,17 @@ except c.AuthdError as e:
         else
             fail "agenti-relay.socket does not hold $AGENTI_RELAY_ADDR — a local program could take it and receive IP-scoped runs' model traffic. Fix: sudo dpkg-reconfigure agenti"; rc=1
         fi
+        # The one service that may open a packet socket; no run may (audit run 4).
+        if systemctl is-active --quiet agenti-capture.socket \
+           && [[ "$(stat -c '%a %U:%G' "$AGENTI_CAPTURE_DIR/sock" 2>/dev/null)" == "660 root:$SVC_USER" ]]; then
+            ok "packet captures go through agenti-capture (its socket is $SVC_USER's and root's only)"
+        else
+            fail "agenti-capture.socket is not there or not 0660 root:$SVC_USER — the Traffic monitor cannot capture. Fix: sudo dpkg-reconfigure agenti"; rc=1
+        fi
+        local raw; raw=$(grep -lE '^(AmbientCapabilities|CapabilityBoundingSet)=.*CAP_NET' "$SYSTEMD_DIR"/agenti-*-instance@*.service \
+                             "$SYSTEMD_DIR"/agenti-*-instance@*.service.d/*.conf 2>/dev/null || true)
+        [[ -z "$raw" ]] && ok "no run unit holds a network capability" \
+            || { fail "a run unit still holds raw network access: $raw. Fix: sudo dpkg-reconfigure agenti"; rc=1; }
         rmain=$(systemctl show -p MainPID --value agenti-relay.service 2>/dev/null || echo 0)
         rothers=$(ss -ltnpH "sport = :$rport" 2>/dev/null | grep -vE "pid=(1|$rmain)," || true)
         [[ -z "$rothers" ]] || { fail "another program listens on the relay's port $rport: $rothers"; rc=1; }

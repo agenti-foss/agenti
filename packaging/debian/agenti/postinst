@@ -28,6 +28,13 @@ MSG
             # run uses the new code. (A reinstall after `apt remove` finds no
             # units, so configure.sh starts and enables the GUI again.)
             /usr/lib/agenti/configure.sh install
+            # A package list older than 90 days is refused, also one signed
+            # before the lists carried an end date of their own (audit run 4).
+            src=/etc/apt/sources.list.d/agenti.sources
+            if [ -f "$src" ] && [ ! -L "$src" ] && grep -q '^URIs: https://apt\.agenti-foss\.org' "$src" \
+               && ! grep -q '^Valid-Until-Max:' "$src" && [ "$(grep -c '^Types:' "$src")" = 1 ]; then
+                sed -i 's/^\(Suites: stable.*\)$/\1\nValid-Until-Max: 7776000/' "$src"
+            fi
             # Upgraded before anyone finished setup: say how, again (never the
             # code: see above). Once setup is done this also retires the code.
             /usr/bin/agenti setup-code --hint || true

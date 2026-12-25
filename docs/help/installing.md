@@ -50,6 +50,7 @@ URIs: https://apt.agenti-foss.org
 Suites: stable
 Components: main
 Signed-By: /usr/share/keyrings/agenti-archive-keyring.asc
+Valid-Until-Max: 7776000
 EOF
 sudo apt update && sudo apt install agenti
 ```

@@ -53,9 +53,11 @@ RETENTION_SERVICE="$SYSTEMD_DIR/agenti-retention.service"
 RETENTION_TIMER="$SYSTEMD_DIR/agenti-retention.timer"
 RELAY_UNIT="$SYSTEMD_DIR/agenti-relay.service"
 RELAY_SOCKET="$SYSTEMD_DIR/agenti-relay.socket"
+CAPTURE_UNIT="$SYSTEMD_DIR/agenti-capture@.service"
+CAPTURE_SOCKET="$SYSTEMD_DIR/agenti-capture.socket"
 KEYS_UNIT="$SYSTEMD_DIR/agenti-keys.service"
 # Every service unit configure_service_units writes (and cmd_remove deletes).
-SERVICE_UNIT_FILES=("$AUTHD_UNIT" "$API_UNIT" "$API_SOCKET" "$RETENTION_SERVICE" "$RETENTION_TIMER" "$RELAY_UNIT" "$RELAY_SOCKET" "$KEYS_UNIT")
+SERVICE_UNIT_FILES=("$AUTHD_UNIT" "$API_UNIT" "$API_SOCKET" "$RETENTION_SERVICE" "$RETENTION_TIMER" "$RELAY_UNIT" "$RELAY_SOCKET" "$CAPTURE_UNIT" "$CAPTURE_SOCKET" "$KEYS_UNIT")
 
 # A step's heading. During an install or upgrade (STEPS = how many there are),
 # with how far along it is: the package shows this in apt's output.
@@ -310,6 +312,10 @@ PYFIX
 # ---------------------------------------------------------------------------
 configure_data() {
     step "data ($AGENTI_ROOT):"
+    if [[ -e "$AGENTI_VAULT_MOVING" ]]; then
+        warn "the data is being moved into or out of the vault. When that has finished, run:  sudo dpkg-reconfigure agenti"
+        return 0
+    fi
     if agenti_vault_enabled && ! agenti_data_ready; then
         warn "the vault is locked — the data folders are checked at the next  sudo agenti vault unlock"
         return 0
@@ -628,6 +634,61 @@ CapabilityBoundingSet=
 MemoryMax=256M
 TasksMax=256
 EOF
+    # The one service that may open a packet socket, one instance for each
+    # request of a Traffic monitor run (capture_helper.py; audit run 4, F27).
+    cat > "$CAPTURE_SOCKET" <<EOF
+# Rendered by $AGENTI_LIBDIR/configure.sh — DO NOT hand-edit.
+[Unit]
+Description=Agenti capture — where a Traffic monitor run asks for packets
+
+[Socket]
+ListenStream=$AGENTI_CAPTURE_DIR/sock
+SocketUser=root
+SocketGroup=$SVC_USER
+SocketMode=0660
+DirectoryMode=0755
+Accept=yes
+MaxConnections=8
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
+EOF
+    cat > "$CAPTURE_UNIT" <<EOF
+# Rendered by $AGENTI_LIBDIR/configure.sh — DO NOT hand-edit.
+[Unit]
+Description=Agenti capture — one packet capture, held to what root allowed the run that asked
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/bin/python3 -I $AGENTI_LIBDIR/capture_helper.py serve
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+DynamicUser=yes
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_PACKET AF_INET AF_INET6 AF_NETLINK
+IPAddressDeny=any
+RuntimeMaxSec=3700
+LimitCORE=0
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=-$AGENTI_STATE -/etc/agenti
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+MemoryMax=256M
+TasksMax=32
+EOF
     cat > "$KEYS_UNIT" <<EOF
 # Rendered by $AGENTI_LIBDIR/configure.sh — DO NOT hand-edit.
 # The API keys are encrypted on disk (keystore.py). Sealed by this machine's
@@ -699,7 +760,8 @@ start_services() {
     systemctl start agenti-keys.service 2>/dev/null || warn "the API keys did not unlock (sudo agenti keys status)"
     if [[ $first -eq 1 ]]; then
         systemctl enable --quiet agenti-authd.service agenti-api.socket agenti-api.service agenti-retention.timer \
-            agenti-relay.socket
+            agenti-relay.socket agenti-capture.socket
+        systemctl restart agenti-capture.socket
         systemctl stop agenti-relay.service 2>/dev/null || true     # a relay still holding the port itself
         systemctl restart agenti-relay.socket
         systemctl restart agenti-authd.service
@@ -727,6 +789,7 @@ start_services() {
             systemctl restart agenti-api.socket
             systemctl start agenti-api.service
         fi
+        systemctl enable --now --quiet agenti-capture.socket
         # The relay's port too, on every upgrade (a relay from before its socket
         # existed binds the port itself and is replaced here).
         if ! systemctl is-active --quiet agenti-relay.socket; then
@@ -900,7 +963,7 @@ cmd_remove() {
     if have_systemd; then
         systemctl stop 'agenti-*-instance@*.service' 2>/dev/null || true
         systemctl disable --now --quiet agenti-api.service agenti-api.socket agenti-authd.service agenti-retention.timer \
-            agenti-relay.socket agenti-keys.service 2>/dev/null || true
+            agenti-relay.socket agenti-capture.socket agenti-keys.service 2>/dev/null || true
         systemctl stop agenti-retention.service agenti-relay.service 2>/dev/null || true
     fi
     signout_everyone

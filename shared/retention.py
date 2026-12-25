@@ -31,14 +31,10 @@ truncated/overwritten by StateStore.start() on every new run — they never
 accumulate historical data that needs sweeping, so this module does not
 touch them either.
 
-DELIBERATELY OUT OF SCOPE, STATED PLAINLY: `.claude/`, the SDK's own session
-transcripts. Their file format is explicitly internal/unstable (see
-state.py's own module docstring: "don't parse it directly"), and this
-module does not touch it either, for the same reason plus one more: a wrong
-guess at its internal layout risks corrupting a still-resumable session,
-which is a worse outcome than working data staying on disk a while past
-its nominal 30 days. Left for a future pass once that structure has been
-verified directly against a real deployment, not assumed from outside.
+The model's own conversation (`.claude/`, state/conversation.json) repeats the
+scan output word for word, so it goes by the same rule, once its run has ended
+(audit run 4): a run whose conversation has aged out can no longer be resumed.
+So does what the exploit agent brought back (loot/, msf-logs/).
 """
 
 from __future__ import annotations
@@ -61,7 +57,7 @@ import slot_read
 import state as state_mod
 
 __all__ = ["DEFAULT_RETENTION_DAYS", "WORKING_DATA_SUBDIRS",
-          "sweep_working_data", "sweep_history", "sweep_agent", "prune_slot"]
+          "sweep_working_data", "sweep_history", "sweep_agent", "prune_slot", "remove_runs"]
 
 DEFAULT_RETENTION_DAYS = 30
 
@@ -75,7 +71,10 @@ WORKING_DATA_SUBDIRS = (
     "evidence",
     "analysis",    # saved output of a file-analysis agent's programs
     "files",       # files an operator attached to a run (run_files.py)
+    "loot", "msf-logs",      # what the exploit agent brought back, and its console's logs
 )
+# The model's conversation: working data too, but only of a run that has ended.
+TRANSCRIPTS = (".claude", "state/conversation.json")
 
 
 def _atomic_write(path: Path, text: str) -> None:
@@ -91,15 +90,17 @@ def _atomic_write(path: Path, text: str) -> None:
     # this file, and a root-owned copy would stop it doing so.
     try:
         old = os.stat(path, follow_symlinks=False)
-        owner, mode = (old.st_uid, old.st_gid), stat.S_IMODE(old.st_mode)
+        owner, mode, times = (old.st_uid, old.st_gid), stat.S_IMODE(old.st_mode), (old.st_atime, old.st_mtime)
     except OSError:
-        owner, mode = None, 0o600
+        owner, mode, times = None, 0o600, None
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w") as fh:
         fh.write(text)
         if owner and os.geteuid() == 0:
             os.fchown(fh.fileno(), *owner)
         os.fchmod(fh.fileno(), mode)
+    if times:                 # a sweep is not a use of the run (_newest_mtime)
+        os.utime(tmp, times, follow_symlinks=False)
     os.replace(tmp, path)
 
 
@@ -121,10 +122,10 @@ def _read_plain(path: Path) -> str | None:
 
 def sweep_working_data(agent_dir: Path, *, now: float | None = None,
                        retention_days: int = DEFAULT_RETENTION_DAYS,
-                       dry_run: bool = False) -> dict[str, Any]:
+                       dry_run: bool = False, live: bool = False) -> dict[str, Any]:
     """Delete files older than `retention_days` (by mtime) inside every
     working-data subdirectory that exists under `agent_dir`. Never touches
-    `reports/` or `.claude/` — see the module docstring. With dry_run=True
+    `reports/`, nor the conversation of a `live` run. With dry_run=True
     nothing is actually deleted, but the summary reports exactly what would
     have been."""
     now = time.time() if now is None else now
@@ -140,7 +141,20 @@ def sweep_working_data(agent_dir: Path, *, now: float | None = None,
     except OSError:
         slot_fd = None
     try:
-        for rel in WORKING_DATA_SUBDIRS if slot_fd is not None else ():
+        for rel in (*WORKING_DATA_SUBDIRS, *(() if live else TRANSCRIPTS)) if slot_fd is not None else ():
+            if rel == "state/conversation.json":
+                with contextlib.suppress(OSError):
+                    sfd = os.open("state", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=slot_fd)
+                    try:
+                        st = os.stat("conversation.json", dir_fd=sfd, follow_symlinks=False)
+                        if stat.S_ISREG(st.st_mode) and st.st_mtime < cutoff:
+                            removed.append(rel)
+                            bytes_freed += st.st_size
+                            if not dry_run:
+                                os.unlink("conversation.json", dir_fd=sfd)
+                    finally:
+                        os.close(sfd)
+                continue
             try:
                 walk = slot_read.walk_fd(slot_fd, rel)     # never opens a swapped-in link (F62)
                 for root, _dirs, files, rfd in walk:
@@ -243,13 +257,13 @@ def sweep_history(state_dir: Path, *, now: float | None = None,
 
 def sweep_agent(agent_dir: Path, *, now: float | None = None,
                 retention_days: int = DEFAULT_RETENTION_DAYS,
-                dry_run: bool = False, working_days: int | None = None) -> dict[str, Any]:
+                dry_run: bool = False, working_days: int | None = None, live: bool = False) -> dict[str, Any]:
     """Run both sweeps for one agent directory (its one state/ folder).
     `working_days` (the engagement's own limit, engagement_working_days) ages
     the run's working data out sooner; history keeps `retention_days`."""
     result: dict[str, Any] = {
         "working_data": sweep_working_data(
-            agent_dir, now=now, dry_run=dry_run,
+            agent_dir, now=now, dry_run=dry_run, live=live,
             retention_days=retention_days if working_days is None else min(working_days, retention_days)),
         "history": {},
     }
@@ -260,14 +274,31 @@ def sweep_agent(agent_dir: Path, *, now: float | None = None,
     return result
 
 
+TERMS_FILE = "run-data-terms"          # in the slot, root's (run_coverage.py data-terms)
+
+
+def run_terms(slot: Path) -> dict | None:
+    """The engagement a run worked under and what it said about data, as root
+    noted it at the run's last start; None for a run from before that."""
+    try:
+        d = json.loads(_read_plain(slot / TERMS_FILE) or "")
+    except ValueError:
+        return None
+    return d if isinstance(d, dict) and d.get("engagement_id") else None
+
+
 def engagement_working_days(org_dir: Path, default_days: int = DEFAULT_RETENTION_DAYS,
-                            today: str | None = None) -> tuple[int, str]:
+                            today: str | None = None, started: dict | None = None) -> tuple[int, str]:
     """(days, why): how long run working data may be kept under the
     engagement's signed terms (audit run 3, F14; owner decision 3: enforce).
     retention_days N > 0 keeps it at most N days; 0 ("destroy on engagement
     close") keeps the usual period while the engagement runs and nothing once
     its end date has passed. The approved record and a change waiting for
-    approval both apply (the stricter wins). No engagement: the default."""
+    approval both apply (the stricter wins). No engagement: the default.
+    `started` (run_terms): a run of ANOTHER engagement keeps its own terms as
+    well, or saving the next client's engagement would cancel the last one's
+    promise (audit run 4); one of the same engagement follows the record, so
+    an extended end date counts."""
     import datetime as _dt
 
     import engagement_context as ec
@@ -276,7 +307,9 @@ def engagement_working_days(org_dir: Path, default_days: int = DEFAULT_RETENTION
     try:
         records = ec._records_in_play(Path(org_dir))
     except ec.EngagementError:
-        return days, why + " (no readable engagement)"
+        records, why = [], why + " (no readable engagement)"
+    if started and started.get("engagement_id") not in {rec.get("engagement_id") for rec in records}:
+        records = [*records, started]
     for rec in records:
         rd = rec.get("retention_days") or 0
         until = str(rec.get("valid_until") or "")
@@ -330,11 +363,12 @@ def unit_state(unit: str) -> str:
 
 
 def _newest_mtime(slot: Path) -> float:
-    """The newest change under the slot (never following a link), leaving out
-    the start lock this sweep itself touches."""
+    """The newest change to a file under the slot (never following a link),
+    leaving out the start lock this sweep itself touches, and folders, whose
+    time changes when the sweep deletes from them."""
     newest = 0.0
-    for root, dirs, files in os.walk(slot, followlinks=False):
-        for name in dirs + files:
+    for root, _dirs, files in os.walk(slot, followlinks=False):
+        for name in files:
             if name == START_LOCK and root == str(slot):
                 continue
             with contextlib.suppress(OSError):
@@ -351,9 +385,26 @@ class ArchiveIncomplete(Exception):
 _NOT_ARCHIVED = (".claude/", "state/conversation.json", ".tmp/")
 
 
-def _archive(slot: Path, dest: Path) -> int:
+def archive_dir(org_dir: Path, agent: str) -> Path:
+    """Where an agent's archives are kept for good: outside its own folder,
+    which goes when a built agent is removed (audit run 4). Older ones, made
+    inside it, are moved here."""
+    dest, old = Path(org_dir) / "archive" / agent, Path(org_dir) / agent / "archive"
+    for d in (dest.parent, dest):
+        d.mkdir(mode=0o700, exist_ok=True)
+    if old.is_dir() and not old.is_symlink():
+        for f in old.iterdir():
+            if not (dest / f.name).exists():
+                os.replace(f, dest / f.name)
+        with contextlib.suppress(OSError):
+            old.rmdir()
+    return dest
+
+
+def _archive(slot: Path, dest: Path, leave_out: tuple[str, ...] = ()) -> int:
     """The run's audit record, COMPLETE, into dest (a new .tar.gz, root 0600):
-    every file of the slot but the transcripts, each streamed in full from the
+    every file of the slot but the transcripts and `leave_out` (folders), each
+    streamed in full from the
     descriptor that was checked (no size cut; audit run 3, F49). A link, a FIFO,
     a run-made hard link, or a file that changed while it was copied raises
     ArchiveIncomplete, and nothing is left at dest: the caller keeps the folder
@@ -362,6 +413,8 @@ def _archive(slot: Path, dest: Path) -> int:
     names, odd = [], []
     for root, dirs, files in os.walk(slot, followlinks=False):
         rel_root = Path(root).relative_to(slot)
+        if str(rel_root) == ".":
+            dirs[:] = [d for d in dirs if d not in leave_out]
         for d in list(dirs):
             if (Path(root) / d).is_symlink():
                 odd.append(str(rel_root / d))
@@ -434,7 +487,7 @@ def prune_slot(agent: str, slot: Path, *, now: float | None = None,
             ("used recently", now - _newest_mtime(slot) < retention_days * 86400)) if hit]
         if reasons:
             return {**out, "kept": reasons[0]}
-        dest = slot.parent.parent / "archive" / f"{slot.name}.tar.gz"
+        dest = archive_dir(slot.parents[2], agent) / f"{slot.name}.tar.gz"
         if dest.exists():
             return {**out, "kept": f"{dest} already exists"}
         if not dry_run:
@@ -449,3 +502,89 @@ def prune_slot(agent: str, slot: Path, *, now: float | None = None,
             shutil.rmtree(slot)
         out.update(pruned=True, archive=str(dest))
     return out
+
+
+def _delete(folder: Path) -> None:
+    subprocess.run(["chattr", "-R", "-a", str(folder)], check=False,        # append-only audit logs (run 3, F59)
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    shutil.rmtree(folder)
+
+
+class RemovalRefused(Exception):
+    """Nothing was removed; the message says why."""
+
+
+def remove_runs(org_dir: Path, agent: str, slot: str | None = None, *, state_of=unit_state) -> list[str]:
+    """Remove one run (`slot`), or every run of `agent`, on request. Each run's
+    audit record is archived first (owner decision 13, 2026-11-15): its audit
+    log, step ledger, start record, instructions and reports, without the
+    client's data. All of them or none: what cannot be archived stops it.
+    Under every slot's start lock, so nothing starts meanwhile."""
+    base = Path(org_dir) / agent / "instances"
+    slots = [base / slot] if slot else sorted(p for p in base.iterdir() if p.is_dir() and not p.is_symlink()) if base.is_dir() else []
+    dest, stamp, made = archive_dir(org_dir, agent), time.strftime("%Y%m%d-%H%M%S"), []
+    with contextlib.ExitStack() as locks:
+        try:
+            for s in slots:
+                if not locks.enter_context(slot_start_lock(s)):
+                    raise RemovalRefused(f"{s.name} is just being started")
+                if state_of(f"agenti-{agent}-instance@{s.name}.service") not in ("inactive", "failed"):
+                    raise RemovalRefused(f"{s.name} is still running, or systemd gave no answer about it")
+            for s in slots:
+                to = dest / f"{s.name}-{stamp}.tar.gz"
+                try:
+                    _archive(s, to, leave_out=WORKING_DATA_SUBDIRS)
+                except (ArchiveIncomplete, OSError) as e:
+                    raise RemovalRefused(f"the audit record of {s.name} could not be archived ({e})")
+                made.append(to)
+        except BaseException:
+            for f in made:
+                f.unlink(missing_ok=True)
+            raise
+        for s in slots:
+            _delete(s)
+    return [str(f) for f in made]
+
+
+def remove_team_channel(org_dir: Path, team: str) -> str:
+    """The same for a deleted team's messages."""
+    folder = Path(org_dir) / "teams" / f"{team}.d"
+    if not folder.is_dir() or folder.is_symlink():
+        return ""
+    to = archive_dir(org_dir, "teams") / f"{team}-{time.strftime('%Y%m%d-%H%M%S')}.tar.gz"
+    try:
+        _archive(folder, to)
+    except (ArchiveIncomplete, OSError) as e:
+        raise RemovalRefused(f"the messages of team {team} could not be archived ({e})")
+    _delete(folder)
+    # How far each member had read them: a new team of that name starts at its own beginning.
+    for mark in Path(org_dir).glob(f"*/instances/*.team-{team}/state/team-inbox-consumed-{team}"):
+        with contextlib.suppress(OSError):
+            mark.unlink()
+    return str(to)
+
+
+def main(argv=None) -> int:
+    import argparse
+    ap = argparse.ArgumentParser(allow_abbrev=False, prog="retention.py")
+    ap.add_argument("--org-dir", required=True, type=Path)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("remove-runs", allow_abbrev=False, help="archive, then delete, an agent's runs")
+    r.add_argument("--agent", required=True)
+    r.add_argument("--slot", default=None)
+    t = sub.add_parser("remove-team-channel", allow_abbrev=False, help="archive, then delete, a team's messages")
+    t.add_argument("--team", required=True)
+    a = ap.parse_args(argv)
+    try:
+        if a.cmd == "remove-runs":
+            print("\n".join(remove_runs(a.org_dir, a.agent, a.slot)))
+        else:
+            print(remove_team_channel(a.org_dir, a.team))
+    except RemovalRefused as e:
+        print(e)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

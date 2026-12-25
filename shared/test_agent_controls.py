@@ -30,7 +30,7 @@ tpl = ac.template_directives((HERE / "agenti-instance@.service").read_text())
 
 print("\n=== constants stay in step with capability-dropin.sh ===")
 sh = (HERE / "capability-dropin.sh").read_text()
-check("template caps", tuple(re.search(r'^TEMPLATE_CAPS="([^"]+)"', sh, re.M).group(1).split()), ac.TEMPLATE_CAPS)
+check("template caps: none", tuple(re.search(r'^TEMPLATE_CAPS="([^"]*)"', sh, re.M).group(1).split()), ac.TEMPLATE_CAPS)
 
 print("\n=== expected values come from the template ===")
 check("template says no new privileges", tpl.get("NoNewPrivileges"), "yes")
@@ -47,8 +47,7 @@ check("...and the two sandbox booleans are expected off",
 
 print("\n=== expected privileges per capability file ===")
 e = ac.expected_privileges(tpl, None)
-check("no file -> the full template grant", (e["AmbientCapabilities"], e["RestrictSUIDSGID"]),
-      ("cap_net_admin cap_net_raw", "yes"))
+check("no file -> none (audit run 4)", (e["AmbientCapabilities"], e["CapabilityBoundingSet"], e["RestrictSUIDSGID"]), ("", "", "yes"))
 e = ac.expected_privileges(tpl, [])
 check("empty file -> no capabilities at all", (e["AmbientCapabilities"], e["CapabilityBoundingSet"]), ("", ""))
 e = ac.expected_privileges(tpl, ["CAP_NET_RAW"])
@@ -66,8 +65,9 @@ bad = dict(live); bad["NoNewPrivileges"] = "no"
 check("a weakened boolean fails", [r["name"] for r in ac.drift_checks(good, bad) if r["status"] == "fail"], ["NoNewPrivileges"])
 bad = dict(live); bad["AmbientCapabilities"] = "cap_net_admin cap_net_raw cap_sys_admin"
 check("an extra live capability fails", [r["name"] for r in ac.drift_checks(good, bad) if r["status"] == "fail"], ["AmbientCapabilities"])
+two = dict(good); two["AmbientCapabilities"] = "cap_net_admin cap_net_raw"
 bad = dict(live); bad["AmbientCapabilities"] = "cap_net_raw cap_net_admin"
-check("capability ORDER does not cause a false alarm", {r["status"] for r in ac.drift_checks(good, bad)}, {"ok"})
+check("capability ORDER does not cause a false alarm", {r["status"] for r in ac.drift_checks(two, bad)}, {"ok"})
 bad = dict(live); bad["UnitFileState"] = "enabled"
 check("a unit that starts on boot fails", [r["name"] for r in ac.drift_checks(good, bad) if r["status"] == "fail"], ["never starts on boot"])
 check("unit not loaded -> unknown, not a failure", {r["status"] for r in ac.drift_checks(good, None)}, {"unknown"})

@@ -107,6 +107,10 @@ agenti_installed_agents() {
     done | sort -u
 }
 
+# The agents whose runs may ask for a packet capture (capture_helper.py).
+PACKET_CAPTURE_AGENTS="trafficmon"
+AGENTI_CAPTURE_DIR="${AGENTI_CAPTURE_DIR:-/run/agenti-capture}"
+
 # agenti_vault_conf <KEY>: a value from vault.conf (its first KEY= line).
 # Ends every web session; prints how many. Whenever the GUI's port is let go
 # (stop, disable, a re-bind), no session may wait for whatever takes it

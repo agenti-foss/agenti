@@ -18,6 +18,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -644,9 +645,11 @@ _fences = _fences[:_fences.index("\n}\n")]
 check("F59: every start/resume makes the audit log append-only", "ensure_audit_append_only" in _fences, True)
 check("...and refuses to start when it cannot (chattr +a ... || die)",
       bool(re.search(r'chattr \+a "\$f" 2>/dev/null \|\| die', CLI)), True)
-check("...copy-remove and built-agent removal clear it before rm -rf",
-      ('_clear_append_only "$dir"\n    rm -rf "$dir"' in CLI,
-       '_clear_append_only "$AGENTI_ROOT/org/$b_name"\n            rm -rf' in CLI), (True, True))
+check("...a run, an agent and a team are removed by retention.py, which archives first and clears it (audit run 4)",
+      ["retention.py" in func(f) for f in ("cmd_copy_remove", "cmd_team_delete")] + ['remove-runs --agent "$b_name"' in CLI,
+       '["chattr", "-R", "-a"' in (HERE / "retention.py").read_text()], [True] * 4)
+check("the sweep visits every run folder on disk, of an agent no longer installed too",
+      'for base in "$(org_dir)"/*/instances' in func("cmd_retention_sweep") and "list_agents" not in func("cmd_retention_sweep"), True)
 check("...and so does the 30-day sweep before it deletes an archived run",
       '["chattr", "-R", "-a", str(slot)]' in (HERE / "retention.py").read_text(), True)
 
@@ -666,6 +669,45 @@ os.unlink(_t.name)
 check("...while data moves, the data root reads as not ready (starts and writes wait)", _ready, "WAIT")
 check("...and runs are checked again after that marker is set",
       _VAULT.count("begin_moving\n    no_active_runs") + _VAULT.count("begin_moving\n    ( no_active_runs )"), 2)
+_mv = Path(tempfile.mkdtemp())
+(_mv / "moving").touch()
+for _name, _snip in (("require_data", func("_not_while_moving") + "\n" + func("require_data") + "\nrequire_data"),
+                     ("ensure_vault", func("_not_while_moving") + "\n" + func("require_data") + "\n" + func("ensure_vault") + "\nensure_vault")):
+    _o = subprocess.run(["bash", "-c", PRELUDE + 'die_code() { echo "DIE: $2"; exit 3; }; agenti_vault_enabled() { return 1; }; agenti_data_ready() { return 0; }\n'
+                         + _snip + "; echo WENT ON"], capture_output=True, text=True,
+                        env={**os.environ, "AGENTI_VAULT_MOVING": str(_mv / "moving"), "AGENTI_ROOT": "/tmp"}).stdout
+    check(f"{_name}: waits while data moves, also before the vault counts as on (audit run 4)", ("being moved" in _o, "WENT ON" in _o), (True, False))
+import paths as _paths  # noqa: E402
+import iam as _iamv  # noqa: E402
+os.environ["AGENTI_VAULT_MOVING"] = str(_mv / "moving")
+try:
+    _iamv._require_data_mounted("moved"); _o = "went on"
+except _iamv.IAMError as e:
+    _o = str(e)
+os.environ["AGENTI_VAULT_MOVING"] = "/nonexistent"
+check("...and so do renaming and deleting a user", ("being moved" in _o, _paths.data_moving()), (True, False))
+check("...storing a key, and an upgrade's data step", ['-e "$AGENTI_VAULT_MOVING"' in (HERE / f).read_text() for f in ("set-secret.sh", "configure.sh")],
+      [True, True])
+
+
+def _vfunc(name):
+    return re.search(rf"^{re.escape(name)}\(\) \{{.*?^\}}", _VAULT, re.M | re.S).group(0)
+
+
+_stage = _mv / "data.plain"
+for _mounted, _left, _word in ((True, False, "untouched"), (False, True, "UNENCRYPTED")):
+    _stage.mkdir(exist_ok=True); (_stage / "x").write_text("plain"); (_mv / "moving").touch()
+    _r = subprocess.run(["bash", "-c", f'set -euo pipefail\nwarn() {{ echo "$*"; }}; is_mounted() {{ {"true" if _mounted else "false"}; }}\n'
+                         + _vfunc("_disable_cleanup") + '\ntrap _disable_cleanup EXIT; trap "exit 130" INT TERM HUP; _D_STAGE="$1"; kill -INT $$; sleep 5', "t", str(_stage)],
+                        capture_output=True, text=True, env={**os.environ, "AGENTI_VAULT_MOVING": str(_mv / "moving")})
+    check(f"vault disable interrupted, vault {'still' if _mounted else 'no longer'} mounted: the plain copy is {'removed' if not _left else 'named'}",
+          (_stage.exists(), _word in _r.stderr, (_mv / "moving").exists()), (_left, True, False))
+(_mv / "d").mkdir(); (_mv / "d" / "f").write_text("a"); time.sleep(1.1); (_mv / "m2").touch()
+_nw = ["bash", "-c", 'no_active_runs() { :; }\n' + _vfunc("nothing_written") + '\nnothing_written && echo same || echo changed', "t"]
+_ev = {**os.environ, "DATA": str(_mv / "d"), "AGENTI_VAULT_MOVING": str(_mv / "m2")}
+_one = subprocess.run(_nw, capture_output=True, text=True, env=_ev).stdout.strip()
+time.sleep(1.1); (_mv / "d" / "g").write_text("late")
+check("a write that lands during the copy stops the move", (_one, subprocess.run(_nw, capture_output=True, text=True, env=_ev).stdout.strip()), ("same", "changed"))
 check("N14: vault enable clears the append-only files before deleting the plaintext original, and checks it",
       ('chattr -R -a "${DATA:?}.pre-vault"' in _VAULT, 'if [[ -e "${DATA:?}.pre-vault" ]]' in _VAULT), (True, True))
 check("...the copies get the attribute back (cp -a drops it)", _VAULT.count("agenti_reapply_append_only"), 2)

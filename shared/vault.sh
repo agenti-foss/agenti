@@ -131,6 +131,11 @@ provision_data() {
 
 
 # ---------------------------------------------------------------------------
+# A power cut runs no trap: say what an interrupted disable left.
+plain_copy_left() {
+    [[ ! -e "$AGENTI_STATE/data.plain" ]] || warn "an UNENCRYPTED copy of the data from an interrupted 'vault disable' is at $AGENTI_STATE/data.plain — delete it:
+              sudo chattr -R -a $AGENTI_STATE/data.plain && sudo rm -rf $AGENTI_STATE/data.plain"
+}
 cmd_status() {
     echo "vault status:"
     if ! agenti_vault_enabled; then
@@ -144,6 +149,7 @@ cmd_status() {
         warn "container   $IMG is MISSING but the vault is enabled ($AGENTI_VAULT_CONF) — nothing can run"
         return 0
     fi
+    plain_copy_left
     if is_open; then ok "LUKS        OPEN   ($DEV)"; else echo "  [LOCK] LUKS        CLOSED"; fi
     if is_mounted; then
         ok "mount       $DATA <- $DEV"
@@ -177,6 +183,12 @@ _enable_rollback() {
     rm -f "$AGENTI_VAULT_CONF"
     if [[ $_E_MADE_IMG -eq 1 && -f "$IMG" ]]; then rm -f "${IMG:?}" && warn "removed the partial container"; fi
     warn "rollback complete — nothing was lost; safe to re-run"
+}
+
+# A command that began just before the move could still write after its files
+# were compared: anything changed since the marker was set stops the move.
+nothing_written() {
+    [[ -z "$(find "$DATA" -cnewer "$AGENTI_VAULT_MOVING" -print -quit 2>/dev/null)" ]] && ( no_active_runs ) >/dev/null 2>&1
 }
 
 cmd_enable() {
@@ -264,6 +276,7 @@ EOF
     cp -a "$DATA/." "$_E_STAGING/" || die "copy failed — $DATA is untouched"
     same_tree "$DATA" "$_E_STAGING" || die "the copy does not match — $DATA is untouched"
     agenti_reapply_append_only "$_E_STAGING"
+    nothing_written || die "something wrote to $DATA while it was copied; nothing was changed. Try again"
     ok "data copied into the container and checked"
     umount "$_E_STAGING"; rmdir "$_E_STAGING"; _E_STAGING=""
 
@@ -319,6 +332,17 @@ EOF
 
 
 # ---------------------------------------------------------------------------
+_D_STAGE=""
+_disable_cleanup() {
+    rm -f "$AGENTI_VAULT_MOVING"
+    [[ -n "$_D_STAGE" && -e "$_D_STAGE" ]] || return 0
+    if is_mounted; then
+        chattr -R -a "$_D_STAGE" 2>/dev/null || true
+        rm -rf "${_D_STAGE:?}" && warn "vault disable did not finish; the unencrypted copy was removed and the vault is untouched" >&2
+    else
+        warn "vault disable did not finish; an UNENCRYPTED copy of the data is at $_D_STAGE" >&2
+    fi
+}
 cmd_disable() {
     agenti_vault_enabled || { ok "the vault is already off"; exit 0; }
     is_mounted || die "unlock the vault first so the data can be copied out:  sudo agenti vault unlock"
@@ -355,19 +379,26 @@ EOF
         ok "API keys now sealed by $(printf '%s' "$ks_out" | agenti_json_field seal)"
     fi
 
+    # Whatever ends this from here on (Ctrl-C, a dropped connection, a failed
+    # step), no unencrypted copy stays behind unsaid (audit run 4).
+    trap _disable_cleanup EXIT
+    trap 'exit 130' INT TERM HUP
+    _D_STAGE="$stage"
     install -d -o root -g root -m 0751 "$stage"
     begin_moving
-    ( no_active_runs ) || { end_moving; rm -rf "${stage:?}"; die "a run started while the data was about to move; the vault is untouched"; }
-    cp -a "$DATA/." "$stage/" || { end_moving; rm -rf "${stage:?}"; die "copy failed — the vault is untouched"; }
+    ( no_active_runs ) || die "a run started while the data was about to move"
+    cp -a "$DATA/." "$stage/" || die "copy failed"
     rm -rf "${stage:?}/lost+found"
-    same_tree "$DATA" "$stage" || { end_moving; rm -rf "${stage:?}"; die "the copy does not match — the vault is untouched"; }
+    same_tree "$DATA" "$stage" || die "the copy does not match"
     agenti_reapply_append_only "$stage"
+    nothing_written || die "something wrote to $DATA while it was copied. Try again"
     ok "data copied out and checked"
-    umount "$DATA" || { end_moving; rm -rf "${stage:?}"; die "could not unmount $DATA (something still uses it); the vault is untouched"; }
+    umount "$DATA" || die "could not unmount $DATA (something still uses it)"
     cryptsetup close "$MAPPER" || true
     chattr -i "$DATA" 2>/dev/null || true
     rmdir "$DATA"
     mv "$stage" "$DATA"
+    _D_STAGE=""
     chown root:root "$DATA"; chmod 0751 "$DATA"
     rm -f "$AGENTI_VAULT_CONF"
     end_moving
@@ -459,6 +490,7 @@ cmd_unlock() {
     rm -f "$WEB_TRIES"          # someone knows it, here or in the browser: no more pause
     ok "mounted at $DATA"
     provision_data
+    rerender_units              # an upgrade made while it was locked could not see the built agents
     unlock_keys
     echo; echo "unlocked. Agents can run until you lock or power off."
 }
