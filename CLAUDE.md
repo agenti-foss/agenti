@@ -54,7 +54,7 @@ test creation/deletion, disabled afterwards.
    IP-scoped run is also fenced by the kernel (per-slot `scope.conf`: IPAddressDeny=any,
    IPAddressAllow=localhost + its narrowed networks); model clients reach providers
    through `agenti-relay` (CONNECT to Anthropic/OpenAI and root-allowed local endpoints).
-3. **Two bounded carve-outs from "recon only."**
+3. **Three bounded carve-outs from "recon only."**
    **Carve-out A — offline hash cracking:** `john` and `hashcat` are offered by
    the `cracker` file-analysis agent exclusively (their rules ship in its package:
    `cracker_programs.py`, plugin API 2): (a) accepts only

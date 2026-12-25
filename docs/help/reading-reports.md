@@ -75,8 +75,8 @@ could be read or changed) and Agenti calculates the score from that, with CVSS 3
 ![One way an attacker might combine weaknesses](images/report-path.webp)
 
 Each path has its own box, numbered when there are several; one path doesn't depend on another.
-These are reasoning, not a test. The network enumeration agent never tries any of it: it looks,
-and never exploits. Use them to see which single fix breaks the most paths. If a run found
+These are reasoning, not a test. The network enumeration agent may test whether a single hole is
+there, but it never carries out an attack path. Use them to see which single fix breaks the most paths. If a run found
 something critical or high and the agent worked no path out, the report says so.
 
 ## Which ports were checked
