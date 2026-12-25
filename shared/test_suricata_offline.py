@@ -7,7 +7,7 @@
 No root, no vault, no SDK. The pure parts (rule-set choice, bind list, log
 harvesting, the summary) always run. The live part runs Suricata for real in
 the sandbox over a capture built here (one DNS query), and skips LOUDLY when
-Suricata or bubblewrap is absent — as on GitHub's runners — rather than pass
+Suricata or bubblewrap is absent (which fails on CI) rather than pass
 without having tested anything.
 
 What matters:

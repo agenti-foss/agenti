@@ -27,17 +27,11 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 
-try:
-    import fastapi  # noqa: F401
-except ImportError:
-    for py in (os.environ.get("AGENTI_API_PYTHON", ""), str(Path.home() / ".local/agenti-tools/api-venv/bin/python")):
-        if py and Path(py).is_file() and os.environ.get("_AGENTI_BODYLIMIT_REEXEC") != "1":
-            os.environ["_AGENTI_BODYLIMIT_REEXEC"] = "1"
-            os.execv(py, [py, __file__, *sys.argv[1:]])
-    if os.environ.get("CI") == "true":
-        print("FAIL: FastAPI is not installed; set AGENTI_API_PYTHON to a venv built from packaging/runtime/api.lock")
-        sys.exit(1)
-    print("SKIP: FastAPI is not installed (see test_api_routes.py for the venv command)")
+sys.path.insert(0, str(HERE.parent / "tests" / "api"))
+import with_fastapi  # noqa: E402
+
+if not with_fastapi.use(__file__):
+    print(f"  [SKIP] the whole suite: {with_fastapi.HOW}")
     sys.exit(0)
 
 for k in ("AGENTI_LIBDIR", "AGENTI_STATE", "AGENTI_ETC", "AGENTI_RUNTIME"):

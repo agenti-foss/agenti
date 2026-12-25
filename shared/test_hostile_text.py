@@ -32,6 +32,10 @@ import types
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "tests" / "api"))
+import with_fastapi  # noqa: E402
+
+with_fastapi.use(__file__)     # without it the N12 checks say so, below
 sys.path.insert(0, str(HERE))
 import agent_runtime  # noqa: E402
 import help_docs  # noqa: E402

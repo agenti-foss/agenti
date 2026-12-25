@@ -26,6 +26,10 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "tests" / "api"))
+import with_fastapi  # noqa: E402
+
+with_fastapi.use(__file__)     # without it the live half says so, below
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE / "api"))
 import api_bridge as ab  # noqa: E402
@@ -343,14 +347,14 @@ except ValueError as e:
 check("422s keep only loc/msg/type (FastAPI's default echoes the input)",
       '@app.exception_handler(RequestValidationError)' in _main_src
       and '("loc", "msg", "type")' in _main_src, True)
-try:   # the real thing, where FastAPI is installed (the Pi; CI has no FastAPI)
-    from fastapi.testclient import TestClient
+try:   # the real thing
+    import fastapi  # noqa: F401
     import main as _main  # noqa: E402
-    _r = TestClient(_main.app).post(
-        "/enrol", json={"token": "abcdefghijklmnopqrstuvwxyz012345", "new": "-Secret-Passw0rd"})
-    check("a live 422 does not contain the password", (_r.status_code, "Secret" in _r.text), (422, False))
+    _code, _text = with_fastapi.post_json(
+        _main.app, "/enrol", {"token": "abcdefghijklmnopqrstuvwxyz012345", "new": "-Secret-Passw0rd"})
+    check("a live 422 does not contain the password", (_code, "Secret" in _text), (422, False))
 except ImportError:
-    print("  [skip] FastAPI is not installed here: the source checks above stand in")
+    print("  [SKIP] the live 422: FastAPI is not installed here")
 
 section("the link brake: per address, no shared bucket behind a proxy, bounded memory")
 import collections as _co, threading as _th, time as _tm  # noqa: E401,E402
@@ -588,7 +592,7 @@ try:
           ["", "you are signed in as someone else now"])
     _rcm._STREAM_AUTH = _old
 except ImportError:
-    print("  [skip] FastAPI is not installed here")
+    print("  [SKIP] an open feed's own re-check: FastAPI is not installed here")
 
 print("\n=== audit run 4: root checks what the caller may do, not only who they are ===")
 _golden = json.loads((HERE.parent / "tests" / "api" / "routes.golden.json").read_text())["routes"]

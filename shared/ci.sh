@@ -14,7 +14,8 @@
 #
 # A check whose tool is missing is SKIPPED loudly on a laptop and FAILS on CI
 # (GitHub sets CI=true): a green run that silently checked nothing is worse
-# than a red one. To get every tool locally:
+# than a red one. The same goes for a part of a suite that skips itself, except
+# the few named in run_tests. To get every tool locally:
 #   pip install ruff shellcheck-py cryptography     (and node for the GUI scripts)
 set -uo pipefail
 
@@ -107,7 +108,12 @@ run_tests() {
     note "Tests: every shared/test_*.py (no root, vault or network needed)"
     python3 -c 'import cryptography' 2>/dev/null \
         || { fail "tests need the 'cryptography' package (pip install cryptography)"; return; }
-    local t rc total=0 bad=0 jobs
+    local t rc total=0 bad=0 jobs skips missed
+    # What a CI runner may skip: programs it does not install (nikto, Metasploit,
+    # the two crackers) and the paid agents, whose files are not in this repository.
+    local may_skip='nikto is not installed|msfconsole is not installed|john is not installed'
+    may_skip+='|john and/or hashcat are not installed|bubblewrap or john unavailable'
+    may_skip+='|(cracker|exploit): source not present|is not in this checkout'
     jobs=$(nproc 2>/dev/null || echo 2); [[ $jobs -le 4 ]] || jobs=4
     # The suites test THIS checkout, never an installed copy: every default
     # path (paths.sh / paths.py) points at a folder that does not exist, so
@@ -135,8 +141,15 @@ run_tests() {
     for t in shared/test_*.py; do
         total=$((total + 1))
         rc=$(cat "$out_dir/$(basename "$t").rc" 2>/dev/null || echo 1)
-        if [[ $rc -eq 0 ]]; then
+        skips=$(grep -iE '^[[:space:]]*(\[skip\]|SKIP:)' "$out_dir/$(basename "$t").out" 2>/dev/null)
+        # On GitHub a check that skipped itself is a failure, but for the ones named above.
+        missed=$([[ "${CI:-}" != "true" ]] || grep -vE "$may_skip" <<<"$skips" | grep .)
+        if [[ $rc -eq 0 && -z "$missed" ]]; then
             ok "$t"
+            [[ -z "$skips" ]] || sed 's/^[[:space:]]*/        /' <<<"$skips"
+        elif [[ $rc -eq 0 ]]; then
+            bad=$((bad + 1)); fail "$t (part of it was skipped on this CI runner)"
+            sed 's/^[[:space:]]*/        /' <<<"$missed"
         else
             bad=$((bad + 1)); fail "$t (exit $rc)"
             tail -25 "$out_dir/$(basename "$t").out" | sed 's/^/        /'

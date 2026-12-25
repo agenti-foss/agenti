@@ -31,18 +31,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 GOLDEN = HERE.parent / "tests" / "api" / "routes.golden.json"
 
-try:
-    import fastapi  # noqa: F401
-except ImportError:
-    for py in (os.environ.get("AGENTI_API_PYTHON", ""), str(Path.home() / ".local/agenti-tools/api-venv/bin/python")):
-        if py and Path(py).is_file() and os.environ.get("_AGENTI_ROUTES_REEXEC") != "1":
-            os.environ["_AGENTI_ROUTES_REEXEC"] = "1"
-            os.execv(py, [py, __file__, *sys.argv[1:]])
-    if os.environ.get("CI") == "true":
-        print("FAIL: FastAPI is not installed; set AGENTI_API_PYTHON to a venv built from packaging/runtime/api.lock")
-        sys.exit(1)
-    print("SKIP: FastAPI is not installed (python3 -m venv ~/.local/agenti-tools/api-venv && "
-          "~/.local/agenti-tools/api-venv/bin/pip install --require-hashes --no-deps -r packaging/runtime/api.lock)")
+sys.path.insert(0, str(HERE.parent / "tests" / "api"))
+import with_fastapi  # noqa: E402
+
+if not with_fastapi.use(__file__):
+    print(f"  [SKIP] the whole suite: {with_fastapi.HOW}")
     sys.exit(0)
 
 import warnings  # noqa: E402

@@ -65,6 +65,11 @@ jobs:
       # blocks unprivileged user namespaces through AppArmor by default; this
       # throwaway runner allows them.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # The sandbox and the programs that run in it, so its containment is tested
+      # for real here (audit run 4). A suite that skips part of itself fails.
+      - run: |
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends bubblewrap tshark suricata
       - run: AGENTI_API_PYTHON="$RUNNER_TEMP/api-venv/bin/python" shared/ci.sh test
 
   gui:

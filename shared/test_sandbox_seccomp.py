@@ -193,8 +193,8 @@ section("the same, attempted from inside the sandbox")
 if prog is None:
     skip("live probes", "libseccomp is unavailable")
 elif not sandbox.available() or not sandbox.run(["/bin/true"], "light").ok:
-    skip("live probes", "bubblewrap is missing or this host refuses unprivileged user namespaces (as GitHub's "
-                        "runners do). THIS HALF PROVED NOTHING HERE — it runs on the box.")
+    skip("live probes", "bubblewrap is missing or this host refuses unprivileged user namespaces. "
+                        "THIS HALF PROVED NOTHING HERE.")
 else:
     PYTHON = "/usr/bin/python3"
     # Each probe calls a syscall natively with arguments chosen to be harmless

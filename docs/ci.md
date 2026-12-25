@@ -30,7 +30,9 @@ and on pull requests in the public repo a dependency review that fails on new
 moderate-or-worse vulnerabilities (GitHub offers it only on public repos, so it
 is skipped in agenti-dev). CodeQL's findings are the job's `codeql-*` artifact
 and any finding not reviewed in `.github/codeql-reviewed.json` fails the job
-(operator decision 2026-10-21), in both repos. `.githooks/pre-commit` scans staged changes with gitleaks and
+(operator decision 2026-10-21), in both repos. A review covers the number of
+findings it names (`count`) and may name the line it relies on (`relies_on`); one more, that line
+gone, or a finding switched off in the code fails (`shared/test_codeql_gate.py`). `.githooks/pre-commit` scans staged changes with gitleaks and
 refuses `secrets.env`, engagement configs and similar files; enable it once per
 clone with `shared/install-hooks.sh`. `--no-verify` skips it; the whole-history
 scan in CI cannot be skipped.
@@ -74,6 +76,9 @@ shared/ci.sh gui      # the GUI views and behaviour (once: cd tests/gui && npm c
 `ci.sh` needs `ruff`, `shellcheck`, `node` and the `cryptography` package
 (`pip install ruff shellcheck-py cryptography`). A tool you don't have is
 skipped with a loud note on your machine, and counts as a failure on GitHub.
+So does a suite that skips a part of itself: its `[SKIP]` line is printed on
+your machine and fails the run on GitHub, which installs bubblewrap, tshark and
+suricata for this. The few that may skip there are named in `run_tests`.
 The GUI views also need Chrome or Chromium (`CHROME=<path>` if it is not
 at `/usr/bin/chromium` or `/usr/bin/google-chrome`); screenshots land in
 `tests/gui/out/index.html`.

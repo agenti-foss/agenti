@@ -17,9 +17,9 @@ Two halves:
   * live containment, which needs bubblewrap. Unlike the project's other
     suites this one therefore can skip: it says so loudly rather than
     passing vacuously, because a green run that tested nothing would be the
-    worst possible outcome here. (On CI, GitHub's runners restrict
-    unprivileged user namespaces, so the live half cannot run there; it runs
-    on the box, via shared/deploy.sh --verify and by hand.)
+    worst possible outcome here. (The CI workflow
+    installs bubblewrap and allows user namespaces; there, a half that skips
+    fails the run: shared/ci.sh.)
 """
 import os
 import socket
@@ -199,7 +199,7 @@ _real_amb, _real_sp = sandbox._holds_ambient_caps, sandbox.SETPRIV
 sandbox._holds_ambient_caps = lambda status=None: True
 try:
     # A stand-in bubblewrap, as above: the refusal must come from setpriv's
-    # absence even where bubblewrap is not installed (GitHub's runners).
+    # absence even where bubblewrap is not installed.
     _real_bw = sandbox.BWRAP
     sandbox.SETPRIV, sandbox.BWRAP = str(tmp / "no-setpriv"), "/bin/true"
     try:
@@ -224,8 +224,8 @@ if not sandbox.available():
     skip("all live containment checks", f"{sandbox.BWRAP} is not installed. "
          "THIS SUITE PROVED NOTHING ABOUT CONTAINMENT — install bubblewrap.")
 else:
-    # Unprivileged user namespaces can be switched off by the host (GitHub's
-    # Ubuntu runners do, via AppArmor). That is "cannot test here", not "the
+    # Unprivileged user namespaces can be switched off by the host (Ubuntu
+    # does, via AppArmor). That is "cannot test here", not "the
     # sandbox is broken", but it must never read as a pass.
     probe = sandbox.run(["/bin/true"], "light")
     if not probe.ok and ("Operation not permitted" in probe.stderr
