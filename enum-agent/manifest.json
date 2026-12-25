@@ -1,7 +1,7 @@
 {
   "name": "enum",
   "title": "Network enumeration",
-  "description": "Maps hosts and services on in-scope networks with reviewed recon tools. Never exploits.",
+  "description": "Maps hosts and services on in-scope networks with reviewed tools. Tests for known holes, never changes anything.",
   "kind": "recon",
   "scope_kind": "cidr",
   "tool_names": [

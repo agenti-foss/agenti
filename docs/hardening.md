@@ -151,9 +151,18 @@ of these mechanisms, update its entry here.
   shows the banner to everyone signed in; only an admin gets the button, and root re-checks.
 - **nmap's scripts** (`recon_programs.NSE_SCRIPTS`): a fixed list of read-only ones (nmap calls all "safe" but
   http-enum and ssl-enum-ciphers, for their many requests, and http-server-header, a version probe). Some ask a
-  service whether it has a famous hole (smb-vuln-ms17-010, ssl-poodle, …) without using it. Never on it:
-  ssl-heartbleed (reads the target's memory), realvnc-auth-bypass (gets in), or anything that logs in,
-  guesses, writes, crashes or uses a hole.
+  service whether it has a famous hole (smb-vuln-ms17-010, ssl-poodle, …). http-enum also asks for a few files
+  through known holes and says which answered. Never on it: realvnc-auth-bypass (gets in), or anything that
+  logs in, guesses, writes, runs or crashes.
+- **What enum may do** (owner, 2026-12-25; audit run 4, F08/F46/F51-F53): test whether a known hole is there, also
+  when the answer is something the target should not show (sslscan's Heartbleed test, nikto's `springboot` and
+  `optionsbleed`, GetNPUsers' and GetUserSPNs' hashes, which stay in the scan file). Never change, delete or run
+  anything: `nikto_recon.CHANGES` drops nikto's tests that would, and `recon_programs._content` holds the path,
+  query, headers and user agent a model writes to `PAYLOAD` and `CHANGES`; only curl may send a query; gobuster
+  takes no list with attack strings (`_lists_attacks`). A plain GET that changes something without saying so in
+  its address cannot be recognised.
+- **A blocked-argument rule** is matched against the command as typed and as the program receives it (F72). With a
+  program's option checks off the shipped rules are no barrier: they cannot name every spelling.
   `known-exploited.json` (CISA's list, CC0) is read locally; what it tells an agent never repeats a banner.
   Agenti's own notes on a scan are a separate item of the tool's answer (OpenAI's models get a developer
   message), so text a target sends, even a copy of the mark, stays output.

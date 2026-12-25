@@ -84,6 +84,24 @@ try:
     refuses("valid_scope_entry refuses blank", lambda: ec.valid_scope_entry("   ", "cidr"), "blank")
     refuses("valid_scope_entry refuses an unknown kind", lambda: ec.valid_scope_entry("x", "ports"), "unknown scope kind")
 
+    section("one address, network or domain per scope entry (audit run 4, F04)")
+    _MORE = ("10.0.0.5 - 10.0.0.9 (fragile)", "10.0.0.5 -9", "10.0.0.5, 10.0.0.6", "10.0.0.5 10.0.0.6", "10.0.0.0 255.255.255.0", "10.0.0.0 /24",
+             "10.0.0.5 and 10.0.0.7-10.0.0.9", "10.0.0.5 (also 10.0.0.6)", "2001:db8::1 - 2001:db8::9")
+    _ONE = ("10.0.0.5", "10.0.0.0/24 (lab 2.0, floor 3)", "10.0.0.5 - payroll server", "10.0.0.5 - 2nd floor", "2001:db8::1 (printer: old)")
+    for _e in _MORE:
+        for _list in ("in_scope", "out_of_scope"):
+            _rec = base(); _rec["scope"]["cidr"][_list] = [_e]
+            refuses(f"saving {_e!r} in {_list} is refused", lambda _rec=_rec: ec.check_exclusions(_rec), "more than one address", "per line")
+        try:
+            __import__('scope_cidr').CIDRScope('a').ceiling_from_engagement(__import__('types').SimpleNamespace(in_scope=["10.0.0.0/8", "2001:db8::/32"], out_of_scope=[_e]))
+            check(f"a stored exclusion {_e!r} stops a run", "ran", "refused")
+        except SystemExit as _x:
+            check(f"a stored exclusion {_e!r} stops a run", str(_x).startswith("REFUSING"), True)
+    for _e in _ONE:
+        check(f"an ordinary note is fine: {_e!r}", ec.names_more(_e, "cidr"), "")
+    check("domains: a second one is seen, a note is not", [bool(ec.names_more(_e, "domain")) for _e in (
+        "a.example.com, b.example.com", "a.example.com b.example.com (x)", "a.example.com (mail, v2.0)", "a.example.com - shop")], [True, True, False, False])
+
     section("normalize_record(): happy path fills defaults, keeps audit fields")
     rec = ec.normalize_record(base(updated_at=1.0, updated_by="alice"))
     check("engagement_id kept", rec["engagement_id"], "ACME-01")

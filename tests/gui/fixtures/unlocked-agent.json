@@ -12,7 +12,7 @@
       "scope_kind": "cidr",
       "category": "cybersecurity",
       "title": "Network enumeration",
-      "description": "Maps hosts and services on in-scope networks with reviewed recon tools. Never exploits.",
+      "description": "Maps hosts and services on in-scope networks with reviewed tools. Tests for known holes, never changes anything.",
       "built": null,
       "tools": [
        "run_scan",
@@ -321,7 +321,7 @@
    "body": {
     "agent": "enum",
     "title": "Network enumeration",
-    "description": "Maps hosts and services on in-scope networks with reviewed recon tools. Never exploits.",
+    "description": "Maps hosts and services on in-scope networks with reviewed tools. Tests for known holes, never changes anything.",
     "scope_kind": "CIDRScope",
     "category": "cybersecurity",
     "mcp_tools": [

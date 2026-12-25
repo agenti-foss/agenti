@@ -58,6 +58,8 @@ program installed on the server, or switch a reviewed program's checks off. It i
 scripts that guess passwords. An agent with even one such program:
 
 - **is not recon-only,** and is labelled so on Launch and in its reports;
+- **has no list of forbidden options** you can rely on: Agenti still refuses a few well-known
+  dangerous ones, but can't know every way to write them;
 - **starts only while the engagement allows it:** Settings → Engagement → **Intrusive testing
   allowed**. Switch that off, and its runs stop;
 - **runs those programs in a sandbox on a private network** that reaches the engagement's

@@ -228,6 +228,19 @@ check("an allowed, in-scope, harmless command succeeds", r.get("is_error"), None
 check("...and is recorded ok in ctx.actions with the ORIGINAL shape ({'command':...})",
       ctx.actions[-1], {"command": "echo 10.0.0.5", "verdict": "ok",
                         "output": ctx.actions[-1]["output"]})
+_echo_action = ctx.actions[-1]
+_ran_on_host, _real_program = [], tr._run_program
+tr._run_program = lambda *a, **k: _ran_on_host.append(a)
+for _p in recon_programs.PROGRAMS.values():
+    for _name in (_p.name, *_p.aliases):
+        _t = tr.REGISTRY["run_scan"].build(ctx, allowed_binaries={_p.name}, denied_patterns=[], unchecked={_p.name})
+        _r = run(_t({"command": f"{_name} --any-option 10.0.0.5"}))
+        if not (_r.get("is_error") and re.search("private network|not installed", _r["content"][0]["text"])):
+            _ran_on_host.append(_name)
+check("a program with its options unchecked, under any of its names, goes to the sandbox on the private network or nowhere (run 4, F02)",
+      _ran_on_host, [])
+tr._run_program = _real_program
+ctx.actions.append(_echo_action)
 saved = ctx.workdir / ctx.actions[-1]["output"]
 check("...and the full output is saved to workdir", saved.exists() and "10.0.0.5" in saved.read_text(), True)
 check("...summary names the saved file for read_scan", ctx.actions[-1]["output"] in r["content"][0]["text"], True)

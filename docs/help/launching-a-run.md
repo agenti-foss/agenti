@@ -13,7 +13,7 @@ target, pick a model, and press [Run](button:run). Everything else is optional.
 
 | Agent | You give it | What it does |
 |---|---|---|
-| **Network enumeration** | Addresses | Finds devices, open ports and weaknesses. Never uses one. |
+| **Network enumeration** | Addresses | Finds devices, open ports and weaknesses. Never changes anything. |
 | **OSINT research** | A domain | Reads the public website and searches the web. |
 | **Traffic monitor** | Addresses | Listens to network traffic and sends nothing. |
 | **Pcap analyzer** | A packet capture | Reads the file offline, in a sandbox. |
@@ -75,8 +75,11 @@ gets a card on your dashboard:
 It finds the devices, their open ports and what runs on them. Then it uses a program made for each
 service: shared folders, websites, name servers, Windows domains, encryption, printers.
 
-- **It only looks.** It never guesses a password, uses a weakness or changes anything on a
-  target.
+- **It looks and tests, it never changes anything.** It may test whether a known hole is there,
+  and that can make a target show something it shouldn't: a file, a bit of its memory, or a
+  scrambled password (hash) from a Windows domain controller. It is built never to change, delete
+  or run anything on a target, and it never guesses passwords. What a test turned up is kept in
+  the run's scan files, so treat those as confidential.
 - **Known holes** that attackers already use are marked, from a list shipped with Agenti.
 - **Important machines are assessed like any other.** Put anything that must not be touched on
   the **out of scope** list ([how](engagement.md#machines-that-must-not-be-touched)).

@@ -396,13 +396,50 @@ def valid_scope_entry(entry: Any, scope_kind: str) -> str:
     return entry
 
 
+def names_more(entry: str, scope_kind: str) -> str:
+    """The second address (or domain) an entry names after its first word, or
+    "". Only the first word is ever enforced, so '10.0.0.5 - 10.0.0.9' in the
+    exclusions left four machines open to a run (audit run 4, F04)."""
+    first, *rest = entry.split(maxsplit=1)
+    rest = rest[0] if rest else ""
+    if scope_kind == "cidr" and re.match(r"/\d|-\s*\d+(\s|\(|$)", rest):      # '10.0.0.0 /24', '10.0.0.5 -9'
+        return rest.split("(")[0].strip("- ")
+    for piece in re.split(r"[\s()\[\]{},;|]+|-(?=[\da-fA-F]*[.:])", rest):
+        piece = piece.strip(".:'\"")
+        if scope_kind == "domain":
+            if DOMAIN_RE.match(piece):
+                return piece
+        elif "." in piece or ":" in piece:
+            try:
+                ipaddress.ip_network(piece, strict=False)
+                return piece
+            except ValueError:
+                continue
+    return ""
+
+
+def check_one_each(entries: list[str], scope_kind: str, what: str) -> None:
+    """Save-time rule for every scope list: one address, network or domain per entry."""
+    one = "address" if scope_kind == "cidr" else "domain"
+    for entry in entries:
+        if more := names_more(entry, scope_kind):
+            raise EngagementError(
+                f"the {what} entry {entry!r} names more than one {one} ({entry.split()[0]} and {more}), and only the "
+                f"first would count. Write one {'address or network (such as 10.0.0.0/28)' if one == 'address' else one} "
+                f"per line, and no other {one} in the note.")
+
+
 def check_exclusions(record: dict) -> None:
     """Save-time rule: every out_of_scope entry starts with a CIDR (cidr kind)
-    or a domain (domain kind), as the scope modules parse them at run time.
+    or a domain (domain kind), as the scope modules parse them at run time, and
+    every entry of both lists names only that one.
     (A free-text exclusion would refuse every run of its kind.) Reading stays
     tolerant of old records; only a write is held to this."""
     for kind in SCOPE_KINDS:
-        for entry in ((record.get("scope") or {}).get(kind) or {}).get("out_of_scope") or []:
+        lists = (record.get("scope") or {}).get(kind) or {}
+        check_one_each(lists.get("in_scope") or [], kind, "in-scope")
+        check_one_each(lists.get("out_of_scope") or [], kind, "out-of-scope")
+        for entry in lists.get("out_of_scope") or []:
             try:
                 valid_scope_entry(entry, kind)
             except EngagementError:

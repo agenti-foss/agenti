@@ -161,6 +161,11 @@ for _p in sorted(_every):
         check(f"with every catalog program enabled, still runs: {_ex}", _verdict(_ex)[0], True)
 check("smbmap's rule still holds for smbmap", "denied pattern" in _verdict("smbmap -H 10.0.0.5 -p secret")[1], True)
 check("...by path and quoted too", ["denied pattern" in _verdict(c)[1] for c in ("/usr/bin/smbmap -p x -H 10.0.0.5", "'smbmap' -p x -H 10.0.0.5")], [True, True])
+for _c in ("smbmap -H 10.0.0.5 --password secret", "smbmap -H 10.0.0.5 --username=bob", "smbmap -H 10.0.0.5 -p 'sec ret'", "smbmap -H 10.0.0.5 '-p' secret",
+           "netexec smb 10.0.0.5 '-x' id", "netexec smb 10.0.0.5 -\\x id", "netexec smb 10.0.0.5 '-xhostname /a'", "netexec smb 10.0.0.5 -kx id",
+           "netexec smb 10.0.0.5 --exe smbexec", "netexec smb 10.0.0.5 --nt", "netexec smb 10.0.0.5 '--sam'"):
+    check(f"a blocked argument is blocked however it is written (run 4, F72): {_c}", "denied pattern" in _verdict(_c)[1], True)
+check("...and what is allowed still is", [_verdict(c)[0] for c in ("smbmap -H 10.0.0.5 -u '' -p ''", "netexec smb 10.0.0.5 -u '' -p '' --shares --users")], [True, True])
 check("netexec's by its other name", "denied pattern" in _verdict("nxc smb 10.0.0.5 -x id")[1], True)
 check("a rule that lost its program judges everything", judged(
     "nmap -p 80 10.0.0.5", allowed_binaries=_every, denied_patterns=[str.__str__(r) + "" for r in _rules], scope=rr.SCOPE,

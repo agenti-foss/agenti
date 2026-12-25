@@ -89,13 +89,25 @@ DB = HEAD + "".join((
     row("100019", "3", "/x.cgi?q=@JUNK(223)"),
     row("100020", "1", "/blah.shtml", "GET", '<!--#include virtual=/index.jsp-->'),  # a GET with a body
     row("007062", "e", "/page.cmd"),                             # the fixed floor
+    row("100021", "5", "/ping.php?pingto=www.example.com%20|%20dir%20c:"),     # runs a command
+    row("100022", "12", "/ext.dll?Cmd=LoadPage&a0=add&a1=root"),              # adds an entry
+    row("100023", "3", "/level/42/exec/show%20conf"),
+    row("100024", "1b", "/app/ac/delete"),
+    row("100025", "1", "/vote/del.php?order=1"),
+    row("100026", "1", "/pw.cgi?command=remove%20"),
+    row("100027", "1", "/x/admin/delEnt.asp?id=N|-|0|404_Object_Not_Found"),
     row("100017", "3", "/", "OPTIONS"),                          # kept
+    row("100030", "2", "/xsql/demo/query.xsql?sql=select%20username%20from%20ALL_USERS"),   # these only read: kept (owner, 2026-12-25)
+    row("100031", "3", "/admin/db.php?dump_sql=1"),
+    row("100032", "b", "/wp-login.php?action=register"),
+    row("100033", "1", "/install.php"),
+    row("100034", "3", "/lib/DELETE.INC"),
 ))
 skipped, kept = nikto_recon.skip_ids(DB)
-check("plain file checks stay (GET, OPTIONS)", kept, 3)
+check("plain file checks, and tests that only read, stay (GET, OPTIONS)", kept, 8)
 check("every exploitation class, non-read method and payload is skipped",
       sorted(i for i in skipped if i.startswith("1")),
-      sorted([*(f"1000{n:02d}" for n in range(3, 17)), "100018", "100019", "100020"]))
+      sorted([*(f"1000{n:02d}" for n in range(3, 17)), *(f"1000{n}" for n in range(18, 28))]))
 check("the fixed floor is always skipped", set(nikto_recon.ALWAYS_SKIP) <= set(skipped), True)
 for label, db in (("an empty database refuses", HEAD), ("a database with nothing left refuses", HEAD + row("1", "8", "/x"))):
     try:

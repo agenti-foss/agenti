@@ -55,7 +55,8 @@ It says what to fix first in plain words, with the technical detail behind it.
 ## What keeps a run within bounds
 
 - **The scope is enforced by the system, not by the AI.** A command for an address outside it is
-  refused before it runs, and Linux itself blocks the traffic as well.
+  refused before it runs. For agents that work on addresses, Linux itself blocks the traffic as
+  well; the research agent, which works on websites, has only the first check.
 - **Agents have no command line.** They can only ask for programs on a reviewed list.
 - **Limits end a run:** steps, money and time.
 - **Everything is recorded:** every command, refusal, message and file.

@@ -112,6 +112,24 @@ for cmd in GOOD:
     ok, reason, _ = verdict(cmd)
     check(f"accepted: {cmd}", (ok, reason), (True, "ok"))
 
+section("a request the model writes only looks (audit run 4, F53)")
+for cmd in ("whatweb http://10.0.0.5/admin/users/delete?id=7", "whatweb http://10.0.0.5/admin/users/delete", "whatweb http://10.0.0.5/index.php?id=7",
+            "whatweb http://10.0.0.5/view/../../../etc/passwd", "whatweb http://10.0.0.5/a/%252e%252e/%252e%252e/etc/passwd",
+            "curl -s 'http://10.0.0.5/view?page=..%2f..%2fetc%2fpasswd'", "curl -s 'http://10.0.0.5/shell.php?cmd=id'", "curl -s 'http://10.0.0.5/fetch?url=http://10.0.0.6/'",
+            "curl -s 'http://10.0.0.5/cart?action=remove'", "curl -s --path-as-is http://10.0.0.5/", "curl -s http://10.0.0.5/ -H 'Authorization: Basic YTpi'",
+            "curl -s http://10.0.0.5/ -H 'X-HTTP-Method-Override: DELETE'", "curl -s http://10.0.0.5/ -A '() { :; }; /bin/id'", "curl -s http://10.0.0.5/ -H 'Accept: ../../etc/passwd'",
+            "nikto -h http://10.0.0.5/admin/reset.php", "wafw00f http://10.0.0.5/?x=1", "gobuster dir --url=http://10.0.0.5/?a=1 -w /usr/share/wordlists/dirb/common.txt"):
+    check(f"refused: {cmd}", verdict(cmd)[0], False)
+for cmd in ("whatweb http://10.0.0.5/shop/index.php", "curl -s 'http://10.0.0.5/search?q=printer'", "curl -s 'http://10.0.0.5/api/v1/status?format=json'",
+            "curl -s http://10.0.0.5/ -H 'Host: intranet.example' -A 'Mozilla/5.0 (Linux)'", "curl -sI http://10.0.0.5/release-notes/removed-features.html",
+            "curl -s http://10.0.0.5/address/"):
+    check(f"still allowed: {cmd}", verdict(cmd)[0], True)
+import tempfile as _tf  # noqa: E402
+_wl = Path(_tf.mkdtemp())
+for _n, _text, _bad in (("names", "admin\nlogin\nWanted%2e%2e%2e\ndelete\n", False), ("climb", "admin\n../../etc/hosts\n", True), ("sql", "x\n' or 1=1--\n", True), ("cmd", "a;id\n", True)):
+    (_wl / _n).write_text(_text)
+    check(f"a word list of {_n} is {'refused' if _bad else 'fine'}", rp._lists_attacks(str(_wl / _n)), _bad)
+
 section("audit run 3: dig's server serves every query (F16); no netexec ssh (F46)")
 for cmd, want in (("dig corp.example @10.0.0.5", ["dig", "@10.0.0.5", "corp.example"]),
                   ("dig a.corp.example @10.0.0.5 b.corp.example", ["dig", "@10.0.0.5", "a.corp.example", "b.corp.example"]),

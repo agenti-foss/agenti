@@ -9,7 +9,7 @@ works under it, and none starts without it. Admins edit it in **Settings → Eng
 
 ![In scope: networks and domains, one per line](images/engagement-scope.webp)
 
-Write one entry per line: an address (`192.0.2.50`), a network (`192.0.2.0/24`) or a domain
+Write **one entry per line**, never a range or a list: an address (`192.0.2.50`), a network (`192.0.2.0/24`) or a domain
 (`example.com`), with a note after it if you like: `192.0.2.0/24 (office)`. An operator can narrow
 it for a run, never widen it.
 
@@ -200,6 +200,7 @@ which rule applies and what would go.
 | "the engagement changed after you opened it" | Someone saved, approved or withdrew a change while your window was open. | Close the window, open it again and redo your change. |
 | "another admin approves it" | The second-approver policy is on and you made this change. | Ask another admin, or withdraw it. |
 | "…was made against an older version" | The version in force changed after this change was saved. | Save it again on top of the current version, or reject it. |
-| "…does not start with an IP or CIDR" | An exclusion is free text. A run could not honor it. | Start it with the address, range or domain, then a note, e.g. `198.51.100.0/24 (payroll)`. |
+| "…does not start with an IP or CIDR" | An exclusion is free text. A run could not honor it. | Start it with the address, network or domain, then a note, e.g. `198.51.100.0/24 (payroll)`. |
+| "…names more than one address" | Only the first address of a line counts, so `10.0.0.5 - 10.0.0.9` would leave out one machine, not five. | Give each address, network or domain its own line, and leave other addresses out of the note. |
 | "is not approved as it stands" | An older record nobody approved. | Open the engagement and press **Save and close** (or, with the second approver on, another admin approves it). |
 | "redaction terms must be at least 3 characters" | A term of one or two characters would black out most of what a run keeps. | Write the term out in full. |

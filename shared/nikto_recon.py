@@ -33,6 +33,7 @@ from __future__ import annotations
 import csv
 import re
 from pathlib import Path
+from urllib.parse import unquote
 
 TEMPLATE = Path(__file__).resolve().with_name("nikto-recon.conf")
 CONFIG_NAME = "nikto-recon.conf"
@@ -63,6 +64,25 @@ PAYLOAD = re.compile(
     r"[a-z][a-z0-9+.-]*://|"
     r"@LFI|@RFI|@SHELLSHOCK|@JUNK",
     re.I)
+# A request that asks for a change (a page or a parameter that adds, deletes, resets,
+# saves) or for a command to run. Only what reads stays: enum may test whether a
+# known hole is there, never change, delete or run anything (owner, 2026-12-25;
+# audit run 4, F46). Pages that only show a form (install.php, addedit.php) stay.
+CHANGES = re.compile(
+    r"/exec/|\|\s*[a-z]|"
+    r"(?:^|/)(?:del|delent|delete\w*|deleting|remove\w*|reset\w*|save_\w+|\w*(?:add|set|update)[_-]?passwd)"
+    r"(?:\.(?!inc\b)\w+)?(?:[?/&]|$)|"
+    r"/(?:add|new|create|insert|update|edit)\w*\.\w+\?[^|]*=|"
+    r"[?&][^=&]*=(?:add|del|delete|remove|reset|drop|save|set|insert|update|create|shutdown|reboot|restart|stop|kill)\b|"
+    r"[?&;](?:cmd|exec|execute|command|run|shell|pingto|ping|system)=(?!list|menu|query|status|version)",
+    re.I)
+
+
+def unquoted(text: str) -> str:
+    """Decoded twice, the way a target behind a proxy may read it."""
+    return unquote(unquote(text))
+
+
 # Fixed on top of the rules: e107's db.php (POST dump_sql), OpenStage default
 # password, the Cisco SSL-VPN login (also caught by the rules; kept as a floor).
 ALWAYS_SKIP = ("003129", "007062", "007063", "007064", "007065", "007077")
@@ -98,7 +118,7 @@ def skip_ids(db_text: str) -> tuple[list[str], int]:
         sent = " ".join([uri, *row[7:9]])
         if (not classes.strip() or any(c in classes for c in BAD_CLASSES)
                 or method not in SAFE_METHODS or (len(row) > 7 and row[7].strip())
-                or PAYLOAD.search(sent)):
+                or PAYLOAD.search(sent) or CHANGES.search(unquoted(uri))):
             if row[0] not in seen:
                 seen.add(row[0])
                 skip.append(row[0])

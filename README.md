@@ -18,8 +18,8 @@ bounded, isolated and admin-authorized for real targets**. We do not call it
 2. An operator starts an agent with a target and a model. The target can only
    narrow the approved scope.
 3. The agent works through a fixed list of reviewed programs. Each command is
-   checked against the scope before it runs, and the kernel fences the run's
-   network to that scope as well.
+   checked against the scope before it runs. For agents that work on a network
+   (addresses), the kernel fences the run's traffic to that scope as well.
 4. The operator can steer it. Messages redirect effort; they never grant new
    permissions.
 5. A report records every command, every operator message and every attached
@@ -29,7 +29,7 @@ bounded, isolated and admin-authorized for real targets**. We do not call it
 
 | Agent | What it does |
 |---|---|
-| `enum` | Network enumeration against an approved address range: finds and ranks weaknesses, never uses them |
+| `enum` | Network enumeration against an approved address range: finds and ranks weaknesses. It may test whether a known hole is there; it is built never to change, delete or run anything on a target |
 | `research` | Open-source intelligence against an approved domain, with web search |
 | `trafficmon` | Passive packet capture, analyzed and summarized |
 | `pcap-analyser` | Reads a packet capture you attach, offline, in a sandbox |

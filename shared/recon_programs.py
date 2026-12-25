@@ -32,6 +32,7 @@ with no rules here cannot run, and the refusal says so.
 """
 from __future__ import annotations
 
+import functools
 import ipaddress
 import re
 import shlex
@@ -159,7 +160,29 @@ def _url_target(text: str, *, schemes=("http", "https")) -> str:
     if u.scheme.startswith("ldap") and (u.path not in ("", "/") or u.query or u.fragment):
         raise ArgError(f"LDAP URL {text!r} is refused: give only ldap[s]://<ip>[:port], with the "
                        f"search base in -b.")
+    if u.scheme.startswith("http"):
+        _content(u.path + ("?" + u.query if u.query else ""), f"URL {text!r}")
     return _ip_target(host, "the URL's host")
+
+
+def _content(sent: str, what: str) -> None:
+    """What the model itself writes into a request is held to what nikto's tests
+    are: nothing that climbs out of the web root, carries a command or an address
+    for the target to fetch, or asks for a change (audit run 4, F53)."""
+    plain = nikto_recon.unquoted(sent)
+    if any(rx.search(t) for t in (sent, plain) for rx in (nikto_recon.PAYLOAD, nikto_recon.CHANGES)) or "() {" in plain:
+        raise ArgError(f"{what} is refused: this agent only looks. No path outside the web root, no command, no other "
+                       f"address inside it, and nothing that adds, deletes or resets.")
+
+
+def _header(text: str) -> None:
+    name = text.split(":", 1)[0].strip().lower()
+    if name not in _HEADERS:
+        raise ArgError(f"header {text!r} is refused: only {', '.join(sorted(_HEADERS))} may be set")
+    _content(text.split(":", 1)[1], f"header {text!r}")
+
+
+_HEADERS = {"accept", "accept-language", "host", "origin", "range"}
 
 
 def _target_or_url(text: str, what: str) -> str:
@@ -179,7 +202,28 @@ def _host_port_target(text: str) -> str:
 def _wordlist(text: str) -> str:
     if ".." in text or not text.startswith(WORDLIST_DIRS):
         raise ArgError(f"wordlist {text!r} must be a file under {', '.join(WORDLIST_DIRS)}")
+    # Names to look for, not attacks to send: those folders hold both.
+    if _lists_attacks(text):
+        raise ArgError(f"wordlist {text!r} is refused: it holds attack strings, or is over {MAX_WORDLIST >> 20} MB. Use a "
+                       f"list of names, such as /usr/share/wordlists/dirb/common.txt")
     return text
+
+
+MAX_WORDLIST = 30 << 20
+
+
+@functools.lru_cache(maxsize=32)
+def _lists_attacks(path: str) -> bool:
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read(MAX_WORDLIST + 1)
+    except OSError:
+        return False                       # not there: the program says so itself
+    text = data.decode("latin-1")
+    return len(data) > MAX_WORDLIST or bool(_ATTACK_LINE.search(text))
+
+
+_ATTACK_LINE = re.compile(r"\.\.[/\\]|%2e%2e(?:%2f|%5c|/)|/etc/passwd|win\.ini|<script|%3cscript|['\"]\s*(?:or|and|union)\s|[;|&]\s*(?:id|cat|ls|wget|curl)\b", re.I)
 
 
 def _value(flag: Flag, name: str, value: str, out: Checked) -> None:
@@ -188,16 +232,20 @@ def _value(flag: Flag, name: str, value: str, out: Checked) -> None:
     if flag.kind not in ("ports",) and value.startswith("-"):
         raise ArgError(f"the value for {name} must not start with '-' ({value!r})")
     k = flag.kind
-    if k == "int" and not _INT.match(value):
+    if k == "int" and not _INT.fullmatch(value):
         raise ArgError(f"{name} takes a whole number, not {value!r}")
-    if k == "number" and not _NUMBER.match(value):
+    if k == "number" and not _NUMBER.fullmatch(value):
         raise ArgError(f"{name} takes a number (optionally with ms/s/m), not {value!r}")
-    if k == "ports" and not _PORTS.match(value):
+    if k == "ports" and not _PORTS.fullmatch(value):
         raise ArgError(f"{name} takes ports like 22,80,443 or 1-1000, not {value!r}")
     if k == "choice" and value not in flag.choices:
         raise ArgError(f"{name} must be one of: {', '.join(flag.choices)} (not {value!r})")
-    if k == "text" and not re.fullmatch(flag.pattern, value):
+    if k in ("text", "header") and not re.fullmatch(flag.pattern, value):
         raise ArgError(f"the value {value!r} for {name} is refused ({flag.help})")
+    if k == "header":
+        _header(value)
+    if name in ("-A", "--user-agent") and flag.kind == "text":
+        _content(value, f"the value for {name}")
     if k == "target":
         out.targets.append(_ip_target(value, f"{name}"))
     if k == "url":
@@ -294,10 +342,10 @@ def _many(*pairs) -> dict[str, Flag]:
 
 # Read-only, and in nmap's own "safe" category but for http-server-header (only a
 # version probe) and http-enum and ssl-enum-ciphers, which nmap calls intrusive for
-# their many requests: they read, too. The ones from smb-vuln-ms17-010 on ask a
-# service whether it has a famous hole without using it (user, 2026-12-23).
-# Never: ssl-heartbleed (reads the target's memory), realvnc-auth-bypass (gets in),
-# or anything that logs in, guesses, writes, crashes or uses a hole.
+# their many requests: they read, too (http-enum also through a few known holes).
+# The ones from smb-vuln-ms17-010 on ask a service whether it has a famous hole.
+# A test that only reads is fine (owner, 2026-12-25). Never: realvnc-auth-bypass
+# (gets in), or anything that logs in, guesses, writes, runs or crashes.
 NSE_SCRIPTS = ("banner", "http-title", "http-headers", "http-methods", "http-server-header",
                "http-robots.txt", "http-enum", "ssl-cert", "ssl-enum-ciphers", "ssh-hostkey",
                "ssh2-enum-algos", "smb-os-discovery", "smb-protocols", "smb-security-mode",
@@ -476,9 +524,9 @@ GETNPUSERS = _impacket("GetNPUsers.py", "GetNPUsers.py CORP.LOCAL/ -dc-ip 10.0.0
 
 CURL = Program("curl", _many(
     ("-I --head -s --silent -S --show-error -k --insecure -i --include -v --verbose --compressed "
-     "--http1.1 --http2 -4 -6 --path-as-is", _f("a switch")),
+     "--http1.1 --http2 -4 -6", _f("a switch")),
     ("-m --max-time --connect-timeout", _f("seconds", "int")),
-    ("-H --header", _f("one request header, Name: value", "text", pattern=_HEADER.pattern)),
+    ("-H --header", _f("one request header: Accept, Accept-Language, Host, Origin or Range", "header", pattern=_HEADER.pattern)),
     ("-A --user-agent", _f("user agent", "text", pattern=r"^[\x20-\x7e]{1,200}$")),
 ), positional="urls", bundles=True, examples=("curl -sI http://10.0.0.5/",))
 
@@ -678,6 +726,10 @@ def check(command: str) -> Checked:
     if prog.target_last and (not args or args[-1].startswith("-")):
         raise ArgError(f"{prog.name} scans its last argument, so the target must come last. "
                        f"Example: {prog.examples[0]}")
+    # Only curl may ask with a query: no other program here needs one, and '?id=7'
+    # on a page that deletes looks like any other.
+    if prog.name != "curl" and any(re.search(r"https?://[^?]*\?", a) for a in args):
+        raise ArgError(f"{prog.name} takes no '?query' in its URL")
     if prog.finish:
         prog.finish(out, prog)
     if prog.needs_target and not out.targets:

@@ -121,7 +121,12 @@ def which_program(name: str) -> str | None:
 
 
 def resolved_name(path: str | None) -> str | None:
-    return os.path.basename(os.path.realpath(path)) if path else None
+    if not path:
+        return None
+    real = os.path.realpath(path)
+    # Kali starts every impacket tool through one wrapper of its own, named `script`
+    # like the (blocked) terminal recorder: judge those by the name they were asked for.
+    return os.path.basename(path if real == "/usr/share/impacket/script" else real)
 
 
 def _refusal(name: str, path: str | None, refused: set[str]) -> str:

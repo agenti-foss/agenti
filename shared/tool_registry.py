@@ -280,13 +280,16 @@ def check_shell_command(command: str, *, allowed_binaries: set, denied_patterns:
     binary = prog.name if prog else typed
     if binary not in allowed_binaries and parts[0] not in allowed_binaries:
         return False, f"Binary {binary!r} is not in the allow-list", []
+    # A rule sees the command as typed and as the program receives it: quotes, an
+    # escape or a line break change the text, not the argument (audit run 4, F72).
+    texts = (command, shlex.join(parts), " ".join(p or "''" for p in parts))
     for pattern in denied_patterns:
         owner = getattr(pattern, "program", None)        # tool_catalog.ProgramRule
         if owner and owner != typed and not (prog and recon_programs.program_for(owner) is prog):
             continue
-        if re.search(pattern, command):
+        if any(re.search(pattern, t) for t in texts):
             return False, f"Command matches denied pattern: {pattern}", []
-    if parts[0] in unchecked or binary in unchecked:
+    if _is_unchecked(parts[0], unchecked):
         if "/" in parts[0]:
             return False, f"give the program by name ({binary}), not by path", []
         if len(command) > recon_programs.MAX_COMMAND_CHARS:
@@ -306,6 +309,15 @@ def check_shell_command(command: str, *, allowed_binaries: set, denied_patterns:
         if not ok:
             return False, f"Target {target} is outside the authorized scope ({why})", []
     return True, "ok", checked.argv
+
+
+def _is_unchecked(typed: str, unchecked) -> bool:
+    """Do this program's options go unchecked, under whichever of its names it was
+    typed? The one answer for the option table AND the sandbox: decided twice, `nxc`
+    skipped netexec's options and ran outside the sandbox (audit run 4, F02)."""
+    typed = typed.rsplit("/", 1)[-1]
+    prog = recon_programs.program_for(typed)
+    return typed in unchecked or bool(prog and prog.name in unchecked)
 
 
 def _installed(argv: list[str]) -> list[str]:
@@ -413,7 +425,7 @@ def _build_run_scan(ctx: ToolContext, *, allowed_binaries: set, denied_patterns:
         ctx.log.info("REQUESTED | %s | verdict=%s", command, reason)
         if not ok:
             return _refuse(ctx, command, f"DENIED: {reason}", f"DENIED: {reason}")
-        if argv[0] in unchecked:
+        if _is_unchecked(argv[0], unchecked):
             return await _run_unchecked(ctx, command, argv, timeout_s)
 
         # What actually runs: the checked argv, which may carry flags the

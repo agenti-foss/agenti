@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "Programs an admin may add to an agent that runs shell commands (enum). Reviewed in code, shipped read-only. Every entry is RECONNAISSANCE ONLY: it observes, it does not exploit, brute-force, upload, execute remotely or change anything on a target. 'extra_denied' are argument patterns refused for that program ON TOP of the agent's own denied patterns and the scope check (every command must still name an in-scope IP). Exploitation tooling is deliberately absent and belongs to a separate, separately-approved project.",
+  "about": "Programs an admin may add to an agent that runs shell commands (enum). Reviewed in code, shipped read-only. Every entry is RECONNAISSANCE ONLY: it observes and may test whether a known hole is there; it does not brute-force, upload, execute remotely or change anything on a target. 'extra_denied' are argument patterns refused for that program ON TOP of the agent's own denied patterns and the scope check (every command must still name an in-scope IP). Exploitation tooling is deliberately absent and belongs to a separate, separately-approved project.",
   "baseline_programs": [
     {
       "name": "nmap",
@@ -146,7 +146,7 @@
       "purpose": "list SMB shares and their permissions",
       "extra_denied": [
         "(^|\\s)(-x|--execute|--upload|--download|--delete|--skip)(\\s|=|$)",
-        "(^|\\s)-(u|p)\\s+(?!(''|\"\")(\\s|$))"
+        "(^|\\s)(-u|-p|--username|--password)(\\s+|=)(?!(''|\"\")?(\\s|$))"
       ]
     },
     {
@@ -182,7 +182,7 @@
   ],
   "rules_for_built_in_programs": {
     "netexec": [
-      "(^|\\s)(-x|-X|--exec-method|--put-file|--sam|--lsa|--ntds|--dpapi|--laps)(\\s|=|$)"
+      "(^|\\s)(-[0-9A-Za-z]*[xX]|--exe|--pu|--s(?=[\\s=]|$)|--sa|--ls|--nt|--dp|--la)"
     ],
     "smbclient": [
       "(^|\\s)-c\\s*['\"]?\\s*(put|mput|del|rm|rmdir|mkdir|rename)\\b"

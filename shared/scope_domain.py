@@ -30,6 +30,8 @@ from dataclasses import dataclass
 from typing import ClassVar
 from urllib.parse import urlparse
 
+import engagement_context
+
 # Lenient but not wide open: rejects empty strings, whitespace, bare labels
 # with no dot, and leading/trailing hyphens. Does not try to distinguish "a
 # real domain" from "an IP address typed here by mistake" — dotted-decimal
@@ -141,6 +143,10 @@ class DomainScope:
                 sys.exit(f"REFUSING: out_of_scope entry does not start with a domain: {entry!r}\n"
                          f"Every exclusion must start with a domain, e.g. 'payroll.acme.example "
                          f"(production)'. Fix it: Settings → Engagement, or "
+                         f"sudo agenti engagement set --help")
+            if more := engagement_context.names_more(entry, "domain"):
+                sys.exit(f"REFUSING: the exclusion {entry!r} names more than one domain ({more} too), and only "
+                         f"the first would be left out. An admin writes one per line: Settings → Engagement, or "
                          f"sudo agenti engagement set --help")
             excluded.append(token)
         return DomainCeiling(domains, excluded)

@@ -672,6 +672,8 @@ def cmd_agent_scope_set(args) -> dict:
                                         "out_of_scope": args.out_of_scope or []}, args.scope_kind)
         eng = ec.engagement_from_record(record, args.scope_kind)
         ec.check_agent_scope_narrows(args.scope_kind, eng.in_scope, new["in_scope"])
+        for name in ("in_scope", "out_of_scope"):
+            ec.check_one_each(new[name], args.scope_kind, name.replace("_", "-"))
         path = ec.agent_scope_path(org_dir, args.agent)
         old = ec.read_agent_scope(path, args.scope_kind) or {"in_scope": [], "out_of_scope": []}
         if args.refuse_widening and agent_scope_widens(old, new):

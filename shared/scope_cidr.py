@@ -29,6 +29,8 @@ import sys
 from dataclasses import dataclass
 from typing import ClassVar
 
+import engagement_context
+
 IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 
 
@@ -112,6 +114,11 @@ class CIDRScope:
                      f"Every exclusion must start with an IP or CIDR, e.g. "
                      f"'10.0.5.0/24 (payroll)'. Fix it: Settings → Engagement, or "
                      f"sudo agenti engagement set --help")
+        for entry in filter(str.strip, getattr(engagement, "out_of_scope", None) or []):
+            if more := engagement_context.names_more(entry, "cidr"):
+                sys.exit(f"REFUSING: the exclusion {entry!r} names more than one address ({more} too), and only "
+                         f"the first would be left out. An admin writes one per line: Settings → Engagement, or "
+                         f"sudo agenti engagement set --help")
         ceiling = subtract(allowed, excluded)
         if not ceiling:
             sys.exit("REFUSING: the out_of_scope list excludes everything in_scope "
