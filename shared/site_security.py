@@ -23,6 +23,8 @@ import re
 import time
 from dataclasses import dataclass
 
+import redaction
+
 GOOD, WEAK, BAD, NOTE = "good", "weak", "missing", "note"
 WORDS = {GOOD: "OK", WEAK: "Could be better", BAD: "Missing", NOTE: "Note"}
 _RANK = (GOOD, NOTE, WEAK, BAD)
@@ -64,7 +66,7 @@ def _cookie(raw: str) -> dict:
     """Its name and settings; never its value."""
     first, *rest = raw.split(";")
     flags = {p.strip().partition("=")[0].strip().lower() for p in rest}
-    return {"name": first.partition("=")[0].strip()[:60], "secure": "secure" in flags,
+    return {"name": redaction.redact(first.partition("=")[0].strip())[:60], "secure": "secure" in flags,
             "httponly": "httponly" in flags, "samesite": "samesite" in flags}
 
 

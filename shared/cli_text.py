@@ -73,6 +73,22 @@ def inert(value) -> str:
     return str(value).translate(_INERT)
 
 
+_INERT_DOC = {c: v for c, v in _INERT.items() if c not in (0x0a, 0x09)}
+
+
+def inert_doc(value) -> str:
+    """A run-written document for a terminal: its line breaks and tabs kept,
+    every other control written out visibly."""
+    return str(value).translate(_INERT_DOC)
+
+
+# Marks and letters Unicode says not to draw (Default_Ignorable_Code_Point), which
+# the categories below miss: 256 variation selectors can hide any text byte by
+# byte (audit run 4, N01). And the braille blank, which draws nothing either.
+_DRAWS_NOTHING = frozenset((0x034f, 0x115f, 0x1160, 0x17b4, 0x17b5, *range(0x180b, 0x1810), 0x2800, 0x3164,
+                            *range(0xfe00, 0xfe10), 0xffa0, *range(0xe0000, 0xe1000)))
+
+
 def has_invisible(text: str) -> bool:
     """True when `text` holds a character a person reading it cannot see or
     that changes how the rest reads: Unicode format characters (zero-width,
@@ -80,4 +96,4 @@ def has_invisible(text: str) -> bool:
     control. An approval of such text approves something nobody saw (run 3,
     N11)."""
     import unicodedata
-    return any(unicodedata.category(c) in ("Cc", "Cf", "Co", "Cn", "Cs") for c in str(text))
+    return any(unicodedata.category(c) in ("Cc", "Cf", "Co", "Cn", "Cs") or ord(c) in _DRAWS_NOTHING for c in str(text))

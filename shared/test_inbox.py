@@ -109,6 +109,15 @@ check("messages appear in the report", "focus on the SMB shares" in body, True)
 check("author is attributed", "alice" in body, True)
 check("the scope caveat is stated", "cannot widen" in body, True)
 
+import state as _state  # noqa: E402
+_st = _state.StateStore(agent_dir / "state")
+_st.start(engagement_id="e", target="t", profile_name="run")
+_first = rt.read_inbox(agent_dir)[0]
+_st.record_inbox(turn=1, entry=_first)
+_said = [ln for ln in rt.operator_notes_section(agent_dir) if ln.startswith("- **")]
+check("what the run never read is marked, from its ledger (audit run 4)",
+      ("not delivered" in _said[0], all("not delivered" in ln for ln in _said[1:]) and len(_said) > 1), (False, True))
+
 section("linger is read from root-owned run-config, and defaults to 0")
 check("no run-config -> 0", rt.read_linger_s(agent_dir), 0)
 (agent_dir / "run-config.json").write_text(json.dumps({"profile": "dev", "linger_s": 45}))

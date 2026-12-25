@@ -474,6 +474,7 @@ def absorb_site(host: str, facts: dict) -> str:
     the site's security (site_security.py), into the report. Returns it for the
     agent when it adds anything, or "". Never a reason for a fetch to fail."""
     try:
+        import redaction
         import site_security
         found = site_security.checks(facts)
         dev = RECORDS.device(host) if found else None
@@ -483,7 +484,7 @@ def absorb_site(host: str, facts: dict) -> str:
         for name, c in found.items():
             old = dev.checks.get(name)
             if old is None or site_security.worse(c.verdict, old[0]):     # pages differ: the worst one counts
-                dev.checks[name] = [c.verdict, _line(c.detail, 300), c.meaning]
+                dev.checks[name] = [c.verdict, _line(redaction.redact(c.detail), 300), c.meaning]
                 new[name] = site_security.Check(c.verdict, dev.checks[name][1], c.meaning)
         if new:
             RECORDS.save()

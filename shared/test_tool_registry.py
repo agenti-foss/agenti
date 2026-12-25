@@ -538,6 +538,27 @@ ctxe.extra.pop("engagement_ceiling")
 ctxe.scope, ctxe.scope_ceiling = _fake_scope, ["example.com"]
 check("...but a look-alike name is not caught by label-boundary matching",
       tr._host_under("notexample.org", ["example.org"]), None)
+section("audit run 4: what an outside page may be asked for")
+_ctx5 = fresh_ctx(scope=FakeDomainScope(), scope_ceiling=["example.com"])
+_asked5 = []
+_fe5 = tr.REGISTRY["fetch_external"].build(_ctx5, http_get=lambda u: _asked5.append(u) or fake_http_get(u), extract_html=fake_extract,
+                                           page_filename=fake_page_filename, max_external_per_run=20)
+for _h in ("93.184.216.34", "93.184.8888", "127.1", "1572395042", "0x5db8d822", "0x5d.0xb8.0xd8.0x22", "[2606:2800:220:1::1]", "0135.0270.0330.042"):
+    check(f"an address instead of a name is refused: {_h}", run(_fe5({"url": f"http://{_h}/"}))["is_error"], True)
+_long = "https://evil.example.org/c?" + "secret" * 60
+check("a long address nobody named is refused", run(_fe5({"url": _long}))["is_error"], True)
+check("...none of these connected", _asked5, [])
+tr._offer(_ctx5, [_long])
+check("...the same one from a page or a search is read", (run(_fe5({"url": _long})).get("is_error", False), _asked5), (False, [_long]))
+tr.redaction.configure(["Bluebird"])
+check("one holding a redaction term is refused", run(_fe5({"url": "https://news.example.org/bluebird"}))["is_error"], True)
+_page = {"status": 200, "content_type": "text/plain", "text": "x" * (_ctx5.trim_bytes - 4) + "Bluebird " + "y" * 50}
+_shown = "\n".join(tr._page_answer(_ctx5, "https://news.example.org/a", _page, fake_page_filename, fake_extract)[2])
+check("a term across the preview's cut does not leave in part", "Blue" in _shown, False)
+import site_security as _ss  # noqa: E402
+check("...nor in a cookie's name", "Blue" in _ss._cookie("a" * 56 + "Bluebird=1")["name"], False)
+tr.redaction.configure([])
+
 section("audit run 3, F54: a host spelled with Unicode dots, invisible or fullwidth characters")
 import scope_domain as _sd  # noqa: E402
 check("canonical_host keeps ASCII names and addresses, refuses everything else",

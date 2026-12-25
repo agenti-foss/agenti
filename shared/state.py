@@ -94,6 +94,11 @@ def _atomic_write(path: Path, text: str) -> None:
     tmp.replace(path)
 
 
+def inbox_summary(entry: dict) -> str:
+    """An operator's entry as the ledger words it; a report finds it there again."""
+    return f"[{entry.get('author', '?')} via {entry.get('via', '?')}] {entry.get('body', '')}"
+
+
 @dataclass
 class StateStore:
     """One instance per run. Call record_* as the run progresses. Every
@@ -247,8 +252,7 @@ class StateStore:
             turn=turn,
             tool=f"operator:{kind}",
             verdict="received",
-            summary=f"[{entry.get('author', '?')} via {entry.get('via', '?')}] "
-                    f"{entry.get('body', '')}")
+            summary=inbox_summary(entry))
 
     def set_awaiting_operator(self, question: str) -> None:
         """Mark this run as blocked on a question only the human operator can

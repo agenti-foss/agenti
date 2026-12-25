@@ -34,6 +34,7 @@ import fsutil
 import model_registry
 import model_session
 import provider_http
+import redaction
 import run_meter
 
 TIMEOUT_S = 120
@@ -116,7 +117,7 @@ class _Pages:
         r = self.by_url.setdefault(url, {"title": "", "url": url, "description": ""})
         r["title"] = r["title"] or str(title or "")
         if says and str(says) not in r["description"]:
-            r["description"] = f"{r['description']} {says}".strip()[:600]
+            r["description"] = redaction.redact(f"{r['description']} {says}".strip())[:600]
 
     def rows(self) -> list[dict]:
         return [{**r, "title": r["title"] or urlsplit(r["url"]).hostname or r["url"]} for r in self.by_url.values()]

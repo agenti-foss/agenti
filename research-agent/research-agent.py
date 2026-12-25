@@ -49,6 +49,7 @@ Run:      sudo agenti research start -t <domain> --model <model>
 """
 
 import argparse
+import functools
 import hashlib
 import http.client
 import logging
@@ -121,6 +122,8 @@ ALLOWED_DOMAINS: list = []      # populated by configure() — empty means fail 
 # The engagement's excluded networks (approved + pending): no fetch connects to
 # an address in them, whatever name led there (audit run 3, F48).
 DENY_NETWORKS: list = []
+# ...and the networks in scope with them: nothing in those is an outside site.
+CLIENT_NETWORKS: list = []
 ENGAGEMENT = None
 PROFILE: Profile | None = None
 
@@ -155,10 +158,12 @@ LOG = logging.getLogger("research_agent")
 # 2. FETCH  (no third-party dependency: stdlib http.client + html.parser)
 # ---------------------------------------------------------------------------
 def _http_get(url: str, timeout: int = 15,
-              max_bytes: int = 2_000_000, facts: dict | None = None) -> tuple[dict | None, str | None]:
+              max_bytes: int = 2_000_000, facts: dict | None = None, *, outside: bool = False) -> tuple[dict | None, str | None]:
     """A single, non-redirect-following GET. Returns (result, error). `facts`,
     when given, takes what the answer says about the site's security
     (site_security.py): its headers and certificate, nothing more is asked.
+    `outside`: background reading (fetch_external), which refuses every address
+    in the engagement's own networks; the target may sit in one that is in scope.
 
     Deliberately does NOT use urllib.request's default opener, which follows
     redirects automatically: an in-scope URL redirecting to an out-of-scope
@@ -191,7 +196,9 @@ def _http_get(url: str, timeout: int = 15,
         return None, ("the host name must be plain ASCII letters, digits, hyphens and dots "
                       "(an internationalised name in its xn-- form)")
 
-    ip_ok, ip_reason, ip = network_policy.pin_host(host, deny_networks=DENY_NETWORKS)
+    ip_ok, ip_reason, ip = network_policy.pin_host(
+        host, **({"deny_networks": CLIENT_NETWORKS, "denied_as": "which belongs to the engagement"} if outside
+                 else {"deny_networks": DENY_NETWORKS}))
     if not ip_ok:
         return None, f"resolved-address check failed: {ip_reason}"
 
@@ -404,6 +411,7 @@ def configure(profile: Profile) -> Profile:
         _all = [_d for _d in (scope_domain.canonical_host(e) for e in
                               engagement_entries(SCOPE.kind, org_dir=ORG_DIR)) if _d]
         DENY_NETWORKS[:] = excluded_networks(org_dir=ORG_DIR)
+        CLIENT_NETWORKS[:] = excluded_networks(org_dir=ORG_DIR, all_of_it=True)
     except EngagementError as e:
         sys.exit(f"REFUSING: {e}")
     TOOL_CTX.extra["engagement_ceiling"] = scope_domain.DomainCeiling(
@@ -466,7 +474,7 @@ _TOOL_NAMES, _TOOLS = tool_registry.build_tools(
                            "page_filename": _page_filename,
                            "max_fetches_per_run": MAX_FETCHES_PER_RUN,
                            "max_links_shown": MAX_LINKS_SHOWN},
-           "fetch_external": {"http_get": _http_get, "extract_html": _extract,
+           "fetch_external": {"http_get": functools.partial(_http_get, outside=True), "extract_html": _extract,
                               "page_filename": _page_filename,
                               "max_external_per_run": MAX_EXTERNAL_FETCHES_PER_RUN,
                               "max_links_shown": MAX_LINKS_SHOWN},

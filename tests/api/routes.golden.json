@@ -5727,7 +5727,7 @@
       "--agent=enum",
       "--user=alice",
       "--by=alice",
-      "--id=0123456789ab",
+      "--id=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
       "--decision=approve"
      ],
      null
@@ -6396,7 +6396,7 @@
       "--agent=enum",
       "--user=alice",
       "--slot=x",
-      "--id=0123456789ab",
+      "--id=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
       "--decision=approve",
       "--by=alice"
      ],

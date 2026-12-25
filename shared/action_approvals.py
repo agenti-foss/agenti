@@ -8,7 +8,6 @@ bad lines skipped, printed inert. Root writes action-approvals.jsonl (root's
 file in root's folder), which the run can only read."""
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import re
@@ -98,8 +97,8 @@ def decide(slot: Path, agent: str, request_id: str, verb: str, *, by: str, via: 
            shown: str = "") -> dict:
     """Record the decision. `shown`: the hash of what the person saw (its first 12
     characters or more); the request must still be exactly that one."""
-    with open(slot / DECISIONS, "a", encoding="utf-8") as fh:
-        fcntl.flock(fh, fcntl.LOCK_EX)              # two answers at once: the first one counts
+    # Two answers at once: the first one counts.
+    with fsutil.root_lock(slot, "decisions"), open(slot / DECISIONS, "a", encoding="utf-8") as fh:
         return _decide(slot, agent, request_id, verb, fh, by=by, via=via, reason=reason, shown=shown)
 
 
@@ -114,7 +113,7 @@ def _decide(slot, agent, request_id, verb, fh, *, by, via, reason, shown) -> dic
               f"{done}_at": datetime.now(timezone.utc).isoformat(),
               **({"reason": reason} if verb == "reject" else {})}
     fh.write(json.dumps(record) + "\n")
-    return {"ok": True, "request_id": request_id, f"{done}_by": by, "plain_summary": record["plain_summary"]}
+    return {"ok": True, "request_id": request_id, f"{done}_by": by, "plain_summary": inert(record["plain_summary"])}
 
 
 def print_pending(rows: list[dict], agent: str) -> None:

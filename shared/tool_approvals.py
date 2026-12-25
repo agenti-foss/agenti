@@ -104,7 +104,7 @@ def pending(slot: Path, *, shared_dir: Path, org_dir: Path, agent: str) -> list[
         if not (isinstance(prog, str) and tc.NAME_RE.match(prog) and isinstance(ts, (int, float))):
             continue
         reason = " ".join(str(reason or "").split())[:MAX_REASON]
-        rid = hashlib.sha256(f"{slot.name}|{ts}|{prog}|{reason}".encode()).hexdigest()[:12]
+        rid = hashlib.sha256(f"{slot.name}|{ts}|{prog}|{reason}".encode()).hexdigest()      # whole: context_store.list_proposals
         if rid in decided:
             continue
         entry = tc.catalog_entry(catalog, prog)
@@ -119,7 +119,7 @@ def decide(slot: Path, *, shared_dir: Path, org_dir: Path, agent: str, rid: str,
            decision: str, by: str, group: str | None) -> dict:
     if decision not in ("approve", "deny"):
         raise RequestError("decision must be approve or deny")
-    if not re.fullmatch(r"[0-9a-f]{12}", rid or ""):
+    if not re.fullmatch(r"[0-9a-f]{64}", rid or ""):
         raise RequestError("not a request id")
     req = {r["id"]: r for r in pending(slot, shared_dir=shared_dir, org_dir=org_dir, agent=agent)}
     if rid not in req:

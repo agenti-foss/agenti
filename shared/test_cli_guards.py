@@ -558,6 +558,19 @@ check("a team's kickoff reads each member's focus from stdin", (_k["roster"], _k
 check("no command line carries a focus or a reason", [ln for ln in CLI.splitlines()
                                                       if "python3" in ln and ("--reason" in ln or "roster_items" in ln)], [])
 
+print("\n=== audit run 4: what a run wrote cannot draw on root's terminal ===")
+from cli_text import inert_doc  # noqa: E402
+_evil = "# Report\n\tok\x1b[2J\x07\x9b31m\u202e end\n"
+check("line breaks and tabs stay, every other control is written out", inert_doc(_evil), "# Report\n\tok\\x1b[2J\\x07\\u009b31m\\u202e end\n")
+_ft = f'lib_dir() {{ printf %s "{HERE}"; }}\n' + func("_for_terminal") + '\nprintf "%s" "$1" | _for_terminal'
+check("a redirected copy is exact", subprocess.run(["bash", "-c", _ft, "t", _evil], capture_output=True).stdout.decode(), _evil)
+import pty  # noqa: E402
+_m, _s = pty.openpty()
+subprocess.run(["bash", "-c", _ft, "t", _evil], stdout=_s)
+check("...a terminal gets the inert one", b"\x1b" in os.read(_m, 4096), False)
+check("report, evidence and audit go through it", [func(f).count("| _for_terminal") for f in ("cmd_report", "cmd_evidence", "cmd_audit")], [1, 1, 1])
+check("a fresh start forgets how far the slot's last run had read", 'rm -rf -- "$dir/state/inbox-consumed"' in func("cmd_start"), True)
+
 print("\n=== audit run 2: a resume is held to the same start checks ===")
 _org = Path(tempfile.mkdtemp())
 (_org / "approval.json").write_text('{"approved_by": "alice"}')

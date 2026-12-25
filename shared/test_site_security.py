@@ -101,6 +101,13 @@ sctx.load_cert_chain(tmp / "c.pem", tmp / "k.pem")
 srv.socket = sctx.wrap_socket(srv.socket, server_side=True)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 url = f"https://example.com:{srv.server_port}/"
+import ipaddress  # noqa: E402
+_pin = ra.network_policy.pin_host
+ra.network_policy.pin_host = lambda host, **kw: _pin(host, resolver=lambda h: [ipaddress.ip_address("203.0.113.7")], **kw)
+ra.CLIENT_NETWORKS[:] = [ipaddress.ip_network("203.0.113.0/24")]
+_in, _out = ra._http_get("https://news.example.org/", outside=True)[1], ra._http_get("https://news.example.org/x", timeout=1)[1]
+check("a name that leads into the engagement's own networks is no outside site (audit run 4)", "belongs to the engagement" in _in, True)
+check("...the target's own pages may sit there", "belongs to the engagement" in str(_out), False)
 ra.network_policy.pin_host = lambda host, deny_networks=(): (True, "", "127.0.0.1")       # the test server, not the internet
 facts = {}
 result, err = ra._http_get(url, facts=facts)

@@ -84,6 +84,17 @@ of these mechanisms, update its entry here.
   and no agent lowers what another recorded. A full device table (1,024) gives up silent addresses first and
   counts the rest (`left_out`: told to the agent, said in the report). Known trouble is listed a machine at a
   time (`_trouble_lines`), a cut list says so, and what no finding names is on the device's page.
+- **Programs, sites and providers (run 4, F01 F09 F18 F33 F36 F43 F44 F57 F58 F61 F73 F74 F76 F77 N04):** a
+  program's output is cut at `MAX_OUTPUT_BYTES`, and it runs in a process group (or a `sandbox.Halt`) that ends with
+  the call. A request has its report row before it is sent (`_sent`). Instructions are redacted where a session is
+  opened (`redact_prompt`; scope entries stay), text before any cut. `run-terms`, `run-programs` and pnet.conf say
+  what a live run started with; a change it lacks stops it. fetch_external takes names only, never into the
+  engagement's networks, and an address nobody offered has at most 200 characters. A provider's words are cut
+  (`MAX_SAID`) before any pattern sees them.
+- **What one run can do to the next, or to its team (run 4, F20 F31 F66 F69-F71):** a fresh start clears how far the
+  slot had read; root locks files of its own (`fsutil.root_lock`), never one a run can open; of a member's channel
+  file the newest 500 posts are read; ids a person's click names are whole digests; a run's text reaches a terminal
+  through `inert` or `inert_doc`.
 - **How a run ends (run 4, F12 F13 F17 F63-F65 F67 F68 F84):** signals are ignored once the conversation is over
   (`_no_more_signals`); nothing printed can end a run; an interrupt while subagents work is "interrupted". A
   question to the operator pauses the clock only while no subagent works. A subagent's closing message comes

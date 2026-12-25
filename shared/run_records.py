@@ -143,13 +143,12 @@ def _operator_author(author: str) -> str:
 
 
 def inbox_append(a) -> int:
-    """One entry on a run's inbox.jsonl (root-only; never through a link),
-    flock'd so two quick messages never get one id. Prints the id."""
-    import fcntl
+    """One entry on a run's inbox.jsonl (root-only; never through a link), one
+    writer at a time so two quick messages never get one id. Prints the id."""
+    import fsutil
     author, body = _operator_author(a.author), sys.stdin.read()
-    fd = os.open(a.file, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o640)
-    with os.fdopen(fd, "a+") as fh:
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+    with fsutil.root_lock(Path(a.file).parent, "inbox"), \
+            os.fdopen(os.open(a.file, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o640), "a+") as fh:
         fh.seek(0)
         next_id = sum(1 for line in fh if line.strip()) + 1
         fh.write(json.dumps({"id": next_id, "ts": time.time(), "author": author,

@@ -661,8 +661,8 @@ class Service:
             slot = cls._grant_field(action, "slot", kind="raw", max_len=128)
             if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,127}", slot):
                 raise AuthError(400, "action.slot is not a run")
-            request_id = cls._grant_field(action, "request_id", kind="raw", max_len=12)
-            if not re.fullmatch(r"[0-9a-f]{12}", request_id):
+            request_id = cls._grant_field(action, "request_id", kind="raw", max_len=64)
+            if not re.fullmatch(r"[0-9a-f]{64}", request_id):
                 raise AuthError(400, "action.request_id is not a request id")
             return ga.tool_approve(cls._grant_field(action, "agent"), cls._grant_field(action, "owner"),
                                    slot, request_id, resource)

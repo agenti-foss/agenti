@@ -865,13 +865,16 @@ def engagement_entries(scope_kind: str, *, org_dir: Path) -> list[str]:
     return out
 
 
-def excluded_networks(*, org_dir: Path) -> list:
+def excluded_networks(*, org_dir: Path, all_of_it: bool = False) -> list:
     """The cidr exclusions of the approved record and a pending change, as
-    networks: a domain-scoped run refuses any address in them (run 3, F48)."""
+    networks: a domain-scoped run refuses any address in them (run 3, F48).
+    `all_of_it`: the networks in scope too, which are the client's as well and
+    never "an outside site" (audit run 4)."""
     import scope_cidr
     nets = []
     for record in _records_in_play(org_dir):
-        for entry in engagement_from_record(record, "cidr").out_of_scope:
+        eng = engagement_from_record(record, "cidr")
+        for entry in (*eng.out_of_scope, *(eng.in_scope if all_of_it else ())):
             if not entry.strip():
                 continue
             try:

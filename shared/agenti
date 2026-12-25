@@ -1382,6 +1382,10 @@ Attach one first (or use the paperclip on Launch):
         # building its tool list.
         rm -f "$dir/run-resume-session" "$dir/run-subagent-stop" "$dir/run-tool-grants.json" "$dir/run-tool-decisions.json" \
             "$dir/state/tool-requests.jsonl"
+        # How far the last run in this slot had read its messages: the run writes
+        # it, so a high number would hide this one's (audit run 4). -r: it may
+        # have left a folder under that name.
+        rm -rf -- "$dir/state/inbox-consumed" "$dir"/state/team-inbox-consumed-*
         [[ "${_TEAM_START_IN_PROGRESS:-0}" == "1" ]] || rm -f "$dir/run-team"
     fi
 
@@ -2366,7 +2370,7 @@ cmd_report() {
     fi
     _slot_cat "$dir" "reports/$f" >/dev/null 2>&1 \
         || die "no such report: $f  (see: sudo agenti $agent reports)"
-    _slot_cat "$dir" "reports/$f"
+    _slot_cat "$dir" "reports/$f" | _for_terminal
 }
 
 cmd_reports() {
@@ -2479,7 +2483,7 @@ list what exists:  sudo agenti $agent scans"
     local f
     for f in "${matches[@]}"; do
         printf '%s===== %s =====%s\n' "$c_d" "${f#"$dir/scans/"}" "$c_0"
-        _slot_cat "$dir" "${f#"$dir/"}" || printf '(could not read it safely: skipped)\n'
+        _slot_cat "$dir" "${f#"$dir/"}" | _for_terminal || printf '(could not read it safely: skipped)\n'
         printf '\n'
     done
 }
@@ -3150,6 +3154,16 @@ _run_files() {
 # Root reading what a run wrote (audit run 1, F16): every file under a slot
 # was written by the run's account, so it is read through run_files.py, which
 # walks by descriptor and never follows a link. <slot dir> <path> [tail N]
+# What a run wrote, on its way to a terminal: control characters written out, or
+# a target's bytes could hide or repaint lines on root's screen (audit run 4). A
+# redirected copy stays exact.
+_for_terminal() {
+    if [[ -t 1 ]]; then
+        python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from cli_text import inert_doc
+sys.stdin.reconfigure(errors="backslashreplace")
+for line in sys.stdin: sys.stdout.write(inert_doc(line))' "$(lib_dir)"
+    else cat; fi
+}
 _slot_cat() {
     local py; py="$(lib_dir)/run_files.py"
     local -a extra=(); [[ -n "${3:-}" ]] && extra=(--tail "$3")
@@ -3376,7 +3390,7 @@ start one:  sudo agenti $agent start -t <target> --model sonnet"
 import json, sys
 print(json.dumps([l.rstrip("\n") for l in sys.stdin]))'
     else
-        tail -n "$n" "$f"
+        tail -n "$n" "$f" | _for_terminal
     fi
 }
 

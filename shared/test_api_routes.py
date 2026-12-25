@@ -160,8 +160,8 @@ cli_bridge._read_cache.clear()
 PATH_VALUES = {
     "agent": "enum", "subagent": "sub-1", "team": "alpha", "name": "bob", "principal": "bob", "fname": "notes.txt",
     "page": "installing", "built_name": "webcheck", "scope_agent": "enum", "program": "nmap",
-    "ctx_kind": "system-prompt", "request_id": "0123456789abcdef", "proposal_id": "0123456789ab",
-    "approval_id": "0123456789ab", "credential_id": "Y3JlZGVudGlhbC0x", "token": "t" * 32,
+    "ctx_kind": "system-prompt", "request_id": "0123456789abcdef", "proposal_id": "0123456789abcdef" * 4,
+    "approval_id": "0123456789abcdef" * 4, "credential_id": "Y3JlZGVudGlhbC0x", "token": "t" * 32,
 }
 GRANT = "g" * 43
 # Bodies the schema walk below cannot guess (strict validators), by model name.
@@ -430,12 +430,12 @@ def code_checks() -> int:
         # in a run going now (it used to be minted, then refused by the root verb).
         patch_everywhere("authd_call", fake_authd)
         rbac.authd_call = fake_authd
-        url, slot = "/agents/enum/tool-approvals/0123456789ab", "alice.run-0123abcd"
+        url, slot = "/agents/enum/tool-approvals/" + "0123456789abcdef" * 4, "alice.run-0123abcd"
         for rows, want_status, why in (
                 ([], 404, "a request whose run has ended"),
-                ([{"id": "0123456789ab", "slot": slot, "program": "curl", "offered": False}], 409,
+                ([{"id": "0123456789abcdef" * 4, "slot": slot, "program": "curl", "offered": False}], 409,
                  "a program no longer offered"),
-                ([{"id": "0123456789ab", "slot": slot, "program": "curl", "offered": True}], 200,
+                ([{"id": "0123456789abcdef" * 4, "slot": slot, "program": "curl", "offered": True}], 200,
                  "a request still waiting")):
             cli_bridge._bridge = (lambda rows: lambda args, **kw: subprocess.CompletedProcess(
                 ["agenti"], 0, json.dumps({"ok": True, "requests": rows} if "pending" in args else {"ok": True}), ""))(rows)

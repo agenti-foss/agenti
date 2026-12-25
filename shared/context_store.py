@@ -316,8 +316,11 @@ def list_proposals(root, *, agent: str, user: str) -> dict:
             text = " ".join(text.split())[:MAX_PROPOSAL_CHARS]
             if has_invisible(text):
                 continue          # never offered for approval (audit run 3, N11)
-            pid = hashlib.sha256(f"{slot.name}|{ts}|{text}".encode()).hexdigest()[:12]
-            if pid in decided:
+            pid = hashlib.sha256(f"{slot.name}|{ts}|{text}".encode()).hexdigest()
+            # The whole digest: the run chooses time and text, and found two
+            # texts for one short id in a minute (audit run 4). [:12]: as
+            # decisions made before that name it.
+            if pid in decided or pid[:12] in decided:
                 continue
             out.append({"id": pid, "text": text, "ts": ts, "slot": slot.name})
     out.sort(key=lambda r: r["ts"])
@@ -328,7 +331,7 @@ def decide_proposal(root, *, agent: str, user: str, pid: str,
                     decision: str, by: str, via: str = "api") -> dict:
     if decision not in ("approve", "dismiss"):
         raise StoreError("decision must be approve or dismiss")
-    if not re.fullmatch(r"[0-9a-f]{12}", pid or ""):
+    if not re.fullmatch(r"[0-9a-f]{64}", pid or ""):
         raise StoreError("not a suggestion id")
     pending = {p["id"]: p for p in list_proposals(root, agent=agent, user=user)["proposals"]}
     if pid not in pending:

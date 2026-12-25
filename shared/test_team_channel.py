@@ -166,6 +166,69 @@ except Exception as e:
 ar.team_member_channel_path(channel, "research").unlink()
 
 
+section("audit run 4: one member's file costs its team neither time, memory nor its messages")
+import fcntl  # noqa: E402
+_d4 = tmp / "run4.d"
+_ch4 = _d4 / "channel.jsonl"
+ar.append_team_channel(_ch4, kind="kickoff", author="alice", via="cli", body="first start", extra={"roster": {"a": "", "b": ""}})
+_mf = ar.team_member_channel_path(_ch4, "a")
+_line = lambda i, **kw: json.dumps({"id": i, "ts": time.time() + i / 1e6, "kind": "message", "body": f"m{i}", **kw}).encode() + b"\n"  # noqa: E731
+_deep = b'{"id": 1, "ts": 1, "kind": "message", "body": "x", "extra": ' + b"[" * 45000 + b"]" * 45000 + b"}\n"
+_mf.write_bytes(_deep + _line(2, body=["a", "list"]) + _line(3))
+check("a line nested too deep to write out again, and one whose text is no text: skipped",
+      [e["body"] for e in ar.read_team_channel(_ch4) if e["_src"] == _mf.name], ["m3"])
+json.dumps(ar.read_team_channel(_ch4))
+_t0 = time.monotonic()
+with open(_mf, "wb") as fh:
+    fh.write(b"y" * (30 << 20) + b"\n")                    # one endless line
+    fh.writelines(_line(i) for i in range(1, 60001))
+_all = ar.read_team_channel(_ch4)
+_mine = [e for e in _all if e["_src"] == _mf.name]
+check("40 MB of it: the newest posts only, soon, and it says so",
+      (len(_mine), _mine[-1]["body"], "left out" in _mine[0]["body"], _mine[0]["kind"], time.monotonic() - _t0 < 5),
+      (ar.team_channel.MAX_MEMBER_ENTRIES + 1 if hasattr(ar, "team_channel") else 501, "m60000", True, "note", True))
+_text = ar.format_team_messages([dict(_mine[-1], body="z" * 100_000)])
+check("one post is cut before it reaches a teammate's model", len(_text) < 5000, True)
+_ag4 = tmp / "slot4"
+(_ag4 / "state").mkdir(parents=True)
+_sent = []
+_real_path, ar.team_channel_path = ar.team_channel_path, lambda agent_dir, team: _ch4
+try:
+    _said = ar.drain_team_channel(agent_dir=_ag4, state=None, state_dir=_ag4 / "state", team_info={"team": "t4", "member": "b"}, turn=1)
+finally:
+    ar.team_channel_path = _real_path
+check("...and one delivery holds a few dozen, not all of them", _said.count("\n- ") <= ar.MAX_TEAM_DELIVERY, True)
+_mf.write_bytes(_line(1))
+
+ar.write_team_consumed(_ag4 / "state", "t4", [{"_src": "operator", "_seq": 1}])
+ar.append_team_channel(_ch4, kind="message", author="alice", via="cli", body="old steering")
+time.sleep(0.01)
+ar.append_team_channel(_ch4, kind="kickoff", author="alice", via="cli", body="second start", extra={"roster": {"a": "", "b": ""}})
+time.sleep(0.01)
+ar.append_team_channel(_ch4, kind="message", author="agent:a", member="a", via="tool", body="early bird")
+check("a new start hears what came since its kickoff, a teammate's early post too, and nothing older",
+      [e["body"] for e in ar.pending_team_channel(_ch4, tmp / "no-marks", "t4", "agent:b")], ["second start", "early bird"])
+
+_holders = [open(p, "rb") for p in (_ch4, _mf)]
+for _h in _holders:
+    fcntl.flock(_h, fcntl.LOCK_EX)
+_t0 = time.monotonic()
+ar.append_team_channel(_ch4, kind="message", author="alice", via="cli", body="still heard")
+ar.append_team_channel(_ch4, kind="message", author="agent:a", member="a", via="tool", body="still said")
+check("a lock a member holds makes nobody wait", time.monotonic() - _t0 < 1, True)
+import subprocess as _sp4  # noqa: E402
+_ib = tmp / "inbox4" / "inbox.jsonl"
+_ib.parent.mkdir()
+_ib.touch()
+_holders.append(open(_ib, "rb"))
+fcntl.flock(_holders[-1], fcntl.LOCK_EX)
+_r4 = _sp4.run([sys.executable, str(Path(__file__).resolve().parent / "run_records.py"), "inbox-append", f"--file={_ib}", "--kind=message",
+                "--author=alice", "--via=cli"], input="stop", text=True, capture_output=True, timeout=10)
+check("...nor the operator's message to a run", (_r4.returncode, _r4.stdout.strip()), (0, "1"))
+for _h in _holders:
+    _h.close()
+check("root's lock is a file no run can open", oct((_d4 / ".post.lock").stat().st_mode & 0o777), "0o600")
+
 section("pending_team_channel(): own-author exclusion + per-file consumed marks")
 TEAM = "acme-recon"
 # id1 was authored by "agent:enum" itself — it must never come back to enum.

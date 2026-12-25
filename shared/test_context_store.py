@@ -140,6 +140,11 @@ r = cs.list_proposals(root, agent="enum", user="op9")
 check("valid suggestions listed, junk skipped", len(r["proposals"]), 2)
 check("an over-long suggestion is cut to the limit", max(len(p["text"]) for p in r["proposals"]), cs.MAX_PROPOSAL_CHARS)
 pid = r["proposals"][0]["id"]
+check("a suggestion's id is a whole digest: the run cannot swap the text behind it (audit run 4)", len(pid), 64)
+_hidden = "Prefer short reports" + "".join(chr(0xfe00 + n) for n in range(16)) + chr(0xe0150)
+(sl / "state" / "x.jsonl").write_text("")
+check("text hidden in variation selectors is not offered", [cs.has_invisible(t) for t in (_hidden, "a\u3164b", "a\u2800b", "plain é 日本")],
+      [True, True, True, False])
 check("nothing is in the preferences before approval", cs.show(root, "memory", agent="enum", user="op9")["source"], "none")
 cs.decide_proposal(root, agent="enum", user="op9", pid=pid, decision="approve", by="op9")
 check("approving appends it to the preferences", "Likes tables." in cs.show(root, "memory", agent="enum", user="op9")["text"], True)

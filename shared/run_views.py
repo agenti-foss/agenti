@@ -28,6 +28,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import cli_text
 import run_files
 from cli_text import inert as _i, ok, warn
 
@@ -168,7 +169,7 @@ def cmd_status(a) -> int:
     if live:
         _live_lines(live)
     if last:
-        print(f"  · report   {last_name}")
+        print(f"  · report   {_i(last_name)}")
         text = (_slot_bytes(slot, f"reports/{last_name}") or b"").decode("utf-8", "surrogateescape")
         for head in ("**Status:**", "**Cost:**"):
             line = next((x for x in text.rstrip("\n").split("\n") if x.startswith(head)), None)
@@ -266,7 +267,7 @@ def cmd_reports(a) -> int:
                                       for r in rows]}))
         return 0
     for r in rows:
-        print("  %-40s %6s  %s" % (r["name"], _size(r["bytes"]), r.get("status", "")))
+        print("  %-40s %6s  %s" % (_i(r["name"]), _size(r["bytes"]), _i(r.get("status", ""))))
     if not rows:
         print("  (none)")
     return 0
@@ -725,7 +726,7 @@ def cmd_team_report(a) -> int:
     if a.json and not a.raw:
         print(json.dumps({"team": a.team, "report_markdown": body}))
     else:
-        print(body)
+        print(body if a.raw else cli_text.inert_doc(body))       # --raw is the document itself, for the Outputs
     return 0
 
 

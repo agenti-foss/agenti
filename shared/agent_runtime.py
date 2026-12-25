@@ -14,6 +14,7 @@ agent and its scope module, not to this shared plumbing.
 from __future__ import annotations
 
 import asyncio
+import collections
 import dataclasses
 import json
 import logging
@@ -446,11 +447,19 @@ def operator_notes_section(agent_dir: Path, since: float | None = None) -> list[
            "_Messages steer what the agent attempts; they cannot widen its tool "
            "allow-list or its authorized scope, which are enforced outside the "
            "conversation._", ""]
+    import redaction
+    import state
+    taken = collections.Counter(r.get("summary") for r in state.read_findings(Path(agent_dir) / "state")
+                                if str(r.get("tool")).startswith("operator:"))
     for e in entries:
         when = datetime.fromtimestamp(e.get("ts", 0), timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
         kind = e.get("kind", "?")
+        said = redaction.redact(state.inbox_summary(e))
+        taken[said] -= 1
+        # From the run's own ledger, never from its mark of what it has read.
+        late = " _(not delivered: the run ended before it was read)_" if taken[said] < 0 else ""
         out.append(f"- **{kind}** {when} UTC, from `{e.get('author', '?')}` "
-                   f"(via {e.get('via', '?')}): {e.get('body', '')}")
+                   f"(via {e.get('via', '?')}): {e.get('body', '')}{late}")
     return out
 
 
@@ -598,6 +607,9 @@ from team_channel import (  # noqa: E402,F401
     TEAM_MESSAGE_MAX_CHARS, team_briefing, team_consensus,
 )
 
+MAX_TEAM_DELIVERY = 40          # posts handed to the model at once
+
+
 def drain_team_channel(*, agent_dir: Path, state, state_dir: Path, team_info: dict,
                        turn: int, logger=None, mid_run: bool = False) -> str | None:
     """The one place a run takes in what teammates have posted: returns text
@@ -622,6 +634,7 @@ def drain_team_channel(*, agent_dir: Path, state, state_dir: Path, team_info: di
         return None
     if not mid_run and not any(e.get("kind") in TEAM_TURN_KINDS for e in pending):
         return None
+    pending = pending[:MAX_TEAM_DELIVERY]          # the rest comes with the next one
     for e in pending:
         _tracked(state, "record_inbox", turn=turn, entry=e)
         log("TEAM_%s | team=%s from=%s via=%s | %s", str(e.get("kind", "?")).upper(),

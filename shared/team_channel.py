@@ -9,7 +9,8 @@ Moved from agent_runtime unchanged (step 2, B3), with its design notes:
 """
 from __future__ import annotations
 
-import fcntl
+import collections
+import contextlib
 import json
 import math
 import os
@@ -117,17 +118,33 @@ def team_member_channel_path(channel_path: Path, member: str) -> Path:
 MAX_LINE_BYTES = 256 * 1024
 
 
-def _read_jsonl(path: Path) -> list[dict]:
+# Of a member's file, which its run writes: at most this much is read, from its
+# end, and at most this many posts are kept. A teammate reads every file after
+# each tool call and root for each poll of the page; a member that appended
+# without end cost both a gigabyte and 18 s a time (audit run 4).
+MAX_MEMBER_BYTES = 4 << 20
+MAX_MEMBER_ENTRIES = 500
+
+
+def _read_jsonl(path: Path, *, most: int | None = None) -> list[dict]:
     """The dict lines of a JSONL file that carry an id; bad lines skipped,
     [] when it cannot be read. A member's run writes its own file, so every
     line is untrusted: bytes that are not UTF-8, nesting deep enough to
     exhaust the parser, an integer past Python's digit limit or an overlong
-    line each skip that line only (audit run 3, F64; run 2, F15)."""
-    out: list[dict] = []
+    line each skip that line only (audit run 3, F64; run 2, F15). `most`: only
+    the file's newest entries, that many."""
+    out: collections.deque = collections.deque(maxlen=most)
     try:
         with path.open("rb") as fh:
-            for raw in fh:
-                if len(raw) > MAX_LINE_BYTES or not raw.strip():
+            if most is not None and (size := os.fstat(fh.fileno()).st_size) > MAX_MEMBER_BYTES:
+                fh.seek(size - MAX_MEMBER_BYTES)
+                fh.readline(MAX_MEMBER_BYTES)              # the rest of a line cut in two
+            while raw := fh.readline(MAX_LINE_BYTES + 1):
+                if len(raw) > MAX_LINE_BYTES:
+                    while raw and not raw.endswith(b"\n"):       # pass over the rest, a piece at a time
+                        raw = fh.readline(MAX_LINE_BYTES)
+                    continue
+                if not raw.strip():
                     continue
                 try:
                     entry = fsutil.loads(raw.decode("utf-8"), constant=float)     # a NaN time is judged below
@@ -135,9 +152,9 @@ def _read_jsonl(path: Path) -> list[dict]:
                     continue
                 if isinstance(entry, dict) and "id" in entry:
                     out.append(entry)
-    except OSError:
+    except (OSError, MemoryError):
         return []
-    return out
+    return list(out)
 
 
 def read_team_channel(path: Path) -> list[dict]:
@@ -163,8 +180,9 @@ def read_team_channel(path: Path) -> list[dict]:
     for mf in members:
         member = mf.name[len(MEMBER_FILE_PREFIX):-len(".jsonl")]
         last = 0.0
-        for e in _read_jsonl(mf):
-            if e.get("kind") not in MEMBER_KINDS:
+        rows = _read_jsonl(mf, most=MAX_MEMBER_ENTRIES)
+        for e in rows:
+            if e.get("kind") not in MEMBER_KINDS or not isinstance(e.get("body"), str):
                 continue
             # A member's run writes this file, so its id and ts are untrusted:
             # a NaN, a string or a far-future ts crashed every teammate's
@@ -184,6 +202,9 @@ def read_team_channel(path: Path) -> list[dict]:
             e = dict(e, ts=ts)
             e["author"], e["via"] = f"agent:{member}", "tool"
             e["_src"], e["_seq"] = mf.name, raw_id
+            if len(rows) == MAX_MEMBER_ENTRIES and e["id"] == rows[0]["id"]:
+                merged.append({"ts": ts, "author": e["author"], "via": "tool", "kind": "note", "_src": mf.name, "_seq": raw_id - 1,
+                               "body": f"(Its posts before this are left out: only its newest {MAX_MEMBER_ENTRIES} are read.)"})
             merged.append(e)
     merged.sort(key=lambda e: (float(e.get("ts") or 0), e["_src"], e["_seq"]))
     for i, e in enumerate(merged, 1):
@@ -237,8 +258,13 @@ def pending_team_channel(channel_path: Path, state_dir: Path, team: str,
     just said, which would otherwise look like a teammate independently
     confirming it."""
     marks = read_team_consumed(state_dir, team)
-    return [e for e in read_team_channel(channel_path)
-            if int(e.get("_seq", 0)) > marks.get(str(e.get("_src", "operator")), 0)
+    channel = read_team_channel(channel_path)
+    # Root posts the kickoff at every team start, before any member runs: what
+    # is older belongs to an earlier start. The marks are cleared then (audit
+    # run 4: a run could leave a high one that hid the next run's messages).
+    since = max((e["id"] for e in channel if e.get("kind") == "kickoff"), default=0)
+    return [e for e in channel
+            if e["id"] >= since and int(e.get("_seq", 0)) > marks.get(str(e.get("_src", "operator")), 0)
             and e.get("author") != own_author]
 
 
@@ -285,7 +311,10 @@ def format_team_messages(entries: Sequence[dict]) -> str | None:
         to = one_line(str(e.get("to") or ""))[:64]
         addr = f" to {to}" if to else ""
         verb = "says the project is complete" if kind == "vote_complete" else f"says{addr}"
-        lines.append(f"- {who} {verb}: {one_line(e.get('body', ''))}")
+        body = one_line(e.get("body", ""))
+        if author.startswith("agent:") and len(body) > 3 * TEAM_MESSAGE_MAX_CHARS:       # the tool cuts at the maximum itself
+            body = body[:3 * TEAM_MESSAGE_MAX_CHARS] + "…"
+        lines.append(f"- {who} {verb}: {body}")
     import redaction
     return redaction.redact("\n".join(lines))
 
@@ -307,10 +336,10 @@ def append_team_channel(channel_path: Path, *, kind: str, author: str, via: str,
     pose as an agent. The file is always in the channel's own folder (a
     member's name is checked), and a link there is never followed.
 
-    flock'd because both the CLI (root, on the operator's behalf) and any
-    number of live agent processes can write here concurrently — without a
-    lock, two near-simultaneous posts could compute the same next id from a
-    stale line count.
+    One writer at a time, or two near-simultaneous posts could compute the
+    same next id. Root's posts take a lock only root can (fsutil.root_lock). A
+    member is its file's one writer: it never waits for a lock, since a
+    teammate that can read the file could hold it (audit run 4).
 
     `extra`, if given, is merged into the entry — the one current use is the
     CLI's kickoff entry carrying a structured `roster` field alongside its
@@ -325,23 +354,19 @@ def append_team_channel(channel_path: Path, *, kind: str, author: str, via: str,
     elif author.startswith("agent:"):
         raise ValueError(f"an operator's post cannot be authored as an agent ({author!r})")
     channel_path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(channel_path, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o640)
-    with os.fdopen(fd, "a+") as fh:
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
-        try:
-            fh.seek(0)
-            next_id = sum(1 for line in fh if line.strip()) + 1
-            entry = {"id": next_id, "ts": time.time(), "author": author,
-                     "via": via, "kind": kind, "body": body}
-            if extra:
-                entry.update(extra)
-            import redaction          # a run's own posts: the engagement's terms (F14)
-            fh.write(json.dumps(redaction.redact_obj(entry)) + "\n")
-            fh.flush()
-            os.fsync(fh.fileno())
-            return next_id
-        finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+    alone = fsutil.root_lock(channel_path.parent, "post") if member is None else contextlib.nullcontext()
+    with alone, os.fdopen(os.open(channel_path, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o640), "a+") as fh:
+        fh.seek(0)
+        next_id = sum(1 for line in fh if line.strip()) + 1
+        entry = {"id": next_id, "ts": time.time(), "author": author,
+                 "via": via, "kind": kind, "body": body}
+        if extra:
+            entry.update(extra)
+        import redaction          # a run's own posts: the engagement's terms (F14)
+        fh.write(json.dumps(redaction.redact_obj(entry)) + "\n")
+        fh.flush()
+        os.fsync(fh.fileno())
+        return next_id
 
 
 def read_roster(channel_path: Path) -> dict[str, str] | None:

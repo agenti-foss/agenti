@@ -8,7 +8,9 @@ error class, so a failure still reads in that store's own words.
 """
 from __future__ import annotations
 
+import contextlib
 import errno
+import fcntl
 import grp
 import json
 import math
@@ -75,12 +77,27 @@ def _whole(value):
     return value
 
 
+MAX_NESTING = 40
+
+
+def _too_deep(value) -> bool:
+    level = [value]
+    for _ in range(MAX_NESTING):
+        level = [v for x in level for v in (x.values() if isinstance(x, dict) else x) if isinstance(v, (dict, list))]
+        if not level:
+            return False
+    return True
+
+
 def loads(text: str, constant=lambda _: None):
     """json.loads for text a run had a hand in, as a value that can be written
     out again: half a character (a lone \\ud83d escape) becomes U+FFFD, NaN and
     Infinity become null. Each of them once made a dashboard answer 500 until
-    the run was deleted (audit run 4)."""
+    the run was deleted (audit run 4). One nested deeper than MAX_NESTING is
+    refused like bad JSON: the parser takes levels its writer cannot."""
     value = json.loads(text, parse_constant=constant)
+    if isinstance(value, (dict, list)) and _too_deep(value):
+        raise json.JSONDecodeError("nested too deep", "", 0)
     return _whole(value) if "\\ud" in text or "\\uD" in text else value
 
 
@@ -101,6 +118,20 @@ def parse_jsonl(text: str, tail: int | None = None) -> list[dict]:
         if isinstance(row, dict):
             out.append(row)
     return out
+
+
+@contextlib.contextmanager
+def root_lock(folder: Path, name: str):
+    """One writer at a time for root's own appends in `folder`. The lock is a
+    root-only file of its own: whoever can open a file for reading can hold its
+    flock, and a run that did so to its inbox or its team's channel froze every
+    post (audit run 4)."""
+    fd = os.open(Path(folder) / f".{name}.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
 
 
 # --------------------------------------------------------------------------- run-written files

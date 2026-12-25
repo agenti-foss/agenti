@@ -79,7 +79,7 @@ def list_memory_proposals(agent: AgentName,
 def decide_memory_proposal(agent: AgentName, proposal_id: str,
                            body: ProposalDecision,
                            caller: Caller = Depends(require("agent:start"))) -> dict:
-    if not re.fullmatch(r"[0-9a-f]{12}", proposal_id):
+    if not re.fullmatch(r"[0-9a-f]{64}", proposal_id):
         raise HTTPException(status_code=422, detail="not a suggestion id")
     return _call("admin", "context-memory", "decide", "memory",
                  f"--agent={agent}", f"--user={caller.principal}",
@@ -108,7 +108,7 @@ def decide_tool_approval(agent: AgentName, approval_id: str,
                          caller: Caller = Depends(require("agent:chat"))) -> dict:
     """Allow ONE offered program for one run, or decline. The root verb checks
     the admin actually offered it and that it is still in the catalog."""
-    if not re.fullmatch(r"[0-9a-f]{12}", approval_id):
+    if not re.fullmatch(r"[0-9a-f]{64}", approval_id):
         raise HTTPException(status_code=422, detail="not a request id")
     args = ["admin", "tool-approvals", "decide", f"--agent={agent}",
             f"--user={caller.principal}", f"--slot={body.slot}", f"--id={approval_id}",
