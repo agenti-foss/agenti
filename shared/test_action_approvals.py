@@ -52,7 +52,7 @@ def refused(fn):
 
 
 def run(*argv):
-    out = io.StringIO()
+    out, sys.stdin = io.StringIO(), io.StringIO()      # `decide` reads the reason from stdin
     with contextlib.redirect_stdout(out):
         rc = aa.main(list(argv))
     return rc, out.getvalue()

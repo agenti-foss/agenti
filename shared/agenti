@@ -759,6 +759,13 @@ json_str() {
 # direct root shell, else "unknown".
 invoking_user() { printf '%s' "${SUDO_USER:-$(whoami 2>/dev/null || echo unknown)}"; }
 
+# Who a record names when the command does not say: from the web that is the
+# signed-in person (AGENTI_CALLER, which only the bridge sets, from authd's
+# signed statement), never the service account (audit run 4).
+acting_user() {
+    if _from_api && [[ -n "${AGENTI_CALLER:-}" ]]; then printf '%s' "$AGENTI_CALLER"; else invoking_user; fi
+}
+
 # Returns 0 (true) iff `$1` holds permission `$2` (on the organization), per
 # iam.py's own `can` command — the CLI's own independent re-check of an
 # action the API already claims to have authorized (see cmd_start's own call
@@ -1885,7 +1892,7 @@ engagement-second-approver policy from the identity store itself. Nothing was ch
         esac
     done
     local via; via=$(_via)
-    local by; by="${ENG_BY:-$(invoking_user)}"
+    local by; by="${ENG_BY:-$(acting_user)}"
     if [[ "$via" == api && $DRY_RUN -ne 1 ]]; then
         local sha; sha=$(_engagement_change_sha "${args[@]}")
         _engagement_web_grant set "$sha" "$ENG_GRANT"
@@ -1936,7 +1943,7 @@ cmd_org_engagement_decide() {    # <verb> [args...]
         esac
     done
     local via; via=$(_via)
-    local by; by="${ENG_BY:-$(invoking_user)}"
+    local by; by="${ENG_BY:-$(acting_user)}"
     if [[ "$via" == api && $DRY_RUN -ne 1 ]]; then
         [[ "$ENG_EXPECT" =~ ^[0-9a-f]{64}$ ]] || die "REFUSING: from the web, $verb must name the digest of the
 change the admin reviewed (--expect-digest). Nothing was changed."
@@ -1973,7 +1980,7 @@ engagement-second-approver policy from the identity store itself. Nothing was ap
         esac
     done
     local via; via=$(_via)
-    local by; by="${ENG_BY:-$(invoking_user)}"
+    local by; by="${ENG_BY:-$(acting_user)}"
     if [[ "$via" == api && $DRY_RUN -ne 1 ]]; then
         [[ "$ENG_EXPECT" =~ ^[0-9a-f]{64}$ ]] || die "REFUSING: from the web, an approval must name the
 digest of the version the admin reviewed (--expect-digest). Nothing was approved."
@@ -2042,7 +2049,7 @@ cmd_agent_scope() {
             *) die "unknown option '$1' for agent-scope set (use --in, --out)" ;;
         esac
     done
-    local by; by="${by_override:-$(invoking_user)}"
+    local by; by="${by_override:-$(acting_user)}"
     # From the web a widening needs a re-authenticated grant bound to these
     # exact lists; without one the store refuses it (decision 6, audit run 3 F57).
     if _from_api; then
@@ -2051,9 +2058,10 @@ cmd_agent_scope() {
             for ((i = 0; i < ${#args[@]}; i += 2)); do
                 [[ "${args[i]}" == --in ]] && ins+=("${args[i+1]}") || outs+=("${args[i+1]}")
             done
-            local digest; digest=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import grant_actions as g
-n = int(sys.argv[2]); print(g.agent_scope_digest(sys.argv[3:3 + n], sys.argv[3 + n:]))' \
-                "$LIBDIR" "${#ins[@]}" "${ins[@]}" "${outs[@]}")
+            local digest; digest=$(printf '%s\0' "${ins[@]}" "${outs[@]}" | python3 -c 'import sys; sys.path.insert(0, sys.argv[1])
+import grant_actions as g
+n = int(sys.argv[2]); a = sys.stdin.read().split("\0")[:n + int(sys.argv[3])]; print(g.agent_scope_digest(a[:n], a[n:]))' \
+                "$LIBDIR" "${#ins[@]}" "${#outs[@]}")
             _consume_grant approve-agent-scope --agent "$agent" --scope-kind "$kind" --sha256 "$digest" "--grant=$grant"
             by="$GRANT_BY"
         else
@@ -2095,7 +2103,7 @@ cmd_tool_settings() {
     if [[ "$verb" == show ]]; then
         [[ ${#tss_args[@]} -eq 0 ]] || die "tool-settings show takes no options"
     elif [[ $DRY_RUN -eq 1 ]]; then
-        local by; by="${by_override:-$(invoking_user)}"
+        local by; by="${by_override:-$(acting_user)}"
         note '  %s$ tool_settings_store.py set --agent %s --by %s %s%s\n' "$c_d" "$agent" "$by" "${tss_args[*]}" "$c_0"
         [[ $JSON -eq 1 ]] && printf '{"agent":%s,"dry_run":true}\n' "$(json_str "$agent")"
         return 0
@@ -2105,7 +2113,7 @@ cmd_tool_settings() {
         out=$(python3 "$tss" --org-dir "$(org_dir)" --shared-dir "$AGENTI_ROOT/shared" \
             --agent "$agent" show 2>&1) || rc=$?
     else
-        local by; by="${by_override:-$(invoking_user)}"
+        local by; by="${by_override:-$(acting_user)}"
         out=$(python3 "$tss" --org-dir "$(org_dir)" --shared-dir "$AGENTI_ROOT/shared" \
             --group "$SVC_USER" --agent "$agent" set --by "$by" --via "$via" \
             "${tss_args[@]}" 2>&1) || rc=$?
@@ -2294,7 +2302,7 @@ cmd_outputs_cat() {
         die "usage: sudo agenti admin outputs-cat --user U <name> [--by W]"
     [[ -f "$IAM_PY" ]] || die "$IAM_PY is missing.
 reinstall it:  $REINSTALL"
-    [[ -n "$by" ]] || by="$(invoking_user)"
+    [[ -n "$by" ]] || by="$(acting_user)"
     local result rc=0
     result=$(iam_run --actor "$by" --json outputs-path \
         --user "$principal" --by "$by" "$name" 2>&1) || rc=$?
@@ -2683,7 +2691,8 @@ recreate it:  sudo agenti team $name delete && sudo agenti team create $name --a
 # target) and the focus the operator gave it. Each member's own instructions
 # are built from this entry (agent_runtime.team_briefing) so every agent knows
 # its teammates' tasks, and the GUI shows it as the project's opening card.
-# One argument per member: agent<TAB>role<TAB>target<TAB>capabilities.json path.
+# One argument per member: agent<TAB>role<TAB>target<TAB>capabilities.json path
+# (passed on through stdin: the focus is private text).
 _team_channel_append_kickoff() {
     local name="$1" author="$2" via="$3"
     shift 3
@@ -2691,8 +2700,8 @@ _team_channel_append_kickoff() {
     [[ -f "$cf" ]] || die "team '$name' has no chat channel (it may have been deleted part-way).
 recreate it:  sudo agenti team $name delete && sudo agenti team create $name --agents ..."
 
-    python3 "$(lib_dir)/run_records.py" kickoff --channel "$cf" --author="$author" --via="$via" --team "$name" \
-        -- "$@" > /dev/null || die "could not post the team kickoff"
+    printf '%s\0' "$@" | python3 "$(lib_dir)/run_records.py" kickoff --channel "$cf" --author="$author" --via="$via" \
+        --team "$name" > /dev/null || die "could not post the team kickoff"
 }
 
 cmd_team_say() {
@@ -2700,7 +2709,7 @@ cmd_team_say() {
     local via; via=$(_via)
     _text_args "say takes ONE quoted message:
   sudo agenti team $name say \"check the Tomcat manager next\"" "$@"
-    _team_channel_append "$name" message "$TEXT" "${AUTHOR:-$(invoking_user)}" "$via"
+    _team_channel_append "$name" message "$TEXT" "${AUTHOR:-$(acting_user)}" "$via"
 }
 
 cmd_team_note() {
@@ -2708,7 +2717,7 @@ cmd_team_note() {
     local via; via=$(_via)
     _text_args "note takes ONE quoted string:
   sudo agenti team $name note \"client confirmed this host is in scope\"" "$@"
-    _team_channel_append "$name" note "$TEXT" "${AUTHOR:-$(invoking_user)}" "$via"
+    _team_channel_append "$name" note "$TEXT" "${AUTHOR:-$(acting_user)}" "$via"
 }
 
 cmd_team_inbox() {
@@ -2737,7 +2746,7 @@ cmd_say() {
     local via; via=$(_via)
     _text_args "say takes ONE quoted message:
   sudo agenti $agent say \"check the Tomcat manager next\"" "$@"
-    _inbox_append "$agent" message "$TEXT" "${AUTHOR:-$(invoking_user)}" "$via"
+    _inbox_append "$agent" message "$TEXT" "${AUTHOR:-$(acting_user)}" "$via"
 }
 
 cmd_note() {
@@ -2745,7 +2754,7 @@ cmd_note() {
     local via; via=$(_via)
     _text_args "note takes ONE quoted string:
   sudo agenti $agent note \"client confirmed this host is in scope\"" "$@"
-    _inbox_append "$agent" note "$TEXT" "${AUTHOR:-$(invoking_user)}" "$via"
+    _inbox_append "$agent" note "$TEXT" "${AUTHOR:-$(acting_user)}" "$via"
 }
 
 # Live model switching, through the same root-owned inbox as say/note.
@@ -2762,7 +2771,7 @@ cmd_set_model() {
     run_active "$agent" || die "no run is active for '$agent' — set-model only
 applies to a live run. Pass --model on start instead:
   sudo agenti $agent start ... --model $TEXT"
-    _inbox_append "$agent" set_model "$TEXT" "${AUTHOR:-$(invoking_user)}" "$via"
+    _inbox_append "$agent" set_model "$TEXT" "${AUTHOR:-$(acting_user)}" "$via"
 }
 
 # A name people read. Display only: the agent never sees it, and no verb is
@@ -2912,7 +2921,7 @@ cmd_history_hide() {
   sudo agenti $agent history --all              # shows hidden rows too, with who hid them"
 
     local dir; dir=$(agent_dir "$agent")
-    local who; who="${by:-$(invoking_user)}"
+    local who; who="${by:-$(acting_user)}"
     local -a extra=(); [[ $JSON -eq 1 ]] && extra+=(--json)
     local out rc=0
     out=$(python3 "$(lib_dir)/run_records.py" history-hide --slot "$dir" --agent "$agent" --by="$who" \
@@ -2944,7 +2953,7 @@ cmd_acknowledge() {
     _check_author "$author"
 
     local dir; dir=$(agent_dir "$agent")
-    local by; by="${author:-$(invoking_user)}"
+    local by; by="${author:-$(acting_user)}"
     local -a pick=(--last); [[ $use_last -eq 1 ]] || pick=(--run-id="$run_id")
     local -a extra=(); [[ $JSON -eq 1 ]] && extra=(--json)
     local out rc=0
@@ -4155,6 +4164,13 @@ gui_change() {
 every browser that connects (and their sign-in):
   $intruder
 Find and stop it (the pid is in the line above), then: sudo agenti gui $verb"
+            # The port was free until now: whatever held it meanwhile may have
+            # collected sign-ins (after a disable and a reboot, a crash, a stop).
+            if ! systemctl is-active --quiet agenti-api.socket && [[ -f "$AGENTI_RUNTIME_DB" ]]; then
+                agenti_signout_everyone >/dev/null \
+                    || die "could not sign everyone out ($AGENTI_RUNTIME_DB), so the GUI was not started.
+Try again; if it stays:  sudo dpkg-reconfigure agenti"
+            fi
             local -a cmd=("$verb") units=("${GUI_UNITS[@]}")
             [[ "$verb" == enable ]] && cmd=(enable --now)
             # restart leaves the port's socket alone: re-binding it is the gap a
@@ -4453,7 +4469,7 @@ cmd_admin_context() {
     case "$cverb" in set|reset|revert)
         local has_by=0 x
         for x in "${cargs[@]}"; do [[ "$x" == --by || "$x" == --by=* ]] && has_by=1; done
-        [[ $has_by -eq 1 ]] || cargs+=(--by "$(invoking_user)") ;;
+        [[ $has_by -eq 1 ]] || cargs+=(--by "$(acting_user)") ;;
     esac
     local out rc=0
     out=$(python3 "$cs" --root "$AGENTI_ROOT" "$cverb" "${cargs[@]}" 2>&1) || rc=$?
@@ -5675,7 +5691,7 @@ cmd_team_acknowledge() {
         esac
     done
     _check_author "$author"
-    local by; by="${author:-$(invoking_user)}"
+    local by; by="${author:-$(acting_user)}"
     local tf; tf=$(team_file "$name")
 
     local already; already=$(python3 "$(lib_dir)/run_records.py" team-acknowledged-by --team-file "$tf")
@@ -5714,7 +5730,7 @@ cmd_team_report() {
             *) die "unknown option '$1' for team report — see: sudo agenti team $name report --help" ;;
         esac
     done
-    [[ -n "$by" ]] || by=$(invoking_user)
+    [[ -n "$by" ]] || by=$(acting_user)
 
     local tf; tf=$(team_file "$name")
     local cf; cf=$(team_channel_file "$name")
@@ -5826,6 +5842,20 @@ if [[ "${1:-}" == "--version" || "${1:-}" == "-V" ]]; then
     cmd_version; exit 0
 fi
 
+# Free text from the web travels in the environment (api_bridge.hide_text): put
+# it back, in this shell only. printf below is a builtin, so it reaches no
+# other command line; whatever passes it on uses stdin.
+if _from_api; then
+    ARGS=()
+    for a in "$@"; do
+        if [[ "$a" =~ ^(--[a-z]+=)?@txt:(AGENTI_TXT_[0-9]{1,3})$ ]]; then
+            ARGS+=("${BASH_REMATCH[1]}${!BASH_REMATCH[2]-}")
+        else ARGS+=("$a"); fi
+    done
+    set -- "${ARGS[@]}"
+    unset "${!AGENTI_TXT_@}"
+fi
+
 ARGS=()
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -5869,6 +5899,8 @@ cmd_action_pending() {
             *) die "unknown option '$1' for action-pending" ;;
         esac
     done
+
+    [[ -n "$filter_user" ]] || ! _from_api || die "REFUSING: a call through the API must say whose requests it means (--user)."
 
     local base; base="$(agent_base_dir "$agent")/instances"
     [[ -d "$base" ]] || die "no runs found for $agent"
@@ -5917,7 +5949,7 @@ _action_decide() {    # <approve|reject> <via> <agent> [args...]
     local dir; dir=$(agent_dir "$agent")
     [[ -d "$dir" ]] || die "$nf"
     _check_author "$author"
-    local by; by="${author:-$(invoking_user)}"
+    local by; by="${author:-$(acting_user)}"
     if [[ "$verb" == approve ]]; then
         # Approving is itself an act under the engagement: refused once it no
         # longer covers this run. The runner checks again when the module fires.
@@ -5947,8 +5979,8 @@ Nothing was approved. Check it:  sudo agenti engagement show"
         fi
     fi
     local out rc=0
-    out=$(python3 "$LIBDIR/action_approvals.py" decide "--slot=$dir" "--request=$request_id" "--agent=$agent" "--verb=$verb" \
-            "--by=$by" "--via=$via" "--reason=$reason" "--shown=$shown") || rc=$?
+    out=$(printf '%s' "$reason" | python3 "$LIBDIR/action_approvals.py" decide "--slot=$dir" "--request=$request_id" \
+            "--agent=$agent" "--verb=$verb" "--by=$by" "--via=$via" "--shown=$shown") || rc=$?
     [[ $rc -eq 0 ]] || _die_json "$out" "action-$verb failed"
     if [[ $JSON -eq 1 ]]; then printf '%s\n' "$out"; return 0; fi
     local summary; summary=$(agenti_json_field plain_summary <<<"$out")

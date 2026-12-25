@@ -191,6 +191,21 @@ check("audit run 3, N04: a loopback bind holds BOTH loopback families; another b
        for h in ("127.0.0.1", "::1", "192.168.1.20")],
       [["ListenStream=127.0.0.1:8420", "ListenStream=[::1]:8420", "BindIPv6Only=ipv6-only"]] * 2
       + [["ListenStream=192.168.1.20:8420"]])
+_any = [subprocess.run(["bash", "-c", _ll, "t", h], capture_output=True, text=True, env={**os.environ, "AGENTI_IF_INET6": f}).stdout.split()
+        for h, f in (("0.0.0.0", "/"), ("0.0.0.0", "/nonexistent"), ("::", "/"))]
+check("every IPv4 address: the IPv6 half is held too, where the machine has IPv6 (audit run 4)", _any,
+      [["ListenStream=0.0.0.0:8420", "ListenStream=[::]:8420", "BindIPv6Only=ipv6-only"], ["ListenStream=0.0.0.0:8420"],
+       ["ListenStream=[::]:8420"]])
+_ph = (_ll.replace('\nlisten_lines "$1" 8420', "") + "\n" + cfunc("port_held")
+       + '\nss() { printf "%s\\n" "$SS"; }; if port_held "$1" 8420; then echo held; else echo free; fi')
+_ss = 'LISTEN 0 4096 {}:8420 {} users:(("python3",pid=77,fd=3),("systemd",pid=1,fd=50))'
+check("what is held is read from the kernel, not from the unit file",
+      [subprocess.run(["bash", "-euo", "pipefail", "-c", _ph, "t", h], capture_output=True, text=True,
+                      env={**os.environ, "AGENTI_IF_INET6": "/", "SS": s}).stdout.strip() for h, s in (
+          ("127.0.0.1", _ss.format("127.0.0.1", "0.0.0.0:*") + "\n" + _ss.format("[::1]", "[::]:*")),
+          ("127.0.0.1", _ss.format("127.0.0.1", "0.0.0.0:*")), ("::", _ss.format("*", "*:*")), ("0.0.0.0", ""),
+          ("127.0.0.1", (_ss.format("127.0.0.1", "0.0.0.0:*") + "\n" + _ss.format("[::1]", "[::]:*")).replace("pid=1,", "pid=9,")))],
+      ["held", "free", "held", "free", "free"])
 check("the socket unit is rendered through listen_lines", '$(listen_lines "$BIND_HOST" "$BIND_PORT")' in CONF, True)
 check("audit run 3, N05: every path that lets the GUI port go signs everyone out",
       (CONF.count("signout_everyone\n") >= 3,
@@ -403,7 +418,7 @@ _hash = _aa.options_hash("exploit/x", {"RHOSTS": "10.0.0.5"})
 (_ad / "action_approvals.py").symlink_to(HERE / "action_approvals.py")
 _adp = (PRELUDE + "set -eo pipefail\n" + f'COPY=x; JSON=1; LIBDIR="{_ad}"; OWNER=alice\n'
         f'agent_dir() {{ printf %s "{_slot}"; }}; org_dir() {{ printf %s "{_ad}"; }}\n'
-        'invoking_user() { printf alice; }; _from_api() { return 1; }; _agent_scope_kind() { printf cidr; }\n'
+        'invoking_user() { printf alice; }; acting_user() { printf alice; }; _from_api() { return 1; }; _agent_scope_kind() { printf cidr; }\n'
         'ok() { echo "OK: $*"; }; agenti_json_field() { python3 -c "import json,sys; print(json.load(sys.stdin).get(sys.argv[1],\'\'))" "$1"; }\n'
         + func("_die_json") + "\n" + func("valid_name") + "\n" + func("_check_author") + "\n"
         + func("_action_decide") + '\n_action_decide "$1" cli exploit "${@:2}"')
@@ -512,6 +527,33 @@ for _sc in ("verify.sh", "configure.sh", "deploy.sh", "vault.sh", "set-secret.sh
     check(f"{_sc} exports PYTHONSAFEPATH=1 and PYTHONPATH before any Python",
           ("export PYTHONSAFEPATH=1" in _t and "export PYTHONPATH=" in _t
            and _t.index("export PYTHONSAFEPATH=1") < _first_py), True)
+
+print("\n=== audit run 4: private text from the web, and who a record names ===")
+_put_back = CLI[CLI.index("if _from_api; then\n    ARGS=()"):CLI.index("ARGS=()\nwhile [[ $# -gt 0 ]]")]
+_txt = ('_from_api() { [[ "$SUDO_USER" == agenti-api ]]; }\n' + _put_back
+        + '\nprintf "[%s]" "$@"; echo; env | grep -c AGENTI_TXT; true')
+_words = ["t", "team", "x", "start", "--role", "@txt:AGENTI_TXT_1", "--reason=@txt:AGENTI_TXT_2", "@txt:AGENTI_TXT_3 "]
+_tenv = {**os.environ, "SUDO_USER": "agenti-api", "AGENTI_TXT_1": "enum=a 'b' $(id) *", "AGENTI_TXT_2": "no\ttabs"}
+check("the CLI puts the text back exactly, and clears it from the environment of what it runs",
+      subprocess.run(["bash", "-euc", _txt, *_words], capture_output=True, text=True, env=_tenv).stdout,
+      "[team][x][start][--role][enum=a 'b' $(id) *][--reason=no\ttabs][@txt:AGENTI_TXT_3 ]\n0\n")
+_out = subprocess.run(["bash", "-euc", _txt, *_words], capture_output=True, text=True, env={**_tenv, "SUDO_USER": "kali"}).stdout
+check("...only for the web", "[@txt:AGENTI_TXT_1]" in _out, True)
+_who = ('_from_api() { [[ "$SUDO_USER" == agenti-api ]]; }; invoking_user() { printf %s "$SUDO_USER"; }\n'
+        + func("acting_user") + "\nacting_user")
+check("a record that names nobody gets the signed-in person, never the service account",
+      [subprocess.run(["bash", "-euc", _who], capture_output=True, text=True, env={**os.environ, **e}).stdout for e in (
+          {"SUDO_USER": "agenti-api", "AGENTI_CALLER": "alice"}, {"SUDO_USER": "kali", "AGENTI_CALLER": "mallory"},
+          {"SUDO_USER": "agenti-api"})], ["alice", "kali", "agenti-api"])
+_ch = Path(tempfile.mkdtemp()) / "x.channel.jsonl"
+_ch.touch()
+subprocess.run([sys.executable, str(HERE / "run_records.py"), "kickoff", f"--channel={_ch}", "--author=alice", "--via=api", "--team=x"],
+               input="enum\tthe VPN; ask first\t10.0.0.5\t/none\0research\t\tacme.example\t/none\0", text=True, check=True)
+_k = json.loads(_ch.read_text().splitlines()[-1])
+check("a team's kickoff reads each member's focus from stdin", (_k["roster"], _k["details"]["enum"]["target"]),
+      ({"enum": "the VPN; ask first", "research": ""}, "10.0.0.5"))
+check("no command line carries a focus or a reason", [ln for ln in CLI.splitlines()
+                                                      if "python3" in ln and ("--reason" in ln or "roster_items" in ln)], [])
 
 print("\n=== audit run 2: a resume is held to the same start checks ===")
 _org = Path(tempfile.mkdtemp())

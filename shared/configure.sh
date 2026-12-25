@@ -196,12 +196,28 @@ sys.exit(1 if (a.version == 6 and a.is_link_local) else 0)' "$1" 2>/dev/null
 
 # The ListenStream= lines for the GUI socket. A loopback bind holds BOTH
 # loopback families on the port, or another local account could take the
-# other one and answer anyone opening "localhost" (audit run 3, N04).
+# other one and answer anyone opening "localhost" (audit run 3, N04). A bind on
+# every IPv4 address holds [::] for the same reason (audit run 4); serve.py
+# answers only this machine there. (:: takes both families by itself.)
 listen_lines() {    # <host> <port>
     case "$1" in
         127.0.0.1|::1) printf 'ListenStream=127.0.0.1:%s\nListenStream=[::1]:%s\nBindIPv6Only=ipv6-only\n' "$2" "$2" ;;
+        0.0.0.0) printf 'ListenStream=0.0.0.0:%s\n' "$2"
+                 [[ ! -e "${AGENTI_IF_INET6:-/proc/net/if_inet6}" ]] || printf 'ListenStream=[::]:%s\nBindIPv6Only=ipv6-only\n' "$2" ;;
         *) printf 'ListenStream=%s\n' "$(listen_addr "$1" "$2")" ;;
     esac
+}
+
+
+# The addresses systemd really holds on the GUI's port: what the kernel says,
+# not what the unit file asks for. A unit rewritten by an upgrade changes
+# nothing until the socket is bound again (audit run 4, N02).
+port_held() {    # <host> <port>: 0 when every address listen_lines names is held by pid 1
+    local held want
+    held=$(ss -ltnpH "sport = :$2" 2>/dev/null | grep 'pid=1,' | awk '{print $4}' | sed 's/^\*:/[::]:/')
+    while IFS= read -r want; do
+        grep -qxF -- "$want" <<<"$held" || return 1
+    done < <(listen_lines "$1" "$2" | sed -n 's/^ListenStream=//p')
 }
 
 
@@ -514,11 +530,15 @@ RestartSec=5
 # sudoers line naming one binary ($AGENTI_BIN), which carries every scope,
 # vault and preflight gate with it and logs every use.
 ProtectHome=yes
-PrivateTmp=yes
+# Its own /tmp, in memory and never swapped: every attached file is spooled
+# there first, and on many machines /tmp is a disk outside the vault (audit
+# run 4, N06).
+TemporaryFileSystem=/tmp:size=512M,mode=1777 /var/tmp:size=64M,mode=1777
+MemorySwapMax=0
 # A ceiling, so whatever reaches the API cannot take the host's memory with it
 # (audit run 3, N02: before the body cap, one unauthenticated request grew it
 # to 7 GB). It covers everything in this cgroup: the API, its upload spools in
-# the private /tmp (3 x 100 MB at most) and the root 'agenti' children the
+# /tmp (3 x 100 MB at most) and the root 'agenti' children the
 # bridge starts. Over it, the kernel ends this service alone; systemd restarts it.
 MemoryMax=1G
 TasksMax=512
@@ -696,6 +716,15 @@ start_services() {
         if systemctl is-active --quiet agenti-api.service && ! systemctl is-active --quiet agenti-api.socket; then
             systemctl stop agenti-api.service
             systemctl enable --now --quiet agenti-api.socket
+            systemctl start agenti-api.service
+        fi
+        # A socket unit that now names another address is bound again: the port
+        # is free for that moment, so everyone signs in again.
+        read_api_conf
+        if systemctl is-active --quiet agenti-api.socket && ! port_held "$BIND_HOST" "$BIND_PORT"; then
+            systemctl stop agenti-api.service
+            signout_everyone
+            systemctl restart agenti-api.socket
             systemctl start agenti-api.service
         fi
         # The relay's port too, on every upgrade (a relay from before its socket

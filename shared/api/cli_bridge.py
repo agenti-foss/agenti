@@ -43,6 +43,11 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
+
+if str(Path(__file__).resolve().parent.parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import fsutil  # noqa: E402  (standard library only, like iam.py)
 
 # The only program this account may run as root (audit run 1, fix 2). Its sudo
 # rule allows it with NO arguments: the command travels as one JSON line on
@@ -229,7 +234,7 @@ def _fail_text(returncode: int, stdout: str, stderr: str) -> None:
         raise _unexpected(f"agenti produced no output (rc={returncode}); check that the agenti-api "
                           f"sudoers grant is installed", stderr.strip(), 500)
     try:
-        data = json.loads(stdout)
+        data = fsutil.loads(stdout)
     except json.JSONDecodeError:
         raise _unexpected(f"agenti failed with an unexpected reply (rc={returncode})", stdout, 400)
     if isinstance(data, dict) and isinstance(data.get("error"), str):
@@ -277,7 +282,7 @@ def _run_agenti_uncached(*args: str, timeout: float = DEFAULT_TIMEOUT_S,
         _fail_text(proc.returncode, proc.stdout, proc.stderr)
     stdout = proc.stdout.strip()
     try:
-        return json.loads(stdout)
+        return fsutil.loads(stdout)
     except json.JSONDecodeError:
         raise _unexpected("agenti produced an unexpected reply", stdout, 502)
 

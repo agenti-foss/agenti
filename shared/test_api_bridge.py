@@ -499,7 +499,7 @@ import iam as _iam  # noqa: E402
 _iam.CALLER_KEY_PATH = Path(tempfile.mkdtemp()) / "caller.key"
 _key = _iam.caller_key(create=True)
 _tok = _iam.mint_caller_assertion(_key, "alice", "session")
-check("a valid assertion names its principal", ab.verified_caller(_tok), "alice")
+check("a valid assertion names its principal", ab.verified_caller(_tok), ("alice", False))
 for _bad, _why in ((_iam.mint_caller_assertion(b"x" * 32, "admin", "session"), "not minted by authd"),
                    (_iam.mint_caller_assertion(_key, "alice", "session", now=0), "expired"),
                    ("", "missing"), ("garbage.garbage", "malformed")):
@@ -510,9 +510,9 @@ for _bad, _why in ((_iam.mint_caller_assertion(b"x" * 32, "admin", "session"), "
     check(f"an assertion that is {_why} is refused", _r, "refused")
 
 
-def _ids(argv, caller="alice", ladder=("bob",), iam_read=False):
+def _ids(argv, caller="alice", ladder=("bob",), role="admin"):
     try:
-        ab.check_identities(argv, caller, lambda t: t in ladder, lambda: iam_read)
+        ab.check_caller(argv, caller, lambda t: t in ladder, lambda p: p in _iam.BUILTIN_ROLES[role])
         return "ok"
     except ab.Refused:
         return "refused"
@@ -526,8 +526,8 @@ check("an actor other than the caller is refused (F58: a forged --by/--author)",
 check("another user's run: only down the dashboard ladder",
       [_ids(["enum", "stop", "--owner", "bob"]), _ids(["enum", "stop", "--owner=carol"])], ["ok", "refused"])
 check("an admin read of another user's bindings needs iam:read",
-      [_ids(["admin", "bindings", "--user", "carol"], iam_read=True),
-       _ids(["admin", "bindings", "--user", "carol"])], ["ok", "refused"])
+      [_ids(["admin", "bindings", "--user", "carol"]),
+       _ids(["admin", "bindings", "--user", "carol"], role="operator")], ["ok", "refused"])
 check("self-service verbs act only for the caller",
       [_ids(["admin", "self", "password-start", "alice"]), _ids(["admin", "self", "password-start", "carol"]),
        _ids(["admin", "passkey-list", "carol"])], ["ok", "refused", "refused"])
@@ -535,6 +535,100 @@ check("only setup and the one-time links may come with nobody signed in",
       [ab.callerless(["admin", "enrol-consume", "tok"]), ab.callerless(["admin", "setup-first-admin", "x"]),
        ab.callerless(["enum", "status", "--owner", "alice"]), ab.callerless(["admin", "list-users"])],
       [True, True, False, False])
+
+print("\n=== audit run 4: a GUI on every IPv4 address answers IPv6 only from this machine ===")
+import socket as _sk  # noqa: E402
+import serve as _serve  # noqa: E402
+
+
+def _listener(fam, addr):
+    s = _sk.socket(fam)
+    if fam == _sk.AF_INET6:
+        s.setsockopt(_sk.IPPROTO_IPV6, _sk.IPV6_V6ONLY, 1)
+    s.bind((addr, 0))
+    s.listen()
+    return s
+
+
+try:
+    _pair = _serve.guarded([_listener(_sk.AF_INET, "0.0.0.0"), _listener(_sk.AF_INET6, "::")])
+    _c = _sk.create_connection(("::1", _pair[1].getsockname()[1]), timeout=3)
+    check("::1 is answered", _pair[1].accept()[1][0], "::1")
+    _real = _sk.socket.accept
+    _far = _sk.socketpair()
+    _sk.socket.accept = lambda self: (_far[0], ("2001:db8::7", 5, 0, 0))
+    try:
+        _pair[1].accept(); _r = "answered"
+    except BlockingIOError:
+        _r = "closed"
+    finally:
+        _sk.socket.accept = _real
+    check("any other address is closed at once, so the browser falls back to IPv4", (_r, _far[1].recv(1)), ("closed", b""))
+    check("a loopback pair and a chosen :: are left as they are",
+          [type(s) is _sk.socket for s in _serve.guarded([_listener(_sk.AF_INET, "127.0.0.1"), _listener(_sk.AF_INET6, "::")])], [True, True])
+except OSError as e:
+    print(f"  [skip] no IPv6 here ({e})")
+
+print("\n=== audit run 4: half a character costs nobody their dashboard; live feeds stay open ===")
+import fsutil as _fs  # noqa: E402
+check("half an emoji becomes the replacement character, a whole one stays, NaN becomes null",
+      _fs.loads(r'{"a": ["x\ud83d", "\ud83d\ude00"], "\uDC00": NaN, "p": "C:\\udir"}'),
+      {"a": ["x\ufffd", "\U0001f600"], "\ufffd": None, "p": "C:\\udir"})
+check("...so every row can be written out again", _fs.parse_jsonl(r'{"t": "\ud83d"}')[0]["t"].encode(), "\ufffd".encode())
+try:
+    import asyncio as _aio
+    import routes_common as _rcm
+
+    async def _yes(request):
+        return type("C", (), {"principal": "alice"})()
+    _old, _rcm._STREAM_AUTH = _rcm._STREAM_AUTH, _yes
+    _al, _bo = (type("C", (), {"principal": p})() for p in ("alice", "bob"))
+    check("an open feed's own re-check passes for the person who opened it, and only for them",
+          [_aio.run(_rcm._stream_still_allowed(None, c, None)) for c in (_al, _bo)],
+          ["", "you are signed in as someone else now"])
+    _rcm._STREAM_AUTH = _old
+except ImportError:
+    print("  [skip] FastAPI is not installed here")
+
+print("\n=== audit run 4: root checks what the caller may do, not only who they are ===")
+_golden = json.loads((HERE.parent / "tests" / "api" / "routes.golden.json").read_text())["routes"]
+_drift = []
+for _route, _g in _golden.items():
+    _asked = [c[2]["permission"] for c in _g["calls"] if c[0] == "authd" and c[1] == "authorize"]
+    for _c in _g["calls"]:
+        if _c[0] != "agenti":
+            continue
+        _perm, _whose = ab.row_for(_c[1])
+        if ([_perm] if _perm else []) != _asked and _c[1][:2] != ["engagement", "show"]:    # some decisions look first
+            _drift.append((_route, _asked, _perm))
+        if _whose in ("own", "ladder") and not ab._flag_values(_c[1], ab.SUBJECT_FLAGS):
+            _drift.append((_route, "names nobody"))
+check("the bridge asks for the permission the route asks for, for every recorded route", _drift, [])
+_operator = [["enum", "tool-settings", "set", "--enable", "curl"], ["enum", "agent-scope", "set", "--in", "10.0.0.1"],
+             ["admin", "set-webauthn", "off"], ["admin", "mint-enrolment-link", "carol"], ["admin", "list-users"],
+             ["admin", "bindings"], ["engagement", "set", "--args-stdin"], ["vault", "unlock"], ["admin", "policy"]]
+check("an operator's session gets no admin command, whatever the web tier says",
+      [_ids(c, role="operator") for c in _operator], ["refused"] * len(_operator))
+check("...an admin's does", [_ids(c) for c in _operator], ["ok"] * len(_operator))
+check("an admin may stop an operator's run, but not start, steer or feed one as them",
+      [_ids([*c, "--owner", "bob"]) for c in (["enum", "stop"], ["enum", "files"], ["enum", "start"], ["enum", "say", "-"],
+                                              ["enum", "files", "remove", "x"], ["team", "t", "start"])],
+      ["ok", "ok", "refused", "refused", "refused", "refused"])
+check("a command about runs must say whose: action-pending with no user is refused",
+      [_ids(["exploit", "action-pending"]), _ids(["exploit", "action-pending", "--user", "alice"]),
+       _ids(["exploit", "action-pending", "--user", "bob"]), _ids(["dashboard"])], ["refused", "ok", "refused", "refused"])
+check("root's shortest deadline: a change always gets the whole default",
+      [ab.shortest_deadline(c) for c in (["engagement", "set"], ["enum", "agent-scope", "set"], ["enum", "status"])],
+      [300, 300, 30])
+_argv, _tenv = ab.hide_text(["team", "t", "start", "--role", "enum=look at the VPN", "--reason=no: client asked", "--json"])
+check("free text goes to root in the environment, not on its command line",
+      (_argv, _tenv), (["team", "t", "start", "--role", "@txt:AGENTI_TXT_1", "--reason=@txt:AGENTI_TXT_2", "--json"],
+                       {"AGENTI_TXT_1": "enum=look at the VPN", "AGENTI_TXT_2": "no: client asked"}))
+try:
+    ab.hide_text(["enum", "say", "@txt:AGENTI_TXT_1"]); _r = "accepted"
+except ab.Refused:
+    _r = "refused"
+check("...and nobody can send the placeholder itself", _r, "refused")
 
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)

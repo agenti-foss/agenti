@@ -32,6 +32,7 @@ import argparse
 import asyncio
 import fcntl
 import os
+import pwd
 import re
 import socket
 import sys
@@ -48,6 +49,11 @@ MAX_HEADER = 8192
 # both ends of each), and a request must arrive within HEADER_TIMEOUT_S.
 MAX_CONNECTIONS = 512
 HEADER_TIMEOUT_S = 5
+# The cap alone let one local account fill it and cut every run off (audit run
+# 4): only the account runs use, and root (it asks a provider for its models),
+# get a connection at all.
+RUN_USER = os.environ.get("AGENTI_SVC_USER", "agenti-run")
+FIRST_BYTE_TIMEOUT_S = 30        # a tunnel that never says anything
 IDLE_TIMEOUT_S = 900
 CONNECT_RE = re.compile(rb"^CONNECT ([A-Za-z0-9.-]{1,253}):([0-9]{1,5}) HTTP/1\.[01]\r$")
 
@@ -98,10 +104,32 @@ def _allow_endpoint(endpoint: str, path: str) -> tuple[str, ...]:
     return allowed
 
 
-async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+def _tcp_key(addr: tuple) -> str:
+    """127.0.0.1:8429 as /proc/net/tcp writes it: 0100007F:20ED."""
+    return f"{int.from_bytes(socket.inet_aton(addr[0]), sys.byteorder):08X}:{addr[1]:04X}"
+
+
+def peer_uid(peer: tuple, here: tuple, table: str = "/proc/net/tcp") -> int | None:
+    """The account behind a loopback connection to us, from the kernel's own
+    table; None when it is gone already (or the table cannot be read)."""
+    want = [_tcp_key(peer), _tcp_key(here)]
+    try:
+        with open(table) as fh:
+            for line in fh:
+                f = line.split()
+                if f[1:3] == want:
+                    return int(f[7])
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, first: float = IDLE_TIMEOUT_S) -> None:
+    wait = first
     try:
         while True:
-            data = await asyncio.wait_for(reader.read(65536), IDLE_TIMEOUT_S)
+            data = await asyncio.wait_for(reader.read(65536), wait)
+            wait = IDLE_TIMEOUT_S
             if not data:
                 break
             writer.write(data)
@@ -125,10 +153,14 @@ async def _refuse(writer: asyncio.StreamWriter, code: int, why: str) -> None:
         writer.close()
 
 
-def make_handler(allowed: set[str], max_connections: int = MAX_CONNECTIONS):
+def make_handler(allowed: set[str], max_connections: int = MAX_CONNECTIONS, uids: set[int] | None = None):
+    """`uids`: the accounts served (None: any, for a relay outside an install)."""
     open_now = [0]
 
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        if uids is not None and peer_uid(writer.get_extra_info("peername"), writer.get_extra_info("sockname")) not in uids:
+            writer.close()            # before it counts: it takes no run's place
+            return
         if open_now[0] >= max_connections:
             writer.close()            # full: refused at once, never queued
             return
@@ -160,20 +192,20 @@ def make_handler(allowed: set[str], max_connections: int = MAX_CONNECTIONS):
             return await _refuse(writer, 403, f"cannot reach {target}: {e}")
         writer.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
         await writer.drain()
-        await asyncio.gather(_pipe(reader, up_w), _pipe(up_r, writer))
+        await asyncio.gather(_pipe(reader, up_w, FIRST_BYTE_TIMEOUT_S), _pipe(up_r, writer))
     return handle
 
 
-async def serve(listen: str, allowed: set[str], fd: int | None = None) -> None:
+async def serve(listen: str, allowed: set[str], fd: int | None = None, uids: set[int] | None = None) -> None:
     if fd is not None:
         # systemd's agenti-relay.socket holds the port from boot and hands it
         # over here, so it is never free for another program (audit run 2).
         sock = socket.socket(fileno=fd)
-        server = await asyncio.start_server(make_handler(allowed), sock=sock, limit=MAX_HEADER)
+        server = await asyncio.start_server(make_handler(allowed, uids=uids), sock=sock, limit=MAX_HEADER)
         listen = "%s:%s" % sock.getsockname()[:2]
     else:
         host, port = listen.rsplit(":", 1)
-        server = await asyncio.start_server(make_handler(allowed), host, int(port), limit=MAX_HEADER)
+        server = await asyncio.start_server(make_handler(allowed, uids=uids), host, int(port), limit=MAX_HEADER)
     print(f"agenti relay on {listen}, allowing: {', '.join(sorted(allowed))}", flush=True)
     async with server:
         await server.serve_forever()
@@ -196,7 +228,12 @@ def main(argv=None) -> int:
             ap.error(str(e))
         return 0
     allowed = {x.lower() for x in (a.allow or _conf_allow() or DEFAULT_ALLOW)}
-    asyncio.run(serve(a.listen, allowed, a.fd))
+    try:
+        uids = {0, pwd.getpwnam(RUN_USER).pw_uid}
+    except KeyError:
+        uids = None
+        print(f"no account {RUN_USER!r} here: serving any local account", file=sys.stderr, flush=True)
+    asyncio.run(serve(a.listen, allowed, a.fd, uids))
     return 0
 
 

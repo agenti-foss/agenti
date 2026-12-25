@@ -533,13 +533,11 @@ async def _stream_still_allowed(request: Request, caller: "Caller", user: "str |
     permission, the session (revoked, logged out, disabled) and the dashboard
     ladder are asked again, so a feed stops soon after any of them is taken
     away (audit run 1, F32)."""
-    def check() -> str:
-        try:
-            now = _STREAM_AUTH(request)
-            if now.principal != caller.principal:
-                return "you are signed in as someone else now"
-            _owner(now, user)
-            return ""
-        except HTTPException as e:
-            return str(e.detail)
-    return await asyncio.to_thread(check)
+    try:
+        now = await _STREAM_AUTH(request)
+        if now.principal != caller.principal:
+            return "you are signed in as someone else now"
+        await asyncio.to_thread(_owner, now, user)
+        return ""
+    except HTTPException as e:
+        return str(e.detail)

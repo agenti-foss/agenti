@@ -22,11 +22,21 @@ of these mechanisms, update its entry here.
 - **GUI port, relay, models (run-3 F27 F28 F31 F52 N04 N05 N07):** api/serve.py serves every socket systemd
   hands over (loopback binds hold 127.0.0.1 AND ::1); the GUI port let go = everyone signed out; every run
   unit has AGENTI_RELAY + Requires=agenti-relay.socket (engine/preflight refuse without); relay caps
-  connections, 5 s header wait, LimitNOFILE; `keystore.paired_local_key`; doubly prefixed models refused.
+  connections, 5 s header wait, LimitNOFILE, and serves only the run account and root (`peer_uid`, run 4);
+  a GUI on 0.0.0.0 holds [::] too, which serve.py answers for ::1 only (`guarded`); an upgrade re-binds a socket
+  whose unit changed (`port_held`, read from the kernel); the GUI taking its port back = everyone signed out;
+  uploads are spooled in the API unit's own in-memory, unswapped /tmp; `keystore.paired_local_key`; doubly prefixed models refused.
 - **Web request deadlines (run-3 N01):** the web tier sends its wait + 5 s as `deadline` (1-1800, default
   300) and api_bridge execs the CLI under `timeout --kill-after=5` (the whole process group); after its
   own timeout cli_bridge waits at most `KILL_GRACE_S` for the pipes; `model_registry.list_models` caps the
   whole exchange (2 x timeout), not one read.
+- **What a web command may do (run 4, F21-F24 F82):** `api_bridge` has one row per command: the permission root
+  asks iam for about the verified caller, and whose things it may name (own / ladder / anyone). A command
+  without a row is refused, one about runs must name somebody. A new route needs a row; `test_api_bridge`
+  compares the rows with every recorded route. Changes get at least the default deadline. Free text
+  (`TEXT_OPTIONS`) reaches the CLI in the environment and Python on stdin, never on a command line. A record
+  that names nobody gets `acting_user`, the signed-in person.
+- **Text a run wrote, read back (run 4, F22):** `fsutil.loads`: lone surrogates become U+FFFD, NaN null.
 - **Accounts (run 4):** `iam.credential_state` is taken before a credential check and compared after the
   session, grant or challenge it paid for exists (`require_unchanged`), because a reset can finish while a
   password hash is being verified; every credential change also deletes the account's unspent grants and

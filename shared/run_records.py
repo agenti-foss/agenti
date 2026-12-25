@@ -5,7 +5,7 @@
     python3 run_records.py acknowledge --slot DIR --agent A --by=WHO --via V --group G (--last | --run-id ID) [--json]
     python3 run_records.py inbox-append --file F --kind K --author=A --via V    < BODY
     python3 run_records.py channel-append --channel F --kind K --author=A --via V < BODY
-    python3 run_records.py kickoff --channel F --author=A --via V --team T -- AGENT\tROLE\tTARGET\tCAPS...
+    python3 run_records.py kickoff --channel F --author=A --via V --team T    (stdin: AGENT\tROLE\tTARGET\tCAPS, each ending in NUL)
     python3 run_records.py team-acknowledged-by --team-file F
     python3 run_records.py team-acknowledge --team-file F --team T --by=WHO --group G [--json] -- STOPPED...
     python3 run_records.py promote --src FILE --user U --root DIR [--say-promoted NAME]
@@ -173,7 +173,7 @@ def kickoff(a) -> int:
     as a body for people and a roster/details for the members."""
     import team_channel
     roster, details, bullets = {}, {}, []
-    for item in a.members:
+    for item in filter(None, sys.stdin.read().split("\0")):
         agent, role, target, capf = (item.split("\t") + ["", "", "", ""])[:4]
         title = summary = ""
         try:
@@ -285,7 +285,6 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("kickoff", allow_abbrev=False, help="post a team's project kickoff")
     for f in ("--channel", "--author", "--via", "--team"):
         s.add_argument(f, required=True)
-    s.add_argument("members", nargs="*")
     s = sub.add_parser("team-acknowledged-by", allow_abbrev=False, help="who marked a team complete, if anyone")
     s.add_argument("--team-file", required=True)
     s = sub.add_parser("team-acknowledge", allow_abbrev=False, help="mark a team's project complete")

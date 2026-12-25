@@ -148,7 +148,6 @@ def main(argv=None) -> int:
     d.add_argument("--verb", required=True, choices=("approve", "reject"))
     d.add_argument("--by", required=True)
     d.add_argument("--via", required=True)
-    d.add_argument("--reason", default="")
     d.add_argument("--shown", required=True, help="the hash of the request the person saw")
     for s in (h, w, d):
         s.add_argument("--slot", required=True, type=Path)
@@ -165,7 +164,7 @@ def main(argv=None) -> int:
         elif a.cmd == "show":
             print_pending([{**find(a.slot, a.agent, a.request), "slot": a.slot.name}], a.agent)
         else:
-            print(json.dumps(decide(a.slot, a.agent, a.request, a.verb, by=a.by, via=a.via, reason=a.reason,
+            print(json.dumps(decide(a.slot, a.agent, a.request, a.verb, by=a.by, via=a.via, reason=sys.stdin.read(),
                                     shown=a.shown)))
     except ApprovalError as e:
         print(json.dumps({"error": str(e)}))

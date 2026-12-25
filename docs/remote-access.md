@@ -112,6 +112,10 @@ restart` keeps the port; `sudo agenti gui stop` releases it, so a stop also sign
 everyone out (a cookie collected by whatever took the port meanwhile is worthless),
 and `gui start` and `sudo agenti verify` refuse while any other program listens there.
 
+Bound to every address (the default), the port is held on IPv6 too, but answers there only
+on the machine itself: other computers reach Agenti over IPv4. Bound to one address, it is held on
+that address only.
+
 ## Troubleshooting
 
 | Symptom | Likely cause |

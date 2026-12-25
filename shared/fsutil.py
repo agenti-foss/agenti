@@ -65,6 +65,25 @@ def safe_number(value) -> float:
     return f if math.isfinite(f) else 0.0
 
 
+def _whole(value):
+    if isinstance(value, str):
+        return value.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    if isinstance(value, list):
+        return [_whole(v) for v in value]
+    if isinstance(value, dict):
+        return {_whole(k): _whole(v) for k, v in value.items()}
+    return value
+
+
+def loads(text: str, constant=lambda _: None):
+    """json.loads for text a run had a hand in, as a value that can be written
+    out again: half a character (a lone \\ud83d escape) becomes U+FFFD, NaN and
+    Infinity become null. Each of them once made a dashboard answer 500 until
+    the run was deleted (audit run 4)."""
+    value = json.loads(text, parse_constant=constant)
+    return _whole(value) if "\\ud" in text or "\\uD" in text else value
+
+
 def parse_jsonl(text: str, tail: int | None = None) -> list[dict]:
     """The JSON-object lines of a .jsonl file's text, oldest first. A torn line
     (a crash mid-append) or a line that is valid JSON but not an object (`1`) is
@@ -76,7 +95,7 @@ def parse_jsonl(text: str, tail: int | None = None) -> list[dict]:
     out = []
     for line in lines:
         try:
-            row = json.loads(line)
+            row = loads(line)
         except (ValueError, RecursionError):   # a run writes these: '[' * 200000 too (run 3, F63)
             continue
         if isinstance(row, dict):

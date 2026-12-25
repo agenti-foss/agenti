@@ -220,8 +220,10 @@ else
 fi
 # The package's own scripts never print the setup code (apt keeps their output
 # in term.log, which group adm can read). This script runs outside dpkg and
-# shows it once, as the very last thing, on the installer's own terminal.
+# shows it once, as the very last thing, on the installer's own terminal. Not a
+# terminal (cloud-init, a redirect): that output is a log, so only how to see it.
 next=$(/usr/bin/agenti setup-code --if-needed 2>/dev/null || true)
+[ -t 1 ] || [ -z "$next" ] || next=$(printf '%s\n' "$next" | sed 's|^\( *Setup code: *\).*|\1shown by: sudo agenti setup-code|')
 if [ -n "$next" ]; then
     [ $fancy != 1 ] || next=$(printf '%s' "$next" | sed -e "s|^ *https\{0,1\}://.*|$C$B&$N|" -e "s|^\( *Setup code: *\)\(.*\)|\1$G$B\2$N|")
     printf '%s\n\n' "$next"

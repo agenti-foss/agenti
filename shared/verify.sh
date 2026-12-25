@@ -305,9 +305,8 @@ except c.AuthdError as e:
         rmain=$(systemctl show -p MainPID --value agenti-relay.service 2>/dev/null || echo 0)
         rothers=$(ss -ltnpH "sport = :$rport" 2>/dev/null | grep -vE "pid=(1|$rmain)," || true)
         [[ -z "$rothers" ]] || { fail "another program listens on the relay's port $rport: $rothers"; rc=1; }
-        if [[ ( "$BIND_HOST" == 127.0.0.1 || "$BIND_HOST" == ::1 ) && \
-              ! ( "$listen" == *"127.0.0.1:$BIND_PORT"* && "$listen" == *"[::1]:$BIND_PORT"* ) ]]; then
-            fail "agenti-api.socket holds only one loopback family (listening: ${listen:-nothing}) — another local account could take the other and answer 'localhost'. Fix: sudo dpkg-reconfigure agenti"; rc=1
+        if systemctl is-active --quiet agenti-api.socket && ! port_held "$BIND_HOST" "$BIND_PORT"; then
+            fail "agenti-api.socket does not hold every address it should ($(listen_lines "$BIND_HOST" "$BIND_PORT" | sed -n 's/^ListenStream=//p' | tr '\n' ' ')) — another local account could take the free one and answer 'localhost'. Fix: sudo dpkg-reconfigure agenti"; rc=1
         elif [[ "$listen" == *"$want"* ]]; then
             ok "systemd holds the GUI's port $want (agenti-api.socket), across restarts"
         else

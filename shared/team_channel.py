@@ -18,6 +18,8 @@ import time
 from pathlib import Path
 from typing import Sequence
 
+import fsutil
+
 # ---------------------------------------------------------------------------
 # The multi-agent team channel — the one path an agent has
 # to reach another agent at all, and the operator can always see it.
@@ -128,7 +130,7 @@ def _read_jsonl(path: Path) -> list[dict]:
                 if len(raw) > MAX_LINE_BYTES or not raw.strip():
                     continue
                 try:
-                    entry = json.loads(raw.decode("utf-8"))
+                    entry = fsutil.loads(raw.decode("utf-8"), constant=float)     # a NaN time is judged below
                 except (ValueError, RecursionError):     # incl. UnicodeDecodeError, JSONDecodeError
                     continue
                 if isinstance(entry, dict) and "id" in entry:

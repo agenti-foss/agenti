@@ -108,6 +108,42 @@ check("served on an inherited socket (--fd), the relay works the same",
       r.startswith(b"HTTP/1.1 200") and r.endswith(b"echo:fd"), True)
 relay_port = _saved_port
 
+section("audit run 4: only the accounts that need the relay are served")
+import os  # noqa: E402
+import time  # noqa: E402
+_srv = socket.socket(); _srv.bind(("127.0.0.1", 0)); _srv.listen()
+_cli = socket.create_connection(_srv.getsockname())
+_acc, _peer = _srv.accept()
+check("the kernel says which account is behind a connection",
+      egress_relay.peer_uid(_peer, _acc.getsockname()), os.getuid())
+check("...None for one that does not exist", egress_relay.peer_uid(("127.0.0.1", 1), _srv.getsockname()), None)
+
+
+def relay_for(uids, cap=512):
+    port, lp = free_port(), asyncio.new_event_loop()
+
+    async def run():
+        server = await asyncio.start_server(egress_relay.make_handler({f"localhost:{echo_port}"}, cap, uids), "127.0.0.1", port)
+        async with server:
+            await server.serve_forever()
+    threading.Thread(target=lambda: lp.run_until_complete(run()), daemon=True).start()
+    time.sleep(0.3)
+    return port
+
+
+_req = f"CONNECT localhost:{echo_port} HTTP/1.1\r\n\r\n".encode()
+relay_port = relay_for({os.getuid()})
+check("the run account gets its tunnel", ask(_req).startswith(b"HTTP/1.1 200"), True)
+relay_port = relay_for({os.getuid() + 1}, cap=1)
+try:
+    _r = ask(_req)
+except ConnectionError:
+    _r = b""
+check("another account is closed at once", _r, b"")
+relay_port = _saved_port
+check("the service serves the run account and root only",
+      "uids = {0, pwd.getpwnam(RUN_USER).pw_uid}" in (HERE / "egress_relay.py").read_text(), True)
+
 section("the networks the fence allows = the runner's narrowed scope")
 org = Path(tempfile.mkdtemp()) / "org"
 org.mkdir()

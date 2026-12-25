@@ -178,7 +178,7 @@ from `/proc/<pid>/mountinfo`.
   area) + `routes_common.py` (FastAPI; **every route shells to
   `agenti … --json` via `cli_bridge.py` → `sudo -n api_bridge.py`** (argv as one JSON
   line on stdin; verb allow-list; an agent verb needs an INSTALLED agent's name; secrets
-  to env); it imports no harness code, only iam.py, model_registry.py and help_docs.py
+  to env); it imports no harness code, only iam.py, model_registry.py, help_docs.py and fsutil.py
   (stdlib-only; the `/docs` routes read the world-readable pages in-process), and never touches the
   vault), `rbac.py`, `sessions.py`, `proxytrust.py`. A refusal's stable `code` (iam/authd/CLI
   `die_code`) reaches the browser as `X-Agenti-Code`; pages react to it, never to wording.
