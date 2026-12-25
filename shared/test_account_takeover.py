@@ -12,6 +12,7 @@ Five ways to take over or keep using an account, each now closed:
        their 2FA confinement);
   F38  disabling an account kept its sessions, and re-enabling brought back
        the unused ones;
+  (audit run 4's cases follow, each under its own heading)
   F33  an admin credential could demote another admin without a grant and
        then open their private dashboard; a disabled admin's was open too.
 
@@ -237,6 +238,148 @@ check("the session opened with the password alone is gone (was alive, unconfined
       authenticates(attacker["session_id"]), None)
 
 # ---------------------------------------------------------------------------
+section("audit run 4: credentials that change while they are being checked")
+_real = iam.verify_login
+
+
+def during(change):
+    """The next password check passes, and `change` finishes before its result is used."""
+    def once(*a, **kw):
+        iam.verify_login = _real
+        out = _real(*a, **kw)
+        change()
+        return out
+    iam.verify_login = once
+
+
+iam.add_principal(conn, "race", "user", "test")
+iam.set_principal_password(conn, "race", "old-password-1")
+iam.set_setting(conn, "require-2fa:race", "off")
+LOGIN = {"op": "login", "principal": "race", "password": "old-password-1"}
+during(lambda: iam.set_principal_password(conn, "race", "new-password-1", runtime=rt))
+r = H(LOGIN)
+check("a password changed during the sign-in: no session, and it says to sign in again",
+      (r["ok"], r.get("status"), "sign in again" in r.get("error", ""), sessions("race")), (False, 401, True, 0))
+iam.set_principal_password(conn, "race", "old-password-1", runtime=rt)
+during(lambda: iam.set_principal_active(conn, "race", False, runtime=rt))
+check("...the same for an account disabled meanwhile", (H(LOGIN)["ok"], sessions("race")), (False, 0))
+iam.set_principal_active(conn, "race", True, runtime=rt)
+sid = H(LOGIN)["session_id"]
+
+
+def open_grants(name):
+    return rt.execute("SELECT COUNT(*) FROM action_grants WHERE principal=? AND used_at IS NULL", (name,)).fetchone()[0]
+
+
+during(lambda: iam.set_principal_password(conn, "race", "new-password-1", runtime=rt))
+r = H({"op": "approve_action", "session_id": sid, "password": "old-password-1",
+       "action": {"op": "action-approve", "agent": "exploit", "request_id": "a1b2c3d4",
+                  "options_hash": "f" * 64, "owner": "race", "resource": iam.ORG_RESOURCE}})
+check("...and no approval is left behind", (r["ok"], open_grants("race")), (False, 0))
+
+iam.mint_action_grant(rt, "race", iam.password_change_action("race"))
+iam.mint_webauthn_challenge(rt, purpose="register", principal="race")
+iam.set_principal_password(conn, "race", "third-password-1", runtime=rt)
+check("a password reset also ends open approvals and passkey ceremonies",
+      (open_grants("race"), rt.execute("SELECT COUNT(*) FROM webauthn_challenges WHERE principal='race'").fetchone()[0]),
+      (0, 0))
+
+section("audit run 4: an account waiting for its set-up link takes no factor another way")
+iam.set_setting(conn, "require-2fa:race", "on")
+iam.enroll_totp(conn, "race", rt)
+iam.reset_principal_mfa(conn, rt, "race", "adm")
+cred = ("cred-race-1", "ES256", "x" * 43, "y" * 43, 0)
+g = iam.mint_action_grant(rt, "race", iam.webauthn_register_action("race", *cred))
+check("a passkey approved before the reset is refused",
+      ("set-up link" in (refused(iam.passkey_commit, conn, rt, "race", *cred, "laptop", g) or ""),
+       iam.has_passkey(conn, "race")), (True, False))
+
+section("audit run 4: the last factor of an account that must have one stays")
+pia2 = ("cred-pia-2", "ES256", "x" * 43, "y" * 43, 0)
+check("removing the only passkey is refused",
+      "only second factor" in (refused(iam.remove_own_passkey, conn, rt, "pia", "cred-pia-1") or ""), True)
+g = iam.mint_action_grant(rt, "pia", iam.webauthn_register_action("pia", *pia2))
+iam.passkey_commit(conn, rt, "pia", *pia2, "phone", g)
+check("...allowed with a second passkey", iam.remove_own_passkey(conn, rt, "pia", "cred-pia-2"), True)
+iam.enroll_totp(conn, "pia", rt)
+check("...or with an authenticator app", iam.remove_own_passkey(conn, rt, "pia", "cred-pia-1"), True)
+iam.reset_totp(conn, "pia", rt)
+iam.set_setting(conn, "require-2fa:pia", "off")
+g = iam.mint_action_grant(rt, "pia", iam.webauthn_register_action("pia", *cred))
+iam.passkey_commit(conn, rt, "pia", *cred, "laptop", g)
+check("...or when 2FA is not required", iam.remove_own_passkey(conn, rt, "pia", "cred-race-1"), True)
+
+section("audit run 4: a set-up link from the web takes an approval")
+iam.add_principal(conn, "newop", "user", "test")
+check("no such approval, no link", "no such approval" in (
+    refused(iam.web_enrolment_link, conn, rt, "newop", iam.ORG_RESOURCE, "nope") or ""), True)
+g = iam.mint_action_grant(rt, "adm", iam.ga.principal_op("enrolment-link", "newop", iam.ORG_RESOURCE))
+check("an approval for one account makes no link for another", "does not match" in (
+    refused(iam.web_enrolment_link, conn, rt, "dave", iam.ORG_RESOURCE, g) or ""), True)
+out = iam.web_enrolment_link(conn, rt, "newop", iam.ORG_RESOURCE, g)
+check("...with it, the link is made in the admin's name",
+      (iam.enrolment_token_principal(rt, out["enrolment_token"]), out["approved_by"]), ("newop", "adm"))
+_iam_py = [sys.executable, iam.__file__]
+_p = subprocess.run([*_iam_py, "--actor", iam.API_ACCOUNT, "mint-enrolment-link", "newop"],
+                    capture_output=True, text=True, env=_env)
+check("the web account's bare command is refused", (_p.returncode != 0, "fresh re-authentication" in _p.stderr + _p.stdout),
+      (True, True))
+
+section("audit run 4: a link made with the setup code ends with setup")
+iam.add_principal(conn, "stray", "user", iam.SETUP_ACTOR, role="admin")
+stray = iam.mint_enrolment_token(rt, conn, "stray", iam.SETUP_ACTOR)
+iam.set_principal_password(conn, "adm", "adm-password-1")      # an admin can sign in: setup is done
+s2 = iam.totp_generate_secret()
+check("it no longer sets up an admin", "setup is already done" in (refused(
+    iam.consume_enrolment_token, conn, rt, stray, "stray-password", s2, iam.totp_code(s2)) or ""), True)
+iam.drop_setup_links(rt)
+check("...and is deleted", iam.enrolment_token_principal(rt, stray), None)
+
+section("audit run 4: a rename keeps both two-person rules")
+org = _TMP / "org"
+org.mkdir()
+_real_org, iam.org_dir = iam.org_dir, lambda: org
+iam.add_principal(conn, "ann", "user", "test")
+(org / "engagement.json").write_text(json.dumps({"engagement_id": "e", "updated_by": "ann"}))
+(org / "approval.json").write_text(json.dumps({"approved_by": "ann", "proposed_by": "bob", "digest": "d"}))
+(org / "engagement-pending.json").write_text(json.dumps({"author": "ann", "authors": ["bob", "ann"], "digest": "p"}))
+(org / "approval.json").chmod(0o640)
+iam._rename_in_engagement("ann", "anna")
+doc = {n: json.loads((org / f"{n}.json").read_text()) for n in ("engagement", "approval", "engagement-pending")}
+check("the approver, the saver and the author follow the new name; nothing else changes", doc, {
+    "engagement": {"engagement_id": "e", "updated_by": "anna"},
+    "approval": {"approved_by": "anna", "proposed_by": "bob", "digest": "d"},
+    "engagement-pending": {"author": "anna", "authors": ["bob", "anna"], "digest": "p"}})
+check("...and the file keeps its mode", oct((org / "approval.json").stat().st_mode & 0o777), "0o640")
+(org / "engagement-pending.json").write_text("{half")
+check("a file that cannot be read refuses the rename and puts the others back",
+      ("was not made" in (refused(iam._rename_in_engagement, "anna", "annie") or ""),
+       json.loads((org / "approval.json").read_text())["approved_by"]), (True, "anna"))
+check("...the account keeps its name too", (
+    "was not made" in (refused(iam.rename_principal, conn, rt, "ann", "annie", "adm") or ""),
+    conn.execute("SELECT COUNT(*) FROM principals WHERE name='ann'").fetchone()[0]), (True, 1))
+iam.org_dir = _real_org
+
+section("audit run 4: records and keys cut short")
+hist = _TMP / "cut.jsonl"
+hist.write_text('{"event": "renamed", "na')
+iam._write_jsonl(hist, {"event": "deleted", "name": "gone"})
+check("a record after half a line starts its own line", json.loads(hist.read_text().splitlines()[1])["name"], "gone")
+key = _TMP / "caller.key"
+key.write_bytes(b"")
+check("an empty caller key is never used", "damaged" in (refused(iam.caller_key, False, key) or ""), True)
+check("...authd replaces it with a whole one", (len(iam.caller_key(True, key)), len(iam.caller_key(False, key)),
+                                                oct(key.stat().st_mode & 0o777)), (32, 32, "0o600"))
+
+section("audit run 4: the authorization log prints one harmless line per row")
+r = H({"op": "login", "principal": "x\n2026 allow adm\x1b[2J", "password": "pw"})
+check("a name no account can have is refused like a wrong password", (r["status"], r["error"]), (401, "invalid credentials"))
+check("...and leaves no row", rt.execute("SELECT COUNT(*) FROM authz_log WHERE principal LIKE 'x%'").fetchone()[0], 0)
+iam.log_decision(rt, iam.Decision(False, "adm", "agent:x\nforged\x1b[2J", "org", "no"), "api")
+_p = subprocess.run([*_iam_py, "authz-log", "-n", "1"], capture_output=True, text=True, env=_env)
+check("a permission with a line break and an escape code prints as one line",
+      (len(_p.stdout.splitlines()), "\x1b" in _p.stdout), (2, False))
+
 section("F33: another admin's dashboard stays private")
 check("an active admin's dashboard is private", iam.dashboard_access(conn, "adm", "adm2")["allowed"], False)
 iam.set_principal_active(conn, "adm2", False, runtime=rt)

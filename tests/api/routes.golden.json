@@ -281,28 +281,28 @@
    "principal_history"
   ],
   [
-   "/enrol/{token}",
+   "/enrol/check",
    [
-    "GET"
+    "POST"
    ],
    "check_enrolment"
   ],
   [
-   "/enrol/{token}",
+   "/enrol",
    [
     "POST"
    ],
    "consume_enrolment"
   ],
   [
-   "/password-reset/{token}",
+   "/password-reset/check",
    [
-    "GET"
+    "POST"
    ],
    "check_password_reset"
   ],
   [
-   "/password-reset/{token}",
+   "/password-reset",
    [
     "POST"
    ],
@@ -2774,46 +2774,6 @@
    ],
    "status": 200
   },
-  "GET /enrol/{token}": {
-   "answer": {
-    "agents": [],
-    "csrf": "csrf-route-test",
-    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "entry": {
-     "name": "nmap"
-    },
-    "history": [],
-    "live": {},
-    "models": [],
-    "ok": true,
-    "outputs": [],
-    "principal": "alice",
-    "report_markdown": "# r",
-    "results": [],
-    "rows": [],
-    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "slots": [],
-    "spec": {
-     "name": "webcheck"
-    },
-    "state": "inactive",
-    "teams": [],
-    "text": "",
-    "user": "alice"
-   },
-   "calls": [
-    [
-     "agenti",
-     [
-      "admin",
-      "enrol-check",
-      "tttttttttttttttttttttttttttttttt"
-     ],
-     null
-    ]
-   ],
-   "status": 200
-  },
   "GET /models": {
    "answer": {
     "agents": [],
@@ -2989,46 +2949,6 @@
       "--by",
       "alice",
       "bob"
-     ],
-     null
-    ]
-   ],
-   "status": 200
-  },
-  "GET /password-reset/{token}": {
-   "answer": {
-    "agents": [],
-    "csrf": "csrf-route-test",
-    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "entry": {
-     "name": "nmap"
-    },
-    "history": [],
-    "live": {},
-    "models": [],
-    "ok": true,
-    "outputs": [],
-    "principal": "alice",
-    "report_markdown": "# r",
-    "results": [],
-    "rows": [],
-    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "slots": [],
-    "spec": {
-     "name": "webcheck"
-    },
-    "state": "inactive",
-    "teams": [],
-    "text": "",
-    "user": "alice"
-   },
-   "calls": [
-    [
-     "agenti",
-     [
-      "admin",
-      "password-reset-check",
-      "tttttttttttttttttttttttttttttttt"
      ],
      null
     ]
@@ -4988,11 +4908,28 @@
      }
     ],
     [
+     "authd",
+     "approve_action",
+     {
+      "action": {
+       "op": "enrolment-link",
+       "principal": "bob",
+       "resource": "org"
+      },
+      "addr": "127.0.0.1",
+      "password": "<secret>",
+      "reauth": "<secret>",
+      "session_id": "<secret>",
+      "totp": "<secret>"
+     }
+    ],
+    [
      "agenti",
      [
       "admin",
       "mint-enrolment-link",
-      "bob"
+      "bob",
+      "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
      ],
      null
     ]
@@ -7432,47 +7369,37 @@
    ],
    "status": 403
   },
-  "POST /enrol/{token}": {
+  "POST /enrol": {
    "answer": {
-    "agents": [],
-    "csrf": "csrf-route-test",
-    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "entry": {
-     "name": "nmap"
-    },
-    "history": [],
-    "live": {},
-    "models": [],
-    "ok": true,
-    "outputs": [],
-    "principal": "alice",
-    "report_markdown": "# r",
-    "results": [],
-    "rows": [],
-    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "slots": [],
-    "spec": {
-     "name": "webcheck"
-    },
-    "state": "inactive",
-    "teams": [],
-    "text": "",
-    "user": "alice"
-   },
-   "calls": [
-    [
-     "agenti",
-     [
-      "admin",
-      "enrol-consume",
-      "tttttttttttttttttttttttttttttttt",
-      "--new",
-      "Correct-Horse-Battery-9"
-     ],
-     null
+    "detail": [
+     {
+      "loc": [
+       "body",
+       "token"
+      ],
+      "msg": "String should match pattern '^[A-Za-z0-9_][A-Za-z0-9_-]{15,127}$'",
+      "type": "string_pattern_mismatch"
+     }
     ]
-   ],
-   "status": 200
+   },
+   "calls": [],
+   "status": 422
+  },
+  "POST /enrol/check": {
+   "answer": {
+    "detail": [
+     {
+      "loc": [
+       "body",
+       "token"
+      ],
+      "msg": "String should match pattern '^[A-Za-z0-9_][A-Za-z0-9_-]{15,127}$'",
+      "type": "string_pattern_mismatch"
+     }
+    ]
+   },
+   "calls": [],
+   "status": 422
   },
   "POST /outputs/{principal}/delete": {
    "answer": {
@@ -7519,46 +7446,37 @@
    ],
    "status": 200
   },
-  "POST /password-reset/{token}": {
+  "POST /password-reset": {
    "answer": {
-    "agents": [],
-    "csrf": "csrf-route-test",
-    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "entry": {
-     "name": "nmap"
-    },
-    "history": [],
-    "live": {},
-    "models": [],
-    "ok": true,
-    "outputs": [],
-    "principal": "alice",
-    "report_markdown": "# r",
-    "results": [],
-    "rows": [],
-    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "slots": [],
-    "spec": {
-     "name": "webcheck"
-    },
-    "state": "inactive",
-    "teams": [],
-    "text": "",
-    "user": "alice"
-   },
-   "calls": [
-    [
-     "agenti",
-     [
-      "admin",
-      "password-reset-consume",
-      "tttttttttttttttttttttttttttttttt",
-      "--new=x"
-     ],
-     null
+    "detail": [
+     {
+      "loc": [
+       "body",
+       "token"
+      ],
+      "msg": "String should match pattern '^[A-Za-z0-9_][A-Za-z0-9_-]{15,127}$'",
+      "type": "string_pattern_mismatch"
+     }
     ]
-   ],
-   "status": 200
+   },
+   "calls": [],
+   "status": 422
+  },
+  "POST /password-reset/check": {
+   "answer": {
+    "detail": [
+     {
+      "loc": [
+       "body",
+       "token"
+      ],
+      "msg": "String should match pattern '^[A-Za-z0-9_][A-Za-z0-9_-]{15,127}$'",
+      "type": "string_pattern_mismatch"
+     }
+    ]
+   },
+   "calls": [],
+   "status": 422
   },
   "POST /setup/admin": {
    "answer": {

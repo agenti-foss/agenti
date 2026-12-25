@@ -479,7 +479,8 @@ self password|$VERIFY_CALLER --current wrong --new x|current password is incorre
 create-user|deploy-verify-no-such-user --kind user --role operator --grant=not-a-real-grant|no such approval grant
 disable-user|__deploy_verify_no_such_user__|needs a fresh re-authentication
 disable-user|__deploy_verify_no_such_user__ --grant=not-a-real-grant|no such approval grant
-mint-enrolment-link|__deploy_verify_no_such_user__|no user named
+mint-enrolment-link|__deploy_verify_no_such_user__|needs a fresh re-authentication
+mint-enrolment-link|__deploy_verify_no_such_user__ --grant=not-a-real-grant|no such approval grant
 enrol-check|not-a-real-token|invalid or has expired
 enrol-consume|not-a-real-token --new x|invalid or has expired
 list-users||"name"

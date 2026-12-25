@@ -1,10 +1,10 @@
 // No auth on this page by design — see shared/api/main.py's comment on
-// GET/POST /enrol/{token}. The token itself is the proof; it is
+// POST /enrol/check and /enrol. The token itself is the proof; it is
 // single-use and expires (iam.ENROLMENT_TOKEN_TTL_S), so this page's
 // whole job is to spend it exactly once, checking first so a stale link
 // says so plainly instead of failing opaquely on submit.
 //
-// 2FA: GET /enrol/{token} says whether the
+// 2FA: POST /enrol/check says whether the
 // require-2fa policy applies to this account and hands over a CANDIDATE
 // secret (nothing is stored — the same two-step shape as Settings' own
 // enrol/confirm). The server only commits it when the code typed here
@@ -45,7 +45,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   let info;
   try {
-    info = await Agenti.get(`enrol/${encodeURIComponent(token)}`, { noRedirect: true });
+    info = await Agenti.post("enrol/check", { token }, { noRedirect: true });
   } catch (err) {
     if (err.status === 429) {
       sub.textContent = "Too many tries from this address.";
@@ -108,12 +108,12 @@ document.addEventListener("DOMContentLoaded", async () => {
         : "Enter the 6-digit code from your authenticator app, or tick “Skip 2FA for now”.");
       return;
     }
-    const body = { new: pw.value };
+    const body = { token, new: pw.value };
     if (enrolling) { body.totp_secret = info.totp_secret; body.totp_code = code; }
     const btn = form.querySelector("button[type=submit]");
     btn.disabled = true;
     try {
-      const r = await Agenti.post(`enrol/${encodeURIComponent(token)}`, body, { noRedirect: true });
+      const r = await Agenti.post("enrol", body, { noRedirect: true });
       await pw.saved(info.user);
       form.hidden = true;
       if (reenrol) document.getElementById("enrol-done-msg").textContent = "2FA is set up again. Sign in with your password and a code from the new app.";

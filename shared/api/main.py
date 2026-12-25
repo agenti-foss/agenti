@@ -69,8 +69,9 @@ import routes_teams
 # uvicorn's access log goes to the journal, and an unused enrollment or reset
 # link in it is a working credential (audit run 2, confirmed live): the token
 # part of those paths is blanked before the line is written. The pages' own
-# links carry it after "#", which never reaches the server; a ?token= (a link
-# sent before that, audit run 3 F05) is blanked too.
+# links carry it after "#", which never reaches the server, and the calls in
+# the body (audit run 4): the path form is only a page cached before that. A
+# ?token= (a link sent before the "#", audit run 3 F05) is blanked too.
 _LINK_PATH = re.compile(r"^(/(?:enrol|password-reset)/)[^/?#\s]+")
 # csrf= too: the four browser-made reads (a download link, the live feed) carry
 # the session's second secret in the query, and it never belongs in a log

@@ -27,6 +27,14 @@ of these mechanisms, update its entry here.
   300) and api_bridge execs the CLI under `timeout --kill-after=5` (the whole process group); after its
   own timeout cli_bridge waits at most `KILL_GRACE_S` for the pipes; `model_registry.list_models` caps the
   whole exchange (2 x timeout), not one read.
+- **Accounts (run 4):** `iam.credential_state` is taken before a credential check and compared after the
+  session, grant or challenge it paid for exists (`require_unchanged`), because a reset can finish while a
+  password hash is being verified; every credential change also deletes the account's unspent grants and
+  passkey ceremonies (`_revoke_sessions`). An account waiting for its set-up link takes no factor any other
+  way. The last factor of an account that must have one cannot be removed by its owner. A set-up link from the
+  web takes a grant (`enrolment-link`); one made with the setup code dies when setup is done. Link tokens go in
+  a request's body, never its path. A rename follows into `approval.json`, the pending change and the record
+  (`_rename_in_engagement`), or it is not made: both two-person rules compare names.
 - **Caller identity (run-3 7.2 7.3 F57 F58, decision 6):** authd mints a 60 s caller assertion (HMAC,
   `iam.CALLER_KEY_PATH`, authd 0600) with every authenticate; authorize takes it, never a name; the API
   sends it in the bridge line (`cli_bridge.CALLER`, async rbac deps); `api_bridge` verifies it and binds

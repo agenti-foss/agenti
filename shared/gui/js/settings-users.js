@@ -421,13 +421,19 @@ AgentiSettings.users = function (ctx) {
         Agenti.banner(usersBanner, "ok", `'${disableName}' is disabled (approved by ${r.approved_by}).`);
         await paintUsers();
       } else if (relinkName) {
-        try {
-          const r = await Agenti.post(userUrl(relinkName, "enrolment-link"));
-          const waiting = (usersCache.find((u) => u.name === relinkName) || {}).reenrol;
+        const waiting = (usersCache.find((u) => u.name === relinkName) || {}).reenrol;
+        const r = await Agenti.approvePost(userUrl(relinkName, "enrolment-link"), {}, {
+          title: "New set-up link",
+          description: waiting
+            ? `Make a new link for '${relinkName}' to set 2FA up again. It asks for their password.`
+            : `Make a new link for '${relinkName}'. Whoever opens it sets the account's password, so `
+              + `send it only to them.`,
+        });
+        if (r) {
           showEnrolmentLink(relinkName, r.enrolment_token, waiting
             ? `New one-time link for '${relinkName}' to set 2FA up again (it asks for their password, and any older link stops working). Valid 48h:`
             : `New one-time set-up link for '${relinkName}'. Send it to them — it lets them set their own password (and 2FA) and expires in 48h. Any older link stops working:`);
-        } catch (err) { Agenti.banner(usersBanner, "err", Agenti.errorText(err)); }
+        }
       }
     });
 

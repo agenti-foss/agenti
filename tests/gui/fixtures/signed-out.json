@@ -24,7 +24,7 @@
     "ok": true
    }
   },
-  "GET /enrol/gui-check-link-token-0000000001": {
+  "POST /enrol/check": {
    "status": 200,
    "body": {
     "user": "newbie",
@@ -89,7 +89,7 @@
     ]
    }
   },
-  "GET /password-reset/gui-check-link-token-0000000002": {
+  "POST /password-reset/check": {
    "status": 200,
    "body": {
     "user": "newbie",

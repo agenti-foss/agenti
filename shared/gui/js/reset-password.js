@@ -20,7 +20,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   let info;
   try {
-    info = await Agenti.get(`password-reset/${encodeURIComponent(token)}`, { noRedirect: true });
+    info = await Agenti.post("password-reset/check", { token }, { noRedirect: true });
   } catch (err) {
     sub.textContent = "This link is invalid or has expired.";
     Agenti.banner(banner, "err", "Ask an admin to send you a new one — links are valid for 24 hours and work once.");
@@ -40,8 +40,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const btn = form.querySelector("button[type=submit]");
     btn.disabled = true;
     try {
-      await Agenti.post(`password-reset/${encodeURIComponent(token)}`,
-        { new_password: pw.value }, { noRedirect: true });
+      await Agenti.post("password-reset", { token, new_password: pw.value }, { noRedirect: true });
       await pw.saved(info.user);
       form.hidden = true;
       done.hidden = false;

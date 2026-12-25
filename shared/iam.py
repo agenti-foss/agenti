@@ -911,6 +911,12 @@ def issue_setup_code(runtime, *, renew: bool = False) -> str:
     return code
 
 
+def drop_setup_links(runtime) -> None:
+    """Setup is done: the unused links the setup code made go with it."""
+    runtime.execute("DELETE FROM enrolment_tokens WHERE created_by=? AND used_at IS NULL", (SETUP_ACTOR,))
+    runtime.commit()
+
+
 def clear_setup_code(runtime) -> None:
     runtime.execute("DELETE FROM setup_code")
     runtime.commit()
@@ -1032,14 +1038,26 @@ def caller_key(create: bool = False, path: Path | None = None) -> bytes:
     """The MAC key. authd creates it (0600, its own) at start; root reads it."""
     p = Path(path or CALLER_KEY_PATH)
     try:
-        return p.read_bytes()
+        key = p.read_bytes()
     except FileNotFoundError:
-        if not create:
-            raise CallerAssertionError("the caller key does not exist yet (agenti-authd creates it at start)")
-    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        key = b""
+    if len(key) == 32:
+        return key
+    # Missing, or cut short by a full disk: an empty key would make a MAC
+    # anyone can compute, so it is never used.
+    if not create:
+        raise CallerAssertionError("the caller key is missing or damaged (agenti-authd makes a new one "
+                                   "at start: sudo systemctl restart agenti-authd)")
+    key = secrets.token_bytes(32)
+    tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
+    tmp.unlink(missing_ok=True)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "wb") as f:
-        f.write(secrets.token_bytes(32))
-    return p.read_bytes()
+        f.write(key)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, p)
+    return key
 
 
 def mint_caller_assertion(key: bytes, principal: str, via: str, now: float | None = None) -> str:
@@ -1718,8 +1736,15 @@ def _write_jsonl(path: Path, row: dict, *, mkdir: bool = False, durable: bool = 
     existed = path.is_file()
     if mkdir:
         path.parent.mkdir(parents=True, exist_ok=True)
+    lead = ""
+    if existed and path.stat().st_size:
+        # A half-written last line (a full disk, a power cut) must not swallow
+        # this record too: a lost tombstone gives the name out again.
+        with open(path, "rb") as r:
+            r.seek(-1, os.SEEK_END)
+            lead = "" if r.read(1) == b"\n" else "\n"
     with open(path, "a", encoding="utf-8") as f:
-        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        f.write(lead + json.dumps(row, ensure_ascii=False) + "\n")
         if durable:
             f.flush()
             os.fsync(f.fileno())
@@ -2041,6 +2066,43 @@ def _require_data_mounted(what: str) -> None:
                        f"first (sudo agenti vault unlock), then try again. Nothing was changed.")
 
 
+def _rename_in_engagement(old: str, new: str) -> None:
+    """The live names in the engagement files follow a rename. Both two-person
+    rules compare them with whoever approves or starts now (audit run 4): the
+    approver, the proposer, who saved the record, who wrote a pending change.
+    The history stays as written. All or nothing: raises IAMError."""
+    import engagement_context as ec
+    import engagement_store
+    folder = org_dir()
+    if not folder.is_dir():
+        return
+    done: list[tuple[Path, str]] = []
+    try:
+        with engagement_store._locked(folder):
+            for name in (ec.ORG_ENGAGEMENT_FILENAME, ec.APPROVAL_FILENAME, ec.PENDING_FILENAME):
+                path = folder / name
+                if not path.exists():
+                    continue
+                before = path.read_text(encoding="utf-8")
+                doc = json.loads(before)
+                changed = False
+                for key in ("updated_by", "approved_by", "proposed_by", "author"):
+                    if doc.get(key) == old:
+                        doc[key], changed = new, True
+                if old in (doc.get("authors") or []):
+                    doc["authors"], changed = [new if a == old else a for a in doc["authors"]], True
+                if changed:
+                    _replace_keeping_owner(path, json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
+                    done.append((path, before))
+    except (OSError, ValueError, AttributeError, TypeError) as e:
+        for path, before in done:
+            with contextlib.suppress(OSError):
+                _replace_keeping_owner(path, before)
+        raise IAMError(f"the engagement names {old!r} as an approver or author, and that could not be "
+                       f"changed to {new!r} ({e}), so the rename was not made. See the engagement: "
+                       f"sudo agenti engagement show") from e
+
+
 def _move_runtime_rows(runtime, old: str, new: str) -> None:
     """Moves a renamed account's lockout and 2FA replay state in ONE
     runtime.db transaction, raising on any error. A row already under the new
@@ -2151,8 +2213,14 @@ def rename_principal(conn, runtime, old: str, new: str, actor: str) -> dict:
         conn.rollback()
         raise
     try:
-        conn.commit()
-    except sqlite3.Error:
+        _rename_in_engagement(old, new)
+        try:
+            conn.commit()
+        except sqlite3.Error:
+            _rename_in_engagement(new, old)
+            raise
+    except (IAMError, sqlite3.Error):
+        conn.rollback()
         with contextlib.suppress(IAMError):
             _move_runtime_rows(runtime, new, old)       # put it back: the rename did not happen
         raise
@@ -2376,6 +2444,11 @@ def consume_enrolment_token(conn, runtime, token: str, new_password: str,
         raise IAMError("this enrollment link is invalid or has expired. "
                        "Ask an admin to send a new one.")
     principal = row["principal"]
+    if row["created_by"] == SETUP_ACTOR and not setup_needed(conn):
+        # Whoever held the setup code made this link for an admin account; it
+        # ends with setup (audit run 4).
+        raise IAMError("setup is already done, so this set-up link no longer works. "
+                       "Ask an admin for an account.")
     _refuse_web_link_for_admin(conn, principal, row["created_by"])
     if _awaiting_reenrol(conn, principal):
         return _consume_reenrol_link(conn, runtime, token, principal, new_password,
@@ -2475,10 +2548,37 @@ def revoke_all_sessions(runtime) -> int:
     return n
 
 
+def credential_state(conn, principal: str) -> str:
+    """A fingerprint of everything a sign-in or a re-authentication is checked
+    against. Taken before the check and compared after it is acted on
+    (require_unchanged): a password hash takes long enough to verify that a
+    reset or a disable can finish in between, and its clean-up then runs
+    before the session or grant exists (audit run 4)."""
+    row = conn.execute("SELECT active, role, password_hash, totp_secret FROM principals WHERE name=?",
+                       (principal,)).fetchone()
+    keys = sorted(r["credential_id"] for r in conn.execute(
+        "SELECT credential_id FROM passkeys WHERE principal=?", (principal,)))
+    return hashlib.sha256(json.dumps(
+        [list(row) if row else None, keys, reenrol_required(conn, principal)]).encode()).hexdigest()
+
+
+def require_unchanged(conn, runtime, principal: str, before: str) -> None:
+    """Raises, and ends every session and open approval of the account, when
+    its credentials changed since `before`."""
+    if credential_state(conn, principal) != before:
+        _revoke_sessions(runtime, principal)
+        raise IAMError("this account's sign-in details changed a moment ago, so nothing was approved — "
+                       "sign in again", code="credentials-changed")
+
+
 def _revoke_sessions(runtime, name: str) -> int:
+    """End the account's sessions, and with them its unspent approvals and
+    passkey ceremonies: each was proven with a credential that just changed."""
     if runtime is None:
         return 0
     try:
+        runtime.execute("DELETE FROM action_grants WHERE principal=? AND used_at IS NULL", (name,))
+        runtime.execute("DELETE FROM webauthn_challenges WHERE principal=? AND used_at IS NULL", (name,))
         n = runtime.execute("DELETE FROM sessions WHERE principal=?", (name,)).rowcount
         runtime.commit()
         return n
@@ -3217,6 +3317,16 @@ def web_disable_principal(conn, runtime, name: str, resource: str, grant_id: str
     return {"principal": name, "active": False, "approved_by": approver, "sessions_revoked": n}
 
 
+def web_enrolment_link(conn, runtime, name: str, resource: str, grant_id: str) -> dict:
+    """A new set-up link from the web. Whoever opens it sets the account's
+    first password, so it is never a plain web action (audit run 4): the
+    single-use grant every other account change takes."""
+    action = ga.principal_op("enrolment-link", name, resource)
+    approver = _consume_admin_grant(conn, runtime, grant_id, action, resource, named=True)
+    return {"principal": name, "approved_by": approver,
+            "enrolment_token": mint_enrolment_token(runtime, conn, name, approver)}
+
+
 def web_enable_principal(conn, runtime, name: str, resource: str, grant_id: str) -> dict:
     """Re-enable a disabled account, grant-gated like rename/delete. Enabling
     RESTORES authority (whatever role the account kept), so
@@ -3367,6 +3477,8 @@ def passkey_commit(conn, runtime, principal: str, credential_id: str, alg: str, 
     shape precisely: the grant is what makes an API-reachable identity write
     safe, not anything the API itself asserts."""
     _require_principal(conn, principal)
+    if reenrol_required(conn, principal):
+        raise IAMError(REENROL_REASON)
     action = webauthn_register_action(principal, credential_id, alg, x, y, sign_count)
     approver = consume_action_grant(runtime, grant_id, action)
     if approver != principal:
@@ -3408,6 +3520,14 @@ def remove_own_passkey(conn, runtime, principal: str, credential_id: str) -> boo
                        (credential_id, principal)).fetchone()
     if row is None:
         return False
+    # The last factor of an account that must have one: without it, whoever
+    # knows the password could add their own first (audit run 4).
+    others = conn.execute("SELECT 1 FROM passkeys WHERE principal=? AND credential_id<>? LIMIT 1",
+                          (principal, credential_id)).fetchone()
+    totp = conn.execute("SELECT totp_secret FROM principals WHERE name=?", (principal,)).fetchone()[0]
+    if not others and not totp and two_factor_required(conn, principal)[0]:
+        raise IAMError("this is your only second factor, and 2FA is required for this account: add "
+                       "another passkey or an authenticator app first, then remove this one")
     conn.execute("DELETE FROM passkeys WHERE credential_id=?", (credential_id,))
     conn.commit()
     _runtime_best_effort(runtime, [("DELETE FROM passkey_state WHERE credential_id=?", (credential_id,))])

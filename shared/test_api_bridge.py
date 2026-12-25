@@ -326,6 +326,8 @@ _gui = HERE / "gui" / "js"
 _link_js = "\n".join((_gui / f).read_text() for f in ("settings-users.js", "setup.js"))
 check("the GUI hands out links with the token after '#' (never sent to the server)",
       ("?token=" in _link_js, _link_js.count("Agenti.linkUrl(") >= 4), (False, True))
+check("no route takes a link token in its path (audit run 4: a proxy's log keeps paths)",
+      [ln for ln in _src.splitlines() if "@router." in ln and "{token}" in ln], [])
 check("the link pages read it from there", all("Agenti.linkToken()" in (_gui / f).read_text()
                                                for f in ("enrol.js", "reset-password.js")), True)
 
@@ -344,7 +346,8 @@ check("422s keep only loc/msg/type (FastAPI's default echoes the input)",
 try:   # the real thing, where FastAPI is installed (the Pi; CI has no FastAPI)
     from fastapi.testclient import TestClient
     import main as _main  # noqa: E402
-    _r = TestClient(_main.app).post("/enrol/abcdefghijklmnopqrstuvwxyz012345", json={"new": "-Secret-Passw0rd"})
+    _r = TestClient(_main.app).post(
+        "/enrol", json={"token": "abcdefghijklmnopqrstuvwxyz012345", "new": "-Secret-Passw0rd"})
     check("a live 422 does not contain the password", (_r.status_code, "Secret" in _r.text), (422, False))
 except ImportError:
     print("  [skip] FastAPI is not installed here: the source checks above stand in")

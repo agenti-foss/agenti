@@ -223,6 +223,15 @@ def _reprove(conn, runtime, principal: str, *, password: str, totp: str, reauth:
         raise AuthError(403, str(e))
 
 
+def _still_the_same(conn, runtime, principal: str, before: str) -> None:
+    """Right after a session, grant or challenge was made: refuse it when the
+    credential it was proven with changed meanwhile (iam.require_unchanged)."""
+    try:
+        iam.require_unchanged(conn, runtime, principal, before)
+    except iam.IAMError as e:
+        raise AuthError(401, str(e))
+
+
 def _client_challenge(client_data_json: bytes) -> str:
     """The challenge a WebAuthn ceremony signed, from its clientDataJSON.
     Raises ValueError (UnicodeDecodeError is one) when there is none."""
@@ -403,12 +412,17 @@ class Service:
         principal = _str(req, "principal", MAX_NAME)
         password = _str(req, "password", MAX_SECRET)
         addr = _str(req, "addr", MAX_NAME, required=False)
+        if not iam.NAME_RE.match(principal):
+            # Never a real account: nothing is counted or logged under it.
+            raise AuthError(401, "invalid credentials")
         with self._stores() as (conn, rt):
             purge_expired(rt)
+            before = iam.credential_state(conn, principal)
             result = iam.verify_login(conn, rt, principal, password, addr=addr)
             if not result.ok:
                 raise _login_refusal(result)
             sess = create_session(rt, result.principal, pending_totp=result.totp_required)
+            _still_the_same(conn, rt, principal, before)
             return {"principal": result.principal,
                     "totp_required": result.totp_required,
                     # No second factor enrolled, under a policy that requires
@@ -429,10 +443,12 @@ class Service:
             sess = lookup_session(rt, sid)
             if sess is None or not sess["pending"]:
                 raise AuthError(401, "no pending login — POST /auth/login first")
+            before = iam.credential_state(conn, sess["principal"])
             result = iam.verify_second_factor(conn, rt, sess["principal"], code, addr=addr)
             if not result.ok:
                 raise _login_refusal(result)
             new = rotate_session(rt, sid)
+            _still_the_same(conn, rt, sess["principal"], before)
             return {"principal": new["principal"], "session_id": new["session_id"],
                     "csrf": new["csrf"], "note": result.reason}
 
@@ -527,7 +543,7 @@ class Service:
     # ops, and agent:chat (the run's own owner) for action-approve/reject.
     GRANT_OPS = ("create-user", "engagement-set", "engagement-approve",
                  "engagement-approve-pending", "engagement-reject-pending", "engagement-withdraw-pending",
-                 "bind", "rename-principal", "delete-principal", "enable-principal", "disable-principal",
+                 "bind", "rename-principal", "delete-principal", "enable-principal", "disable-principal", "enrolment-link",
                  "reset-password", "reset-mfa",
                  "edit-context", "build-agent", "remove-agent", "update-agent", "edit-catalog",
                  "action-approve", "action-reject", "vault-enable", "vault-unlock", "set-api-key",
@@ -750,9 +766,11 @@ class Service:
                 raise AuthError(403, "set up two-factor authentication first (Settings → "
                                      "Security): this account has no second factor yet, "
                                      "so it cannot approve anything")
+            before = iam.credential_state(conn, sess["principal"])
             _reprove(conn, rt, sess["principal"], password=password, totp=totp, reauth=reauth,
                      addr=addr)
             gid = iam.mint_action_grant(rt, sess["principal"], clean)
+            _still_the_same(conn, rt, sess["principal"], before)
             return {"grant": gid, "approved_by": sess["principal"],
                     "expires_in": iam.ACTION_GRANT_TTL_S}
 
@@ -796,6 +814,7 @@ class Service:
         with self._stores() as (conn, rt):
             _require_webauthn_configured(conn)
             principal = _live_session(rt, sid)["principal"]
+            before = iam.credential_state(conn, principal)
             fail_msg = "could not verify this passkey — try again, or use your password and 2FA code"
             row = conn.execute(
                 "SELECT principal, pubkey_x, pubkey_y FROM passkeys WHERE credential_id=?",
@@ -820,7 +839,9 @@ class Service:
                                 authenticator_data, signature)
             except webauthn_lite.WebAuthnError:
                 raise AuthError(403, fail_msg)
-            return {"reauth": iam.mint_reauth_token(rt, principal), "expires_in": iam.ACTION_GRANT_TTL_S}
+            token = iam.mint_reauth_token(rt, principal)
+            _still_the_same(conn, rt, principal, before)
+            return {"reauth": token, "expires_in": iam.ACTION_GRANT_TTL_S}
 
     def op_dashboard_access(self, req: dict) -> dict:
         """May `viewer` act on `target`'s runs (runs are private to their
@@ -902,10 +923,12 @@ class Service:
         with self._stores() as (conn, rt):
             _require_webauthn_configured(conn)
             sess = _live_session(rt, sid)
+            before = iam.credential_state(conn, sess["principal"])
             _reprove(conn, rt, sess["principal"], password=password, totp=totp, reauth=reauth,
                      addr=addr)
             challenge = iam.mint_webauthn_challenge(rt, purpose="register",
                                                     principal=sess["principal"])
+            _still_the_same(conn, rt, sess["principal"], before)
             user_id = webauthn_lite.b64url_encode(sess["principal"].encode("utf-8"))
             return {
                 "challenge": challenge,
@@ -948,6 +971,7 @@ class Service:
         with self._stores() as (conn, rt):
             _require_webauthn_configured(conn)
             sess = _live_session(rt, sid)
+            before = iam.credential_state(conn, sess["principal"])
             try:
                 challenge_b64 = _client_challenge(client_data_json)
             except (ValueError, UnicodeDecodeError) as e:
@@ -970,6 +994,7 @@ class Service:
             action = iam.webauthn_register_action(sess["principal"], stored_id, result["alg"],
                                                   stored_x, stored_y, result["sign_count"])
             gid = iam.mint_action_grant(rt, sess["principal"], action)
+            _still_the_same(conn, rt, sess["principal"], before)
             return {"credential_id": stored_id, "alg": result["alg"], "x": stored_x, "y": stored_y,
                     "sign_count": result["sign_count"], "name": name, "grant": gid}
 
@@ -1038,6 +1063,7 @@ class Service:
                 iam.record_address_failure(rt, addr)
                 raise AuthError(401, fail_msg)
             principal = row["principal"]
+            before = iam.credential_state(conn, principal)
             prow = conn.execute("SELECT active FROM principals WHERE name=?",
                                 (principal,)).fetchone()
             if prow is None or not prow["active"]:
@@ -1051,6 +1077,7 @@ class Service:
                 raise AuthError(401, fail_msg)
             iam.clear_address_failures(rt, addr)
             sess = create_session(rt, principal, pending_totp=False)
+            _still_the_same(conn, rt, principal, before)
             return {"principal": principal, "session_id": sess["session_id"],
                     "csrf": sess["csrf"], "mfa_setup_required": iam.mfa_setup_required(conn, principal)}
 

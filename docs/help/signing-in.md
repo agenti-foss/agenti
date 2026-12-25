@@ -46,7 +46,8 @@ the reset gives them a **one-time link** to send you (valid 48 hours). Open it, 
 current password (it stays the same) and set up an authenticator app; then sign
 in as usual. Until you use the link, your password alone does not sign you in:
 otherwise someone who knew it could set up their own 2FA on your account first.
-Link expired? Ask for a new one (Settings → Users → *New set-up link*).
+Link expired? Ask an admin for a new one (Settings → Users → *New set-up link*; they
+confirm it's them first, because whoever opens a link sets the password).
 
 **My set-up link stopped working.** A link works once and for 48 hours. It also
 ends when an admin sends a newer one, or disables the account. Ask an admin for a
@@ -83,7 +84,9 @@ one (first-time set-up, a reset link, and Settings → Security).
 |---|---|---|
 | "Too many attempts — this account is temporarily locked." | Several wrong passwords or codes in a row. Signing in with the right password again does not reset the count; only a complete sign-in does. | Wait 15 minutes, then try again. The lock clears on its own. |
 | "this account's second factor is a passkey…" | Your account has a passkey and no code app, so the password alone is not a sign-in. | Use *Sign in with a passkey* (or the passkey button in a confirm popup). Lost it? An admin can reset your 2FA. |
-| "…is an admin, and a link for an admin cannot come from the web tier on its own" | Resending a set-up link from Settings → Users works for operators. For an admin account the link is made at the server, so the web tier alone can never choose an admin's first password. (Creating a new admin in Settings → Users still gives you its link, after you confirm it's you.) | At the server: `sudo agenti admin mint-enrolment-link <name>` |
+| "this is your only second factor, and 2FA is required for this account" | Without it, anyone who knew your password could add their own authenticator first. | Add another passkey or an authenticator app, then remove this one. |
+| "this account's sign-in details changed a moment ago" | Your password, 2FA or role changed while you were signing in or confirming something. | Sign in again with the new details. |
+| "setup is already done, so this set-up link no longer works" | The link was made during first-run setup, which has since been finished. | Ask an admin for an account. |
 | "an admin reset this account's two-factor authentication, so the password alone is not enough" | Your 2FA was reset and 2FA is required for your account. | Open the one-time link your admin sent, type your password and set up an authenticator app. No link, or it expired? Ask an admin for a new one. |
 | "that is not this account's current password" (on a set-up link) | The link that sets 2FA up again checks your existing password; it never changes it. | Type the password you sign in with. Forgot it too? Ask an admin to reset the password as well. |
 | "too many link attempts from this address" | An enrollment or password-reset link was tried many times from your address in a few minutes. | Wait five minutes, then open the link again. |

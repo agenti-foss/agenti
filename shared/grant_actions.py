@@ -43,7 +43,7 @@ def rename_principal(principal: str, new_name: str, resource: str) -> dict:
 
 
 def principal_op(op: str, principal: str, resource: str) -> dict:
-    """delete-principal, disable-principal, enable-principal."""
+    """delete-principal, disable-principal, enable-principal, enrolment-link."""
     return {"op": op, "principal": principal, "resource": resource}
 
 

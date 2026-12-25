@@ -90,10 +90,14 @@ def disable_principal(name: PrincipalName, body: ReauthRequest, request: Request
 
 
 @router.post("/admin/users/{name}/enrolment-link")
-def reissue_enrolment_link(name: PrincipalName,
+def reissue_enrolment_link(name: PrincipalName, body: ReauthRequest, request: Request,
                            caller: Caller = Depends(require("iam:manage"))) -> dict:
-    """For a principal whose original link expired before they used it."""
-    return _call("admin", "mint-enrolment-link", name)
+    """For a principal whose original link expired before they used it. The
+    link sets the account's first password, so it takes a fresh check."""
+    sid = _session_for_approval(request, caller, "Making a set-up link",
+                                f"sudo agenti admin mint-enrolment-link {name}")
+    g = _approve(sid, body, {"op": "enrolment-link", "principal": name}, request)
+    return _call("admin", "mint-enrolment-link", name, f"--grant={g['grant']}")
 
 
 # ---------------------------------------------------------------------------
@@ -245,7 +249,8 @@ def principal_history(caller: Caller = Depends(require("iam:read"))) -> list:
 
 
 # ---------------------------------------------------------------------------
-# Enrollment link consumption — the ONE pair of routes in this file with no
+# Enrollment link consumption — the token travels in the body, never in the
+# path: a reverse proxy's log keeps paths (audit run 4). These have no
 # `Depends(authenticated())` / `Depends(require(...))` at all, and that is
 # deliberate, not an oversight: the entire point is letting someone who does
 # not have an account yet set their first password. What stands in for
@@ -258,21 +263,25 @@ def principal_history(caller: Caller = Depends(require("iam:read"))) -> list:
 # holding a credential or an API key. A new admin made from the web gets its
 # link under the approving admin's name, through create-user's grant.
 # ---------------------------------------------------------------------------
-@router.get("/enrol/{token}")
-def check_enrolment(token: LinkToken, request: Request) -> dict:
+class LinkRequest(BaseModel):
+    token: LinkToken
+
+
+@router.post("/enrol/check")
+def check_enrolment(body: LinkRequest, request: Request) -> dict:
     with _LinkGate(request):
-        return _call("admin", "enrol-check", token)
+        return _call("admin", "enrol-check", body.token)
 
 
-class ConsumeEnrolmentRequest(BaseModel):
+class ConsumeEnrolmentRequest(LinkRequest):
     new: ArgValue
     totp_secret: Optional[ArgValue] = None
     totp_code: Optional[ArgValue] = None
 
 
-@router.post("/enrol/{token}")
-def consume_enrolment(token: LinkToken, body: ConsumeEnrolmentRequest, request: Request) -> dict:
-    args = ["admin", "enrol-consume", token, "--new", body.new]
+@router.post("/enrol")
+def consume_enrolment(body: ConsumeEnrolmentRequest, request: Request) -> dict:
+    args = ["admin", "enrol-consume", body.token, "--new", body.new]
     if body.totp_secret and body.totp_code:
         args += ["--totp-secret", body.totp_secret, "--totp-code", body.totp_code]
     with _LinkGate(request):
@@ -281,25 +290,24 @@ def consume_enrolment(token: LinkToken, body: ConsumeEnrolmentRequest, request: 
 
 # ---------------------------------------------------------------------------
 # Password reset link consumption — the SAME "no auth on this route at all,
-# on purpose" shape as /enrol/{token} above, for the opposite case: an
+# on purpose" shape as /enrol above, for the opposite case: an
 # already-enrolled account whose admin chose "send a one-time link" (see
 # iam.mint_password_reset_link). The token itself is the credential, same
 # entropy/single-use/short-TTL (iam.PASSWORD_RESET_TOKEN_TTL_S) reasoning.
 # Resets ONLY the password — never 2FA/passkeys, which stay a separate,
 # always-authenticated admin action (reset-mfa above).
 # ---------------------------------------------------------------------------
-@router.get("/password-reset/{token}")
-def check_password_reset(token: LinkToken, request: Request) -> dict:
+@router.post("/password-reset/check")
+def check_password_reset(body: LinkRequest, request: Request) -> dict:
     with _LinkGate(request):
-        return _call("admin", "password-reset-check", token)
+        return _call("admin", "password-reset-check", body.token)
 
 
-class ConsumePasswordResetRequest(BaseModel):
+class ConsumePasswordResetRequest(LinkRequest):
     new_password: ArgValue
 
 
-@router.post("/password-reset/{token}")
-def consume_password_reset(token: LinkToken, body: ConsumePasswordResetRequest,
-                           request: Request) -> dict:
+@router.post("/password-reset")
+def consume_password_reset(body: ConsumePasswordResetRequest, request: Request) -> dict:
     with _LinkGate(request):
-        return _call("admin", "password-reset-consume", token, f"--new={body.new_password}")
+        return _call("admin", "password-reset-consume", body.token, f"--new={body.new_password}")

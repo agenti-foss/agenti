@@ -28,6 +28,7 @@ from iam import (
     PASSWORD_RESET_TOKEN_TTL_S,
     PERMISSIONS,
     PRINCIPAL_HISTORY_PATH,
+    REENROL_REASON,
     SECOND_APPROVER_POLICY_KEY,
     TWO_FACTOR_POLICY_KEY,
     WEBAUTHN_ENABLED_KEY,
@@ -44,9 +45,11 @@ from iam import (
     consume_action_grant,
     consume_enrolment_token,
     consume_password_reset_token,
+    credential_state,
     context_text_sha256,
     dashboard_access,
     delete_outputs,
+    drop_setup_links,
     engagement_approvers,
     enroll_totp,
     enrolment_token_principal,
@@ -75,6 +78,7 @@ from iam import (
     setup_code_file,
     _mark_reenrol,
     reenrol_required,
+    require_unchanged,
     resolve_env_args,
     resolve_output_path,
     revoke_key,
@@ -105,6 +109,7 @@ from iam import (
     web_delete_principal,
     web_disable_principal,
     web_enable_principal,
+    web_enrolment_link,
     web_mint_password_reset_link,
     web_rename_principal,
     web_reset_principal_mfa,
@@ -150,6 +155,7 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
     import json as _json
 
     from cli_text import JsonAwareArgumentParser as _JsonAwareArgumentParser
+    from cli_text import inert
 
     # The parser is built for the ONE command asked for (the other 60-odd
     # subparsers cost most of an admin call's time on the Pi); anything less
@@ -368,6 +374,8 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
                     "for an existing user with no password yet (e.g. a link "
                     "that expired before they used it)")
             q.add_argument("name")
+            q.add_argument("--grant", help="from the web (required there): the re-authenticated "
+                                           "approval (op enrolment-link) for exactly this account")
 
         # ---- rename/delete a user: grant-gated ONLY, with no grant-less root form
         # (a rename re-points an identity every record refers to; a delete is
@@ -822,9 +830,11 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
             # Every subcommand needs runtime.db (reauthenticate_self checks
             # lockout state and TOTP replay, even for mfa-start).
             with runtime_store(rt_hint) as rt:
+                before = credential_state(conn, a.name)
                 if a.sub == "password-start":
                     _self_reauth(conn, rt, a)
                     gid = mint_action_grant(rt, a.name, password_change_action(a.name))
+                    require_unchanged(conn, rt, a.name, before)
                     return emit({"principal": a.name, "grant": gid,
                                  "expires_in": ACTION_GRANT_TTL_S},
                                 [f"  ✓ confirmed it's you. Within {ACTION_GRANT_TTL_S}s run:",
@@ -854,6 +864,7 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
                     # be refused as already used).
                     gid = mint_action_grant(rt, a.name, {"op": "mfa-confirm",
                                                          "principal": a.name, "secret": secret})
+                    require_unchanged(conn, rt, a.name, before)
                     # The page gets the QR code to draw and the secret to copy.
                     return emit({"principal": a.name, "secret": secret,
                                 "qr_modules": _qr_modules(_uri),
@@ -863,6 +874,8 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
                                 f"confirm with a code it generates (within {ACTION_GRANT_TTL_S}s)"])
 
                 if a.sub == "mfa-confirm":
+                    if reenrol_required(conn, a.name):
+                        raise IAMError(REENROL_REASON)
                     action = {"op": "mfa-confirm", "principal": a.name, "secret": a.secret}
                     approver = consume_action_grant(rt, a.grant, action)
                     if approver != a.name:
@@ -1143,9 +1156,15 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
             return approved(web_approve_context_edit, action)
 
         if a.cmd == "mint-enrolment-link":
+            if a.actor == API_ACCOUNT and not a.grant:
+                raise IAMError("a set-up link from the web needs a fresh re-authentication (an approval "
+                               "grant): none was made. Use New set-up link in Settings → Users, which "
+                               "asks for your password and 2FA code.")
             with runtime_store() as rt:
-                link = mint_enrolment_token(rt, conn, a.name, a.actor)
-            return emit({"principal": a.name, "enrolment_token": link},
+                out = (web_enrolment_link(conn, rt, a.name, ORG_RESOURCE, a.grant) if a.grant else
+                       {"principal": a.name, "enrolment_token": mint_enrolment_token(rt, conn, a.name, a.actor)})
+            link = out["enrolment_token"]
+            return emit(out,
                         [f"  ONE-TIME ENROLLMENT LINK (shown once, valid "
                          f"{ENROLMENT_TOKEN_TTL_S // 3600}h): {link}"])
 
@@ -1180,6 +1199,7 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
                                                            a.totp_secret, a.totp_code)
                 if not setup_needed(conn):
                     clear_setup_code(rt)
+                    drop_setup_links(rt)
             return emit({"principal": principal, "enrolled": True, "reenrol": reenrol,
                          "totp_enrolled": bool(codes), "recovery_codes": codes},
                         [f"  ✓ 2FA is set up again for '{principal}' — sign in with your "
@@ -1412,8 +1432,8 @@ def main() -> int:  # pragma: no cover - exercised via the CLI
                      "via": r["via"], "attempts": r["attempts"]} for r in rows]
             return emit(data, ["authorization decisions (newest first):"] + [
                 f"  {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(d['ts']))} "
-                f"{d['decision']:<5} {str(d['principal']):<16} "
-                f"{str(d['permission']):<18} {d['resource']}"
+                f"{d['decision']:<5} {inert(d['principal']):<16} "
+                f"{inert(d['permission']):<18} {inert(d['resource'])}"
                 + (f"  ({d['attempts']} attempts in this minute)" if d["attempts"] > 1 else "")
                 for d in data])
 
