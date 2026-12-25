@@ -303,6 +303,18 @@
    "path": "shared/private_net.py",
    "line": "os.chmod(d / \"info.json\", 0o640)",
    "reason": "The private network's info (interface, its 198.18.x addresses, the run's scope networks): root-written, readable by agenti-run, which reads the inside address from it to keep the network awake. Nothing secret; the scope is already in the run's own root-owned markers."
+  },
+  {
+   "rule": "py/overly-permissive-file",
+   "path": "shared/capture_helper.py",
+   "line": "os.chmod(tmp, 0o644)",
+   "reason": "The rule root writes for one run's packet captures (which networks, payloads or not, the last day), read by the throwaway account that captures and has no group of its own. It holds no secret: the run's networks are what systemctl shows any local account anyway. Root owns the file and its folder, so nobody else can change it."
+  },
+  {
+   "rule": "py/bind-socket-all-network-interfaces",
+   "path": "shared/test_api_bridge.py",
+   "line": "s.bind((addr, 0))",
+   "reason": "A test: it holds a free port on 0.0.0.0 and [::] for a moment to prove that a GUI on every IPv4 address answers IPv6 from this machine alone (audit run 4, F30). Nothing is served from it."
   }
  ]
 }

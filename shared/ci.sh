@@ -152,6 +152,8 @@ run_tests() {
             sed 's/^[[:space:]]*/        /' <<<"$missed"
         else
             bad=$((bad + 1)); fail "$t (exit $rc)"
+            grep -A3 'FAIL\]' "$out_dir/$(basename "$t").out" | head -40 | sed 's/^/        /'
+            echo "        ... the end of its output:"
             tail -25 "$out_dir/$(basename "$t").out" | sed 's/^/        /'
         fi
     done

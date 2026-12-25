@@ -209,10 +209,11 @@ else:
               so.warnings_only(console), "")
         events = [json.loads(ln) for ln in (outp / "eve.json").read_text().splitlines() if ln.strip()]
         kinds = sorted({e["event_type"] for e in events})
-        # Suricata 8 logs DNS as version 3: the names are in a "queries" list.
+        # Suricata 8 (Kali) logs DNS as version 3: a "request" with its names in a "queries"
+        # list; Suricata 7 (Ubuntu, so CI) as version 2: a "query" with one name.
         check("eve.json holds a DNS request event naming the query", any(
-            e["event_type"] == "dns" and e["dns"].get("type") == "request"
-            and any(q.get("rrname") == "example.com" for q in e["dns"].get("queries", []))
+            e["event_type"] == "dns" and e["dns"].get("type") in ("request", "query")
+            and any(q.get("rrname") == "example.com" for q in e["dns"].get("queries", [e["dns"]]))
             for e in events), True)
         check("...and a flow record", "flow" in kinds, True)
         summary = so.summarize(outp / "eve.json", console=console, rules_note="test")

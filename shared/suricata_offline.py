@@ -125,8 +125,9 @@ def harvest(logdir: Path, dest: Path, stem: str) -> dict[str, Path]:
 
 def warnings_only(console: str) -> str:
     """Suricata prints a line per thing it does ("i: ...") — on STDOUT, not
-    stderr. Only its warnings and errors are worth a model's attention."""
-    return "\n".join(ln for ln in console.splitlines() if re.match(r"^[WEC]: ", ln)).strip()
+    stderr. Only its warnings and errors are worth a model's attention; that the
+    sandbox shows no memory layout (Suricata 7's "hugepages") is not one of them."""
+    return "\n".join(ln for ln in console.splitlines() if re.match(r"^[WEC]: (?!hugepages: )", ln)).strip()
 
 
 def _packets_read(console: str) -> str | None:
