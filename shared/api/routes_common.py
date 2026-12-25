@@ -354,7 +354,8 @@ def _docx_bytes(md: str, title: str) -> bytes:
                                                     "try again in a moment.")
     try:
         proc = subprocess.run([sys.executable, "-I", report_docx.__file__],
-                              input=json.dumps({"markdown": md, "title": title, "creator": "Agenti"}).encode(),
+                              input=json.dumps({"markdown": md, "title": title, "creator": "Agenti"},      # as UTF-8: an escape is 3 times
+                                               ensure_ascii=False).encode("utf-8", "replace"),        # as long as an accented letter
                               capture_output=True, timeout=DOCX_WALL_SECONDS, env={})
     except subprocess.TimeoutExpired:
         raise HTTPException(status_code=503, detail="this report took too long to turn into a Word document. "

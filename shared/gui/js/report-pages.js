@@ -146,7 +146,7 @@ const AgentiReport = (() => {
 
     // `back`: the browser's Back or Forward, which returns to where the page was left.
     function show(key, { scroll = true, back: returning = false } = {}) {
-      const page = pages.find((p) => p.key === key) || pages[0];
+      const page = [...pages].reverse().find((p) => p.key === key) || pages[0];      // Agenti's own page comes last
       if (current && body) current.top = body.scrollTop;
       current = page;
       pages.forEach((p) => p.box.classList.toggle("rp-off", p !== page));

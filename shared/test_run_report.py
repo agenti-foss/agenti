@@ -266,6 +266,106 @@ md = rr.compose(HEADER, "## Findings\n\nText only.", body=BODY, footer="x")
 check("nothing recorded: the agent's words are the findings, under one heading", (md.count("## Findings"), "Text only." in md, "## Summary" in md), (1, True, False))
 check("nothing at all: said plainly", "did not reach a summary" in rr.compose(HEADER, None, footer="x"))
 
+print("audit run 4: the summary cannot leave its section, by any white space a reader knows")
+import re  # noqa: E402
+ODD = [chr(c) for c in (0x0b, 0x0c, 0x0d, 0x1c, 0x1f, 0x85, 0xa0, 0x1680, 0x2003, 0x2028, 0x202f, 0x3000, 0xfeff)]
+fresh()
+for i in (1, 2):
+    rr.absorb_scan("nmap -sV 10.0.0.0/30", f"Nmap scan report for 10.0.0.{i}\nHost is up.\nPORT STATE SERVICE\n22/tcp open ssh\n")
+
+
+def headings(text):
+    return [(b.level, b.text) for b in docx.parse_blocks(text) if b.kind == "heading"]
+
+
+plain = headings(rr.compose(HEADER, "All fine.", footer="x"))
+bad = []
+for w in ODD + [" ", "\t"]:
+    for text in (f"#{w}Device 10.0.0.1", f"##{w}Run details\nx", f"```{w}\n#{w}Device 10.0.0.1", f"- a\n  {w}```\n# Device 10.0.0.1",
+                 f"{w}```\n```\n# Device 10.0.0.1", f"| a |\n|---|\n| b |{w}```\n# Device 10.0.0.1"):
+        got = headings(rr.compose(HEADER, text, footer="x"))
+        if [h for h in got if h[0] < 3] != [h for h in plain if h[0] < 3]:
+            bad.append((text, got))
+check("no page or section is forged, whatever white space follows the #", bad, [])
+fresh()
+for w in ODD:
+    got = [h for h in headings(rr.compose(HEADER, f"#{w}Run record\n\n```{w}x\n## Run details", footer="x")) if h[0] < 3]
+    if got.count((1, "Run record")) != 1 or got.count((2, "Run details")) != 1:
+        bad.append(w)
+check("...also when the agent recorded nothing and its text is the findings", bad, [])
+
+print("audit run 4: a table is at most 50 columns wide")
+wide = "|" * 2000 + "\n|---|\n" + "|\n" * 2000
+check("a header of 2,000 columns is ordinary text", (len(docx._body(docx.parse_blocks(wide))) < 200_000))
+row = docx.parse_blocks("| a | b |\n|---|---|\n| 1 | 2 | 3, after a pipe |")
+check("a row one cell longer than its header is shown whole", "3, after a pipe" in docx._body(row))
+sev = "| Critical | High | Medium | Low | Info |\n|---|---|---|---|---|\n| 1 | 0 | 0 | 0 | 0 | extra |"
+check("...also under the five severities (this once ended the Word file)", "extra" in docx._body(docx.parse_blocks(sev)))
+
+print("audit run 4: one agent cannot touch another's hosts")
+r = fresh()
+import ipaddress  # noqa: E402
+sub = {t.name: t for t in rr.make_record_tools(None, announce=lambda f, text: None, within=[ipaddress.ip_network("10.0.0.5/32")], by="sub-1")[:2]}
+main_tools = {t.name: t for t in rr.make_record_tools(StateHolder())}
+CRIT = dict(title="Open root shell", cvss_vector="AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", confidence="confirmed", plain_english="p", technical="t", fix="f")
+INFO = {**CRIT, "cvss_vector": "none"}
+call(main_tools["record_finding"], affected=["10.0.0.6 port 1524/tcp"], **CRIT)
+call(main_tools["record_finding"], affected=["10.0.0.5 port 1524/tcp"], **CRIT)
+for where in ("10.0.0.6 port 1524/tcp", "10.0.0.6:1524", "10.0.0.0/24", "10.0.0.5 and 10.0.0.6", "[2001:db8::6]:22"):
+    check(f"a finding on {where}: refused", call(sub["record_finding"], affected=[where], **INFO)[1])
+check("...and the critical one stands", [f.severity for f in r.findings], ["critical", "critical"])
+check("on its own host it cannot talk down what another agent recorded",
+      (call(sub["record_finding"], affected=["10.0.0.5 port 1524/tcp"], **INFO)[1], r.findings[1].severity), (True, "critical"))
+check("...but may record there", call(sub["record_finding"], affected=["10.0.0.5 port 21/tcp"], **{**CRIT, "title": "Old FTP"})[1], False)
+check("its device notes: its own hosts only", [call(sub["record_device"], address=a, os="x")[1] for a in ("10.0.0.6", "srv1.example.com", "", "10.0.0.5")],
+      [True, True, True, False])
+
+print("audit run 4: a full table gives up unused addresses first, and says what is missing")
+r = fresh()
+for i in range(rr.MAX_DEVICES + 200):
+    r.device(f"10.1.{i // 256}.{i % 256}").answered = False
+said = rr.absorb_scan("nmap 10.9.9.9", "Nmap scan report for 10.9.9.9\nHost is up.\nPORT STATE SERVICE\n22/tcp open ssh\n")
+check("a machine found after a sweep of unused addresses is listed", ("10.9.9.9" in r.devices, len(r.devices), len(r.left_out)), (True, 1024, 201))
+check("...the agent is told", "201 are not in it" in said)
+check("...and so is the reader", "at least 201 more addresses" in rr.compose(HEADER, "x", footer="x"))
+r = fresh()
+for i in range(rr.MAX_DEVICES + 1):
+    if d := r.device(f"10.1.{i // 256}.{i % 256}"):
+        d.answered = True
+check("one answering machine too many is counted, an empty address is not", (r.device(""), len(r.left_out)), (None, 1))
+with tempfile.TemporaryDirectory() as tmp:
+    r.open(Path(tmp), resumed=False)
+    again = rr.Records()
+    again.open(Path(tmp), resumed=True)
+    check("a resumed run still knows", again.left_out, r.left_out)
+
+print("audit run 4: a machine full of fake services hides no other's")
+r = fresh()
+fake = "".join(f"{p}/tcp open ftp vsftpd 2.3.4\n" for p in range(2000, 2250))
+scan = (f"Nmap scan report for 10.0.0.5\nHost is up.\nPORT STATE SERVICE VERSION\n{fake}\n"
+        "Nmap scan report for 10.0.0.9\nHost is up.\nPORT STATE SERVICE VERSION\n21/tcp open ftp vsftpd 2.3.4\n")
+said = rr.absorb_scan("nmap -sV 10.0.0.0/28", scan)
+check("the next machine is named in the note", ("- 10.0.0.9 port 21/tcp" in said, "and 245 more" in said), (True, True))
+check("...and in what is asked before it finishes", any(ln.startswith("- 10.0.0.9 ") for ln in rr.unanswered_trouble(most=15)))
+check("...and on its page of the report", "no finding names.** A scan alone" in rr.compose(HEADER, "x", footer="x").split("# Device 10.0.0.9")[1])
+r = fresh()
+scan = "\n".join(f"Nmap scan report for 10.0.0.{i}\nHost is up.\nPORT STATE SERVICE VERSION\n21/tcp open ftp vsftpd 2.3.4\n" for i in range(1, 41))
+first = rr.absorb_scan("nmap -sV 10.0.0.0/26", scan)
+second = rr.absorb_scan("nmap -sV 10.0.0.0/26", scan)
+named = set(re.findall(r"- (10\.0\.0\.\d+) port", first + second))
+check("a cut list says so, and a later scan tells the rest: 40 of 40", ("and 10 more like these" in first, len(named)), (True, 40))
+
+print("audit run 4: hundreds of long refused commands")
+import time  # noqa: E402
+import agent_runtime  # noqa: E402
+t0 = time.monotonic()
+for _ in range(1000):
+    agent_runtime.shorten_urls("http://" * 1200)
+check("1,000 of them render in under a second or two", time.monotonic() - t0 < 2)
+q = "x" * 100
+check("a long query is still cut, a short one kept", agent_runtime.shorten_urls(f"see https://a.example/p?{q} and http://b.example/?a=1#f"),
+      "see https://a.example/p?…[100 characters of query left out] and http://b.example/?a=1#f")
+
 print()
 if FAILS:
     sys.exit(f"FAILED: {len(FAILS)}: " + "; ".join(FAILS))

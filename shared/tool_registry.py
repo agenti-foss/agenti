@@ -355,7 +355,7 @@ def _scan_filename(command: str) -> str:
     binary = parts[0].rsplit("/", 1)[-1].replace(".py", "")
     target = "_".join(_extract_ip_targets(parts[1:]))[:30] or "noip"
     stamp = time.strftime("%H%M%S")
-    short = hashlib.sha1(command.encode()).hexdigest()[:6]
+    short = hashlib.sha1(command.encode(errors="surrogatepass")).hexdigest()[:6]
     safe = re.sub(r"[^A-Za-z0-9_.-]", "_", f"{binary}_{target}_{stamp}_{short}")
     return f"{safe}.txt"
 
@@ -376,6 +376,15 @@ def _bounded(profile):
     if left is not None and left - 2 < profile.wall_clock_s:
         return replace(profile, wall_clock_s=max(1, int(left - 2)))
     return profile
+
+
+def _started(ctx: ToolContext, ran: str, **record) -> dict:
+    """The command's place in the report, taken before it runs: one cut off by a
+    stop has reached the client network all the same (audit run 4). The caller
+    fills in how it ended."""
+    entry = {"command": ran, "verdict": "started, not finished", "output": None, **record}
+    ctx.actions.append(entry)
+    return entry
 
 
 async def _run_program(argv: list[str], *, timeout: float, cwd: str, env: dict) -> subprocess.CompletedProcess:
@@ -456,6 +465,7 @@ def _build_run_scan(ctx: ToolContext, *, allowed_binaries: set, denied_patterns:
         left = agent_runtime.run_seconds_left()
         own = min(timeout_s, prog.limit_s) if prog else timeout_s
         limit = min(own, max(1.0, left - 2)) if left else own   # done before the run's clock
+        entry = _started(ctx, ran)
         try:
             # An allow-listed environment: the run's provider keys stay out
             # of a program that parses a target's replies (audit run 3, N09).
@@ -463,39 +473,40 @@ def _build_run_scan(ctx: ToolContext, *, allowed_binaries: set, denied_patterns:
             proc = await _run_program(_installed(argv), timeout=limit, cwd=run_cwd,
                                       env=run_secrets.child_env(run_cwd))
         except subprocess.TimeoutExpired:
-            ctx.actions.append({"command": ran, "verdict": "timed out", "output": None})
+            entry["verdict"] = "timed out"
             why = ("the run's own time limit is reached" if left and left < own
                    else f"it ran longer than {own}s")
             return reply(f"Command timed out: {why}.", error=True)
         except FileNotFoundError:
             # An admin may allow a program this host does not have installed.
-            return _not_installed(ctx, ran, argv[0])
+            return _not_installed(ctx, ran, argv[0], entry)
         finally:
             shutil.rmtree(run_cwd, ignore_errors=True)
 
         full = proc.stdout or ""
         if proc.stderr.strip():
             full += f"{chr(10) if full else ''}--- error output (exit {proc.returncode}) ---\n{proc.stderr}"
-        return _save_scan(ctx, command, ran, full)
+        return _save_scan(ctx, command, ran, full, entry)
 
     return run_scan
 
 
-def _not_installed(ctx: ToolContext, ran: str, program: str) -> dict:
-    return _refuse(ctx, ran, f"not installed: {program}",
-                   f"'{program}' is allowed but is not installed on this host, so it cannot run. "
-                   f"Use another tool, or ask the operator to have it installed.")
+def _not_installed(ctx: ToolContext, ran: str, program: str, entry: dict | None = None) -> dict:
+    entry = entry if entry is not None else _started(ctx, ran)
+    entry["verdict"] = f"not installed: {program}"
+    return reply(f"'{program}' is allowed but is not installed on this host, so it cannot run. "
+                 f"Use another tool, or ask the operator to have it installed.", error=True)
 
 
-def _save_scan(ctx: ToolContext, command: str, ran: str, full: str, **record) -> dict:
-    """A finished scan: its output saved in scans/, the command recorded (with
-    `record`'s extra fields), and the reply the model gets."""
+def _save_scan(ctx: ToolContext, command: str, ran: str, full: str, entry: dict) -> dict:
+    """A finished scan: its output saved in scans/, how it ended recorded in its
+    `entry` (_started), and the reply the model gets."""
     # Redacted once, before it is saved, counted, trimmed or indexed: a term
     # cut at the trim boundary survived in part when only the reply was.
     full = redaction.redact(full or "(no output)")
     filename = _scan_filename(command)
     (ctx.workdir / filename).write_text(full)
-    ctx.actions.append({"command": ran, "verdict": "ok", "output": filename, **record})
+    entry.update(verdict="ok", output=filename)
     remark = run_report.absorb_scan(ran, full)
     if after := ctx.extra.get("after_scan"):          # the main agent's, when it may start subagents
         remark += after()
@@ -573,13 +584,14 @@ async def _run_unchecked(ctx: ToolContext, command: str, argv: list[str], timeou
     profile = _bounded(replace(recon, wall_clock_s=min(timeout_s, recon.wall_clock_s)))
     inner = _pnet_inner(pnet)
     waker = asyncio.create_task(_keep_awake(inner)) if inner else None
+    entry = _started(ctx, ran, options_checked=False)
     try:
         res = await asyncio.to_thread(sandbox.run, [path, *argv[1:]], profile, output_dir=Path(run_cwd),
                                       private_net=Path(pnet))
     except sandbox.SandboxUnavailable as e:
-        return _refuse(ctx, ran, "sandbox unavailable",
-                       f"A program whose options are not checked runs only in the sandbox, and the sandbox "
-                       f"is not available on this host, so nothing was run: {e}")
+        entry["verdict"] = "sandbox unavailable"
+        return reply(f"A program whose options are not checked runs only in the sandbox, and the sandbox "
+                     f"is not available on this host, so nothing was run: {e}", error=True)
     finally:
         if waker is not None:
             waker.cancel()
@@ -587,7 +599,7 @@ async def _run_unchecked(ctx: ToolContext, command: str, argv: list[str], timeou
     full = res.stdout or ""
     if res.stderr.strip() or res.limit_hit:
         full += f"{chr(10) if full else ''}--- error output ({res.summary()}) ---\n{res.stderr}"
-    return _save_scan(ctx, command, ran, full, options_checked=False)
+    return _save_scan(ctx, command, ran, full, entry)
 
 
 def _build_read_tool(ctx: ToolContext, *, name: str, not_found_text: str,

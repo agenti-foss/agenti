@@ -96,6 +96,8 @@ def clip_findings(body: str, agent: str, limit: int = MAX_FINDINGS_LINES) -> str
         if n > limit and not ln.strip() and not (kept and kept[-1].lstrip().startswith(("|", "-", "*"))):
             break
         kept.append(ln)
+    if sum(ln.strip().startswith("```") for ln in kept) % 2:
+        kept.append("```")              # cut inside a block: what follows is not code
     return ("\n".join(kept).rstrip()
             + f"\n\n_The rest of what {agent} found is in its own report, on its page._")
 

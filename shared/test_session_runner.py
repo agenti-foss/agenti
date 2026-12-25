@@ -417,6 +417,76 @@ check("the history row's reason is 'timeout'", '"reason": "timeout"' in hist, Tr
 check("the run loop handed its clock to the pump (so a wait can pause it)",
       agent_runtime._RUN_CLOCK["deadline"] is not None, True)
 
+section("audit run 4: a run that ends still says how, whatever lands meanwhile")
+
+
+class _Helpers:
+    """Stands in for subagents.Pool."""
+    meter = session_runner.run_meter.Meter(1.0)
+
+    def __init__(self, on_wait=None, on_close=None):
+        self.on_wait, self.on_close = on_wait, on_close
+
+    def open(self, *a, **k):
+        pass
+
+    def outstanding(self):
+        return True
+
+    at_work = outstanding
+
+    async def follow_up(self, **kw):
+        if self.on_wait:
+            self.on_wait()
+        return None
+
+    async def close(self):
+        if self.on_close:
+            self.on_close()
+
+
+import run_signals as _rs  # noqa: E402
+import signal as _signal  # noqa: E402
+_was = {x: _signal.getsignal(x) for x in (_signal.SIGTERM, _signal.SIGUSR1, _signal.SIGALRM)}
+s, reports = session(fresh(), subagents=_Helpers(on_wait=lambda: setattr(_rs, "_interrupt_requested", True)))
+run(s)
+_rs._interrupt_requested = False
+check("interrupted while its subagents were at work: not 'completed'",
+      (reports[0]["status"], "subagents were still at work" in (reports[0]["note"] or "")), ("incomplete", True))
+check("...and the history row says so", json.loads((s.agent_dir / "state" / "history.jsonl").read_text().splitlines()[-1])["reason"], "interrupted")
+
+import os as _os  # noqa: E402
+_rs.install_sigterm_handler()
+s, reports = session(fresh(), subagents=_Helpers(on_close=lambda: _os.kill(_os.getpid(), _signal.SIGTERM)))
+_write = s.write_report
+s.write_report = lambda *a, **k: (_os.kill(_os.getpid(), _signal.SIGTERM), _write(*a, **k))[1]
+check("a stop while the subagents are ended, and while the report is written: a report all the same", (run(s), len(reports)), (0, 1))
+_rs._STOP.update(signal=None, report=False)
+for _x, _h in _was.items():
+    _signal.signal(_x, _h)
+
+slot = fresh()
+_st = session_runner.state.StateStore(slot / "state")
+_st.start(engagement_id="ENG-1", target="x", profile_name="run")
+_st.set_awaiting_operator("May I scan the printer?")
+(slot / "run-resume-session").write_text("sess-1")
+s, reports = session(slot)
+run(s)
+check("a resumed run is told of its old question, and no longer waits on it",
+      ("May I scan the printer?" in SENT[0], session_runner.state.StateStore(slot / "state").read_awaiting_operator(), len(SENT)), (True, None, 1))
+
+_used = {"turns": 0, "cost": 0.0}
+_prof4 = agent_runtime.Profile(name="run", model="m", max_turns=10, max_budget_usd=1.0, timeout_s=100, data_root=Path("/tmp"))
+_one = _Result()
+agent_runtime.caps_exhausted(_used, _prof4, _one)
+agent_runtime.caps_exhausted(_used, _prof4, _one)
+check("one query's steps count once, also when it asked a question", _used["turns"], 1)
+_code3 = ("import sys; sys.path.insert(0, %r)\nimport agent_runtime as ar\nasync def main():\n    print('stop reason: \\ud83d'); return 0\n"
+          "sys.exit(ar.run_agent(main()))\n" % str(Path(__file__).resolve().parent))
+import subprocess as _sp4  # noqa: E402
+_r = _sp4.run([sys.executable, "-c", _code3], capture_output=True, text=True, env={**_os.environ, "PYTHONIOENCODING": "utf-8"})
+check("half a character in a finish reason does not end the run", (_r.returncode, "stop reason: \\ud83d" in _r.stdout), (0, True))
+
 section("a crash still leaves a report")
 slot = fresh()
 s, reports = session(slot)

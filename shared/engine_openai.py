@@ -63,6 +63,9 @@ CONVERSATION = "conversation.json"
 # The two wire formats. Each keeps the conversation in its own item shape and
 # answers the same four questions; the loop below never looks inside.
 # ---------------------------------------------------------------------------
+MAX_CALLS = 64          # tool calls taken from one reply: each refused one is kept for the report whole
+
+
 class _Reply:
     def __init__(self, text: str, calls: list, pin: int, pout: int, done_reason: str, kept: list,
                  pcached: int = 0):
@@ -357,7 +360,7 @@ class OpenAISession:
                 return
 
             context, notes = [], []
-            for (call_id, _, _), block in zip(reply.calls, [b for b in blocks if isinstance(b, ToolUseBlock)]):
+            for n, ((call_id, _, _), block) in enumerate(zip(reply.calls, [b for b in blocks if isinstance(b, ToolUseBlock)])):
                 # One reply may ask for dozens of tool calls. Each is a point
                 # where the run's clock can fire (a pause), and once the run is
                 # interrupted the rest are answered, not run (audit run 3, F32:
@@ -365,6 +368,8 @@ class OpenAISession:
                 await asyncio.sleep(0)
                 if self._interrupted:
                     out, is_error, said = "Not run: the run was interrupted.", True, ""
+                elif n >= MAX_CALLS:
+                    out, is_error, said = f"Not run: at most {MAX_CALLS} tool calls in one reply. Ask for the rest again.", True, ""
                 else:
                     out, is_error, said = await self._run_tool(block)
                 if said:

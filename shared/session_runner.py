@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import signal
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -225,6 +226,27 @@ def provider_refusal(message, model: str) -> str:
     return model_registry.provider_problem(provider, code=str(kind), model=bare)
 
 
+def _still_open(question: str | None) -> str:
+    """The question a resumed run had asked when it ended; "" for none."""
+    if not question:
+        return ""
+    return (f"\n\nYour question to the operator had no answer yet: \"{agent_runtime.one_line(question)[:600]}\". Go on "
+            "without it where you can; ask it again only if you cannot.")
+
+
+def _no_more_signals() -> None:
+    """The run is ending: a stop, or the interrupt's fallback timer, changes
+    nothing any more. One that landed while the subagents were ended or the
+    report was written used to leave neither report nor history row (audit run
+    4). Both steps are bounded, and systemd still kills the unit after 120 s."""
+    agent_runtime.clear_interrupt_fallback()
+    try:
+        for sig in (signal.SIGTERM, signal.SIGUSR1, signal.SIGALRM):
+            signal.signal(sig, signal.SIG_IGN)
+    except ValueError:
+        pass                    # not the main thread (a test)
+
+
 MAX_CLOSING_ASKS = 4
 
 
@@ -305,6 +327,7 @@ def _finish(s: "Session", store, profile, result, started: float, status: str,
     interrupted run still touched a client network). The report first, then
     the terminal snapshot that names it, so a history row opens ITS OWN
     report; then a teammate is told this run is done (a no-op solo)."""
+    _no_more_signals()
     try:
         report = s.write_report(profile, result, started, status, note=note, resumed_from=resumed_from)
     except Exception as e:  # noqa: BLE001 - the run must still end, recorded (run 3, F55)
@@ -354,6 +377,7 @@ async def run_session(s: Session) -> int:
     # resume() returns False and this falls back to a normal start rather than
     # proceeding with an empty snapshot.
     resume_session = agent_runtime.read_resume_session(agent_dir)
+    open_question = STATE.read_awaiting_operator() if resume_session else None
     try:
         resumed = False
         if resume_session:
@@ -456,7 +480,7 @@ async def run_session(s: Session) -> int:
             # On a resume the model already has the task and its findings so
             # far in context; re-sending the original task would restart the
             # assessment from the top and pay for it twice.
-            first = RESUME_TASK if resume_session else (s.kickoff or agent_runtime.KICKOFF)
+            first = RESUME_TASK + _still_open(open_question) if resume_session else (s.kickoff or agent_runtime.KICKOFF)
             if not resume_session:
                 try:
                     said = agent_runtime.launch_instructions(agent_dir, STATE, log)
@@ -544,7 +568,8 @@ async def run_session(s: Session) -> int:
                         followup = await agent_runtime.pump_channels(
                             agent_dir=agent_dir, state=STATE, profile=profile,
                             result=result, turn=tracker.turn, used=_used,
-                            client=client, org_dir=s.org_dir, logger=log)
+                            client=client, org_dir=s.org_dir, logger=log, helpers=s.subagents)
+                        working = s.subagents is not None and s.subagents.outstanding()
                         said = followup                        # the operator's or a teammate's words
                         if followup is None and s.subagents:
                             followup = await s.subagents.follow_up(out_of_steps=bool(
@@ -556,7 +581,15 @@ async def run_session(s: Session) -> int:
                         if followup and followup != said:
                             agent_runtime.FINDINGS.superseded()
                         if followup is None or agent_runtime.interrupt_requested():
-                            if followup is None and agent_runtime.operator_wait_expired():
+                            if agent_runtime.interrupt_requested() and working:
+                                # While subagents were still at work: they are
+                                # cut off now, so the run is not complete.
+                                agent_runtime.clear_interrupt_fallback()
+                                reason = "interrupted"
+                                note = ("Run was interrupted by the operator while subagents were still at work. "
+                                        "Findings are incomplete.")
+                                print("\n[INTERRUPTED] ending the run; its subagents are ended with it.")
+                            elif followup is None and agent_runtime.operator_wait_expired():
                                 reason = "timeout"
                                 note = agent_runtime.operator_wait_note(STATE)
                                 print(f"\n[BACKSTOP] {note}")
@@ -602,6 +635,7 @@ async def run_session(s: Session) -> int:
         log.exception("run failed unexpectedly")
         _unexpected_error = True
 
+    _no_more_signals()
     if s.subagents:
         try:
             await s.subagents.close()

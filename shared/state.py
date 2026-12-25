@@ -178,9 +178,11 @@ class StateStore:
         # A run recorded before run_id existed can still be resumed; give it
         # one now so its eventual history line has a handle like every other.
         st.setdefault("run_id", uuid.uuid4().hex[:12])
-        st.pop("status", None)   # it is running again; the old terminal status is stale
-        st.pop("reason", None)
-        st.pop("ended", None)
+        # It is running again: the old end is stale, and so is a question nobody
+        # answered. Kept, it held every message back until the end of the turn
+        # (audit run 4); the resume text names it instead.
+        for old in ("status", "reason", "ended", "awaiting_operator"):
+            st.pop(old, None)
         self._write(st)
         self.run_id = st["run_id"]
         return True

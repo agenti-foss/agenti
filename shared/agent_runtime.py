@@ -18,6 +18,7 @@ import dataclasses
 import json
 import logging
 import os
+import re
 import sys
 import time
 from dataclasses import dataclass
@@ -118,32 +119,45 @@ from cli_text import INVISIBLE_CONTROLS, has_invisible  # noqa: E402,F401  (re-e
 from cli_text import inert as one_line  # noqa: E402,F401
 
 
-def contain_findings(body: str) -> str:
+# Every white space but a plain space and a tab, as JavaScript (the page) and
+# Python (the Word export) see it, both at once.
+_ODD_SPACE = re.compile(r"[^\S\n\t ]|[\ufeff\x1c-\x1f\x85]")
+
+
+def contain_findings(body: str, *, fences: bool = True) -> str:
     """Model-written findings, kept inside their section of the report: a
     heading above level 3 becomes level 3 (a "## Operator input" line once
     forged that section), and an unclosed code fence is closed, so the real
-    sections after it are not swallowed into a code block (audit run 3, F18)."""
-    out, fences = [], 0
+    sections after it are not swallowed into a code block (audit run 3, F18).
+    It must see the lines the readers see (markdown.js, docx.py): a "#" before a
+    no-break space was a heading to them and not to it, and put a forged page
+    before a device's real one (audit run 4). `fences=False` drops the fence
+    lines: a heading inside one would pass for a section to whoever looks a
+    report's sections up by line."""
+    out, open_fence = [], False
     for line in str(body).split("\n"):
-        s = line.lstrip()
-        if s.startswith(("```", "~~~")):
-            fences += 1
-        elif not fences % 2 and line.startswith("#"):
-            hashes = len(line) - len(line.lstrip("#"))
-            if 1 <= hashes < 3 and line[hashes:hashes + 1] in (" ", "\t"):
-                line = "###" + line[hashes:]
+        line = _ODD_SPACE.sub(" ", line)
+        if line.strip().startswith("```"):
+            if not fences:
+                continue
+            # Bare and at the start of the line: indented it would belong to a
+            # list item, with a | in it to a table, and no reader would see it.
+            open_fence, line = not open_fence, "```"
+        elif not open_fence:
+            line = re.sub(r"^#{1,2}(?=[ \t])", "###", line)
         out.append(line)
-    if fences % 2:
+    if open_fence:
         out.append("```")
     return "\n".join(out)
 
 
-_LONG_QUERY = r"(https?://[^\s'\"<>?#]+)\?([^\s'\"<>#]{%d,})"
+# Takes each address once, with or without a query, so the time is in line with
+# the length: a pattern that only matched long queries started again at every
+# "http://", and 950 refused commands held a report up for minutes (run 4).
+_URL = re.compile(r"(https?://[^\s'\"<>?#]+)(?:\?([^\s'\"<>#]*))?")
 REPORT_QUERY_MAX = 80
-# A report line is cut to this before the URL pattern sees it: the pattern
-# rescans from every "http://", so its time grows with the square of the text,
-# and a model-chosen 128 KB command once held the report for 26 s (audit run 3,
-# F21). Report table cells are cut far shorter anyway.
+# A report line is cut to this first (audit run 3, F21). Report table cells are
+# cut far shorter anyway.
 REPORT_TEXT_MAX = 8000
 
 
@@ -162,12 +176,11 @@ def shorten_urls(text, limit: int = REPORT_QUERY_MAX) -> str:
     its length. For reports only: a sign-in redirect (Cloudflare Access, an
     OAuth flow) carries kilobytes of signed tokens nobody reads in a report,
     and the run's journal and saved pages keep the full text."""
-    import re
     text = str(text)
     if len(text) > REPORT_TEXT_MAX:
         text = text[:REPORT_TEXT_MAX] + f"…[{len(text) - REPORT_TEXT_MAX} more characters left out]"
-    pattern = re.compile(_LONG_QUERY % (limit + 1))
-    return pattern.sub(lambda m: f"{m.group(1)}?…[{len(m.group(2))} characters of query left out]", text)
+    return _URL.sub(lambda m: f"{m[1]}?…[{len(m[2])} characters of query left out]"
+                    if m[2] and len(m[2]) > limit else m[0], text)
 
 
 class _OneLineFormatter(logging.Formatter):
@@ -639,6 +652,20 @@ def drain_operator_inbox(*, agent_dir: Path, state, state_dir: Path, turn: int,
     if mid_run and state.read_awaiting_operator() is not None:
         return None, []
     return _take_inbox(agent_dir, state, state_dir, turn=turn, logger=logger, before_switch=mid_run)
+
+
+def operator_words_waiting(agent_dir: Path, state, state_dir: Path) -> bool:
+    """Would drain_operator_inbox(mid_run=True) hand the model words now? A tool
+    that stops waiting for the operator's sake asks this: a note, a model switch
+    or the answer to an open question is not delivered there (audit run 4)."""
+    if state.read_awaiting_operator() is not None:
+        return False
+    for e in pending_inbox(agent_dir, state_dir):
+        if e.get("kind") == "set_model":
+            return False
+        if e.get("kind") == "message":
+            return True
+    return False
 
 
 def _take_inbox(agent_dir: Path, state, state_dir: Path, *, turn: int, logger, before_switch: bool,
@@ -1360,7 +1387,9 @@ def caps_exhausted(used: dict, profile: Profile, result) -> str | None:
     process, which is truer to how a shared function should behave even
     though today's harness only ever runs one."""
     if result is not None:
-        used["turns"] += int(getattr(result, "num_turns", 0) or 0)
+        if used.get("counted") is not result:        # asked twice about one query (a question, then its answer)
+            used["counted"] = result
+            used["turns"] += int(getattr(result, "num_turns", 0) or 0)
         import model_session
         used["cost"] = max(used["cost"], model_session.session_cost(result) or 0.0)
         cap = resource_cap_reason(result)
@@ -1385,6 +1414,7 @@ def caps_exhausted(used: dict, profile: Profile, result) -> str | None:
 # waiting for the operator, in total.
 # ---------------------------------------------------------------------------
 OPERATOR_WAIT_CAP_S = 24 * 3600
+CONCLUDE_S = 120.0        # of the working time: kept for the agent when its subagents use the rest up
 
 # One run per process, same as the interrupt flag above. `deadline` is the run
 # loop's `asyncio.timeout(...)` object, handed over by bind_run_deadline(); a
@@ -1403,6 +1433,8 @@ def run_seconds_left() -> float | None:
     """Seconds until the run's wall clock fires, or None outside a run. A tool
     that waits on a program caps its own timeout to this, so one long scan
     cannot carry the run past its limit (audit run 2: 300 s ran 15 min)."""
+    if _RUN_CLOCK.get("held") is not None:       # paused for the operator while subagents work on
+        return max(1.0, _RUN_CLOCK["held"])
     d = _RUN_CLOCK.get("deadline")
     when = d.when() if d is not None else None
     if when is None:
@@ -1469,7 +1501,7 @@ def _resume_run_deadline(remaining: float | None) -> None:
 async def pump_channels(*, agent_dir: Path, state, profile: Profile, result,
                         turn: int, used: dict, client=None,
                         org_dir: Path | None = None,
-                        logger: logging.Logger | None = None) -> str | None:
+                        logger: logging.Logger | None = None, helpers=None) -> str | None:
     """Runs at a TURN BOUNDARY only — never mid-tool-call.
     Returns the text to send as the next user turn, or None to end the run.
 
@@ -1499,7 +1531,10 @@ async def pump_channels(*, agent_dir: Path, state, profile: Profile, result,
          NO further model calls happen until a real reply lands. Checked
          first and unconditionally: a pending question takes priority over
          everything else, including team chatter, which keeps the state
-         machine simple (one reason to be paused at a time).
+         machine simple (one reason to be paused at a time). The clock is
+         paused only while nothing works: `helpers` (subagents.Pool) that are
+         still at work use the run's time, and are ended when it is used up
+         (audit run 4), so an answer finds the agent with a little left.
       1. Ordinary operator inbox + team channel drain (unchanged from
          before this was factored out of five separate files).
       2. Consensus-aware standby (new) — if this agent has already voted
@@ -1527,6 +1562,8 @@ async def pump_channels(*, agent_dir: Path, state, profile: Profile, result,
         allowed = OPERATOR_WAIT_CAP_S - _RUN_CLOCK["waited_s"]
         waited_from = time.monotonic()
         remaining_work = _pause_run_deadline(max(allowed, 0.0))
+        since = waited_from
+        keep = min(CONCLUDE_S, (remaining_work or 0.0) / 4)
         try:
             while True:
                 if time.monotonic() - waited_from >= allowed:
@@ -1534,7 +1571,18 @@ async def pump_channels(*, agent_dir: Path, state, profile: Profile, result,
                     print(f"\n[AWAITING OPERATOR] no reply within the "
                           f"{OPERATOR_WAIT_CAP_S // 3600}-hour waiting limit; ending the run.")
                     return None
+                if remaining_work is not None and helpers is not None and helpers.at_work():
+                    _RUN_CLOCK["held"] = remaining_work - keep
+                    if remaining_work <= keep:
+                        print("\n[BACKSTOP] the run's time limit is reached while it waits for the operator; "
+                              "ending its subagents.")
+                        await helpers.end_all("the run's time limit was reached")
                 await asyncio.sleep(2)
+                now = time.monotonic()
+                if remaining_work is not None and _RUN_CLOCK.get("held") is not None:
+                    remaining_work = max(remaining_work - (now - since), 0.0)
+                    _RUN_CLOCK["held"] = None
+                since = now
                 if any(e.get("kind") == "message" for e in pending_inbox(agent_dir, state_dir)):
                     # The reply and whatever came with it are taken below by
                     # the same drain as any turn boundary: the ledger, the
@@ -1546,6 +1594,7 @@ async def pump_channels(*, agent_dir: Path, state, profile: Profile, result,
                 # waiting limit above is the backstop here; the run's working
                 # clock is paused for the duration (see _pause_run_deadline).
         finally:
+            _RUN_CLOCK["held"] = None
             _RUN_CLOCK["waited_s"] += time.monotonic() - waited_from
             _resume_run_deadline(remaining_work)
 

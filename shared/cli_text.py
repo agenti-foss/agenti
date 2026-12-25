@@ -63,6 +63,7 @@ INVISIBLE_CONTROLS = (*range(0x80, 0xa0), 0x2028, 0x2029, 0x061c, 0x200e, 0x200f
                       *range(0x202a, 0x202f), *range(0x2066, 0x206a))
 _INERT = {c: f"\\x{c:02x}" for c in (*range(0x20), 0x7f)}
 _INERT.update({c: f"\\u{c:04x}" for c in INVISIBLE_CONTROLS})
+_INERT.update({c: f"\\u{c:04x}" for c in range(0xd800, 0xe000)})      # half a character: no terminal can print it
 _INERT.update({0x0a: "\\n", 0x0d: "\\r", 0x09: "\\t"})
 
 

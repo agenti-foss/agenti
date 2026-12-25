@@ -24,11 +24,12 @@ const AgentiMarkdown = (() => {
 
   // Linear patterns only, the same grammar as shared/api/docx.py (audit run 3,
   // F01: the old heading and unbounded link patterns froze on one crafted line).
-  const HEADING = /^(#{1,6})\s+(.*)$/;
+  const HEADING = /^(#{1,6})[ \t]+(.*)$/;
   const UL = /^\s{0,3}[-*+]\s+(.*)$/;
   const OL = /^\s{0,3}\d+[.)]\s+(.*)$/;
   const SEP_CELL = /^:?-{2,}:?$/;
   const MAX_LINE_CHARS = 10000;
+  const MAX_COLUMNS = 50;              // every row is as wide as the widest: 6,000 characters made 38 MB of cells (run 4)
   function headingText(raw) {          // 'Title ##  ' -> 'Title', no regex (a /#+$/ backtracks)
     let s = raw.trimEnd(); let e = s.length;
     while (e > 0 && s[e - 1] === "#") e--;
@@ -87,7 +88,7 @@ const AgentiMarkdown = (() => {
         }
         blocks.push({ kind, items }); continue;
       }
-      if (st.includes("|") && i + 1 < lines.length && isTableSep(lines[i + 1])) {
+      if (st.includes("|") && i + 1 < lines.length && isTableSep(lines[i + 1]) && splitRow(line).length <= MAX_COLUMNS) {
         flush(); const rows = [splitRow(line)]; i += 2;
         while (i < lines.length && lines[i].includes("|") && lines[i].trim()) { rows.push(splitRow(lines[i])); i++; }
         blocks.push({ kind: "table", rows }); continue;
@@ -185,7 +186,7 @@ const AgentiMarkdown = (() => {
             parts.push(`<dl class="sev-counts">${head.map((name, k) => `<div class="sev-${name.toLowerCase()}${rows[0][k] === "0" ? " none" : ""}"><dt>${name}</dt><dd>${il(rows[0][k] ?? "")}</dd></div>`).join("")}</dl>`);
             break;
           }
-          const n = Math.max(...b.rows.map((r) => r.length));
+          const n = Math.min(Math.max(...b.rows.map((r) => r.length)), MAX_COLUMNS);
           const cells = (r, tag) => Array.from({ length: n }, (_, k) => `<${tag}>${il(r[k] ?? "")}</${tag}>`).join("");
           parts.push(`<div class="table-scroll"><table><thead><tr>${cells(head, "th")}</tr></thead><tbody>${rows.map((r) => `<tr>${cells(r, "td")}</tr>`).join("")}</tbody></table></div>`);
           break;

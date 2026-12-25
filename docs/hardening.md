@@ -77,6 +77,17 @@ of these mechanisms, update its entry here.
   spend) and engine_openai `_session_*` hold follow-ups to what is left; an early SIGUSR1 handler makes an
   interrupt before the model a stop recorded "interrupted"; the OpenAI tool batch yields per call;
   root's `run-programs` marker + `_stop_tightened_runs` stop runs a program-list/catalog change tightens.
+- **What a run records (run 4, F14 F16 F42 F54 F59 F60 F62):** a command is in the ledger before it starts
+  (`tool_registry._started`), so one cut off by a stop is in the report. `contain_findings` turns every white
+  space a reader knows into a plain one before it looks for headings and fences; both readers accept only a
+  space or tab after `#` and tables of at most 50 columns. A subagent records nothing about another's hosts,
+  and no agent lowers what another recorded. A full device table (1,024) gives up silent addresses first and
+  counts the rest (`left_out`: told to the agent, said in the report). Known trouble is listed a machine at a
+  time (`_trouble_lines`), a cut list says so, and what no finding names is on the device's page.
+- **How a run ends (run 4, F12 F13 F17 F63-F65 F67 F68 F84):** signals are ignored once the conversation is over
+  (`_no_more_signals`); nothing printed can end a run; an interrupt while subagents work is "interrupted". A
+  question to the operator pauses the clock only while no subagent works. A subagent's closing message comes
+  back with every line behind `| `, without `NOTES_MARK`; one step limit holds over its closing question too.
 - **Subagents (2026-12-22, `subagents.py`):** more model sessions inside the run's own process, so the unit,
   the kernel fence, the account and the engagement are the run's. `recon_runner._equip_subagent` builds each
   one's tools with `scope_ceiling` = the targets the main agent named, after `CIDRScope.narrow` against the

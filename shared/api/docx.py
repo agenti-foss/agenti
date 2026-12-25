@@ -51,7 +51,7 @@ class Block:
 # unbounded link pattern took seconds to minutes on one crafted line, holding
 # the web process for every user (audit run 3, F01). The heading's closing #s
 # are trimmed with str methods; the table separator is checked cell by cell.
-_HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
+_HEADING = re.compile(r"^(#{1,6})[ \t]+(.*)$")
 _UL = re.compile(r"^\s{0,3}[-*+]\s+(.*)$")
 _OL = re.compile(r"^\s{0,3}\d+[.)]\s+(.*)$")
 _SEP_CELL = re.compile(r":?-{2,}:?")
@@ -62,6 +62,7 @@ _KV = re.compile(r"^\*\*[^*\n]{1,40}:\*\*\s")
 # A line longer than this is cut (a report's real lines are far shorter), and
 # a report larger than MAX_REPORT_BYTES is not converted at all.
 MAX_LINE_CHARS = 10_000
+MAX_COLUMNS = 50                 # markdown.js: the same (a table is as wide as its widest row)
 MAX_REPORT_BYTES = 4 << 20
 
 
@@ -152,7 +153,8 @@ def parse_blocks(markdown: str) -> list[Block]:
                     items[-1] += " " + lines[i].strip(); i += 1
             blocks.append(Block(kind, items=items))
             continue
-        if "|" in stripped and i + 1 < len(lines) and _is_table_sep(lines[i + 1]):
+        if "|" in stripped and i + 1 < len(lines) and _is_table_sep(lines[i + 1]) \
+                and len(_split_row(line)) <= MAX_COLUMNS:
             flush_para()
             rows = [_split_row(line)]
             i += 2
@@ -257,14 +259,14 @@ def _para(text: str, style: str | None = None, *, literal: bool = False, new_pag
 
 
 def _table(rows: list[list[str]]) -> str:
-    ncols = max(len(r) for r in rows) if rows else 1
+    ncols = min(max(len(r) for r in rows), MAX_COLUMNS) if rows else 1
     out = ['<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="0" w:type="auto"/>'
            '<w:tblBorders>'
            + "".join(f'<w:{side} w:val="single" w:sz="4" w:space="0" w:color="999999"/>'
                      for side in ("top", "left", "bottom", "right", "insideH", "insideV"))
            + '</w:tblBorders><w:tblCellMar><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr>'
            '<w:tblGrid>' + "".join('<w:gridCol/>' for _ in range(ncols)) + '</w:tblGrid>']
-    counts = bool(rows) and rows[0] == list(SEVERITY_FILL)
+    counts = bool(rows) and rows[0] == list(SEVERITY_FILL) and ncols == len(SEVERITY_FILL)
     for ri, row in enumerate(rows):
         severity_head = counts and ri == 0
         out.append("<w:tr>")

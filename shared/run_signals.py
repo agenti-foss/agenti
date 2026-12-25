@@ -12,6 +12,7 @@ import asyncio
 import logging
 import os
 import signal
+import sys
 from pathlib import Path
 
 
@@ -34,6 +35,13 @@ def run_agent(main) -> int:
     written the partial report: the process then exited 130 and systemd marked
     a normal operator stop "failed" (audit run 1). Once the stop's
     report is written, that second raise is the same stop, so it exits 0."""
+    # Text a provider or a target chose must never end a run by failing to print
+    # (half a character in a finish reason did: no report, no history row; run 4).
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="backslashreplace")
+        except (AttributeError, ValueError):
+            pass
     try:
         return asyncio.run(main)
     except KeyboardInterrupt:
