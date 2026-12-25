@@ -5556,6 +5556,7 @@
       "action-approve",
       "0123456789abcdef",
       "--owner=alice",
+      "--hash=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "--grant=ggggggggggggggggggggggggggggggggggggggggggg"
      ],
      null

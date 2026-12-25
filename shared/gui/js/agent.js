@@ -353,11 +353,14 @@ document.addEventListener("DOMContentLoaded", async function () {
     try { list = await Agenti.get(`${base}/action-pending`); } catch (e) { return; }
     exploitBox.hidden = !list.length;
     exploitBox.innerHTML = list.map((r) => {
-      const summary = r.plain_summary || ("Run " + r.module + " with options " + JSON.stringify(r.options || {}));
+      // The module and every option exactly as they will be used: the summary is the run's own words.
+      const options = Object.entries(r.options || {}).map(([k, v]) =>
+        `<dt>${esc(Agenti.visible(k))}</dt><dd><code>${esc(Agenti.visible(v))}</code></dd>`).join("");
       return `
-      <div class="banner warn show" data-id="${esc(r.request_id)}" style="margin:6px 0;">
+      <div class="banner warn show" data-id="${esc(r.request_id)}" data-hash="${esc(r.options_hash)}" data-what="${esc(Agenti.visible(`${r.module} on ${(r.options || {}).RHOSTS || (r.target_hosts || []).join(", ") || "its session"}`))}" style="margin:6px 0;">
         <strong>APPROVE THIS?</strong>
-        <div style="margin:4px 0;overflow-wrap:anywhere;">${esc(summary)}</div>
+        <div style="margin:4px 0;overflow-wrap:anywhere;">${esc(Agenti.visible(r.plain_summary || ""))}</div>
+        <dl class="kv"><dt>Module</dt><dd><code>${esc(Agenti.visible(r.module))}</code></dd>${options}</dl>
         <div class="muted" style="overflow-wrap:anywhere;">Its reason (written by the agent): "${esc(r.reason || "none given")}"</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
           <button type="button" class="btn btn-sm btn-primary" data-decide="approve">Approve — fire it now</button>
@@ -382,10 +385,10 @@ document.addEventListener("DOMContentLoaded", async function () {
     busy(true);
     try {
       const res = await Agenti.approvePost(`${base}/action-pending/${encodeURIComponent(requestId)}`,
-        { decision, reason: reason || undefined }, {
+        { decision, options_hash: row.dataset.hash, reason: reason || undefined }, {
           title: decision === "approve" ? "Approve this exploit action?" : "Reject this exploit action?",
           description: decision === "approve"
-            ? "This fires a real Metasploit module against a real target the moment you confirm."
+            ? `This fires ${row.dataset.what} the moment you confirm.`
             : "The agent will be told why and asked to wait for guidance.",
         });
       if (!res) { busy(false); return; }

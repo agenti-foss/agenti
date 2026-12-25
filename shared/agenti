@@ -5888,7 +5888,7 @@ cmd_action_pending() {
 # real proposals either. A root terminal needs none of that.
 _action_decide() {    # <approve|reject> <via> <agent> [args...]
     local verb="$1" via="$2" agent="$3"; shift 3
-    local request_id="" reason="" author="" grant=""
+    local request_id="" reason="" author="" grant="" shown=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --reason) [[ "$verb" == reject ]] || die "unknown option '$1' for action-$verb"
@@ -5897,6 +5897,7 @@ _action_decide() {    # <approve|reject> <via> <agent> [args...]
             --via)    [[ $# -ge 2 ]] || die "--via needs: cli or api"
                       shift 2 ;;   # ignored: how a request came in is always sudo's answer
             --grant=*) grant="${1#*=}"; shift ;;
+            --hash=*)  shown="${1#*=}"; shift ;;
             -*)       die "unknown option '$1' for action-$verb" ;;
             *)        [[ -z "$request_id" ]] || die "action-$verb takes ONE request id"
                       request_id="$1"; shift ;;
@@ -5925,21 +5926,29 @@ _action_decide() {    # <approve|reject> <via> <agent> [args...]
                   --kind "$(_agent_scope_kind "$agent")" --target-file "$dir/run-target" 2>&1) || crc=$?
         [[ $crc -ne 3 ]] || die "REFUSING: the engagement no longer covers this run: $cover.
 Nothing was approved. Check it:  sudo agenti engagement show"
+        [[ $crc -eq 0 ]] || die "REFUSING: whether the engagement still covers this run could not be checked, so nothing was approved: $cover"
     fi
-    local -a same=()
     if _from_api; then
         [[ -n "$grant" ]] || die "REFUSING: from the web this needs a fresh re-authentication (an approval grant)."
         local options_hash
         options_hash=$(python3 "$LIBDIR/action_approvals.py" hash "--slot=$dir" "--request=$request_id" "--agent=$agent" 2>/dev/null) || options_hash=""
-        [[ -n "$options_hash" ]] || die "$nf"
+        [[ -n "$options_hash" && "$options_hash" == "$shown" ]] || die "REFUSING: this request is not the one you were shown. Look at it again: nothing was recorded."
         _consume_grant --actor "$by" approve-exploit-action "$verb" "$agent" "$request_id" "$options_hash" \
             "--owner=$OWNER" "--grant=$grant"
         by="$GRANT_BY"
-        same=("--options-hash=$options_hash")      # what the grant was given for
+    elif [[ -z "$shown" ]]; then
+        # At a terminal: the decision is about what is on the screen now, or what --hash names.
+        shown=$(python3 "$LIBDIR/action_approvals.py" hash "--slot=$dir" "--request=$request_id" "--agent=$agent") || _die_json "$shown" "$nf"
+        if [[ "$verb" == approve ]]; then
+            [[ -t 0 && $JSON -eq 0 ]] || die "name what you approve: add --hash=<the hash shown by>  sudo agenti $agent action-pending"
+            python3 "$LIBDIR/action_approvals.py" show "--slot=$dir" "--request=$request_id" "--agent=$agent"
+            local yes; read -r -p "Approve exactly this? It fires at once. [y/N] " yes
+            [[ "$yes" == [yY]* ]] || die "not approved: nothing was recorded"
+        fi
     fi
     local out rc=0
     out=$(python3 "$LIBDIR/action_approvals.py" decide "--slot=$dir" "--request=$request_id" "--agent=$agent" "--verb=$verb" \
-            "--by=$by" "--via=$via" "--reason=$reason" "${same[@]}") || rc=$?
+            "--by=$by" "--via=$via" "--reason=$reason" "--shown=$shown") || rc=$?
     [[ $rc -eq 0 ]] || _die_json "$out" "action-$verb failed"
     if [[ $JSON -eq 1 ]]; then printf '%s\n' "$out"; return 0; fi
     local summary; summary=$(agenti_json_field plain_summary <<<"$out")

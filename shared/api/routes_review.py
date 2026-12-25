@@ -5,7 +5,7 @@ routes_common.py."""
 from __future__ import annotations
 
 import re
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
@@ -145,6 +145,7 @@ def decide_tool_approval(agent: AgentName, approval_id: str,
 # not iam:manage. See iam.web_approve_exploit_action.
 class ExploitApprovalDecision(ReauthRequest):
     decision: Literal["approve", "reject"]
+    options_hash: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]     # of the request the page showed
     reason: Optional[ArgValue] = None   # required to reject, ignored for approve
 
 
@@ -162,8 +163,8 @@ def decide_action_pending(agent: AgentName, request_id: str, body: ExploitApprov
                          request: Request,
                          caller: Caller = Depends(require("agent:chat"))) -> dict:
     """Approve or reject one pending proposal from the caller's OWN run.
-    The grant is bound to this exact request_id AND options_hash — re-fetched
-    fresh here, never trusted from the client."""
+    The grant is bound to this exact request_id AND options_hash: root computes it from
+    the module and options, and it must be the one the page showed."""
     if not re.fullmatch(r"[0-9a-f]{8,32}", request_id):
         raise HTTPException(status_code=422, detail="not a request id")
     if body.decision == "reject" and not (body.reason or "").strip():
@@ -177,11 +178,14 @@ def decide_action_pending(agent: AgentName, request_id: str, body: ExploitApprov
         raise HTTPException(status_code=404,
                             detail=f"No pending request {request_id!r} — it may have already been "
                                    f"decided, timed out, or belongs to a run that is not yours.")
+    if row.get("options_hash") != body.options_hash:
+        raise HTTPException(status_code=409, detail="This request changed after it was shown to you. Look at it again: "
+                                                    "nothing was recorded.")
     action = {"op": f"action-{body.decision}", "agent": agent, "request_id": request_id,
-              "options_hash": row.get("options_hash", ""), "owner": caller.principal}
+              "options_hash": body.options_hash, "owner": caller.principal}
     g = _approve(sid, body, action, request)
     args = [agent, f"action-{body.decision}", request_id, f"--owner={caller.principal}",
-           f"--grant={g['grant']}"]
+           f"--hash={body.options_hash}", f"--grant={g['grant']}"]
     if body.decision == "reject":
         args += ["--reason", body.reason]
     return _call(*args)

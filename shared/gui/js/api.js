@@ -145,6 +145,12 @@ const Agenti = (() => {
   function esc(s) {
     return String(s ?? "").replace(/[&<>"']/g, escChar);
   }
+  // For text a person decides on: a character nobody can see (zero-width, bidi, controls,
+  // fillers) or that only looks like a space is written out, so two values never look the same.
+  const HIDDEN = /[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]|(?! )\p{Zs}/gu;
+  function visible(s) {
+    return String(s ?? "").replace(HIDDEN, (c) => `\\u{${c.codePointAt(0).toString(16)}}`);
+  }
   function when(ts) {
     if (!ts) return "—";
     const d = new Date(Number(ts) * 1000);
@@ -1678,7 +1684,7 @@ const Agenti = (() => {
     get: (p, opts) => call("GET", p, undefined, opts),
     post: (p, b, opts) => call("POST", p, b === undefined ? {} : b, opts),
     del: (p, opts) => call("DELETE", p, undefined, opts),
-    stream, poll, setCsrf, csrf, withCsrf, clearAuth, toLogin, messageOf, esc, when, ago, banner, okBriefly, keyProblem, hint, selectTab, size, count, byteLen,
+    stream, poll, setCsrf, csrf, withCsrf, clearAuth, toLogin, messageOf, esc, visible, when, ago, banner, okBriefly, keyProblem, hint, selectTab, size, count, byteLen,
     passphraseProblem, flash, showFlash, errorText, normaliseSecondFactor,
     me: () => memoGet("auth/me"), memo: memoGet,
     // The agent catalog (GET /agents): one request per page; `fresh` asks again.

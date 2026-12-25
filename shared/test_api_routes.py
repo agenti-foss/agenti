@@ -185,7 +185,7 @@ BODY_OVERRIDES = {
 STR_SAMPLES = {"digest": "a" * 64, "grant": GRANT, "reauth": GRANT, "sha256": "a" * 64, "model": "anthropic:claude-haiku-4-5",
                "copy": "run-0123abcd", "role": "operator", "user": "bob", "name": "bob", "new_name": "carol",
                "password": "correct horse battery", "new": "Correct-Horse-Battery-9", "current": "correct horse battery",
-               "totp": "123456", "code": "123456", "decision": "approve", "provider": "anthropic",
+               "totp": "123456", "code": "123456", "decision": "approve", "options_hash": "a" * 64, "provider": "anthropic",
                "passphrase": "a long test passphrase", "body": "hello", "text": "hello", "reason": "test",
                "target": "10.0.0.5", "run_id": "run-0123abcd", "kind": "recon", "title": "Web check",
                "description": "A test agent.", "prompt": "Check the web servers.", "secret": "S" * 32}

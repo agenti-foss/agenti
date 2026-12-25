@@ -392,8 +392,13 @@ print("\n=== exploit action decisions: one per request, never a silent exit ==="
 _ad = Path(tempfile.mkdtemp())
 _slot = _ad / "alice.run-0001"
 _slot.mkdir()
-(_slot / "pending-actions.jsonl").write_text(json.dumps(
-    {"request_id": "abcd1234", "options_hash": "h1", "module": "exploit/x", "options": {"RHOSTS": "10.0.0.5"}}) + "\n")
+sys.path.insert(0, str(HERE))
+import action_approvals as _aa  # noqa: E402
+from datetime import datetime as _dt, timezone as _tz  # noqa: E402
+_hash = _aa.options_hash("exploit/x", {"RHOSTS": "10.0.0.5"})
+(_slot / "pending-actions.jsonl").write_text("".join(json.dumps(
+    {"request_id": i, "options_hash": _hash, "module": "exploit/x", "options": {"RHOSTS": "10.0.0.5"},
+     "proposed_at": _dt.now(_tz.utc).isoformat()}) + "\n" for i in ("abcd1234", "abcd5678")))
 (_ad / "run_coverage.py").write_text("import sys; sys.exit(0)\n")
 (_ad / "action_approvals.py").symlink_to(HERE / "action_approvals.py")
 _adp = (PRELUDE + "set -eo pipefail\n" + f'COPY=x; JSON=1; LIBDIR="{_ad}"; OWNER=alice\n'
@@ -415,6 +420,12 @@ check("a reject is recorded", (_rc, '"rejected_by": "alice"' in _o), (0, True))
 _rc, _o = _decide("approve", "abcd1234")
 check("...a later approve of the same request is refused, saying who decided (never 'Approved')",
       (_rc != 0, "already rejected by alice" in _o), (True, True))
+_rc, _o = _decide("approve", "abcd5678")
+check("away from a terminal an approval must name what it approves", (_rc != 0, "--hash=" in _o), (True, True))
+_rc, _o = _decide("approve", "abcd5678", "--hash=" + "0" * 12)
+check("...and exactly that", (_rc != 0, "changed while" in _o), (True, True))
+_rc, _o = _decide("approve", "abcd5678", "--hash=" + _hash[:12])
+check("...the hash action-pending printed approves it", (_rc, '"approved_by": "alice"' in _o), (0, True))
 _rc, _o = _decide("approve", "ffff0000")
 check("an unknown request id says so (no silent exit)", (_rc != 0, "No pending request" in _o), (True, True))
 _rc, _o = _decide("approve", "../x")

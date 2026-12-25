@@ -161,6 +161,11 @@ of these mechanisms, update its entry here.
   query, headers and user agent a model writes to `PAYLOAD` and `CHANGES`; only curl may send a query; gobuster
   takes no list with attack strings (`_lists_attacks`). A plain GET that changes something without saying so in
   its address cannot be recognised.
+- **Exploit approvals** (`action_approvals.py`; audit run 4, F15/F34): the run writes the request, so nothing in it is
+  taken at its word. Root and the runner compute `options_hash` from the module and options; a request whose hash does
+  not fit, whose id appears twice or that nobody waits for any more (`WAIT_S`) cannot be decided. The page and the
+  terminal show the module and every option, hidden characters written out (`Agenti.visible`), beside the run's own
+  summary; the decision names the hash of what was shown. A failed coverage check approves nothing.
 - **A blocked-argument rule** is matched against the command as typed and as the program receives it (F72). With a
   program's option checks off the shipped rules are no barrier: they cannot name every spelling.
   `known-exploited.json` (CISA's list, CC0) is read locally; what it tells an agent never repeats a banner.
