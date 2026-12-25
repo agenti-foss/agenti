@@ -4476,7 +4476,7 @@ else:
           f"({totals['bytes_freed']:,} bytes), pruned {totals['history_pruned']} "
           f"history entry/entries")
     print(f"emptied runs {'WOULD BE ' if dry_run else ''}archived and removed: {totals['runs_archived']}; "
-          f"finished runs' systemd drop-ins removed: {totals['dropins_removed']}")
+          f"finished runs' systemd drop-ins {'that WOULD BE ' if dry_run else ''}removed: {totals['dropins_removed']}")
     for p in pnets:
         print(f"private network of a finished run removed: {p}")
 PY
@@ -4698,7 +4698,7 @@ cmd_admin_agent_build() {
     #   check    < spec.json  validate; prints the normalized spec + SHA-256
     #   create   < spec.json  [--grant=G]  build it and make it ready
     #   preview  <name>       what removing it would delete
-    #   remove   <name>       [--grant=G]  delete it, permanently
+    #   remove   <name>       [--grant=G]  delete it and its runs (records and reports: archived)
     # From the API account, create/remove only run with a re-authenticated
     # approval grant (a global admin's password + 2FA or passkey), bound
     # to the exact spec; from a root terminal they run as you.
@@ -4767,7 +4767,7 @@ d = json.loads(os.environ["BOUT"]); d["updated_by"] = os.environ["BY"]; print(js
         local -a pf; mapfile -t pf < <(printf '%s' "$pv" | agenti_json_fields blocked title slots reports)
         [[ -z "${pf[0]:-}" ]] || die "REFUSING to remove '$b_name': ${pf[0]}."
         if ! _from_api && [[ $b_yes -eq 0 ]]; then
-            [[ -t 0 ]] || die "removing '$b_name' deletes its runs and history, permanently.
+            [[ -t 0 ]] || die "removing '$b_name' deletes its runs; their records and reports are archived first.
 Confirm by re-running with --yes."
             printf 'This permanently deletes %s (%s): %d run slot(s). Their audit records and %d report(s) go to the archive.\n' \
                 "${pf[1]:-}" "$b_name" "${pf[2]:-0}" "${pf[3]:-0}" >&2
@@ -4784,13 +4784,13 @@ Confirm by re-running with --yes."
         [[ "$sd" == /* && -d "$sd" ]] || die "cannot find the systemd unit folder — nothing was removed."
         local su tmpl="$sd/agenti-$b_name-instance@.service"
         if [[ -f "$tmpl" ]] && grep -qx "Environment=AGENT_NAME=$b_name" "$tmpl"; then
-            for sl in "$AGENTI_ROOT/org/$b_name"/instances/*/; do
-                [[ -d "$sl" ]] || continue
-                su="agenti-$b_name-instance@$(basename "$sl").service"
+            # Its folders of settings, its runs' own as well (the runs themselves are archived and gone by now).
+            for sl in "$sd/agenti-$b_name-instance@"*.service.d; do
+                [[ -d "$sl" && ! -L "$sl" ]] || continue
+                su="$(basename "${sl%.d}")"
                 rm -rf -- "${sd:?}/${su:?}.d"
                 systemctl reset-failed "$su" 2>/dev/null || true
             done
-            rm -rf -- "${sd:?}/agenti-${b_name:?}-instance@.service.d"
             rm -f -- "${tmpl:?}"
         fi
         if [[ -d "$AGENTI_ROOT/org/$b_name" && ! -L "$AGENTI_ROOT/org/$b_name" ]]; then
@@ -4810,7 +4810,7 @@ Confirm by re-running with --yes."
   check-update | update < spec.json   change a built agent's name, description or programs
                             (no "system_prompt" in the spec — instructions have their own editor)
   preview <name>            what removing it would delete
-  remove  <name> [--yes]    delete it, PERMANENTLY (its runs, reports and history);
+  remove  <name> [--yes]    delete it and its runs; their records and reports are archived first;
                             asks you to type the name unless --yes
 spec.json: {\"name\": \"web-recon\", \"title\": \"Web recon\",
             \"description\": \"...\",
