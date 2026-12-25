@@ -159,6 +159,13 @@ try:
 
     section("files a program wrote straight to disk (redact_file)")
     redaction.configure(["Project Bluebird", "bluebird-plans"])
+    pipe = tmp / "pipe.txt"
+    os.mkfifo(pipe)
+    try:
+        redaction.redact_file(pipe); got = "accepted"
+    except OSError:
+        got = "refused"
+    check("a pipe left in its place is refused at once and removed (audit run 4)", (got, pipe.exists()), ("refused", False))
     f = tmp / "out.txt"
     f.write_bytes(b"host bluebird-plans.example\nGET /Project%20Bluebird/x\nraw \xff\xfe bytes\n")
     f.chmod(0o640)

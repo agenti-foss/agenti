@@ -1041,5 +1041,14 @@ for _answer in ([1], {"content": "x"}, {"content": [3]}):
                     post=lambda *a, _x=_answer: _x)("q")
     check(f"a search answer that is no answer is a plain problem: {_answer!r}", bool(_f.problem), True)
 
+(_ctx5.workdir / "capture.pcap").write_bytes(b"PASS hunter2\n")
+_re = tr.REGISTRY["read_evidence"].build(_ctx5)
+_r = run(_re({"file": "capture.pcap", "pattern": "PASS"}))
+check("the packets themselves are never the model's to read, kept or not (audit run 4)", (_r["is_error"], "hunter2" in str(_r)), (True, False))
+_ctx5.extra["manifest"] = {"window_seconds": 1, "interface": "eth0", "bpf": "x", "snaplen": 0, "capture_ok": True, "capture_detail": "", "sources": {},
+                           "files": [{"path": "w/capture.pcap", "bytes": 9, "lines": None}, {"path": "w/conn.log", "bytes": 9, "lines": 1}]}
+_r = str(run(tr.REGISTRY["list_evidence"].build(_ctx5)({})))
+check("...nor named to it", ("capture.pcap" in _r, "conn.log" in _r), (False, True))
+
 print(f"\n{PASS} passed, {FAIL} failed, {SKIP} skipped")
 sys.exit(1 if FAIL else 0)

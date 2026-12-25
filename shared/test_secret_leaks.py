@@ -165,8 +165,34 @@ for uri, want in (
         ("/s/" + "a" * 40, "/s/{redacted}"),
         ("/images/2024/logo.png", "/images/2024/logo.png"),
         ("/index.html", "/index.html"),
+        ("/reset?dummy-token-value", "/reset?{redacted}"),              # audit run 4: a value with no name
+        ("/reset?ZHVtbXkxMjM0NTY3OA==", "/reset?{redacted}"),
+        ("/reset?token%3Dabcdef&page=2", "/reset?{redacted}&page="),
         ("-", "-")):
     check(f"{uri[:44]!r} -> {want!r}", tm._scrub_uri(uri), want)
+check("cleartext.log keeps command names, never the answer to AUTH (audit run 4)",
+      [tm._command_name(v) for v in ("USER", "auth,RETR", "AGFsaWNlAGh1bnRlcjI=", "hunter2", "")],
+      ["USER", "auth,RETR", "{other}", "{other}", ""])
+
+section("audit run 4: a parser taken over leaves links and pipes, and gets nothing for them")
+_raw, _out = tmp / "parser-out", tmp / "evidence-out"
+_raw.mkdir(); _out.mkdir()
+_secret = tmp / "keys.env"; _secret.write_text("#KEY=dummy-secret-value\n")
+_was = (tm.shutil.which, tm.tempfile.mkdtemp, tm._parse, tm.shutil.rmtree, tm.suricata_offline.available)
+tm.shutil.which, tm.tempfile.mkdtemp = lambda n: "/usr/bin/" + n, lambda prefix="": str(_raw)
+tm._parse, tm.shutil.rmtree, tm.suricata_offline.available = lambda *a, **k: (0, "", ""), lambda *a, **k: None, lambda: True
+try:
+    for _kind in ("link", "pipe"):
+        for _f in ("fast.log", "eve.json", "conn.log"):
+            (_raw / _f).unlink(missing_ok=True)
+            (_raw / _f).symlink_to(_secret) if _kind == "link" else os.mkfifo(_raw / _f)
+        check(f"a {_kind} in place of each log: nothing kept",
+              (tm.run_suricata(tmp / "c.pcap", _out), tm.run_zeek(tmp / "c.pcap", _out), any("dummy" in p.read_text() for p in _out.iterdir())),
+              ([], [], False))
+    (_raw / "fast.log").unlink(); (_raw / "fast.log").write_text("an ordinary alert\n")
+    check("an ordinary one is kept", [p.read_text() for p in tm.run_suricata(tmp / "c.pcap", _out)], ["an ordinary alert\n"])
+finally:
+    tm.shutil.which, tm.tempfile.mkdtemp, tm._parse, tm.shutil.rmtree, tm.suricata_offline.available = _was
 
 # ---------------------------------------------------------------------------
 section("F03: Suricata's eve.json and Zeek's logs pass an allow-list")

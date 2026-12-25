@@ -642,6 +642,9 @@ async def _run_unchecked(ctx: ToolContext, command: str, argv: list[str], timeou
     return _save_scan(ctx, command, ran, full, entry, cut=res.limit_hit == "output_size")
 
 
+RAW_CAPTURE = (".pcap", ".pcapng")          # packets: never the model's to read, kept or not (audit run 4)
+
+
 def _build_read_tool(ctx: ToolContext, *, name: str, not_found_text: str,
                      log_prefix: str, deny_on_missing: bool = False,
                      log_success: bool = False):
@@ -676,6 +679,9 @@ def _build_read_tool(ctx: ToolContext, *, name: str, not_found_text: str,
                 ctx.actions.append({"action": f"{log_prefix} {args.get('file', '')}",
                                     "verdict": "DENIED: no such file"})
             return reply(not_found_text, error=True)
+        if path.suffix.lower() in RAW_CAPTURE:
+            ctx.actions.append({"action": f"{log_prefix} {args.get('file', '')}", "verdict": "DENIED: raw packets"})
+            return reply("That file holds the raw packets, which nobody reads here. Use the logs made from it.", error=True)
         pattern = args.get("pattern")
         # trafficmon's original read_evidence caught OSError around the file
         # read (a real TOCTOU window between the .exists() check above and
@@ -1085,6 +1091,8 @@ def _build_list_evidence(ctx: ToolContext):
             lines += [""]
         lines += ["files:"]
         for f in manifest["files"]:
+            if f["path"].lower().endswith(RAW_CAPTURE):
+                continue
             n = f"{f['lines']} lines" if f["lines"] is not None else "binary"
             lines.append(f"  {f['path']:<52} {f['bytes']:>9}B  {n}")
         ctx.log.info("LIST_EVIDENCE | %d file(s)", len(manifest["files"]))
@@ -1131,6 +1139,8 @@ def _build_capture_host(ctx: ToolContext, *, default_iface: Callable, bpf_from_s
         # until the first real call" property TOOL_CTX exists for.
         keep_pcap = ctx.extra.get("capture_payloads", False)
 
+        entry = _sent(ctx, f"capture_host {host} {seconds}s")
+
         def capture_and_derive():
             """Capture, then derive the records, in ONE worker thread whose
             own `finally` drops a pcap the engagement does not allow. That
@@ -1150,11 +1160,10 @@ def _build_capture_host(ctx: ToolContext, *, default_iface: Callable, bpf_from_s
             if not keep_pcap:                    # the awaiting side too, at once
                 pcap.unlink(missing_ok=True)
         if not good:
-            ctx.actions.append({"action": f"capture_host {host} {seconds}s",
-                                "verdict": f"no packets ({detail})"})
+            entry["verdict"] = f"no packets ({detail})"
             return reply(f"Captured nothing for {host} in {seconds}s. On a switched network this "
                          f"host's traffic may not reach this interface.")
-        ctx.actions.append({"action": f"capture_host {host} {seconds}s", "verdict": "ok"})
+        entry["verdict"] = "ok"
         if not logs:
             return reply("Captured, but tshark is absent so no records could be derived.")
         summary = next((p for p in logs if p.name == "summary.txt"), logs[0])

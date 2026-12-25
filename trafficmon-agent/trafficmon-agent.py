@@ -51,6 +51,7 @@ from pathlib import Path
 from engagement_context import (build_system_prompt, outside_window,
                                 load_engagement, EngagementError)
 import agent_runtime
+import fsutil
 import paths
 import run_report
 import run_secrets
@@ -340,8 +341,15 @@ def run_zeek(pcap: Path, workdir: Path) -> list[Path]:
         rc, out, err = _parse(["zeek", "-C", "-r", PCAP_ARG, "LogAscii::use_json=F"], pcap, output_dir=raw)
         if rc == 126:
             FILTER_ERRORS.append(f"zeek: {err}")
-        logs = [p for p in (_scrub_zeek_log(src, workdir / src.name) for src in sorted(raw.glob("*.log")))
-                if p is not None]
+        logs = []
+        for src in sorted(raw.glob("*.log")):
+            try:
+                kept = _scrub_zeek_log(src, workdir / src.name)
+            except OSError as e:
+                LOG.warning("ZEEK | %s not kept (%s)", src.name, e)
+                continue
+            if kept is not None:
+                logs.append(kept)
     finally:
         shutil.rmtree(raw, ignore_errors=True)
     LOG.info("ZEEK | rc=%s | %d log(s)", rc, len(logs))
@@ -374,15 +382,13 @@ def run_suricata(pcap: Path, workdir: Path) -> list[Path]:
         if rc == 126:
             FILTER_ERRORS.append(f"suricata: {err}")
         logs = []
-        if (raw / "eve.json").exists():
-            logs.append(_filter_eve(raw / "eve.json", workdir / "eve.json"))
-        if (raw / "fast.log").exists():
-            shutil.copyfile(raw / "fast.log", workdir / "fast.log")
-            try:    # a log that cannot be redacted is deleted, not kept (F14)
-                redaction.redact_file(workdir / "fast.log")
-                logs.append(workdir / "fast.log")
+        for name, keep in (("eve.json", _filter_eve), ("fast.log", _copy_redacted)):
+            try:
+                logs.append(keep(raw / name, workdir / name))
+            except FileNotFoundError:
+                pass
             except OSError as e:
-                LOG.warning("SURICATA | fast.log not kept: it could not be redacted (%s)", e)
+                LOG.warning("SURICATA | %s not kept (%s)", name, e)
     finally:
         shutil.rmtree(raw, ignore_errors=True)
         if spare is not None:
@@ -398,6 +404,28 @@ def run_suricata(pcap: Path, workdir: Path) -> list[Path]:
 # field lists: what is not extracted cannot reach the model or the report.
 # ---------------------------------------------------------------------------
 _TOKENISH = re.compile(r"[^/]*\d[^/]*")
+
+
+def _query_name(part: str) -> str:
+    """The name of one query parameter. A part without "=" is a value with no
+    name, and so is a base64 token whose "=" is only its padding (audit run 4)."""
+    name, eq, value = part.partition("=")
+    padding = not value.strip("=") and ((len(name) >= 8 and _TOKENISH.fullmatch(name)) or len(name) >= 32)
+    return "{redacted}" if not eq or padding else name[:40] + "="
+
+
+_CLEARTEXT_COMMANDS = frozenset(
+    "USER PASS APOP AUTH CAPA STLS QUIT STAT LIST RETR DELE NOOP RSET TOP UIDL UTF8 LANG "
+    "ACCT CWD CDUP SMNT REIN PORT PASV TYPE STRU MODE STOR STOU APPE ALLO REST RNFR RNTO ABOR "
+    "RMD MKD PWD NLST SITE SYST HELP FEAT OPTS EPRT EPSV PBSZ PROT CCC ADAT MDTM SIZE MLST MLSD "
+    "HELO EHLO MAIL RCPT DATA VRFY EXPN STARTTLS BDAT".split())
+
+
+def _command_name(value: str) -> str:
+    """tshark's *.request.command is the first word of ANY client line, the
+    answer to AUTH (the credential itself) included: only known names are
+    kept (audit run 4)."""
+    return ",".join(c if c.upper() in _CLEARTEXT_COMMANDS else "{other}" for c in value.split(",")) if value else value
 
 
 def _scrub_uri(uri: str) -> str:
@@ -421,8 +449,7 @@ def _scrub_uri(uri: str) -> str:
             for seg in path.split("/")]
     out = head + "/".join(segs)
     if sep:
-        names = [part.split("=", 1)[0] for part in query.split("&") if part]
-        out += "?" + "&".join(n[:40] + "=" for n in names)
+        out += "?" + "&".join(_query_name(part) for part in query.split("&") if part)
     return out
 
 
@@ -463,10 +490,24 @@ def _eve_event(ev: dict) -> dict | None:
     return out
 
 
+def _open_parser_log(src: Path):
+    """A log from the folder a sandboxed parser could write: a plain file or
+    nothing. One taken over by a hostile packet could leave a link there, and
+    this process, outside the sandbox, would read its own keys through it."""
+    return os.fdopen(fsutil.open_regular(src), encoding="utf-8", errors="replace")
+
+
+def _copy_redacted(src: Path, dst: Path) -> Path:
+    with _open_parser_log(src) as fin, open(dst, "w", encoding="utf-8") as fout:
+        for line in fin:
+            fout.write(redaction.redact(line))
+    return dst
+
+
 def _filter_eve(src: Path, dst: Path) -> Path:
     """Copy Suricata's eve.json line by line through the allow-list, every
     kept string redacted (the engagement's terms, F14)."""
-    with open(src, encoding="utf-8", errors="replace") as fin, open(dst, "w") as fout:
+    with _open_parser_log(src) as fin, open(dst, "w") as fout:
         for line in fin:
             try:
                 ev = json.loads(line)
@@ -498,7 +539,7 @@ def _scrub_zeek_log(src: Path, dst: Path) -> Path | None:
         return None
     blank, uris = rule
     cols: list[str] = []
-    with open(src, encoding="utf-8", errors="replace") as fin, open(dst, "w") as fout:
+    with _open_parser_log(src) as fin, open(dst, "w") as fout:
         for line in fin:
             if line.startswith("#"):
                 if line.startswith("#fields\t"):
@@ -654,7 +695,8 @@ def tshark_evidence(pcap: Path, base: Path) -> list[Path]:
              "-e", "smtp.req.command"],
             "#frame\ttime\tsrc\tsport\tdst\tdport\tproto\tftp_cmd\tpop_cmd\tsmtp_cmd  "
             "(SIGHTING ONLY — command NAMES only; argument values, i.e. the "
-            "credentials themselves, are deliberately never extracted)")
+            "credentials themselves, are deliberately never extracted)",
+            column_filters={7: _command_name, 8: _command_name, 9: _command_name})
 
     # Protocol hierarchy and conversation tables: cheap aggregates that let the
     # agent orient in one read instead of grepping conn.log repeatedly.

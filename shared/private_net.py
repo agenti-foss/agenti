@@ -25,7 +25,9 @@ it (audit run 2). So those programs get a network of their own instead
     itself, only replies come back in, and the scans leave with this
     machine's address (masquerade).
 
-However a packet was built inside, it crosses the cable and these rules. The
+However a packet was built inside, it crosses the cable and these rules, and
+before them the cable's own filter (tc), which holds the same scope when a
+firewall reload has flushed the rules. The
 run cannot reach them: it holds no capability in this machine's network.
 Proven live (2026-12-17): masscan and nmap -sS found the lab target's ports
 from inside, a SYN to an outside address and a forged source were dropped
@@ -37,8 +39,9 @@ Replies come in on the real network card and are forwarded to the cable, so
 forwarding must be on while a private network exists. When this module turns
 it on (it was off), it also loads a guard table that drops every forwarded
 packet not to or from one of its cables, so this machine does not become a
-router for anything else; the last teardown turns forwarding off again and
-removes the guard. If forwarding was already on (Docker, a VPN), it is left
+router for anything else; the last teardown turns forwarding off again, puts
+back the settings the kernel changes with it (accept_redirects, each
+interface's own forwarding) and removes the guard. If forwarding was already on (Docker, a VPN), it is left
 alone, and a firewall that drops forwarded traffic is reported before any
 run starts (host_problems).
 
@@ -47,7 +50,7 @@ LAYOUT (BASE = /run/agenti-pnet, root 0755; gone at reboot with everything else)
     user net  bind mounts of the namespaces (the run's sandbox enters them)
     info.json unit, interface, addresses, networks
   .lock       flock for setup/teardown/sweep
-  .forwarding present while this module holds forwarding on
+  .forwarding present while this module holds forwarding on: the settings before
 
 The run unit's pnet.conf drop-in (capability-dropin.sh pnet_dropin) binds
 <id> into the run, every run unit's template hides the rest of BASE, and an
@@ -76,7 +79,7 @@ GUARD_TABLE = "agenti_pnet_guard"
 INNER_IFACE = "eth0"
 FORWARD_FILE = Path("/proc/sys/net/ipv4/ip_forward")
 _ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
-TOOLS = ("nft", "ip", "nsenter", "unshare", "setpriv", "mount", "umount", "sleep")
+TOOLS = ("nft", "ip", "tc", "nsenter", "unshare", "setpriv", "mount", "umount", "sleep")
 
 
 class PnetError(RuntimeError):
@@ -161,6 +164,28 @@ def render_rules(nid: str, inner: str, scope: list[ipaddress.IPv4Network]) -> st
 """
 
 
+def cable_filter(nid: str, inner: str, scope: list[ipaddress.IPv4Network], own: list[str]) -> list[list[str]]:
+    """The same limit a second time, on the cable itself: tc filters on this
+    machine's end. nftables rules vanish when anything reloads the machine's
+    firewall (Debian's nftables.conf starts with `flush ruleset`), and the
+    cable stayed (audit run 4). They pass ARP and IPv4 from the inside address
+    to the scope, drop this machine's own addresses (`own`) and everything
+    else, and go with the cable."""
+    dev = iface_name(nid)
+    add = ["tc", "filter", "add", "dev", dev, "ingress"]
+    return ([["tc", "qdisc", "add", "dev", dev, "ingress"],
+             [*add, "prio", "1", "protocol", "arp", "matchall", "action", "pass"]]
+            + [[*add, "prio", "2", "protocol", "ip", "flower", "dst_ip", a, "action", "drop"] for a in own]
+            + [[*add, "prio", "3", "protocol", "ip", "flower", "src_ip", inner, "dst_ip", str(n), "action", "pass"] for n in scope]
+            + [[*add, "prio", "9", "protocol", "all", "matchall", "action", "drop"]])
+
+
+def _load_table(name: str, rules: str) -> None:
+    """In one transaction, whatever was there before under that name gone:
+    a leftover table would merge its old scope into this run's."""
+    _sh(["nft", "-f", "-"], input=f"table inet {name}\ndelete table inet {name}\n{rules}")
+
+
 def render_guard() -> str:
     """While this module holds forwarding on: forward nothing but the private
     networks' own traffic."""
@@ -232,6 +257,15 @@ def _existing() -> list[Path]:
                   and len(p.name) == 10 and all(c in "0123456789abcdef" for c in p.name))
 
 
+def _own_addresses() -> list[str]:
+    """This machine's IPv4 addresses."""
+    try:
+        data = json.loads(_sh(["ip", "-j", "-4", "addr"], check=False).stdout or "[]")
+    except ValueError:
+        return []
+    return sorted({a["local"] for item in data for a in item.get("addr_info", []) or [] if "local" in a})
+
+
 def _host_nets() -> list[ipaddress.IPv4Network]:
     out: list[ipaddress.IPv4Network] = []
     for argv in (["ip", "-j", "-4", "addr"], ["ip", "-j", "-4", "route", "show", "table", "all"]):
@@ -251,6 +285,28 @@ def _host_nets() -> list[ipaddress.IPv4Network]:
                     if net.version == 4:
                         out.append(net)
     return out
+
+
+def _settings_forwarding_moves() -> dict[str, str]:
+    """What the kernel changes along with ip_forward, as it is now: whether
+    ICMP redirects are believed, and each interface's own forwarding switch."""
+    conf, out = FORWARD_FILE.parent / "conf", {}
+    for f in (conf / "all" / "accept_redirects", *sorted(conf.glob("*/forwarding"))):
+        with contextlib.suppress(OSError):
+            out[str(f.relative_to(conf))] = f.read_text().strip()
+    return out
+
+
+def _put_back(saved: dict[str, str]) -> None:
+    conf = FORWARD_FILE.parent / "conf"
+    # "all" sets every interface, so it goes first.
+    for name, value in sorted(saved.items(), key=lambda kv: (not kv[0].startswith("all/"), kv[0])):
+        if name.split("/")[0] in ("..", ".") or name.count("/") != 1:
+            continue
+        with contextlib.suppress(OSError):
+            f = conf / name
+            if f.is_file() and f.read_text().strip() != value:
+                f.write_text(f"{value}\n")
 
 
 def _forwarding() -> bool:
@@ -301,10 +357,13 @@ def host_problems() -> list[str]:
 # Setup and teardown
 # --------------------------------------------------------------------------
 def _teardown_dir(d: Path) -> None:
-    info = _read_info(d)
     nid = d.name
+    iface = _read_info(d).get("iface") or iface_name(nid)
+    # The cable first: it never exists without its rules (audit run 4).
+    _sh(["ip", "link", "del", iface], check=False)
+    if _sh(["ip", "link", "show", iface], check=False).returncode == 0:
+        raise PnetError(f"could not remove the interface {iface}; its rules and forwarding were kept. Remove it: sudo ip link del {iface}")
     _sh(["nft", "delete", "table", "inet", table_name(nid)], check=False)
-    _sh(["ip", "link", "del", info.get("iface") or iface_name(nid)], check=False)
     for f in ("user", "net"):
         if os.path.ismount(d / f):
             _sh(["umount", str(d / f)], check=False)
@@ -321,28 +380,59 @@ def _release_forwarding() -> None:
         return
     marker = BASE / ".forwarding"
     if marker.exists():
+        try:
+            saved = json.loads(marker.read_text())
+        except (OSError, ValueError):
+            saved = {}
         with contextlib.suppress(OSError):
             FORWARD_FILE.write_text("0\n")
+        _put_back(saved if isinstance(saved, dict) else {})
         _sh(["nft", "delete", "table", "inet", GUARD_TABLE], check=False)
         marker.unlink(missing_ok=True)
 
 
 def _unit_state(unit: str) -> str:
+    """"" when systemd gave no answer: that is never "the run is over"."""
     p = _sh(["systemctl", "is-active", unit], check=False)
-    return (p.stdout or "").strip() or "unknown"
+    return (p.stdout or "").strip()
+
+
+STARTING_S = 180        # from a network's making to its run's start: another start must not sweep it away
 
 
 def _sweep_locked(keep: str = "") -> list[str]:
     gone = []
     for d in _existing():
-        unit = _read_info(d).get("unit", "")
+        info = _read_info(d)
+        unit = info.get("unit", "")
         if unit and unit == keep:
             continue
+        created = info.get("created")
+        if isinstance(created, (int, float)) and 0 <= time.time() - created < STARTING_S:
+            continue
         if not unit or _unit_state(unit) in ("inactive", "failed", "unknown"):
-            _teardown_dir(d)
+            try:
+                _teardown_dir(d)
+            except PnetError as e:          # said, and never in the way of another run's start
+                print(f"private network of {unit or d.name}: {e}", file=sys.stderr)
+                continue
             gone.append(unit or d.name)
+        else:
+            _reload_if_flushed(d, info)
     _release_forwarding()
     return gone
+
+
+def _reload_if_flushed(d: Path, info: dict) -> None:
+    """A live run whose rules a firewall reload took with it: the cable's own
+    filter still holds its scope; the rules are what lets replies come back."""
+    if _sh(["nft", "list", "table", "inet", table_name(d.name)], check=False).returncode == 0:
+        return
+    with contextlib.suppress(PnetError, ValueError):
+        _load_table(table_name(d.name), render_rules(d.name, info["inner"], ipv4_networks(info["networks"])))
+        if (BASE / ".forwarding").exists():
+            _load_table(GUARD_TABLE, render_guard())
+        print(f"the firewall was reloaded; the rules of {info.get('unit')} were loaded again", file=sys.stderr)
 
 
 def sweep() -> list[str]:
@@ -433,10 +523,12 @@ def setup(unit: str, networks: list[str], svc_user: str) -> tuple[Path, str]:
             # No IPv6 inside: nothing could route it, and the rules drop it anyway.
             _sh(inside + ["sh", "-c", "for f in /proc/sys/net/ipv6/conf/*/disable_ipv6; "
                                       "do echo 1 > \"$f\"; done"], check=False)
-            _sh(["nft", "-f", "-"], input=render_rules(nid, inner_ip, scope))
+            for argv in cable_filter(nid, inner_ip, scope, [a for a in _own_addresses() if a != host_ip]):
+                _sh(argv)
+            _load_table(table_name(nid), render_rules(nid, inner_ip, scope))
             if not _forwarding():
-                _sh(["nft", "-f", "-"], input=render_guard())
-                (BASE / ".forwarding").write_text("on\n")
+                _load_table(GUARD_TABLE, render_guard())
+                (BASE / ".forwarding").write_text(json.dumps(_settings_forwarding_moves()) + "\n")
                 FORWARD_FILE.write_text("1\n")
             info = {"unit": unit, "iface": ifn, "host": host_ip, "inner": inner_ip,
                     "networks": [str(n) for n in scope], "created": int(time.time())}
@@ -444,7 +536,8 @@ def setup(unit: str, networks: list[str], svc_user: str) -> tuple[Path, str]:
             os.chmod(d / "info.json", 0o640)
             os.chown(d / "info.json", 0, gid)
         except BaseException:
-            _teardown_dir(d)
+            with contextlib.suppress(PnetError):
+                _teardown_dir(d)
             _release_forwarding()
             raise
         finally:
@@ -459,7 +552,7 @@ def selftest(svc_user: str) -> str:
     documentation range, nothing is sent), check every part of it, remove it,
     and check that nothing is left. Returns a one-line summary; raises PnetError."""
     unit = "agenti-verify-pnet.service"
-    was_on = _forwarding()
+    was_on, before = _forwarding(), _settings_forwarding_moves()
     d, _ = setup(unit, ["192.0.2.0/24"], svc_user)
     try:
         info = _read_info(d)
@@ -471,6 +564,7 @@ def selftest(svc_user: str) -> str:
                 ["nsenter", f"--net={d / 'net'}", "--", "ip", "-4", "route"]).stdout,
             "the scope rules are loaded": "192.0.2.0/24" in _sh(
                 ["nft", "list", "table", "inet", table_name(d.name)]).stdout,
+            "the cable's own filter is loaded": "192.0.2.0/24" in _sh(["tc", "filter", "show", "dev", ifn, "ingress"]).stdout,
             "forwarding is on": _forwarding(),
         }
         bad = [k for k, ok in checks.items() if not ok]
@@ -481,7 +575,8 @@ def selftest(svc_user: str) -> str:
     left = [x for x in ("namespaces" if d.exists() else "",
                         "interface" if _sh(["ip", "link", "show", iface_name(net_id(unit))], check=False).returncode == 0 else "",
                         "rules" if _sh(["nft", "list", "table", "inet", table_name(net_id(unit))], check=False).returncode == 0 else "",
-                        "forwarding" if _forwarding() != was_on else "") if x]
+                        "forwarding" if _forwarding() != was_on else "",
+                        "network settings" if any(before.get(k, v) != v for k, v in _settings_forwarding_moves().items()) else "") if x]
     if left:
         raise PnetError(f"private network self-test: teardown left these behind: {', '.join(left)}")
     return (f"private network: made, checked and removed (cable, inside route, scope rules"

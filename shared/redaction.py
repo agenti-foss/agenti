@@ -31,6 +31,8 @@ import re
 from pathlib import Path
 from urllib.parse import quote, quote_plus
 
+import fsutil
+
 MARK = "[redacted]"
 ENGAGEMENT_FILE = "engagement.json"
 PENDING_FILE = "engagement-pending.json"
@@ -136,7 +138,8 @@ def redact_file(path, *, json_lines: bool = False) -> None:
     json_lines, each line that is JSON is parsed and every string in it
     redacted (escaped forms included). No terms: the file is not touched.
 
-    Never through a link: the file is opened O_NOFOLLOW and the new one
+    Never through a link, and never a pipe, which a program taken over could
+    leave there to keep the run from ending: a plain file only. The new one is
     created O_EXCL beside it, then renamed over it (same mode). If the
     rewrite fails the file is DELETED and the error raised: output the terms
     could not be taken out of is never kept."""
@@ -146,7 +149,7 @@ def redact_file(path, *, json_lines: bool = False) -> None:
     p = Path(path)
     tmp = p.with_name(p.name + ".redacting")
     try:
-        with os.fdopen(os.open(p, os.O_RDONLY | os.O_NOFOLLOW), encoding="utf-8",
+        with os.fdopen(fsutil.open_regular(p), encoding="utf-8",
                        errors="surrogateescape", newline="") as fin:
             mode = os.fstat(fin.fileno()).st_mode & 0o777
             try:

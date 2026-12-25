@@ -14,6 +14,7 @@ import ipaddress
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -93,6 +94,15 @@ check("the guard forwards nothing but the private networks' traffic",
 check("the rule set parses as nftables syntax: no reserved word as a chain name (fwd is one)",
       [ln for ln in lines + [g.strip() for g in guard.splitlines()] if ln.startswith("chain fwd")], [])
 
+cable = [" ".join(a) for a in pn.cable_filter(nid, "198.18.0.2", [N("10.0.0.0/24"), N("10.0.1.5/32")], ["10.0.0.9"])]
+tc = f"tc filter add dev {ifn} ingress"
+check("the cable's own filter holds the same scope when the rules are flushed (audit run 4)", cable, [
+    f"tc qdisc add dev {ifn} ingress", f"{tc} prio 1 protocol arp matchall action pass",
+    f"{tc} prio 2 protocol ip flower dst_ip 10.0.0.9 action drop",
+    f"{tc} prio 3 protocol ip flower src_ip 198.18.0.2 dst_ip 10.0.0.0/24 action pass",
+    f"{tc} prio 3 protocol ip flower src_ip 198.18.0.2 dst_ip 10.0.1.5/32 action pass",
+    f"{tc} prio 9 protocol all matchall action drop"])
+
 print("the firewall checks")
 ruleset = {"nftables": [
     {"metainfo": {"version": "1.1.7"}},
@@ -113,28 +123,49 @@ print("teardown removes only its own, and gives forwarding back")
 tmp = Path(subprocess.run(["mktemp", "-d"], capture_output=True, text=True).stdout.strip())
 pn.BASE = tmp
 ran: list[list[str]] = []
-pn._sh = lambda argv, **kw: (ran.append(argv), subprocess.CompletedProcess(argv, 0, "", ""))[1]
+GONE = 1                 # what `ip link show` of a deleted cable answers
+pn._sh = lambda argv, **kw: (ran.append(argv), subprocess.CompletedProcess(argv, GONE if argv[:3] == ["ip", "link", "show"] else 0, "", ""))[1]
 fw = tmp / "ip_forward"; fw.write_text("1\n")
+for _n, _v in (("all/accept_redirects", "1"), ("all/forwarding", "0"), ("eth0/forwarding", "0"), ("eth1/forwarding", "0")):
+    (tmp / "conf" / _n).parent.mkdir(parents=True, exist_ok=True)
+    (tmp / "conf" / _n).write_text(_v + "\n")
 pn.FORWARD_FILE = fw
 mine, other = tmp / pn.net_id(unit), tmp / pn.net_id("agenti-x-instance@bob.run-00000000.service")
 for d, u in ((mine, unit), (other, "agenti-x-instance@bob.run-00000000.service")):
     d.mkdir()
     (d / "info.json").write_text(json.dumps({"unit": u, "iface": pn.iface_name(d.name), "inner": "198.18.0.2"}))
-(tmp / ".forwarding").write_text("on\n")
+(tmp / ".forwarding").write_text(json.dumps({"all/accept_redirects": "0", "all/forwarding": "0", "eth1/forwarding": "1",
+                                             "../../x/forwarding": "1", "gone0/forwarding": "1"}))
 pn.teardown(unit)
 check("its folder goes, the other run's stays", (mine.exists(), other.exists()), (False, True))
-check("its rules and its cable are deleted",
+check("its cable is deleted before its rules (audit run 4)",
       [a for a in ran if a[:2] in (["nft", "delete"], ["ip", "link"])],
-      [["nft", "delete", "table", "inet", pn.table_name(mine.name)], ["ip", "link", "del", pn.iface_name(mine.name)]])
+      [["ip", "link", "del", pn.iface_name(mine.name)], ["ip", "link", "show", pn.iface_name(mine.name)],
+       ["nft", "delete", "table", "inet", pn.table_name(mine.name)]])
 check("forwarding stays on while another private network exists", fw.read_text(), "1\n")
 pn._unit_state = lambda u: "active"
 ran.clear()
 check("the sweep leaves a running run's network alone", (pn.sweep(), other.exists()), ([], True))
+pn._unit_state = lambda u: ""
+check("...nor when systemd gives no answer", (pn.sweep(), other.exists()), ([], True))
 pn._unit_state = lambda u: "inactive"
+(other / "info.json").write_text(json.dumps({"unit": "agenti-x-instance@bob.run-00000000.service", "iface": pn.iface_name(other.name),
+                                             "inner": "198.18.0.2", "created": time.time()}))
+check("...nor one just made, whose run has not started yet", (pn.sweep(), other.exists()), ([], True))
+(other / "info.json").write_text(json.dumps({"unit": "agenti-x-instance@bob.run-00000000.service", "iface": pn.iface_name(other.name),
+                                             "inner": "198.18.0.2", "created": time.time() - 600}))
+GONE = 0
+ran.clear()
+check("a cable that cannot be removed keeps its rules, and stops nobody else",
+      (pn.sweep(), other.exists(), [a for a in ran if a[:2] == ["nft", "delete"]], fw.read_text()), ([], True, [], "1\n"))
+GONE = 1
 check("...and removes a finished run's", (pn.sweep(), other.exists()), (["agenti-x-instance@bob.run-00000000.service"], False))
 check("the last one gone: forwarding back off and the guard removed",
       (fw.read_text(), ["nft", "delete", "table", "inet", pn.GUARD_TABLE] in ran, (tmp / ".forwarding").exists()),
       ("0\n", True, False))
+check("...with the settings the kernel moved along with it put back",
+      {n: (tmp / "conf" / n).read_text().strip() for n in ("all/accept_redirects", "all/forwarding", "eth0/forwarding", "eth1/forwarding")},
+      {"all/accept_redirects": "0", "all/forwarding": "0", "eth0/forwarding": "0", "eth1/forwarding": "1"})
 fw.write_text("1\n"); ran.clear()
 pn.teardown(unit)
 check("forwarding that was on before Agenti (no marker) is never switched off", fw.read_text(), "1\n")
