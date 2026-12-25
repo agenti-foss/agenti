@@ -60,9 +60,9 @@ def post_json(url: str, body: dict, headers: dict, relay: str, timeout: float) -
         data = {}
     if resp.status >= 400:
         err = data.get("error")
-        msg = (err.get("message") if isinstance(err, dict) else err) or raw[:300].decode("utf-8", "replace")
-        code = (err.get("code") or err.get("type")) if isinstance(err, dict) else ""
-        raise ProviderRefused(resp.status, str(code or ""), str(msg), _seconds(resp.getheader("Retry-After"), str(msg)))
+        msg = str((err.get("message") if isinstance(err, dict) else err) or raw[:300].decode("utf-8", "replace"))[:model_registry.MAX_SAID]
+        code = str((err.get("code") or err.get("type") or "") if isinstance(err, dict) else "")[:100]
+        raise ProviderRefused(resp.status, code, msg, _seconds(resp.getheader("Retry-After"), msg))
     return data
 
 

@@ -930,5 +930,95 @@ check("...to port 9 (discard) unless told otherwise",
 _ls.close()
 shutil.rmtree(_pd, ignore_errors=True)
 
+section("audit run 4: a program's output and everything it started end with it")
+_ctx4 = fresh_ctx(scope=FakeDomainScope(), scope_ceiling=["example.com"])
+_bin = Path(tempfile.mkdtemp())
+
+
+def _program(name, body):
+    f = _bin / name
+    f.write_text("#!/bin/sh\n" + body)
+    f.chmod(0o755)
+
+
+_program("endless", "while :; do echo 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'; done")
+_program("parent", f"sh -c 'echo $$ > {_bin}/child; exec sleep 60' &\nwait")
+_env = {"PATH": os.environ["PATH"]}
+_t0 = time.monotonic()
+_proc, _cut = run(tr._run_program([str(_bin / "endless")], timeout=60, cwd=str(_bin), env=_env))
+check("one that prints without end is ended at the limit, soon", (_cut, len(_proc.stdout), time.monotonic() - _t0 < 30),
+      (True, tr.MAX_OUTPUT_BYTES, True))
+_e = tr._started(_ctx4, "endless")
+_said = tr._save_scan(_ctx4, "endless", "endless", _proc.stdout, _e, cut=True)["content"][0]["text"]
+check("...and that is said to the agent and in the report", ("had not finished" in _said, _e["verdict"]), (True, "ok (output cut at 8 MB)"))
+
+
+def _child_gone() -> bool:
+    pid = int((_bin / "child").read_text())
+    for _ in range(50):
+        try:
+            if Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z":
+                return True
+        except OSError:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+async def _cancelled():
+    job = asyncio.create_task(tr._run_program([str(_bin / "parent")], timeout=60, cwd=str(_bin), env=_env))
+    for _ in range(100):
+        await asyncio.sleep(0.05)
+        if (_bin / "child").exists() and (_bin / "child").read_text().strip():
+            break
+    job.cancel()
+    await asyncio.gather(job, return_exceptions=True)
+
+
+run(_cancelled())
+check("cancelled: what it started is gone too", _child_gone(), True)
+(_bin / "child").unlink()
+try:
+    run(tr._run_program([str(_bin / "parent")], timeout=1, cwd=str(_bin), env=_env)); _r = "no timeout"
+except tr.subprocess.TimeoutExpired:
+    _r = "timed out"
+check("timed out: the same", (_r, _child_gone()), ("timed out", True))
+import sandbox as _sb  # noqa: E402
+
+
+class _P:
+    killed = 0
+
+    def kill(self):
+        self.killed += 1
+
+
+_h1, _p1, _h2, _p2 = _sb.Halt(), _P(), _sb.Halt(), _P()
+_h1.watch(_p1); _h1.now()
+_h2.now(); _h2.watch(_p2)
+check("a sandboxed program is ended from outside its thread, also when asked before it started", (_p1.killed, _p2.killed), (1, 1))
+
+section("audit run 4: a request that went out is in the report, whatever came back")
+
+
+def _breaks(*a, **k):
+    raise ValueError("Invalid IPv6 URL")
+
+
+for _name, _args, _cfg in (("fetch_page", {"url": "https://sub.example.com/x"}, {"max_fetches_per_run": 5}),
+                           ("fetch_external", {"url": "https://news.example.org/x"}, {"max_external_per_run": 5})):
+    _ctx4.actions.clear()
+    _tool = tr.REGISTRY[_name].build(_ctx4, http_get=_breaks, extract_html=fake_extract, page_filename=fake_page_filename, **_cfg)
+    try:
+        run(_tool(_args))
+    except ValueError:
+        pass
+    check(f"{_name}: one row", [a["verdict"] for a in _ctx4.actions], ["sent, no answer recorded"])
+import provider_search as _ps  # noqa: E402
+for _answer in ([1], {"content": "x"}, {"content": [3]}):
+    _f = _ps.Search("anthropic:claude-sonnet-5-5", env={"AGENTI_RELAY": "http://127.0.0.1:9", "ANTHROPIC_API_KEY": "k"},
+                    post=lambda *a, _x=_answer: _x)("q")
+    check(f"a search answer that is no answer is a plain problem: {_answer!r}", bool(_f.problem), True)
+
 print(f"\n{PASS} passed, {FAIL} failed, {SKIP} skipped")
 sys.exit(1 if FAIL else 0)

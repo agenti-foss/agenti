@@ -21,6 +21,7 @@ class _ClaudeSession:
     def __init__(self, client: ClaudeSDKClient, effort: str | None = None):
         self._client = client
         self._effort = effort
+        self.canonical: str | None = None         # set by a live switch
 
     async def __aenter__(self):
         await self._client.__aenter__()
@@ -47,6 +48,7 @@ class _ClaudeSession:
             raise EngineError(f"this run thinks at effort '{self._effort}', which {canon} does not take; "
                               f"choose a model that does")
         await self._client.set_model(canon)
+        self.canonical = canon          # what it costs from now on (session_runner)
 
 
 def open_session(spec: SessionSpec) -> _ClaudeSession:

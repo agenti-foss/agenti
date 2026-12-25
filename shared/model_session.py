@@ -22,6 +22,7 @@ Standard library only.
 """
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -130,6 +131,9 @@ def require_same_provider(current, model: str, label: str | None = None) -> None
 def open_session(spec: SessionSpec):
     """The session for spec.model's provider (an async context manager)."""
     import model_registry
+    import redaction
+    # The engagement's words are never sent to a model, its instructions included (audit run 4).
+    spec = dataclasses.replace(spec, system_prompt=redaction.redact_prompt(spec.system_prompt))
     provider = model_registry.provider_of(spec.model)
     if provider.engine == "claude":
         import engine_claude

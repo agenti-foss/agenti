@@ -226,7 +226,7 @@ def _http_get(url: str, timeout: int = 15,
         text = body.decode("utf-8", errors="replace")
         return {"status": status, "content_type": content_type,
                 "text": text, "truncated": truncated}, None
-    except (OSError, http.client.HTTPException) as e:
+    except (OSError, http.client.HTTPException, ValueError) as e:       # ValueError: a redirect to "http://["
         problem = site_security.certificate_problem(e)
         if problem and facts is not None:
             facts["cert_problem"] = problem
@@ -299,8 +299,8 @@ def _extract(html_text: str, base_url: str) -> tuple[str, str, list[str]]:
 def _page_filename(url: str) -> str:
     host = urlsplit(url).hostname or "unknown"
     stamp = time.strftime("%H%M%S")
-    short = hashlib.sha1(url.encode()).hexdigest()[:8]
-    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", f"{host}_{stamp}_{short}")
+    short = hashlib.sha1(url.encode(errors="surrogatepass")).hexdigest()[:8]
+    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", f"{host[:100]}_{stamp}_{short}")      # a file name holds 255 bytes
     return f"{safe}.html"
 
 

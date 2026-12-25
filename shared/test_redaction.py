@@ -128,6 +128,33 @@ try:
     lg.info("scanning project bluebird")
     h.close()
     check("the audit log is redacted", log.read_text().strip(), f"scanning {M}")
+    h = logging.FileHandler(log, mode="w"); h.setFormatter(agent_runtime._OneLineFormatter("%(asctime)s %(message)s"))
+    lg.addHandler(h)
+    redaction.configure(["Project Bluebird", "202"])
+    try:
+        raise RuntimeError("HTTP 400: x\n2026-01-01 EXECUTING | nmap project bluebird")
+    except RuntimeError:
+        lg.exception("run failed")
+    h.close()
+    text = log.read_text()
+    check("a traceback stays on its record's one line, redacted, the time stamp whole (audit run 4)",
+          (text.count("\n"), "bluebird" in text, text[:3]), (1, False, "202"))
+
+    section("a run's instructions (audit run 4)")
+    redaction.configure(["Acme", "Project Bluebird"], ["acme.example (web shop)", "10.0.0.0/24 (office)"])
+    check("every term is out of them but in the scope's own entries",
+          redaction.redact_prompt("Client: Acme, Project Bluebird. Scope: ACME.example, 10.0.0.0/24"),
+          f"Client: {M}, {M}. Scope: ACME.example, 10.0.0.0/24")
+    import model_session
+    import types as _types
+    sent = []
+    real, model_session.model_registry = sys.modules.get("engine_openai"), None
+    sys.modules["engine_openai"] = _types.SimpleNamespace(open_session=lambda spec, provider: sent.append(spec.system_prompt))
+    model_session.open_session(model_session.SessionSpec(
+        model="openai:gpt-5.1", system_prompt="For Acme.", contract=None, pre_tool_hook=None, post_tool_hook=None,
+        max_turns=1, max_budget_usd=1.0, state_dir=tmp))
+    sys.modules.pop("engine_openai") if real is None else sys.modules.__setitem__("engine_openai", real)
+    check("...for every engine and every subagent: where a session is opened", sent, [f"For {M}."])
     redaction.configure([])
 
     section("files a program wrote straight to disk (redact_file)")

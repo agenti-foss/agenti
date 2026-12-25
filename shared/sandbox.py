@@ -75,6 +75,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -217,7 +218,7 @@ PROFILES: dict[str, SandboxProfile] = {
     # hold the provider key, are invisible), a throwaway root, no /run, no
     # Agenti data, the syscall filter and the limits below.
     "recon": SandboxProfile("recon", wall_clock_s=900, cpu_seconds=900,
-                            memory_bytes=2048 * MB, output_bytes=256 * MB, network=True,
+                            memory_bytes=2048 * MB, output_bytes=8 * MB, network=True,
                             extra_ro=("/etc",), hide=("/etc/agenti",)),
 }
 
@@ -419,13 +420,34 @@ def private_net_prefix(pnet: Path) -> list[str]:
     return [NSENTER, "--preserve-credentials", f"--user={pnet / 'user'}", f"--net={pnet / 'net'}", "--"]
 
 
+class Halt:
+    """Ends the program of a sandbox.run that works in another thread. Killing
+    bubblewrap tears down its PID namespace, and everything in it."""
+
+    def __init__(self):
+        self._lock, self._halted, self._proc = threading.Lock(), False, None
+
+    def now(self) -> None:
+        with self._lock:
+            self._halted = True
+            if self._proc is not None:
+                self._proc.kill()
+
+    def watch(self, proc) -> None:
+        with self._lock:
+            self._proc = proc
+            if self._halted:                 # asked before it had started
+                proc.kill()
+
+
 def run(command: list[str], profile: SandboxProfile | str = "light", *,
         input_dir: Path | None = None,
         output_dir: Path | None = None,
         binds: Sequence[tuple[str, str]] = (),
         stdin_data: bytes | None = None,
         stdout_to: IO[bytes] | None = None,
-        private_net: Path | None = None) -> SandboxResult:
+        private_net: Path | None = None,
+        halt: Halt | None = None) -> SandboxResult:
     """Run `command` inside the sandbox. Never raises for a program that
     merely failed or hit a ceiling — that is reported in the result, because
     a tool refusing a hostile file is a normal outcome, not an exception.
@@ -521,15 +543,22 @@ def run(command: list[str], profile: SandboxProfile | str = "light", *,
             # process's, provider keys included, readable from inside as
             # /proc/1/environ (audit run 3, F09). Only the descriptors the
             # sandbox needs are passed, and stdin is empty unless data is given.
-            proc = subprocess.run(limited, input=stdin_data, timeout=profile.wall_clock_s,
-                                  env={}, close_fds=True, pass_fds=tuple(pass_fds),
-                                  stdin=None if stdin_data is not None else subprocess.DEVNULL,
-                                  stdout=out_f, stderr=err_f)
-            code = proc.returncode
-        except subprocess.TimeoutExpired:
-            # Killing bubblewrap tears down the PID namespace, which reaps
-            # every process inside it — verified live, not assumed.
-            code, limit_hit = -1, "wall_clock"
+            proc = subprocess.Popen(limited, env={}, close_fds=True, pass_fds=tuple(pass_fds),
+                                    stdin=subprocess.PIPE if stdin_data is not None else subprocess.DEVNULL,
+                                    stdout=out_f, stderr=err_f)
+            try:
+                if halt is not None:
+                    halt.watch(proc)
+                proc.communicate(stdin_data, timeout=profile.wall_clock_s)
+                code = proc.returncode
+            except subprocess.TimeoutExpired:
+                # Killing bubblewrap tears down the PID namespace, which reaps
+                # every process inside it — verified live, not assumed.
+                code, limit_hit = -1, "wall_clock"
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait()
         finally:
             for fd in pass_fds:
                 try:

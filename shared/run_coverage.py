@@ -18,16 +18,18 @@ A run has lost cover when:
   - it is an agent gated on an engagement capability (exploit) and that
     capability was switched off, or
   - it started with payload capture permitted and that was switched off
-    (root's run-payloads marker records the start-time setting).
+    (root's run-payloads marker records the start-time setting), or
+  - a redaction term was added that it did not start with (run-terms).
 While a change waits for a second admin, all of this is judged against the
 STRICTER of the approved record and the change (engagement_context), so
 what a change takes away applies at once, and the reason names the change.
 An edit that still covers the run (notes, a wider scope awaiting approval)
-does not stop it. A file-analysis run has no target scope and is never stopped.
+does not stop it. A file-analysis run has no target scope: only a new
+redaction term stops one.
 
     run_coverage.py check --org-dir DIR --agent NAME --kind cidr|domain \\
                           --target-file FILE [--excluded-file FILE] [--payloads-file FILE]
-                          [--engagement-file FILE]
+                          [--engagement-file FILE] [--terms-file FILE] [--started-unchecked]
 Exit 0 and print "covered", or exit 3 and print why not.
 
     run_coverage.py payloads --org-dir DIR --agent NAME --kind cidr|domain
@@ -37,6 +39,10 @@ to run-payloads at every start and resume).
     run_coverage.py exclusions --org-dir DIR --agent NAME
 Prints a domain agent's effective exclusions now, one per line (root writes
 them to run-excluded at every start and resume).
+
+    run_coverage.py terms --org-dir DIR --agent NAME
+Prints a digest of each redaction term in force (root writes them to run-terms
+at every start and resume).
 
     run_coverage.py engagement --org-dir DIR --agent NAME
 Prints what a domain run loads about the whole engagement: "host <name>" and
@@ -64,15 +70,16 @@ import fsutil  # noqa: E402
 CAPABILITY_GATED = {"exploit": "exploit"}
 
 
-def required_capability(agent: str, org_dir: Path | None = None) -> str:
+def required_capability(agent: str, org_dir: Path | None = None, *, started_unchecked: bool = False) -> str:
     """The capability `agent` needs: its entry above, or, for an agent built in
     Settings -> Agents with programs whose options are not checked, "Intrusive
     testing allowed" (user's decision, 2026-12-17). Read
     from the built agent's root-owned manifest; unreadable = not gated here
-    (the run's own start refuses it)."""
+    (the run's own start refuses it). `started_unchecked`: a live run started
+    with such programs, whatever the manifest says since (audit run 4)."""
     if agent in CAPABILITY_GATED:
         return CAPABILITY_GATED[agent]
-    return ec.INTRUSIVE_CAPABILITY if unchecked_programs(agent, org_dir) else ""
+    return ec.INTRUSIVE_CAPABILITY if started_unchecked or unchecked_programs(agent, org_dir) else ""
 
 
 def manifest_unchecked(manifest: Path) -> list[str]:
@@ -100,13 +107,15 @@ def unchecked_programs(agent: str, org_dir: Path | None = None) -> list[str]:
 
 def why_uncovered(org_dir: Path, agent: str, kind: str, target_text: str,
                   started_excluded: frozenset[str] = frozenset(), *, starting: bool = False,
-                  started_payloads: str = "", started_engagement: str | None = None) -> str:
+                  started_payloads: str = "", started_engagement: str | None = None,
+                  started_unchecked: bool = False) -> str:
     """'' while the run is covered, else a one-line reason. While a change
     waits for a second admin, a run must fit BOTH versions; when only the
     change refuses it, the reason says so (who made it, that it awaits
     approval) rather than leaving the reader to guess."""
     why = _why_uncovered(org_dir, agent, kind, target_text, started_excluded,
-                         starting=starting, started_payloads=started_payloads, with_pending=True)
+                         starting=starting, started_payloads=started_payloads, with_pending=True,
+                         started_unchecked=started_unchecked)
     if not why and kind == "domain" and not starting and started_engagement is not None:
         why = _outside_what_it_loaded(org_dir, agent, started_excluded, started_engagement)
     if why and "waiting for another admin" not in why and (org_dir / ec.PENDING_FILENAME).exists():
@@ -116,7 +125,7 @@ def why_uncovered(org_dir: Path, agent: str, kind: str, target_text: str,
             return why
         if pending is not None and not _why_uncovered(
                 org_dir, agent, kind, target_text, started_excluded, starting=starting,
-                started_payloads=started_payloads, with_pending=False):
+                started_payloads=started_payloads, with_pending=False, started_unchecked=started_unchecked):
             return (f"the engagement change by {pending.get('author') or 'an admin'}, waiting for "
                     f"another admin's approval, does not cover it ({why}); until it is approved, "
                     f"a run must fit both versions")
@@ -133,6 +142,19 @@ def engagement_marker(org_dir: Path) -> str:
                                 ec.engagement_entries("domain", org_dir=org_dir)) if h})
     nets = [str(n) for n in ec.excluded_networks(org_dir=org_dir)]
     return "".join(f"host {h}\n" for h in hosts) + "".join(f"net {n}\n" for n in nets)
+
+
+def new_terms(org_dir: Path, started: str) -> str:
+    """'' when a live run knows every redaction term in force. It reads them
+    once, at start, so one added later would still be stored and sent to its
+    AI model (audit run 4). Every kind of agent applies them, file analysis too."""
+    import redaction
+    try:
+        added = redaction.digests(org_dir) - set(started.split())
+    except redaction.RedactionError as e:
+        return str(e)
+    return (f"{len(added)} redaction term{'s were' if len(added) > 1 else ' was'} added, and this run, started before, "
+            f"would still store and send {'them' if len(added) > 1 else 'it'}") if added else ""
 
 
 def _outside_what_it_loaded(org_dir: Path, agent: str, started_excluded: frozenset[str],
@@ -161,7 +183,7 @@ def _outside_what_it_loaded(org_dir: Path, agent: str, started_excluded: frozens
 
 def _why_uncovered(org_dir: Path, agent: str, kind: str, target_text: str,
                    started_excluded: frozenset[str], *, starting: bool, started_payloads: str,
-                   with_pending: bool) -> str:
+                   with_pending: bool, started_unchecked: bool = False) -> str:
     """`starting`: a run about to start, so the reasons say "not" rather than
     "no longer", and an exclusion under the target is simply applied (it goes
     in run-excluded)."""
@@ -182,7 +204,7 @@ def _why_uncovered(org_dir: Path, agent: str, kind: str, target_text: str,
     why = ec.outside_window(eng)
     if why:
         return why
-    cap = required_capability(agent, org_dir)
+    cap = required_capability(agent, org_dir, started_unchecked=started_unchecked)
     if cap and cap not in eng.enabled_capabilities:
         if agent not in CAPABILITY_GATED:
             return (f"it runs programs without option checks, and the engagement "
@@ -339,6 +361,9 @@ def main(argv=None) -> int:
     c.add_argument("--engagement-file", default="",
                    help="root's run-engagement marker: the client hosts and excluded networks a "
                         "domain run loaded at start")
+    c.add_argument("--terms-file", default="", help="root's run-terms marker: the redaction terms it started with")
+    c.add_argument("--started-unchecked", action="store_true", help="it started with programs whose options are not checked")
+    verb("terms", "a digest of each redaction term in force now, one per line", kind=False)
     verb("exclusions", "a domain agent's effective exclusions now, one per line", kind=False)
     verb("unchecked", "a built agent's programs whose options are not checked, one per line", kind=False)
     verb("engagement", "the client hosts and excluded networks a domain run loads now", kind=False)
@@ -373,6 +398,14 @@ def main(argv=None) -> int:
             print(f"the engagement cannot be read: {e}")
             return 1
         return 0
+    if a.cmd == "terms":
+        import redaction
+        try:
+            print("\n".join(sorted(redaction.digests(Path(a.org_dir)))))
+        except redaction.RedactionError as e:
+            print(e)
+            return 1
+        return 0
     if a.cmd == "exclusions":
         from scope_domain import DomainScope
         try:
@@ -392,7 +425,10 @@ def main(argv=None) -> int:
     started = frozenset(line.strip() for line in _read(a.excluded_file).splitlines() if line.strip())
     reason = why_uncovered(Path(a.org_dir), a.agent, a.kind, text, started,
                            started_payloads=_read(a.payloads_file).strip(),
-                           started_engagement=_read(a.engagement_file) if a.engagement_file else None)
+                           started_engagement=_read(a.engagement_file) if a.engagement_file else None,
+                           started_unchecked=a.started_unchecked)
+    if not reason and a.terms_file:
+        reason = new_terms(Path(a.org_dir), _read(a.terms_file))
     print(reason or "covered")
     return 3 if reason else 0
 

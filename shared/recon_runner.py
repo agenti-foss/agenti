@@ -339,7 +339,7 @@ def not_looked_at(within: list | None = None) -> str:
     import tool_catalog as tc
     has = {n for n in _SCAN_CONFIG["run_scan"]["allowed_binaries"] if n not in UNCHECKED and tc.which_program(n)}
     devices = list(run_report.RECORDS.devices.values())
-    ran = [a["command"] for a in EXECUTED_COMMANDS if a.get("verdict") in ("ok", "timed out") and a.get("command")]
+    ran = [a["command"] for a in EXECUTED_COMMANDS if str(a.get("verdict")).startswith(("ok", "timed out")) and a.get("command")]
     every = bool(PROFILE and PROFILE.all_ports)
     seen = recon_programs.only_seen(devices, ran, all_ports=every, within=within, single=[
         n.network_address for n in (ALLOWED_NETWORKS if within is None else within) if n.num_addresses == 1]) if "nmap" in has else []

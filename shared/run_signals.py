@@ -191,7 +191,10 @@ def terminate_tool_children() -> list[int]:
         if pid in skip or "claude" in cmd.lower():
             continue
         try:
-            os.kill(pid, signal.SIGTERM)
+            if os.getpgid(pid) == pid:        # run_scan's programs lead a group: what they started goes too
+                os.killpg(pid, signal.SIGTERM)
+            else:
+                os.kill(pid, signal.SIGTERM)
             signalled.append(pid)
         except OSError:
             continue

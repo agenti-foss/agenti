@@ -24,6 +24,7 @@ the OpenAI engine's saved conversation. Stdlib only.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -40,7 +41,13 @@ class RedactionError(Exception):
 
 
 class Redactor:
-    def __init__(self, terms=()):
+    """`keep`: the engagement's scope entries. The run's instructions show them
+    as they are even when a term is part of one, or the model could not be told
+    its target (for_prompt)."""
+
+    def __init__(self, terms=(), keep=()):
+        names = sorted({w for k in keep if (w := str(k).split("(")[0].strip().split(" ")[0])}, key=len, reverse=True)
+        self._keep = re.compile("(" + "|".join(re.escape(n) for n in names) + ")", re.IGNORECASE) if names else None
         forms: set[str] = set()
         clean = []
         for t in terms:
@@ -57,6 +64,11 @@ class Redactor:
         if self._rx is None or not isinstance(text, str) or not text:
             return text
         return self._rx.sub(MARK, text)
+
+    def for_prompt(self, text: str) -> str:
+        if self._keep is None or self._rx is None:
+            return self(text)
+        return "".join(part if n % 2 else self(part) for n, part in enumerate(self._keep.split(text)))
 
     def obj(self, value):
         """Every string inside a JSON-like value (dict keys too), redacted."""
@@ -76,14 +88,19 @@ class Redactor:
 _ACTIVE = Redactor()
 
 
-def configure(terms) -> Redactor:
+def configure(terms, keep=()) -> Redactor:
     global _ACTIVE
-    _ACTIVE = Redactor(terms)
+    _ACTIVE = Redactor(terms, keep)
     return _ACTIVE
 
 
 def redact(text):
     return _ACTIVE(text)
+
+
+def redact_prompt(text: str) -> str:
+    """A run's instructions: every term out, the scope's own entries left."""
+    return _ACTIVE.for_prompt(text)
 
 
 def redact_obj(value):
@@ -151,10 +168,17 @@ def redact_file(path, *, json_lines: bool = False) -> None:
         raise
 
 
-def terms_from_org(org_dir) -> list[str]:
+def digests(org_dir) -> set[str]:
+    """The terms in force, each as a digest: root's run-terms marker, which
+    tells a live run that lacks one added since from the others."""
+    return {hashlib.sha256(t.strip().casefold().encode("utf-8", "surrogatepass")).hexdigest() for t in terms_from_org(org_dir)}
+
+
+def terms_from_org(org_dir, scope: list | None = None) -> list[str]:
     """The terms of the engagement record and of a change waiting for
     approval. No record: none. A record that exists but cannot be read
-    raises: an unreadable list is never treated as an empty one."""
+    raises: an unreadable list is never treated as an empty one. `scope`
+    collects both versions' scope entries."""
     org = Path(org_dir)
     out: list[str] = []
     for name, inner in ((ENGAGEMENT_FILE, None), (PENDING_FILE, "record")):
@@ -170,6 +194,8 @@ def terms_from_org(org_dir) -> list[str]:
             if inner:
                 data = data.get(inner) or {}
             terms = data.get("redact") or []
+            for kind in (data.get("scope") or {}).values() if scope is not None else ():
+                scope += [*(kind.get("in_scope") or []), *(kind.get("out_of_scope") or [])]
         except (ValueError, AttributeError) as e:
             raise RedactionError(f"the engagement's redaction terms cannot be read ({p}: {e})")
         if not isinstance(terms, list):
@@ -179,4 +205,5 @@ def terms_from_org(org_dir) -> list[str]:
 
 
 def load_for_run(org_dir) -> Redactor:
-    return configure(terms_from_org(org_dir))
+    scope: list = []
+    return configure(terms_from_org(org_dir, scope), scope)

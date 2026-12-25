@@ -454,7 +454,7 @@ async def run_session(s: Session) -> int:
         logger=log,
     )
 
-    result = None
+    result, priced_for = None, profile.model
     asked: list[str] = []                  # what an agent about to finish was asked to do first
     status = "failed"
     note = None
@@ -534,6 +534,9 @@ async def run_session(s: Session) -> int:
                             tracker.track(message)
                             # The engine holds its own conversation to the cap; this
                             # adds what subagents and web searches spent.
+                            if (now_on := getattr(client, "canonical", None)) and now_on != priced_for:
+                                priced_for = now_on         # a live switch: counted at the new model's price
+                                _guard.price = model_registry.price_for(now_on, spec.model_prices)
                             if meter.note("main", message, client, _guard.price) and meter.others() > 0 \
                                     and type(message).__name__ == "AssistantMessage":
                                 reason = "max_budget"

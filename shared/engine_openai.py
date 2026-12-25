@@ -269,8 +269,8 @@ class OpenAISession:
             if (saved.get("session_id") == self.spec.resume and saved.get("wire") == self.wire.name
                     and isinstance(saved.get("items"), list)):
                 self.session_id = self.spec.resume
-                self.items = saved["items"]
-                self._redacted = list(redaction.redact_obj(self.items))
+                self.items = redaction.redact_obj(saved["items"])      # a word added while it was stopped is out too
+                self._redacted = list(self.items)
         if not self.session_id:
             self.session_id = secrets.token_hex(16)
         return self
@@ -289,7 +289,7 @@ class OpenAISession:
         require_same_provider(self.provider, model)
         bare = model_registry.split(model)[1]
         price = model_registry.price_for(model, self.spec.model_prices)
-        self.model, self.price = bare, price
+        self.model, self.price, self.canonical = bare, price, model_registry.canonical(model)
         if self.effort and self.effort not in model_registry.effort_levels(self.provider.name, bare):
             self.effort = None          # the new model has no such level: its own default
         self._cost_known = self._cost_known and price is not None
@@ -325,7 +325,9 @@ class OpenAISession:
             if self._session_turns + turns >= self.spec.max_turns:
                 yield result("error_max_turns", text=last_text or None, error=True)
                 return
-            if self._cost_known and self._session_cost + cost >= self.spec.max_budget_usd:
+            # On what is known: a model with no price adds nothing, but never
+            # switches the cap off for a priced one after it (audit run 4).
+            if self._session_cost + cost >= self.spec.max_budget_usd:
                 yield result("error_max_budget_usd", text=last_text or None, error=True)
                 return
             raw = await self._ask()

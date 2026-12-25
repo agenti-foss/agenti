@@ -32,6 +32,7 @@ from urllib.parse import urlsplit
 
 import fsutil
 import model_registry
+import model_session
 import provider_http
 import run_meter
 
@@ -81,7 +82,12 @@ class Search:
             return Found(problem=model_registry.provider_problem(self.provider, e.status, e.code, e.message, model=self.bare))
         except (OSError, http.client.HTTPException) as e:
             return Found(problem=f"{type(e).__name__}: {e}")
-        found, searches, tokens = read(answer)
+        except model_session.EngineError as e:
+            return Found(problem=str(e))
+        try:
+            found, searches, tokens = read(answer)
+        except (AttributeError, TypeError, KeyError, ValueError):
+            return Found(problem="the provider's answer could not be read")
         found.usd = searches * model_registry.search_price(self.provider)
         if self.price is not None:
             found.usd += model_registry.cost_usd(self.price, *tokens)

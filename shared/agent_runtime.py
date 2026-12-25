@@ -184,11 +184,18 @@ def shorten_urls(text, limit: int = REPORT_QUERY_MAX) -> str:
 
 
 class _OneLineFormatter(logging.Formatter):
-    """One audit record per physical line, whatever the message contains."""
+    """One audit record per physical line, whatever the message or its traceback contains."""
     def formatMessage(self, record):
         import redaction
         record.message = redaction.redact(one_line(record.message))
         return super().formatMessage(record)
+
+    def formatException(self, ei):
+        import redaction
+        return redaction.redact(super().formatException(ei))
+
+    def format(self, record):          # the time stamp and level are ours: never redacted
+        return one_line(super().format(record))
 
 
 def configure_audit_log(logger: logging.Logger, audit_path: Path, *,

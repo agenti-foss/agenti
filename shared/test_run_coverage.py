@@ -291,6 +291,30 @@ save(record(enabled_capabilities=["exploit"]))
 check("on: the unlocked agent is covered", why("web-unlocked", "cidr", "10.0.0.5"), "")
 save(record())
 
+section("audit run 4: what a live run started with counts, not what the agent's page says now")
+def _cli(*a):
+    r = subprocess.run([sys.executable, str(HERE / "run_coverage.py"), *a], capture_output=True, text=True)
+    return r.returncode, r.stdout.strip()
+
+
+_check = ("check", "--org-dir", str(org), "--agent", "web-locked", "--kind", "cidr", "--target-file", str(tf))
+check("checks turned back on, then intrusive testing off: a run that started unlocked stops",
+      (_cli(*_check)[0], _cli(*_check, "--started-unchecked")[0]), (0, 3))
+save(record(redact=["Bluebird"]))
+_tf = org / "run-terms"
+_tf.write_text(_cli("terms", "--org-dir", str(org), "--agent", "enum")[1])
+check("the marker holds digests, never the words", ("bluebird" in _tf.read_text().lower(), len(_tf.read_text().split())), (False, 1))
+_files = ("check", "--org-dir", str(org), "--agent", "pcap-analyser", "--kind", "files", "--terms-file", str(_tf))
+check("the same terms, in another case: covered", (save(record(redact=["bluebird"])), _cli(*_files)[0])[1], 0)
+save(record(redact=["Bluebird", "Nightjar"]))
+check("a term added stops a live run, a file analysis too, without printing the word",
+      (_cli(*_files)[0], "1 redaction term was added" in _cli(*_files)[1], "Nightjar" in _cli(*_files)[1]), (3, True, False))
+save(record())
+check("a term taken away does not", _cli(*_files)[0], 0)
+(org / ec.PENDING_FILENAME).write_text(json.dumps({"record": {"redact": ["Nightjar"]}}))
+check("one in a change waiting for approval counts at once", _cli(*_files)[0], 3)
+no_pending()
+
 section("a model the key does not offer is refused before start, with the nearest name (2026-12-17)")
 _live = run_coverage.key_models
 _asked = []

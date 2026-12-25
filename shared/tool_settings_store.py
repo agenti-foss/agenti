@@ -232,8 +232,10 @@ def run_rules(org_dir: Path, shared_dir: Path, agent: str) -> dict:
     base, _ = baseline(shared_dir, agent)
     catalog, settings = settings_for_run(org_dir, shared_dir, agent, base)
     eff = _tc.effective_binaries(base, settings, catalog)
-    denied = _tc.extra_denied_patterns(settings, catalog) + _tc.builtin_extra_denied(catalog, eff)
-    return {"programs": sorted(eff), "denied": sorted(set(denied))}
+    # For every program it holds, the agent's own too: a rule an admin adds for
+    # nmap applies to enum although nobody switched nmap on (audit run 4).
+    denied = _tc.patterns_for_programs(eff, catalog) + _tc.builtin_extra_denied(catalog, eff)
+    return {"programs": sorted(eff), "denied": sorted({f"{r.program}: {r}" for r in denied})}
 
 
 def why_tightened(org_dir: Path, shared_dir: Path, agent: str, started: dict) -> str:

@@ -29,6 +29,8 @@ from urllib.parse import urlsplit
 from dataclasses import dataclass
 from typing import NamedTuple
 
+from cli_text import inert
+
 
 @dataclass(frozen=True)
 class Provider:
@@ -434,11 +436,12 @@ BILLING_PAGES = {
 }
 # Anything shaped like a key in a provider's message is masked: the text goes
 # to the journal and the browser (OpenAI echoes part of a wrong key back).
+MAX_SAID = 2000         # of a provider's message, before any pattern sees it: 8 MB once held a run for minutes
 _KEYISH = re.compile(r"\b(sk|key|api)[-_][A-Za-z0-9_*.-]{6,}", re.IGNORECASE)
 _BILLING_CODES = {"insufficient_quota", "billing_error", "billing_not_active", "billing_hard_limit_reached",
                   "api_key_spend_limit_exceeded"}
 _BILLING_WORDS = re.compile(r"credit|quota|billing|payment|spend(ing)? limit", re.IGNORECASE)
-_MODEL_WORDS = re.compile(r"model\b.*(does not exist|not found|not supported)|not have access to (the )?model",
+_MODEL_WORDS = re.compile(r"model\b.{0,200}?(does not exist|not found|not supported)|not have access to (the )?model",
                           re.IGNORECASE)
 
 
@@ -446,10 +449,18 @@ def _no_credit(status: int | None, code: str, message: str) -> bool:
     return code in _BILLING_CODES or (status in (None, 400, 402, 403, 429) and bool(_BILLING_WORDS.search(message)))
 
 
+def _said(text, limit: int) -> str:
+    """The provider's words as one inert line, without keys or account ids."""
+    text = _KEYISH.sub("[key hidden]", inert(" ".join(str(text or "")[:4 * limit].split())))
+    return re.sub(r"\b(org|proj|req)[-_]\w{6,}", "[id hidden]", text)[:limit]
+
+
 def refusal_detail(status: int, code: str = "", message: str = "") -> str:
-    """The provider's own words for the run's journal, without keys or account ids."""
-    said = re.sub(r"\b(org|proj|req)[-_]\w{6,}", "[id hidden]", _KEYISH.sub("[key hidden]", " ".join(str(message or "").split())))
-    return f"HTTP {status}{f' {code}' if code else ''}{f': {said[:400]}' if said else ''}"
+    """The provider's own words for the run's journal. A self-hosted endpoint
+    chooses its code as freely as its message (audit run 4)."""
+    code = code if code in _BILLING_CODES else _said(code, 60)     # 'api_key_spend_limit_exceeded' is no key
+    said = _said(message, 400)
+    return f"HTTP {status}{f' {code}' if code else ''}{f': {said}' if said else ''}"
 
 
 def passes_by_itself(status: int, code: str = "", message: str = "") -> bool:
@@ -469,7 +480,7 @@ def provider_problem(provider: str, status: int | None = None, code: str = "", m
     p = PROVIDERS.get(provider)
     who = p.label if p else "The AI provider"
     code = str(code or "").lower()
-    message = _KEYISH.sub("[key hidden]", str(message or "")).strip()
+    message = _KEYISH.sub("[key hidden]", inert(" ".join(str(message or "")[:MAX_SAID].split())))
     what = f"the model '{model}'" if model else "the chosen model"
     page = BILLING_PAGES.get(provider, "the provider's billing page")
     if "spend_limit" in code or re.search(r"spend(ing)? limit", message, re.IGNORECASE):

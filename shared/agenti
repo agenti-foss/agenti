@@ -365,6 +365,11 @@ record_run_exclusions() {    # <agent> <scope kind>
     local agent="$1" kind="$2"
     local dir; dir=$(agent_dir "$agent")
     record_run_payloads "$agent" "$dir" "$kind"
+    local terms
+    terms=$(python3 "$LIBDIR/run_coverage.py" terms --org-dir "$(org_dir)" --agent "$agent" 2>&1) \
+        || die "could not read the engagement's redaction terms for $agent, so the run was not started:
+$terms"
+    _write_run_marker "$dir/run-terms" "$terms"
     if [[ "$kind" != domain ]]; then
         [[ $DRY_RUN -eq 1 ]] || rm -f "$dir/run-excluded" "$dir/run-engagement"
         return 0
@@ -1086,7 +1091,7 @@ _start_failed() {
         | awk '/^[[:space:]]*\[FAIL\]/ { keep = 1; print; next }
                keep && /^[[:space:]][[:space:]][[:space:]][[:space:]][[:space:]]/ { print; next }
                { keep = 0 }
-               /REFUSING/ { print }' \
+               /^[[:space:]]*(\[ERROR\][[:space:]]*)?REFUSING/ { print }' \
         | sed -e 's/^[[:space:]]*\[FAIL\][[:space:]]*/  - /' -e 's/^[[:space:]][[:space:]][[:space:]][[:space:]]*/      /' \
         | sed -n '1,20p') || reasons=""
     local log_hint="sudo agenti $agent logs ${OWNER:+--owner $OWNER }${COPY:+--copy $COPY }-n 40"
@@ -1791,12 +1796,17 @@ print(hashlib.sha256(json.dumps(d.split("\0")[:-1] if d else []).encode()).hexdi
 _check_engagement_covers() {    # <agent> <slot>
     local kind tf
     kind=$(_agent_scope_kind "$1")
-    [[ "$kind" == cidr || "$kind" == domain ]] || return 0
+    [[ -n "$kind" ]] || return 0
     tf="$(org_dir)/$1/instances/$2/run-target"
+    # Started with programs whose options are not checked: it has a private
+    # network, whatever the agent's manifest says since (audit run 4).
+    local -a more=()
+    [[ ! -e "${SYSTEMD_DIR:-/etc/systemd/system}/agenti-$1-instance@$2.service.d/pnet.conf" ]] || more+=(--started-unchecked)
     python3 "$LIBDIR/run_coverage.py" check --org-dir "$(org_dir)" --agent "$1" \
         --kind "$kind" --target-file "$tf" --excluded-file "${tf%/run-target}/run-excluded" \
         --payloads-file "${tf%/run-target}/run-payloads" \
-        --engagement-file "${tf%/run-target}/run-engagement" 2>&1
+        --engagement-file "${tf%/run-target}/run-engagement" \
+        --terms-file "${tf%/run-target}/run-terms" "${more[@]}" 2>&1
 }
 _stop_uncovered_runs() { _stop_runs_where "${1:-}" "the engagement no longer covers it" _check_engagement_covers; }
 
@@ -4610,18 +4620,15 @@ cmd_admin_catalog() {
         kn=$(printf '%s' "$kout" | python3 -c 'import json,sys; print(json.load(sys.stdin)["entry"]["name"])')
         ks=$(printf '%s' "$kout" | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha256"])')
         _build_approver "catalog-$cverb" "$kn" "$k_grant" "$ks"
-        if [[ "$cverb" == add ]]; then
-            printf '%s' "$kspec" | _print_or_die python3 "$ca" --root "$AGENTI_ROOT" "$cverb" --by "$BUILD_APPROVER"
-        else
-            # A tightened blocked-argument rule stops the live runs it applies
-            # to (audit run 3, F53; owner decision 2026-11-16).
-            krc=0
-            kout=$(printf '%s' "$kspec" | python3 "$ca" --root "$AGENTI_ROOT" "$cverb" --by "$BUILD_APPROVER" 2>&1) || krc=$?
-            [[ $krc -eq 0 ]] || _die_json "$kout"
-            local kstopped; kstopped=$(_stop_tightened_runs)
-            [[ $JSON -eq 1 ]] || printf '%s\n' "$kout"
-            _with_runs_stopped "$kout" "$kstopped"
-        fi ;;
+        # A tightened blocked-argument rule stops the live runs it applies to
+        # (audit run 3, F53; owner decision 2026-11-16), and so does an added
+        # one: it may be for a program the agents have already.
+        krc=0
+        kout=$(printf '%s' "$kspec" | python3 "$ca" --root "$AGENTI_ROOT" "$cverb" --by "$BUILD_APPROVER" 2>&1) || krc=$?
+        [[ $krc -eq 0 ]] || _die_json "$kout"
+        local kstopped; kstopped=$(_stop_tightened_runs)
+        [[ $JSON -eq 1 ]] || printf '%s\n' "$kout"
+        _with_runs_stopped "$kout" "$kstopped" ;;
     remove)
         [[ -n "$k_name" ]] || die "usage: agenti admin catalog remove <program>"
         _build_approver catalog-remove "$k_name" "$k_grant"

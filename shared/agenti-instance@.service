@@ -126,6 +126,11 @@ PrivateTmp=yes
 PrivatePIDs=yes
 ProtectProc=invisible
 TasksMax=512
+# What one run may take of the machine's memory. Its programs come first when it
+# runs out: the kernel ends the largest, and the run goes on to its report
+# (audit run 4).
+MemoryMax=80%
+OOMPolicy=continue
 ProtectKernelModules=yes
 ProtectKernelTunables=yes
 ProtectControlGroups=yes

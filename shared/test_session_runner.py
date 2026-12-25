@@ -487,6 +487,35 @@ import subprocess as _sp4  # noqa: E402
 _r = _sp4.run([sys.executable, "-c", _code3], capture_output=True, text=True, env={**_os.environ, "PYTHONIOENCODING": "utf-8"})
 check("half a character in a finish reason does not end the run", (_r.returncode, "stop reason: \\ud83d" in _r.stdout), (0, True))
 
+_meter = session_runner.run_meter.Meter(100.0)
+_seen = []
+
+
+class _Switching(_Fake):
+    canonical = None
+
+    async def receive_response(self):
+        for mid, model in (("a", None), ("b", "anthropic:claude-opus-5-5")):
+            self.canonical = model
+            m = AssistantMessage4()
+            m.message_id = mid
+            yield m
+        yield _Result()
+
+
+AssistantMessage4 = type("AssistantMessage", (), {"usage": {"input_tokens": 1000, "output_tokens": 0}, "content": [], "message_id": ""})
+_note, _open = session_runner.run_meter.Meter.note, session_runner.model_session.open_session
+session_runner.run_meter.Meter.note = lambda self, who, message, session, price: (_seen.append(price), _note(self, who, message, session, price))[1]
+session_runner.model_session.open_session = lambda spec: _Switching()
+s, reports = session(fresh())
+import dataclasses  # noqa: E402
+s.profile = dataclasses.replace(s.profile, model="anthropic:claude-haiku-5-5")
+run(s)
+session_runner.run_meter.Meter.note, session_runner.model_session.open_session = _note, _open
+_pf = session_runner.model_registry.price_for
+check("after a live switch, spend is counted at the new model's price (audit run 4)", _seen[:2],
+      [_pf("anthropic:claude-haiku-5-5", {}), _pf("anthropic:claude-opus-5-5", {})])
+
 section("a crash still leaves a report")
 slot = fresh()
 s, reports = session(slot)

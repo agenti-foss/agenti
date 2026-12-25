@@ -158,8 +158,9 @@ available on the machine, they don't run, and the report says so.
 List words that must never be kept or sent to the AI model, such as a
 client's internal project name, a person or a host name: one per line, each at
 least 3 characters. Every run replaces each term with `[redacted]` in
-everything it stores or shows the model: tool answers, saved scans, pages and
-evidence, reports, the audit log, findings, team chat and your messages.
+everything it stores or shows the model: its instructions, tool answers, saved scans, pages and
+evidence, reports, the audit log, findings, team chat and your messages. One exception: the scope
+itself is always shown to the model, or it could not know its target, also when a term is part of it.
 
 A term matches:
 
@@ -170,8 +171,10 @@ A term matches:
 Nothing else is guessed. Other encodings (base64, HTML entities) and a term
 split across two lines are **not** caught, so don't rely on redaction to hide
 a secret: keep secrets out of scope instead. A change waiting for approval
-counts at once: a run uses the terms of both versions. If the list can't be
-read, a run doesn't start.
+counts at once: a run uses the terms of both versions. Adding a term stops the runs already going,
+because they read the list when they started; start or resume them again. (A Claude run that is resumed
+still has its old conversation, which may hold a word you added since: start a new one instead.) If the
+list can't be read, a run doesn't start.
 
 Some files are kept exactly as they are, because changing them would change
 what they are: the files you attach to a run, a packet capture the Traffic

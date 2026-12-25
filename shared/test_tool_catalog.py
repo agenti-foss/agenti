@@ -260,7 +260,7 @@ try:
     marker.write_text(started.stdout)
     check("run-rules records the programs and blocked arguments a run starts with",
           json.loads(started.stdout), {"programs": ["curl", "netexec", "nmap", "ping"],
-                                       "denied": sorted([r"-X", r"--exec"])})
+                                       "denied": sorted([r"curl: -X", r"netexec: --exec"])})
     check("an unchanged list: covered", (raw("tightened", "--started-file", str(marker)).returncode), 0)
     store("set", "--enable", "curl", "--enable", "sslscan", "--by", "alice")
     check("adding a program does not affect it", raw("tightened", "--started-file", str(marker)).returncode, 0)
@@ -275,6 +275,12 @@ try:
     r = raw("tightened", "--started-file", str(marker))
     check("a new blocked-argument rule for one of its programs stops it",
           (r.returncode, "blocked-argument rule" in r.stdout), (3, True))
+    # Audit run 4: a rule for one of the agent's OWN programs, which nobody
+    # switched on, and one whose text another program has already.
+    for _rule in (r"--script", r"-X"):
+        (tmp / "lib" / "tool-catalog.json").write_text(json.dumps(dict(CATALOG, programs=[
+            *CATALOG["programs"], {"name": "nmap", "purpose": "x", "extra_denied": [_rule]}])))
+        check(f"a new rule for its own nmap ({_rule}) stops it", raw("tightened", "--started-file", str(marker)).returncode, 3)
     (tmp / "lib" / "tool-catalog.json").write_text(json.dumps(CATALOG))
     check("no marker for an agent with a program list: stopped (fails closed)",
           raw("tightened", "--started-file", str(tmp / "missing")).returncode, 3)
